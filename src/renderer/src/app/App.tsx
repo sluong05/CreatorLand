@@ -10,6 +10,7 @@ import { Resizer } from '../ui/Resizer'
 import { TooltipLayer } from '../ui/Tooltip'
 import { ContextMenuLayer } from '../ui/ContextMenu'
 import { Toasts } from '../ui/Toasts'
+import { MediaPreviewDialog } from '../features/library/MediaPreviewDialog'
 import { useUi } from '../state/ui'
 import { useEditor } from '../state/editor'
 import { api, isDesktop } from '../platform/api'
@@ -55,6 +56,7 @@ export function App() {
       <TimelinePanel />
       <TooltipLayer />
       <ContextMenuLayer />
+      <MediaPreviewDialog />
       <Toasts />
     </div>
   )

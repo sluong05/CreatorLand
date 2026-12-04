@@ -19,6 +19,9 @@ interface UiState {
   layout: Layout
   libraryTab: LibraryTab
   toasts: Toast[]
+  /** Preview decodes low-res proxies when they exist (see core/model/mediaPaths.ts). Persisted. */
+  useProxies: boolean
+  setUseProxies(on: boolean): void
   setLayout(patch: Partial<Layout>): void
   setLibraryTab(tab: LibraryTab): void
   toast(message: string, kind?: Toast['kind']): void
@@ -38,12 +41,32 @@ function loadLayout(): Layout {
   return DEFAULT_LAYOUT
 }
 
+const PROXY_KEY = 'creatorland.useProxies'
+
+function loadFlag(key: string, fallback: boolean): boolean {
+  try {
+    const v = localStorage.getItem(key)
+    return v === null ? fallback : v === '1'
+  } catch {
+    return fallback
+  }
+}
+
 let toastSeq = 0
 
 export const useUi = create<UiState>()((set, get) => ({
   layout: loadLayout(),
   libraryTab: 'media',
   toasts: [],
+  useProxies: loadFlag(PROXY_KEY, true),
+  setUseProxies(useProxies) {
+    set({ useProxies })
+    try {
+      localStorage.setItem(PROXY_KEY, useProxies ? '1' : '0')
+    } catch {
+      /* storage unavailable */
+    }
+  },
   setLayout(patch) {
     const layout = { ...get().layout, ...patch }
     set({ layout })

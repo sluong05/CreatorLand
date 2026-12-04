@@ -1,16 +1,13 @@
-import { Clapperboard, Film, Image as ImageIcon, Music, Plus, Search, Sparkles, SlidersHorizontal, Type, Upload, Wand2 } from 'lucide-react'
-import { useMemo, useState } from 'react'
-import { createClipForMedia, createTextClip } from '@core/model/factories'
-import { formatDuration } from '@core/model/time'
-import { mediaUsageCount } from '@core/model/queries'
+import { Clapperboard, Film, Music, Sparkles, SlidersHorizontal, Type, Wand2 } from 'lucide-react'
+import { createTextClip } from '@core/model/factories'
 import { findOrCreateTrackFor, addClip } from '@core/timeline/operations'
-import type { MediaAsset, MediaKind } from '@core/model/types'
-import { editorStore, useEditor } from '../../state/editor'
+import type { MediaKind } from '@core/model/types'
+import { editorStore } from '../../state/editor'
 import { toast, useUi, type LibraryTab } from '../../state/ui'
-import { importDroppedFiles, importMediaFromDialog } from './importMedia'
-import { openContextMenu } from '../../ui/ContextMenu'
-import { isDesktop } from '../../platform/api'
-import { MEDIA_DRAG_TYPE } from '../timeline/TimelinePanel'
+import { MediaBrowser } from './MediaBrowser'
+
+const ALL_KINDS: MediaKind[] = ['video', 'image', 'audio']
+const AUDIO_KINDS: MediaKind[] = ['audio']
 
 const TABS: { id: LibraryTab; label: string; icon: React.ReactNode }[] = [
   { id: 'media', label: 'Media', icon: <Film size={18} /> },
@@ -21,113 +18,7 @@ const TABS: { id: LibraryTab; label: string; icon: React.ReactNode }[] = [
   { id: 'filters', label: 'Filters', icon: <SlidersHorizontal size={18} /> }
 ]
 
-/** Insert a clip for `media` at the playhead on the first free compatible track. */
-export function addMediaToTimeline(media: MediaAsset): void {
-  const st = editorStore.getState()
-  const r = st.apply(`Add ${media.name}`, (p) => {
-    const probe = createClipForMedia(media, { trackId: '', start: st.playhead })
-    const track = findOrCreateTrackFor(p, probe.type, probe.start, probe.duration)
-    return addClip(p, { ...probe, trackId: track.id }).id
-  })
-  if (r.ok) st.select([r.value])
-  else toast(r.error, 'error')
-}
-
-function MediaTab({ kinds }: { kinds: MediaKind[] }) {
-  const media = useEditor((s) => s.project.media)
-  const project = useEditor((s) => s.project)
-  const [query, setQuery] = useState('')
-  const [sort, setSort] = useState<'name' | 'date' | 'duration'>('date')
-  const [dragOver, setDragOver] = useState(false)
-  const items = useMemo(() => {
-    const q = query.trim().toLowerCase()
-    const list = Object.values(media).filter((m) => kinds.includes(m.kind) && (!q || m.name.toLowerCase().includes(q)))
-    list.sort((a, b) =>
-      sort === 'name' ? a.name.localeCompare(b.name) : sort === 'duration' ? b.duration - a.duration : b.importedAt.localeCompare(a.importedAt)
-    )
-    return list
-  }, [media, query, sort, kinds])
-
-  const removeMedia = (m: MediaAsset) => {
-    if (mediaUsageCount(project, m.id) > 0) {
-      toast('This media is used on the timeline. Delete those clips first.', 'error')
-      return
-    }
-    editorStore.getState().apply(`Remove ${m.name}`, (p) => void delete p.media[m.id])
-  }
-
-  return (
-    <div
-      className={`library-media${dragOver ? ' is-drop-target' : ''}`}
-      onDragOver={(e) => {
-        if (e.dataTransfer.types.includes('Files')) {
-          e.preventDefault()
-          setDragOver(true)
-        }
-      }}
-      onDragLeave={() => setDragOver(false)}
-      onDrop={(e) => {
-        e.preventDefault()
-        setDragOver(false)
-        if (e.dataTransfer.files.length) void importDroppedFiles(e.dataTransfer.files)
-      }}
-    >
-      <div className="library-media__bar">
-        <button type="button" className="btn btn--primary" onClick={() => void importMediaFromDialog()} data-tooltip={isDesktop ? 'Import files (⌘I)' : 'Import needs the desktop app'}>
-          <Upload size={14} /> Import
-        </button>
-        <div className="search">
-          <Search size={13} />
-          <input placeholder="Search" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search media" />
-        </div>
-        <select value={sort} onChange={(e) => setSort(e.target.value as typeof sort)} aria-label="Sort media">
-          <option value="date">Newest</option>
-          <option value="name">Name</option>
-          <option value="duration">Duration</option>
-        </select>
-      </div>
-      {items.length === 0 ? (
-        <div className="empty-state">
-          <Upload size={28} />
-          <p>{Object.keys(media).length ? 'No matching media' : 'Drop video, image or audio files here, or click Import.'}</p>
-        </div>
-      ) : (
-        <div className="media-grid">
-          {items.map((m) => (
-            <div
-              key={m.id}
-              className="media-card"
-              title={m.path}
-              draggable
-              onDragStart={(e) => {
-                e.dataTransfer.setData(MEDIA_DRAG_TYPE, m.id)
-                e.dataTransfer.effectAllowed = 'copy'
-              }}
-              onDoubleClick={() => addMediaToTimeline(m)}
-              onContextMenu={(e) =>
-                openContextMenu(e, [
-                  { label: 'Add to timeline at playhead', onSelect: () => addMediaToTimeline(m) },
-                  'separator',
-                  { label: 'Remove from project', danger: true, onSelect: () => removeMedia(m) }
-                ])
-              }
-            >
-              <div className={`media-card__thumb media-card__thumb--${m.kind}`}>
-                {m.kind === 'video' ? <Film size={22} /> : m.kind === 'image' ? <ImageIcon size={22} /> : <Music size={22} />}
-                {m.kind !== 'image' && <span className="media-card__duration mono">{formatDuration(m.duration)}</span>}
-                <button type="button" className="media-card__add" aria-label={`Add ${m.name} to timeline`} data-tooltip="Add to timeline" onClick={() => addMediaToTimeline(m)}>
-                  <Plus size={14} />
-                </button>
-              </div>
-              <div className="media-card__name">{m.name}</div>
-              <div className="media-card__meta">{m.width && m.height ? `${m.width}×${m.height}` : m.kind === 'audio' ? `${(m.sampleRate ?? 0) / 1000} kHz` : ''}</div>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  )
-}
+export { addMediaToTimeline } from './addMedia'
 
 function TextTab() {
   const addText = (content: string, fontSize: number) => {
@@ -184,8 +75,8 @@ export function LibraryPanel() {
         ))}
       </nav>
       <div className="library__content">
-        {tab === 'media' && <MediaTab kinds={['video', 'image', 'audio']} />}
-        {tab === 'audio' && <MediaTab kinds={['audio']} />}
+        {tab === 'media' && <MediaBrowser kinds={ALL_KINDS} />}
+        {tab === 'audio' && <MediaBrowser kinds={AUDIO_KINDS} />}
         {tab === 'text' && <TextTab />}
         {tab === 'transitions' && <ComingSoon what="Transitions" phase={7} />}
         {tab === 'effects' && <ComingSoon what="Effects" phase={7} />}
