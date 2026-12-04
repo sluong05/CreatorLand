@@ -4,14 +4,39 @@
  * fs, shell or raw ipcRenderer access leaks to the page.
  */
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
-import { IPC, type CreatorLandApi, type MediaJob, type MenuCommand } from '../shared/ipc'
+import { IPC, type CreatorLandApi, type MediaJob, type MenuCommand, type PackageProgress } from '../shared/ipc'
 import { mediaUrl } from '../shared/mediaFormats'
 
 const api: CreatorLandApi = {
   app: {
     getInfo: () => ipcRenderer.invoke(IPC.appGetInfo),
     nativeEdit: (cmd) => ipcRenderer.invoke(IPC.appNativeEdit, cmd),
-    setDocumentEdited: (edited) => ipcRenderer.invoke(IPC.appSetTitle, edited)
+    setDocumentEdited: (edited) => ipcRenderer.invoke(IPC.appSetTitle, edited),
+    forceClose: () => ipcRenderer.invoke(IPC.appForceClose)
+  },
+  project: {
+    list: () => ipcRenderer.invoke(IPC.projectList),
+    listTemplates: () => ipcRenderer.invoke(IPC.projectListTemplates),
+    folders: () => ipcRenderer.invoke(IPC.projectFolders),
+    open: (path) => ipcRenderer.invoke(IPC.projectOpen, path ?? null),
+    save: (project, path) => ipcRenderer.invoke(IPC.projectSave, project, path),
+    saveAs: (project) => ipcRenderer.invoke(IPC.projectSaveAs, project),
+    rename: (path, name) => ipcRenderer.invoke(IPC.projectRename, path, name),
+    duplicate: (path) => ipcRenderer.invoke(IPC.projectDuplicate, path),
+    delete: (path) => ipcRenderer.invoke(IPC.projectDelete, path),
+    reveal: (path) => ipcRenderer.invoke(IPC.projectReveal, path),
+    saveTemplate: (project, name) => ipcRenderer.invoke(IPC.projectSaveTemplate, project, name),
+    fromTemplate: (path) => ipcRenderer.invoke(IPC.projectFromTemplate, path),
+    package: (project) => ipcRenderer.invoke(IPC.projectPackage, project),
+    onPackageProgress: (cb) => {
+      const listener = (_e: unknown, p: PackageProgress) => cb(p)
+      ipcRenderer.on(IPC.projectPackageProgress, listener)
+      return () => ipcRenderer.removeListener(IPC.projectPackageProgress, listener)
+    },
+    autosave: (project, path) => ipcRenderer.invoke(IPC.projectAutosave, project, path),
+    clearAutosave: (id) => ipcRenderer.invoke(IPC.projectClearAutosave, id),
+    recoverable: () => ipcRenderer.invoke(IPC.projectRecoverable),
+    recover: (id) => ipcRenderer.invoke(IPC.projectRecover, id)
   },
   dialog: {
     openMediaFiles: () => ipcRenderer.invoke(IPC.dialogOpenMedia)
