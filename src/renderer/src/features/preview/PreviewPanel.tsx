@@ -16,6 +16,7 @@ import { mixAudioOffline } from '../audio/audioEngine'
 import { playback } from './playback'
 import { usePreviewSettings, type PreviewQuality, type PreviewZoom } from './previewSettings'
 import { AudioMeter } from './AudioMeter'
+import { CanvasOverlay } from './CanvasOverlay'
 
 const ASPECTS: AspectPreset[] = ['16:9', '9:16', '1:1', '4:3', '21:9']
 
@@ -45,7 +46,7 @@ export function PreviewPanel() {
   const project = useEditor((s) => s.project)
   const playhead = useEditor((s) => s.playhead)
   const playing = useEditor((s) => s.playing)
-  const { quality, zoom, set: setPreview } = usePreviewSettings()
+  const { quality, zoom, showSafeAreas, showGrid, snapping, set: setPreview } = usePreviewSettings()
   const useProxies = useUi((s) => s.useProxies)
   const { width: W, height: H, fps, aspectPreset } = project.settings
   const duration = projectDuration(project)
@@ -181,6 +182,18 @@ export function PreviewPanel() {
             <option value="1">100%</option>
             <option value="2">200%</option>
           </select>
+          <label className="preview__toggle" data-tooltip="Show title/action safe areas">
+            <input type="checkbox" checked={showSafeAreas} onChange={(e) => setPreview({ showSafeAreas: e.target.checked })} />
+            Safe
+          </label>
+          <label className="preview__toggle" data-tooltip="Show rule-of-thirds grid">
+            <input type="checkbox" checked={showGrid} onChange={(e) => setPreview({ showGrid: e.target.checked })} />
+            Grid
+          </label>
+          <label className="preview__toggle" data-tooltip="Snap to canvas centre, edges and other layers while dragging (hold Alt/Option to bypass)">
+            <input type="checkbox" checked={snapping} onChange={(e) => setPreview({ snapping: e.target.checked })} />
+            Snap
+          </label>
           <span className="preview__res mono">
             {W}×{H} · {fps}fps
           </span>
@@ -189,6 +202,7 @@ export function PreviewPanel() {
       <div className={`preview__stage${zoom === 'fit' ? '' : ' preview__stage--scroll'}`} ref={stageRef} onMouseDown={(e) => e.target === e.currentTarget && editorStore.getState().clearSelection()}>
         <div className="preview__canvas-wrap" style={{ width: cssW, height: cssH }}>
           <canvas ref={canvasRef} className="preview__canvas" width={backW} height={backH} style={{ width: cssW, height: cssH }} data-testid="preview-canvas" />
+          <CanvasOverlay width={cssW} height={cssH} viewScale={viewScale} />
         </div>
       </div>
       <div className="transport">

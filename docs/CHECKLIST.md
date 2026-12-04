@@ -81,7 +81,16 @@ Last updated: phase 1 (foundation and workspace).
 | Fit/fill/stretch | ✅ | unit |
 | Rendering of masks (rect/ellipse/linear/mirror, feather, invert), chroma key, blend modes, rounded corners | ✅ | e2e pixel checks, GPU (WebGL2) and CPU fallback must agree |
 | Rendering of crop, shadows, borders, background fill, blurred canvas background | 🟡 | implemented in compositor; not pixel-tested yet |
-| On-canvas selection, handles, guides, crop UI, mask/chroma UI | ⬜ | Phase 5 (next PR) |
+| Select layers by clicking the preview (top-most first, Shift adds) | ✅ | e2e |
+| Drag-to-move with snapping guides (canvas centre/edges, other layers; Alt bypasses) | ✅ | unit (snapMove) + e2e (move, snap to centre, one undo step) |
+| Resize handles: corners proportional when aspect locked (Shift toggles), edges free, Alt from centre | ✅ | unit (resizeBox incl. rotated) + e2e (corner + edge) |
+| Rotate handle (Shift snaps to 15°, magnet at right angles) | ✅ | unit + e2e |
+| On-canvas crop mode (double-click / Crop button; pixels stay in place; flips handled) | ✅ | unit (cropDrag, fit compensation) + e2e (left side unchanged after cropping right) |
+| Align to canvas (left/centre/right/top/middle/bottom), reset transform | 🟡 | e2e covers Align left and Reset; others untested |
+| Properties: blend mode, mask (shape, position, size, rotation, feather, roundness, invert), chroma key, corners, fill, border, shadow | 🟡 | controls e2e-toggled; rendering e2e-checked for blend/mask/chroma/corners only |
+| Canvas edits on keyframed properties add a keyframe at the playhead | ✅ | unit (setAnimatable) |
+| Safe-area and rule-of-thirds overlays | 🟡 | implemented; not tested |
+| Canvas background: color or blurred video | 🟡 | implemented; not pixel-tested |
 | In/out/Ken Burns animation presets | 🟡 | evaluated in resolver; no UI yet; dedicated tests pending |
 | Color adjustments, blur/sharpen rendering | 🟡 | in the pixel pass (GPU+CPU); no UI and no pixel test yet |
 | Background removal | ⬜ | Phase 7 (optional local model download) |
