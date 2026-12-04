@@ -19,7 +19,17 @@ const browserStub: CreatorLandApi = {
     register: async () => [],
     probe: async () => ({ ok: false, error: 'This feature needs the desktop app' }),
     urlFor: mediaUrl,
-    pathForFile: () => ''
+    pathForFile: () => '',
+    poster: unavailable,
+    thumbnails: unavailable,
+    waveform: unavailable,
+    startJob: async () => ({ ok: false, error: 'This feature needs the desktop app' }),
+    cancelJob: async () => false,
+    onJob: () => () => undefined,
+    checkFiles: async (files) => files.map(() => 'missing' as const),
+    relinkFile: async () => null,
+    relinkSearch: async () => [],
+    reveal: async () => undefined
   },
   menu: { onCommand: () => () => undefined },
   text: {
