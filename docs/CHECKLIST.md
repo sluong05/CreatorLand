@@ -117,7 +117,7 @@ Last updated: audio tools (phase 8).
 | Timeline diamonds on the selected clip: click selects + seeks, drag moves (frame-snapped, one undo), right-click interpolation/delete, Delete key | ✅ | e2e |
 | Move selected keys to playhead | 🟡 | implemented; not e2e-tested |
 | Effect-parameter keyframe UI | 🟡 | core + `AnimatedField` ready; effects panel controls belong to the effects work |
-| Motion tracking writes keyframes | 🟡 | format agreed (`replaceKeyframeRange`); tracking itself is the motion-tracking work |
+| Motion tracking writes keyframes | ✅ | unit + e2e: followers get sorted, simplified linear `visual.transform.x/y` (and scale) keys; see §19 |
 
 ## 8. Audio
 
@@ -142,8 +142,10 @@ node graph and gain curves as live playback (`features/audio/mixGraph.ts`). e2e 
 | Record voice-over with the microphone | ✅ | main unit (WebM → WAV, Recordings folder) + e2e with Chromium's fake microphone: clip on a voice-over track at the playhead, ~2 s, has signal. macOS permission prompt needs a check on a Mac |
 | Reverse audio | ✅ | e2e: silence-then-tone file reversed puts the tone first |
 | Display waveforms on clips | ⬜ | waveform data exists (phase 2); drawing on clips is the timeline's work |
-| Speed change with pitch preserved, pitch shift | 🟡 | speed works but shifts pitch; pitch-preserving stretch and pitch shift are being built with speed curves (WSOLA) |
 | Recording sync with playback | 🟡 | clip starts where the playhead was when capture began; input latency (~tens of ms) isn't compensated |
+| Multitrack audio playback (Web Audio, sample-accurate, any length via PCM cache) | ✅ | e2e: audio clock runs, sources scheduled; offline mix RMS matches source, clip volume, track mute |
+| Speed / reverse in audio playback | ✅ | unit (plan + WSOLA stretch: 440 Hz stays 440 Hz at 0.5×/2×) + e2e (export mix of a ramped clip keeps 1 kHz) |
+| Keep pitch on speed change (on by default) / pitch shift in semitones | ✅ | unit (2× keeps pitch, +12 st doubles it, durations exact); e2e (keep pitch off → pitch follows speed, 1 kHz → ~250 Hz at 0.25×) |
 
 ## 9–11. Video controls, text, transitions, effects
 
@@ -271,3 +273,32 @@ load inside Electron. Mark ✅ once checked on a Mac.
 | Packaged app includes the AI runtime (arm64) without models | 🟡 | electron-builder unpacks onnxruntime-node/sharp, drops non-mac binaries; not yet packaged on a Mac |
 | Motion tracking, speed curves, beat sync | ⬜ | Handled by another work stream |
 | Beauty retouch, body effects, script-to-video, cloud libraries | ⬜ | Out of scope (need large generative models or online content) |
+
+## 19. Speed curves, motion tracking, beat sync, multi-camera
+
+All of these run offline. Data lives in the shared model (`speedCurve` on media clips,
+`tracking`/`trackingLink` on clips, `beats` on media, `project.multicams`), so preview and
+export read the same thing. E2E: `tests/e2e/motion.e2e.cjs` drives each feature in the real app.
+
+| Feature | Status | Notes / evidence |
+| --- | --- | --- |
+| Speed curves: 8 presets (Hero, Montage, Bullet time, Flash in/out, Ramp up/down, Pulse) | ✅ | unit (monotone mapping, exact ends) + e2e (Hero via UI; export renderer shows 1× and 0.25× sections at the right source frames) |
+| Custom curve editor (drag points, double-click to add, Alt-click to remove, Reset) | 🟡 | implemented; preset path e2e-tested, point dragging not e2e-tested |
+| Split / trim / constant speed on a ramped clip | ✅ | unit: frames under the playhead are unchanged by split and trim; ramps can't be extended past their ends |
+| Video decoder follows the instantaneous ramp speed during playback | 🟡 | implemented (`videoRequests` uses `instantSpeed`); drift correction covers it; live playback of ramps not e2e-measured |
+| Ramped audio, pitch kept or tape-style | ✅ | unit + e2e (see §8) |
+| Motion tracking: draw a box on the frame, track forward and backward through the clip | ✅ | unit (synthetic) + main test on a real H.264 file (≤4.5 px error at 640 px) + e2e via the dialog (≤6 px) |
+| Lost-target detection | 🟡 | confidence drops when the target vanishes (unit); no re-acquire after long occlusions |
+| Attach text/sticker/clip to a track, keeps its offset, optional follow size | ✅ | unit (transform, flip, scale of the tracked clip honoured) + e2e (sticker drawn at ball + offset by the export renderer) |
+| Followers refresh when the tracked clip is moved, trimmed, re-timed or re-tracked | ✅ | unit (store) |
+| Beat detection (tempo + beats + bars) | ✅ | unit (synthetic 120 BPM) + main test (real decode, 100 BPM) + e2e (UI shows 100.1 BPM) |
+| Beat / bar markers | ✅ | e2e (markers land on the clicks) |
+| Snapping to beats while dragging | 🟡 | snap points include beats (unit); not e2e-tested |
+| Cut clips to the beat (n beats each, keeps in-points) | ✅ | unit + e2e |
+| Beat ticks drawn on audio clips in the timeline | ⬜ | markers show them on the ruler for now |
+| Multi-camera: sync angles by audio | ✅ | unit (synthetic) + main test (AAC vs WAV, 2.5 s offset within 30 ms) + e2e |
+| Program track + continuous audio from one angle | ✅ | unit + e2e |
+| Switch angle at the playhead (click tile or keys 1–9), change a clip's angle | ✅ | unit + e2e (key "2" cuts to camera B; export renderer shows red before, blue after) |
+| Live angle viewer tiles | 🟡 | implemented (muted videos follow the playhead); visuals checked in a screenshot only |
+| Change the audio angle after creating the group / adjust sync by hand | ⬜ | not built yet |
+| Beat-sync / multicam / tracking checked on a real Mac | 🟡 | all tests ran on Linux (Electron + bundled FFmpeg) |

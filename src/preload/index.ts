@@ -5,7 +5,7 @@
  */
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type { ExportJob } from '../shared/export'
-import { IPC, type CreatorLandApi, type MediaJob, type MenuCommand, type PackageProgress } from '../shared/ipc'
+import { IPC, type CreatorLandApi, type MediaJob, type MenuCommand, type PackageProgress, type TrackingEvent } from '../shared/ipc'
 import { mediaUrl } from '../shared/mediaFormats'
 import { AI_IPC, type AiJob } from '../shared/ai'
 
@@ -91,6 +91,20 @@ const api: CreatorLandApi = {
       frame: (id, data) => ipcRenderer.invoke(IPC.exportWorkerFrame, id, data),
       finish: (id) => ipcRenderer.invoke(IPC.exportWorkerFinish, id),
       fail: (id, msg) => ipcRenderer.invoke(IPC.exportWorkerFail, id, msg)
+    }
+  },
+  analysis: {
+    beats: (path) => ipcRenderer.invoke(IPC.analysisBeats, path),
+    syncAngles: (paths) => ipcRenderer.invoke(IPC.analysisSyncAngles, paths)
+  },
+  tracking: {
+    frame: (path, sec) => ipcRenderer.invoke(IPC.trackingFrame, path, sec),
+    start: (path, req) => ipcRenderer.invoke(IPC.trackingStart, path, req),
+    cancel: (id) => ipcRenderer.invoke(IPC.trackingCancel, id),
+    onEvent: (cb) => {
+      const listener = (_e: unknown, ev: TrackingEvent) => cb(ev)
+      ipcRenderer.on(IPC.trackingProgress, listener)
+      return () => ipcRenderer.removeListener(IPC.trackingProgress, listener)
     }
   },
   menu: {

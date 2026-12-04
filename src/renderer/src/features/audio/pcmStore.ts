@@ -71,6 +71,27 @@ export class PcmStore {
   }
 }
 
+/** Frames [start, end) across any number of chunks (zero-padded past the end of the file). */
+export async function rangeAcross(store: PcmStore, path: string, start: number, end: number, proc?: PcmProcessing | null): Promise<PcmChunk> {
+  const n = Math.max(0, end - start)
+  const first = Math.floor(start / PCM_CHUNK_FRAMES)
+  const last = Math.floor(Math.max(start, end - 1) / PCM_CHUNK_FRAMES)
+  const chunks = await Promise.all(Array.from({ length: last - first + 1 }, (_, i) => store.chunk(path, first + i, proc)))
+  const channels = Math.max(1, ...chunks.map((c) => c.length))
+  return Array.from({ length: channels }, (_, ch) => {
+    const out = new Float32Array(n)
+    chunks.forEach((c, i) => {
+      const data = c[Math.min(ch, c.length - 1)]
+      if (!data) return
+      const chunkStart = (first + i) * PCM_CHUNK_FRAMES
+      const a = Math.max(start, chunkStart)
+      const b = Math.min(end, chunkStart + data.length)
+      if (b > a) out.set(data.subarray(a - chunkStart, b - chunkStart), a - start)
+    })
+    return out
+  })
+}
+
 export function deinterleaveS16(bytes: Uint8Array, channels: number): PcmChunk {
   const frames = Math.floor(bytes.byteLength / (2 * channels))
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)

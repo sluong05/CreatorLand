@@ -11,11 +11,19 @@ import { clipGainAt, resolveAudio, type AudioSegment } from '@core/composition/r
 import { gainCurve, planAudio, PCM_SAMPLE_RATE, type AudioPiece } from '@core/playback/audioPlan'
 import type { Micros } from '@core/model/time'
 import type { Project } from '@core/model/types'
+import { pieceFetchRange, renderPiece } from '@core/playback/pieceRender'
 import { exportAudioPath, previewPath } from '../preview/render/mediaSource'
 import type { PcmProcessing } from '@shared/ipc'
 import { MixGraph } from './mixGraph'
 import { withMeasuredLoudness } from './normalize'
-import { pcmStore, type PcmStore } from './pcmStore'
+import { pcmStore, rangeAcross, type PcmStore } from './pcmStore'
+
+/** Decoded PCM a piece needs (with margins for time-stretched pieces), rendered into its playback buffer. */
+async function loadPiece(store: PcmStore, src: PcmSource, piece: AudioPiece): Promise<{ channels: Float32Array[]; playbackRate: number }> {
+  const [a, b] = pieceFetchRange(piece)
+  const data = piece.stretch ? await rangeAcross(store, src.path, a, b, src.proc) : await store.range(src.path, a, b, src.proc)
+  return renderPiece(piece, { channels: data, firstFrame: a }, PCM_SAMPLE_RATE)
+}
 
 /** How far ahead of the playhead audio is scheduled (µs). */
 const LOOKAHEAD: Micros = 1_200_000
@@ -80,23 +88,25 @@ export function sameMixStructure(a: readonly AudioSegment[], b: readonly AudioSe
  * Create the nodes for one piece. `minCtxTime` is the earliest context time
  * it may start (pieces that should already have started begin mid-buffer).
  */
-function schedulePiece(ctx: Ctx, dest: AudioNode, piece: AudioPiece, data: Float32Array<ArrayBuffer>[], anchor: Anchor, minCtxTime: number): AudioBufferSourceNode | null {
+function schedulePiece(
+  ctx: Ctx,
+  dest: AudioNode,
+  piece: AudioPiece,
+  rendered: { channels: Float32Array[]; playbackRate: number },
+  anchor: Anchor,
+  minCtxTime: number
+): AudioBufferSourceNode | null {
+  // `rendered` comes from core renderPiece: already reversed / time-stretched as the piece needs.
+  const data = rendered.channels
   const frames = data[0]?.length ?? 0
   if (frames === 0) return null
   const buf = ctx.createBuffer(2, frames, PCM_SAMPLE_RATE)
-  for (let c = 0; c < 2; c++) {
-    const ch = data[Math.min(c, data.length - 1)]
-    if (piece.reverse) {
-      const rev = new Float32Array(frames)
-      for (let i = 0; i < frames; i++) rev[i] = ch[frames - 1 - i]
-      buf.copyToChannel(rev, c)
-    } else buf.copyToChannel(ch, c)
-  }
+  for (let c = 0; c < 2; c++) buf.copyToChannel(data[Math.min(c, data.length - 1)] as Float32Array<ArrayBuffer>, c)
   const ctxAt = (tUs: number) => anchor.ctxTime + (tUs - anchor.timelineUs) / 1e6
   let when = ctxAt(piece.timelineStart)
   let offset = 0 // buffer seconds
   if (when < minCtxTime) {
-    offset = (minCtxTime - when) * piece.speed
+    offset = (minCtxTime - when) * rendered.playbackRate
     when = minCtxTime
   }
   const end = ctxAt(piece.timelineEnd)
@@ -104,7 +114,7 @@ function schedulePiece(ctx: Ctx, dest: AudioNode, piece: AudioPiece, data: Float
   const fromUs = anchor.timelineUs + (when - anchor.ctxTime) * 1e6
   const src = ctx.createBufferSource()
   src.buffer = buf
-  src.playbackRate.value = piece.speed
+  src.playbackRate.value = rendered.playbackRate
   const g = ctx.createGain()
   const curve = gainCurve(piece, fromUs, clipGainAt)
   let constant = true
@@ -269,7 +279,7 @@ export class AudioEngine {
         continue
       }
       this.scheduled.add(key)
-      void this.store.range(src.path, piece.frameStart, piece.frameEnd, src.proc).then(
+      void loadPiece(this.store, src, piece).then(
         (data) => {
           if (gen !== this.gen || this.anchor !== anchor || this.graph !== graph) return
           const node = schedulePiece(this.ctx, graph.clipInput(piece.segment), piece, data, anchor, this.ctx.currentTime + 0.005)
@@ -357,8 +367,7 @@ export async function mixAudioOffline(projectIn: Project, from: Micros, to: Micr
     pieces.map(async (piece) => {
       const s = src(piece.segment)
       if (!s || !store.infoNow(s.path, s.proc)) return
-      const data = await store.range(s.path, piece.frameStart, piece.frameEnd, s.proc)
-      schedulePiece(ctx, graph.clipInput(piece.segment), piece, data, anchor, 0)
+      schedulePiece(ctx, graph.clipInput(piece.segment), piece, await loadPiece(store, s, piece), anchor, 0)
     })
   )
   const rendered = await ctx.startRendering()

@@ -14,6 +14,7 @@ import { ExportDialog } from '../features/export/ExportDialog'
 import { subscribeExportUpdates } from '../features/export/exportStore'
 import { installExportTestHooks } from '../features/export/testHooks'
 import { MediaPreviewDialog } from '../features/library/MediaPreviewDialog'
+import { TrackingDialog } from '../features/motion/TrackingDialog'
 import { HomeScreen } from '../features/home/HomeScreen'
 import { UnsavedDialog } from '../features/home/UnsavedDialog'
 import { startSessionServices, useSession } from '../state/session'
@@ -84,6 +85,7 @@ export function App() {
       <ContextMenuLayer />
       <ExportDialog />
       <MediaPreviewDialog />
+      <TrackingDialog />
       <UnsavedDialog />
       <Toasts />
     </div>

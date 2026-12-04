@@ -179,9 +179,9 @@ resolveFrame (core) ──► FrameRenderer (features/preview/render/frameRender
   is being heard; video follows it using the frame actually presented
   (`requestVideoFrameCallback`). Falls back to `performance.now()` if audio can't start.
 - Preview settings (quality 1, 1/2, 1/4; zoom; proxies) live in `features/preview/previewSettings.ts`.
-- Not yet: pitch-preserving speed change and pitch shift (owned by the speed-curves work:
-  WSOLA time-stretch producing each piece's buffer), effects/filters/LUTs in the pixel pass
-  (extension point documented in layerProcessor.ts).
+- Pitch-preserving speed and pitch shift: WSOLA in `core/playback/pieceRender.ts` produces each
+  piece's buffer (speed-curves work); the audio graph (§5.3) starts after that buffer.
+- Not yet: effects/filters/LUTs in the pixel pass (extension point documented in layerProcessor.ts).
 
 ### 5.3 Audio graph and tools (`features/audio`, `core/audio`)
 
@@ -301,6 +301,35 @@ All run on the Mac; no cloud APIs.
   main→renderer `ai:job` progress events. `validate.ts` checks every request (imported paths only,
   known models/presets/languages).
 
+## 5d. Speed curves, motion tracking, beat sync, multi-camera
+
+- **Speed curves** (`core/speed/speedCurve.ts`, `speedOps.ts`): `clip.speedCurve = { preset, points[{u, speed}] }`,
+  u = fraction of the clip's timeline duration, cosine-eased between points. Invariant kept:
+  `duration × speed = source span` with `speed` = average rate, so code unaware of curves stays
+  correct. `sourceTimeAt` maps through the curve; split/trim call `retimeCurvedClip` (each part keeps
+  its piece of the ramp); `setClipSpeed` removes a curve. `instantSpeed()` drives video decoders.
+- **Audio speed/pitch** (`core/playback/audioPlan.ts` + `pieceRender.ts`, `core/audio/timeStretch.ts`):
+  pieces carry `playbackRate` and `stretch`. Kept pitch (default) or `pitchSemitones` ≠ 0 → WSOLA
+  time-stretch of the piece's PCM (fetched with 4096-frame margins) so that played at
+  `playbackRate` (= pitch factor) it fills its timeline span. Tape mode on a ramp → short
+  constant-rate pieces at the curve's speed. Live preview and `mixAudioOffline` share `renderPiece`.
+- **Motion tracking** (`core/tracking/tracker.ts`, `attach.ts`; main `analysis/tracking.ts`): FFmpeg decodes
+  grey frames (≤480 px, constant fps) and `RegionTracker` (NCC template matching, coarse-to-fine,
+  velocity prediction, scale, anchored template update) runs forward and backward from the picked
+  frame. Samples (source time, source-frame fractions, confidence) are stored in `clip.tracking`.
+  A follower stores `trackingLink {sourceClipId, offset, followScale}` and its
+  `visual.transform.x/y(/scaleX/Y)` keyframes are GENERATED (smoothed + simplified) by mapping
+  samples through the tracked clip's resolved layer box. `editorStore.apply` regenerates them when
+  the tracked clip changes (`syncTrackingAfterEdit`). Rendering only sees keyframes.
+- **Beats** (`core/audio/beats.ts`, `core/beats/beatOps.ts`; main `analysis/audioAnalysis.ts`): spectral-flux
+  onsets → autocorrelation tempo → DP beat tracking; stored on `MediaAsset.beats` (source µs,
+  via `patchMedia`, no undo). `clipBeats` maps them through trim/speed/ramps/reverse; beats are snap
+  points; `addBeatMarkers`, `cutToBeats`.
+- **Multi-camera** (`core/multicam/multicam.ts`, `core/audio/sync.ts`): angles synced by cross-correlating
+  1 kHz onset envelopes. `project.multicams[id] = {angles[{mediaId, offset}], audioAngle}`; the edit is
+  ordinary muted video clips on a program track tagged `multicam {groupId, angle}`, plus one audio
+  clip from the audio angle. `switchAngleAt` splits at the playhead and changes media + in-point.
+
 ## 6. IPC contract (`src/shared/ipc.ts`)
 
 Current channels include `audio:pcmInfo`, `audio:pcmRead`, `app:getInfo`, `app:nativeEdit`, `app:setDocumentEdited`,
@@ -359,6 +388,10 @@ Planned additions per work stream (names are suggestions; keep them in this file
   `export:list` → `{ jobs, history }`, `export:clearHistory`, `export:reveal|open(path)` (history
   files only), main→renderer `export:update` (job with progress, etaSec, renderFps, framesDone).
   Worker-only: `export:workerInit|workerAudio|workerBegin|workerFrame|workerFinish|workerFail`.
+- Analysis (`src/main/analysis/ipc.ts`): `analysis:beats(path)` → `BeatAnalysis` (cached JSON in
+  `<cache>/analysis`), `analysis:syncAngles(paths)` → offsets vs the first file,
+  `tracking:frame(path, sec)` → JPEG data URL, `tracking:start(path, req)` / `tracking:cancel(id)` +
+  main→renderer `tracking:progress` events (`state` running/done/error/cancelled; all samples on done).
 - Audio (implemented, `src/main/ipc/audio.ts`): `audio:pcmInfo|pcmRead` (optional processing
   `{ denoise }`), `audio:analyze` (EBU R128 loudness + true peak), `audio:saveRecording`
   (MediaRecorder blob → WAV in Recordings, registered), `audio:micAccess`. See §5.3.

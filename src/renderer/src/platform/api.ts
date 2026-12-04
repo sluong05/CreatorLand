@@ -72,6 +72,8 @@ const browserStub: CreatorLandApi = {
     onUpdate: () => () => undefined,
     worker: { init: unavailable, audio: unavailable, begin: unavailable, frame: unavailable, finish: unavailable, fail: unavailable }
   },
+  analysis: { beats: async () => NEEDS_DESKTOP, syncAngles: async () => NEEDS_DESKTOP },
+  tracking: { frame: async () => NEEDS_DESKTOP, start: async () => NEEDS_DESKTOP, cancel: async () => undefined, onEvent: () => () => undefined },
   menu: { onCommand: () => () => undefined },
   text: {
     listFonts: async () => [],
