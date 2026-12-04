@@ -14,7 +14,9 @@ const browserStub: CreatorLandApi = {
     getInfo: unavailable,
     nativeEdit: async () => undefined,
     setDocumentEdited: async () => undefined,
-    forceClose: async () => window.close()
+    forceClose: async () => window.close(),
+    takeOpenFiles: async () => [],
+    onOpenFilesPending: () => () => undefined
   },
   project: {
     list: async () => ({ ok: true, value: [] }),

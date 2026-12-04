@@ -20,6 +20,10 @@ export const IPC = {
   appGetInfo: 'app:getInfo',
   appNativeEdit: 'app:nativeEdit',
   appSetTitle: 'app:setDocumentEdited',
+  /** Project files macOS asked us to open (Finder double-click, Dock drop) waiting for the renderer. */
+  appTakeOpenFiles: 'app:takeOpenFiles',
+  /** main -> renderer: a project file is waiting; call takeOpenFiles. */
+  appOpenFilesPending: 'app:openFilesPending',
   dialogOpenMedia: 'dialog:openMedia',
   mediaRegister: 'media:register',
   mediaProbe: 'media:probe',
@@ -319,6 +323,10 @@ export interface CreatorLandApi {
     setDocumentEdited(edited: boolean): Promise<void>
     /** Close the window without asking again (after the renderer handled unsaved changes). */
     forceClose(): Promise<void>
+    /** Take (and clear) the project files the OS asked CreatorLand to open, oldest first. */
+    takeOpenFiles(): Promise<string[]>
+    /** Called when the OS hands over another project file (then call takeOpenFiles). */
+    onOpenFilesPending(cb: () => void): () => void
   }
   project: {
     /** Projects in ~/Movies/CreatorLand/Projects plus recent ones elsewhere, newest first. */

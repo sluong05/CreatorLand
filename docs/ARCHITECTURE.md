@@ -453,3 +453,20 @@ Planned additions per work stream (names are suggestions; keep them in this file
   touch the real ~/Movies or caches.
 - Every new operation should keep `validateProject` clean and have a test. Only mark a
   checklist item done once it has a test or a recorded manual check.
+- Packaged build: `npm run dist:mac && npm run test:packaged` launches the real `.app` and checks the
+  bundled FFmpeg/ffprobe run from `app.asar.unpacked`. Things only a Mac can verify are listed in
+  `docs/MAC-TEST.md` (manual script). CI: `.github/workflows/ci.yml` (Linux, every PR) and
+  `mac-build.yml` (Apple Silicon DMG, on packaging changes / tags / by hand).
+
+## 9. macOS packaging (`electron-builder.yml`, `scripts/after-pack.cjs`, `src/main/openFiles.ts`)
+
+- arm64 DMG, ad-hoc signed (`mac.identity: '-'`): Apple Silicon won't run unsigned code and we have
+  no Developer ID, so first launch needs System Settings → Privacy & Security → Open Anyway (README). No hardened runtime, so
+  no entitlements are needed for the mic (only `NSMicrophoneUsageDescription`).
+- FFmpeg comes from `ffmpeg-static`, ffprobe from `@ffprobe-installer/ffprobe` (platform packages,
+  installed for the build machine). `after-pack.cjs` refuses to finish a Mac build whose binaries
+  aren't arm64 Mach-O. `binaryPaths()` rewrites `app.asar` → `app.asar.unpacked`.
+- `.cland` is a document type (`fileAssociations`) with an exported UTI `com.creatorland.project`.
+  macOS delivers Finder/Dock opens via `open-file`, often before the window exists, so
+  `openFiles.ts` queues them (and argv paths), adds them to the project-path allowlist, and the
+  renderer pulls them with `app.takeOpenFiles()` on start and on `app:openFilesPending`.

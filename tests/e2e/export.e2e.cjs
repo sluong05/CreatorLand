@@ -18,7 +18,7 @@ const SP = fs.mkdtempSync(path.join(os.tmpdir(), 'creatorland-export-e2e-'))
 const OUT = path.join(SP, 'out')
 fs.mkdirSync(OUT)
 const ff = require('ffmpeg-static')
-const fp = require('ffprobe-static').path
+const fp = require('@ffprobe-installer/ffprobe').path
 const run = (args) => execFileSync(ff, ['-v', 'error', '-y', ...args])
 run(['-f', 'lavfi', '-i', "color=c=black:s=640x360:r=30:d=4,format=rgb24,geq=r='mod(N*2,256)':g='128':b='0'",
   '-f', 'lavfi', '-i', 'sine=frequency=1000:sample_rate=48000:duration=4',
@@ -171,9 +171,10 @@ const px = (buf, w, x, y) => Array.from(buf.subarray((y * w + x) * 4, (y * w + x
   // Frame-for-frame: every exported frame shows the right source frame (sample a spot no overlay covers).
   const frames = decodeFrames(outName, W, H)
   assert.equal(frames.length, 120)
-  let worstRed = 0
-  for (let n = 0; n < 120; n++) worstRed = Math.max(worstRed, Math.abs(px(frames[n], W, 40, 330)[0] - ((n * 2) % 256)))
-  assert.ok(worstRed <= 4, `every exported frame is the right source frame (worst red error ${worstRed})`)
+  const redErr = frames.map((f, n) => px(f, W, 40, 330)[0] - ((n * 2) % 256))
+  const worstRed = Math.max(...redErr.map(Math.abs))
+  const bad = redErr.map((e, n) => [n, e]).filter(([, e]) => Math.abs(e) > 4)
+  assert.ok(worstRed <= 4, `every exported frame is the right source frame (worst red error ${worstRed}; frame:error ${bad.map(([n, e]) => n + ':' + e).join(' ')})`)
   // Whole-frame parity with the editor's renderer (video, rotated keyframed logo, title text).
   const psnrs = []
   for (const n of [0, 15, 30, 59, 90, 119]) {

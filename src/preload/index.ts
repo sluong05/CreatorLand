@@ -14,7 +14,13 @@ const api: CreatorLandApi = {
     getInfo: () => ipcRenderer.invoke(IPC.appGetInfo),
     nativeEdit: (cmd) => ipcRenderer.invoke(IPC.appNativeEdit, cmd),
     setDocumentEdited: (edited) => ipcRenderer.invoke(IPC.appSetTitle, edited),
-    forceClose: () => ipcRenderer.invoke(IPC.appForceClose)
+    forceClose: () => ipcRenderer.invoke(IPC.appForceClose),
+    takeOpenFiles: () => ipcRenderer.invoke(IPC.appTakeOpenFiles),
+    onOpenFilesPending: (cb) => {
+      const listener = () => cb()
+      ipcRenderer.on(IPC.appOpenFilesPending, listener)
+      return () => ipcRenderer.removeListener(IPC.appOpenFilesPending, listener)
+    }
   },
   project: {
     list: () => ipcRenderer.invoke(IPC.projectList),

@@ -17,7 +17,7 @@ import { MediaPreviewDialog } from '../features/library/MediaPreviewDialog'
 import { TrackingDialog } from '../features/motion/TrackingDialog'
 import { HomeScreen } from '../features/home/HomeScreen'
 import { UnsavedDialog } from '../features/home/UnsavedDialog'
-import { startSessionServices, useSession } from '../state/session'
+import { openProject, startSessionServices, useSession } from '../state/session'
 import { toast, useUi } from '../state/ui'
 import { useEditor } from '../state/editor'
 import { api, isDesktop } from '../platform/api'
@@ -40,6 +40,16 @@ export function App() {
     })
   }, [])
   useEffect(startSessionServices, [])
+  // Project files opened from Finder / the Dock (queued by main until we are ready).
+  useEffect(() => {
+    const take = async () => {
+      const files = await api.app.takeOpenFiles()
+      const last = files[files.length - 1]
+      if (last) await openProject(last)
+    }
+    void take()
+    return api.app.onOpenFilesPending(() => void take())
+  }, [])
   const view = useSession((s) => s.view)
   useEffect(() => void api.app.setDocumentEdited(dirty), [dirty])
   useEffect(() => {

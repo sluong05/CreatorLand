@@ -8,7 +8,7 @@ every phase is tested before it is called done (see CHECKLIST.md).
 | Choice | Why |
 | --- | --- |
 | Electron + React + TypeScript + Vite (electron-vite) | Requested stack; mature, macOS-native menus/dialogs, fast UI iteration. |
-| FFmpeg/ffprobe bundled via `ffmpeg-static` / `ffprobe-static` | Works offline, no system install; per-arch binary (Apple Silicon / Intel). VideoToolbox HW encoders available on macOS. |
+| FFmpeg/ffprobe bundled via `ffmpeg-static` / `@ffprobe-installer/ffprobe` | Works offline, no system install; per-arch binary (Apple Silicon / Intel). VideoToolbox HW encoders available on macOS. |
 | Integer-microsecond timeline, normalized canvas coordinates | Exact cuts/adjacency; layouts survive aspect-ratio changes. |
 | zustand + immer snapshot history | Cheap structural-sharing undo/redo, framework-agnostic and unit-testable. |
 | One composition resolver for preview and export | Guarantees exported video matches preview. |
