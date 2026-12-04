@@ -78,13 +78,14 @@
   cursor: default;
 }
 .ai-btn--primary {
-  background: var(--accent-strong);
-  border-color: var(--accent-strong);
-  color: #04201d;
+  background: var(--accent-gradient);
+  border-color: transparent;
+  color: var(--on-accent);
   font-weight: 600;
 }
 .ai-btn--primary:hover:not(:disabled) {
-  background: var(--accent);
+  background: var(--accent-gradient);
+  filter: brightness(1.08);
 }
 .ai-hint {
   margin: 0;

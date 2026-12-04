@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- CreatorLand app icon. Source of truth: regenerate PNG/ICNS with `npm run icons`. -->
+  <defs>
+    <linearGradient id="plate" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1D1A24"/>
+      <stop offset="0.55" stop-color="#121117"/>
+      <stop offset="1" stop-color="#0B0B0F"/>
+    </linearGradient>
+    <radialGradient id="plateGlow" cx="0.85" cy="0.9" r="0.75">
+      <stop offset="0" stop-color="#D946EF" stop-opacity="0.32"/>
+      <stop offset="1" stop-color="#D946EF" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FF8A70" stop-opacity="0.55"/>
+      <stop offset="0.5" stop-color="#FFFFFF" stop-opacity="0.06"/>
+      <stop offset="1" stop-color="#D946EF" stop-opacity="0.8"/>
+    </linearGradient>
+    <linearGradient id="front" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FF7A55"/>
+      <stop offset="0.5" stop-color="#FF5470"/>
+      <stop offset="1" stop-color="#E03C9C"/>
+    </linearGradient>
+    <linearGradient id="middle" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#F2577F"/>
+      <stop offset="1" stop-color="#C93CD0"/>
+    </linearGradient>
+    <linearGradient id="back" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#C53FC0"/>
+      <stop offset="1" stop-color="#8E2BC4"/>
+    </linearGradient>
+    <linearGradient id="gloss" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.2"/>
+      <stop offset="0.45" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="play" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#FFE6EE"/>
+    </linearGradient>
+    <filter id="plateShadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="14" stdDeviation="16" flood-color="#000" flood-opacity="0.45"/>
+    </filter>
+    <filter id="frameShadow" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="-6" dy="14" stdDeviation="14" flood-color="#2A0620" flood-opacity="0.55"/>
+    </filter>
+    <filter id="playShadow" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="6" stdDeviation="8" flood-color="#7A1640" flood-opacity="0.4"/>
+    </filter>
+    <clipPath id="frontClip">
+      <rect x="0" y="0" width="470" height="350" rx="52"/>
+    </clipPath>
+  </defs>
+
+  <!-- macOS icon grid: 824x824 plate centred on a 1024 canvas -->
+  <g filter="url(#plateShadow)">
+    <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#plate)"/>
+  </g>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#plateGlow)"/>
+  <rect x="104" y="104" width="816" height="816" rx="181" fill="none" stroke="url(#rim)" stroke-width="8"/>
+
+  <!-- stacked film frames, tilted -->
+  <g transform="translate(506 522) rotate(-9) scale(1.1) translate(-283 -223)">
+    <rect x="96" y="96" width="470" height="350" rx="52" fill="url(#back)" filter="url(#frameShadow)"/>
+    <rect x="48" y="48" width="470" height="350" rx="52" fill="url(#middle)" filter="url(#frameShadow)"/>
+    <g filter="url(#frameShadow)">
+      <rect x="0" y="0" width="470" height="350" rx="52" fill="url(#front)"/>
+    </g>
+    <g clip-path="url(#frontClip)">
+      <rect x="0" y="0" width="470" height="350" fill="url(#gloss)"/>
+    </g>
+    <rect x="2" y="2" width="466" height="346" rx="50" fill="none" stroke="#FFFFFF" stroke-opacity="0.22" stroke-width="4"/>
+    <!-- sprocket holes -->
+    <g fill="#2A0D24" fill-opacity="0.82">
+      <rect x="34" y="58" width="52" height="56" rx="14"/>
+      <rect x="34" y="147" width="52" height="56" rx="14"/>
+      <rect x="34" y="236" width="52" height="56" rx="14"/>
+    </g>
+    <!-- play triangle -->
+    <path d="M 214 106 L 362 175 L 214 244 Z" fill="url(#play)" stroke="url(#play)" stroke-width="34" stroke-linejoin="round" filter="url(#playShadow)"/>
+  </g>
+</svg>
