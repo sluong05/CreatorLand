@@ -24,7 +24,7 @@ integration) is gathered into one ~20 minute script: [MAC-TEST.md](MAC-TEST.md).
 | Works offline, no telemetry/accounts | ✅ | No network code; CSP forbids remote origins |
 | Launch like a normal Mac app (.app / DMG) | 🟡 | `npm run dist:mac` → ad-hoc signed arm64 DMG (unsigned arm64 apps won't start); icon, mic usage string, macOS 12+. Bundle layout verified by packaging for darwin-arm64 from Linux; the DMG itself is built and launch-tested by the *macOS build* GitHub workflow. First launch on Steven's Mac: [MAC-TEST.md](MAC-TEST.md) steps 1–2 |
 | Open `.cland` projects from Finder / Dock / command line | 🟡 | document type + exported UTI in Info.plist (verified in the packaged plist); `open-file` and argv handling e2e-tested (`tests/e2e/openfile.e2e.cjs`); Finder double-click needs MAC-TEST step 3 |
-| CI on every PR and on main | ✅ | `.github/workflows/ci.yml` (typecheck, unit, build, e2e under xvfb). It always ran; it was red because of a tracker test and real-time playback timing on the slow runner, both fixed |
+| CI on every PR and on main | ✅ | `.github/workflows/ci.yml` (typecheck, unit, build, e2e under xvfb). It always ran; it was red because of the tracker test and real-time playback timing on the 2-core runner (fixed in PR 14) and a video seek race in export reference renders (fixed in PR 16) |
 | Never modifies original media | 🟡 | Nothing writes to media paths (by design); export refuses an imported file as output (e2e) |
 
 ## 2. User interface
@@ -184,7 +184,7 @@ node graph and gain curves as live playback (`features/audio/mixGraph.ts`). e2e 
 | Aspect ratios 16:9, 9:16, 1:1, 4:3, 21:9 | ✅ | e2e switches to 9:16 and back |
 | Fullscreen preview | 🟡 | button implemented; not tested |
 | Frame-accurate video decoding (paused / scrubbing / frame step) | ✅ | e2e: frame-numbered fixture, exact frames at 6 times + live canvas after seeks and → step |
-| Audio/video sync during playback (audio clock master) | ✅ | e2e: shown frame within 3 frames of the clock locally; on the 2-vCPU GitHub runner (software GL) the limit is 12 frames and 1 s of clock drift, so CI only catches gross breakage. Real-hardware sync: MAC-TEST step 7 |
+| Audio/video sync during playback (audio clock master) | ✅ | e2e: shown frame within 3 frames of the clock (one sample may reach 5 on the slow 2-core CI runner); clock rate within 0.2 s of wall time. Real-hardware sync: MAC-TEST step 7 |
 | Export render API (same compositor, exact frames, offline audio mix) | ✅ | e2e uses it for all pixel and RMS checks |
 | Preview quality (Full, 1/2, 1/4), canvas zoom, proxies toggle | 🟡 | implemented; not tested |
 | Reverse / freeze-frame video, speed changes in preview | 🟡 | seek-driven / rate-driven; unit-tested decisions, no e2e |
@@ -294,7 +294,7 @@ export read the same thing. E2E: `tests/e2e/motion.e2e.cjs` drives each feature 
 | Split / trim / constant speed on a ramped clip | ✅ | unit: frames under the playhead are unchanged by split and trim; ramps can't be extended past their ends |
 | Video decoder follows the instantaneous ramp speed during playback | 🟡 | implemented (`videoRequests` uses `instantSpeed`); drift correction covers it; live playback of ramps not e2e-measured |
 | Ramped audio, pitch kept or tape-style | ✅ | unit + e2e (see §8) |
-| Motion tracking: draw a box on the frame, track forward and backward through the clip | ✅ | unit (synthetic) + main test on a real H.264 file (≤4.5 px error at 640 px) + e2e via the dialog (≤6 px). The tracker now follows weak matches that agree with the motion prediction (target over a changing background); before, 8 of 12 noise patterns lost the ball for ~10 frames, now all 30 tried stay within 2.2 px |
+| Motion tracking: draw a box on the frame, track forward and backward through the clip | ✅ | unit (synthetic) + main test on a real H.264 file (≤4.5 px error at 640 px) + e2e via the dialog (≤6 px). Weak matches on the predicted path are followed rather than dropped (PR 14) |
 | Lost-target detection | 🟡 | confidence drops when the target vanishes (unit); no re-acquire after long occlusions |
 | Attach text/sticker/clip to a track, keeps its offset, optional follow size | ✅ | unit (transform, flip, scale of the tracked clip honoured) + e2e (sticker drawn at ball + offset by the export renderer) |
 | Followers refresh when the tracked clip is moved, trimmed, re-timed or re-tracked | ✅ | unit (store) |

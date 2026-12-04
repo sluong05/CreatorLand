@@ -45,7 +45,9 @@ beforeAll(() => {
     '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=30:duration=4',
     '-f', 'lavfi', '-i', 'color=c=black:size=28x28:rate=30:duration=4,drawbox=x=7:y=7:w=14:h=14:color=white:t=fill',
     '-filter_complex', `[0]noise=alls=12:allf=t[bg];[bg][1]overlay=x='60+120*t-14':y='180+80*sin(2*t)-14':eval=frame`,
-    '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-g', '30', moving
+    '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-g', '30',
+    // One encoder thread so the clip is byte-identical on every machine (x264 output depends on the thread count).
+    '-threads', '1', moving
   ])
   // 100 BPM click track, 16 s.
   const sr = 44100

@@ -241,27 +241,21 @@ export class RegionTracker {
     }
 
     const confidence = Math.max(0, Math.min(1, fbest))
-    // Lost when the match is weak in absolute terms or much worse than usual.
-    const lost = confidence < 0.4 || confidence < 0.7 * this.avgConf
-    if (!lost) this.avgConf = 0.9 * this.avgConf + 0.1 * confidence
-    // A weak match that still sits where the motion model expects the target is most likely the
-    // target over a changing background (the template includes some background around it):
-    // follow the measurement instead of coasting, but keep treating the frame as uncertain.
-    const near = Math.max(3, 0.25 * Math.max(this.box.w, this.box.h))
-    const plausible = lost && this.lostFrames < 15 && confidence >= 0.15 && Math.hypot(cx - predX, cy - predY) <= near
-    if (plausible) {
-      this.lostFrames++
-      const nvx = cx - this.box.x
-      const nvy = cy - this.box.y
-      this.vx = 0.3 * nvx + 0.7 * this.vx
-      this.vy = 0.3 * nvy + 0.7 * this.vy
-    } else if (lost) {
+    // Lost when the match is weak in absolute terms, or much worse than usual
+    // AND far from where the motion says the target should be. A dip in
+    // quality right on the predicted path (busy background, blur, codec
+    // noise) is still the target, so keep following it.
+    const jump = Math.hypot(cx - predX, cy - predY)
+    const dipped = confidence < 0.7 * this.avgConf
+    const lost = confidence < 0.4 || (dipped && jump > Math.max(2, 0.25 * Math.max(this.box.w, this.box.h)))
+    if (!lost && !dipped) this.avgConf = 0.9 * this.avgConf + 0.1 * confidence
+    if (lost) {
       // Lost: hold the prediction (keep moving with the last velocity, damped).
       this.lostFrames++
       cx = predX
       cy = predY
-      this.vx *= 0.8
-      this.vy *= 0.8
+      this.vx *= 0.95
+      this.vy *= 0.95
     } else {
       this.lostFrames = 0
       const nvx = cx - this.box.x
