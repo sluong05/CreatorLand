@@ -10,8 +10,10 @@ a microphone (the built-in one is fine), and an internet connection for step 9 o
 
 ## Install and launch
 
-- [ ] **1. First launch.** Install from the DMG, then right-click → Open (or *Open Anyway* in
-  Privacy & Security on macOS 15+). *Expect:* the Home dashboard opens; the Dock shows the
+- [ ] **1. First launch.** Install from the DMG into Applications and double-click it. When macOS
+  says *"CreatorLand" Not Opened*, click **Done**, then **System Settings → Privacy & Security →
+  Open Anyway** (or run `xattr -dr com.apple.quarantine /Applications/CreatorLand.app`), as in
+  the README. *Expect:* the Home dashboard opens; the Dock shows the
   coral/magenta CreatorLand icon; *CreatorLand → About* shows the version.
 - [ ] **2. Native app check.** Open *Activity Monitor*, find CreatorLand, look at the *Kind*
   column. *Expect:* "Apple", not "Intel" (it is not running under Rosetta).

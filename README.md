@@ -36,12 +36,17 @@ installs them, and the build stops with an explanation if they are not arm64.
 ### Open the DMG
 
 1. Double-click `CreatorLand-<version>-arm64.dmg` and drag **CreatorLand** onto **Applications**.
-2. First launch only: in Applications, **right-click CreatorLand → Open → Open**.
-   - On macOS 15 (Sequoia) and later, if you only see "Done / Move to Trash": click **Done**, open
-     **System Settings → Privacy & Security**, scroll down to *"CreatorLand" was blocked*, click
-     **Open Anyway**, and confirm.
-   - If macOS says the app "is damaged", the download was quarantined. In Terminal run
-     `xattr -dr com.apple.quarantine /Applications/CreatorLand.app` and open it again.
+2. Double-click CreatorLand in Applications. Because this personal build isn't notarized by Apple,
+   macOS shows **"CreatorLand" Not Opened – Apple could not verify "CreatorLand" is free of malware…**
+   with *Move to Trash* / *Done*. Click **Done** (not Move to Trash), then either:
+   - **System Settings → Privacy & Security**, scroll down to the *Security* section, next to
+     *"CreatorLand" was blocked to protect your Mac* click **Open Anyway**, confirm with your
+     password or Touch ID, then click **Open Anyway** once more in the dialog that follows; or
+   - in **Terminal**: `xattr -dr com.apple.quarantine /Applications/CreatorLand.app`, then
+     double-click the app again.
+
+   (Right-click → Open no longer skips this on macOS 15 Sequoia and later.) You only do this once
+   per downloaded copy. The same fix applies if macOS says the app "is damaged".
 3. After that, open it like any other app (Launchpad, Spotlight, Dock).
 
 A build you made yourself with `npm run dist:mac` is not quarantined and opens directly.

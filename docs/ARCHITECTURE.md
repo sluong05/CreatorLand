@@ -461,7 +461,7 @@ Planned additions per work stream (names are suggestions; keep them in this file
 ## 9. macOS packaging (`electron-builder.yml`, `scripts/after-pack.cjs`, `src/main/openFiles.ts`)
 
 - arm64 DMG, ad-hoc signed (`mac.identity: '-'`): Apple Silicon won't run unsigned code and we have
-  no Developer ID, so first launch needs right-click → Open / Open Anyway. No hardened runtime, so
+  no Developer ID, so first launch needs System Settings → Privacy & Security → Open Anyway (README). No hardened runtime, so
   no entitlements are needed for the mic (only `NSMicrophoneUsageDescription`).
 - FFmpeg comes from `ffmpeg-static`, ffprobe from `@ffprobe-installer/ffprobe` (platform packages,
   installed for the build machine). `after-pack.cjs` refuses to finish a Mac build whose binaries
