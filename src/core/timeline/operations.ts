@@ -173,17 +173,52 @@ export function moveClip(p: Project, id: Id, start: Micros, trackId?: Id): void 
   moveClips(p, [id], start - c.start, delta)
 }
 
+export interface TrimOptions {
+  /**
+   * Ripple trim: the clip keeps its position, and every later clip on the same
+   * track shifts by the change in duration (so no gap opens and nothing is
+   * overwritten). Trimming the start in ripple mode changes the in-point while
+   * the clip stays anchored at its current start.
+   */
+  ripple?: boolean
+}
+
+/** Shift every clip on `trackId` that starts at or after `from` by `delta` (except `skip`). */
+function shiftLaterClips(p: Project, trackId: Id, from: Micros, delta: Micros, skip: Id): void {
+  if (delta === 0) return
+  for (const o of clipsOnTrack(p, trackId)) if (o.id !== skip && o.start >= from) o.start += delta
+}
+
 /**
  * Move the clip's left edge to `newStart` (timeline µs), keeping its right edge
  * fixed. For media clips the source in-point moves with it.
+ * With `ripple`, the clip stays where it starts, its in-point moves by the same
+ * amount, and later clips on the track shift to follow its new end.
  */
-export function trimClipStart(p: Project, id: Id, newStart: Micros): void {
+export function trimClipStart(p: Project, id: Id, newStart: Micros, opts: TrimOptions = {}): void {
   const c = requireClip(p, id)
   requireUnlocked(p, c.trackId)
   const end = clipEnd(c)
+  const media = isMediaClip(c) && !(c.type === 'video' && c.freezeFrame)
+  if (opts.ripple) {
+    // delta > 0 shortens (in-point moves later), delta < 0 extends.
+    let delta = Math.min(newStart - c.start, c.duration - MIN_CLIP_DURATION)
+    if (media) delta = Math.max(delta, -Math.floor(c.sourceIn / c.speed))
+    if (isMediaClip(c) && c.speedCurve) delta = Math.max(delta, 0) // a ramp can't be extended past its start
+    if (delta === 0) return
+    c.keyframes = sliceKeyframes(c.keyframes, delta, c.duration)
+    if (isMediaClip(c) && c.speedCurve) retimeCurvedClip(c, delta, c.duration)
+    else {
+      if (media) c.sourceIn = Math.max(0, c.sourceIn + Math.round(delta * c.speed))
+      c.duration -= delta
+    }
+    shiftLaterClips(p, c.trackId, end, -delta, c.id)
+    pruneTransitions(p)
+    return
+  }
   let start = Math.min(newStart, end - MIN_CLIP_DURATION)
   start = Math.max(0, start)
-  if (isMediaClip(c) && !(c.type === 'video' && c.freezeFrame)) {
+  if (media) {
     // Can't extend before source time 0.
     const earliest = c.start - Math.floor(c.sourceIn / c.speed)
     start = Math.max(start, earliest)
@@ -202,23 +237,33 @@ export function trimClipStart(p: Project, id: Id, newStart: Micros): void {
   pruneTransitions(p)
 }
 
-/** Move the clip's right edge to `newEnd`, clamped to source length and the next clip. */
-export function trimClipEnd(p: Project, id: Id, newEnd: Micros): void {
+/**
+ * Move the clip's right edge to `newEnd`, clamped to source length and the next
+ * clip. With `ripple`, later clips on the track move with the edge instead of
+ * limiting it.
+ */
+export function trimClipEnd(p: Project, id: Id, newEnd: Micros, opts: TrimOptions = {}): void {
   const c = requireClip(p, id)
   requireUnlocked(p, c.trackId)
+  const oldEnd = clipEnd(c)
   let duration = Math.max(MIN_CLIP_DURATION, newEnd - c.start)
   duration = Math.min(duration, maxDurationFor(p, c))
-  const next = clipsOnTrack(p, c.trackId).find((o) => o.id !== c.id && o.start >= clipEnd(c))
-  if (next) duration = Math.min(duration, next.start - c.start)
+  if (!opts.ripple) {
+    const next = clipsOnTrack(p, c.trackId).find((o) => o.id !== c.id && o.start >= oldEnd)
+    if (next) duration = Math.min(duration, next.start - c.start)
+  }
   if (isMediaClip(c) && c.speedCurve) duration = Math.min(duration, c.duration) // a ramp can't be extended past its end
   if (duration === c.duration) return
   if (Object.keys(c.keyframes).length) c.keyframes = sliceKeyframes(c.keyframes, 0, duration)
+  const delta = duration - c.duration
   if (isMediaClip(c) && c.speedCurve) {
     retimeCurvedClip(c, 0, duration)
+    if (opts.ripple) shiftLaterClips(p, c.trackId, oldEnd, delta, c.id)
     pruneTransitions(p)
     return
   }
   c.duration = duration
+  if (opts.ripple) shiftLaterClips(p, c.trackId, oldEnd, delta, c.id)
   pruneTransitions(p)
 }
 

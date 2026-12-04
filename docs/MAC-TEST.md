@@ -25,7 +25,10 @@ a microphone (the built-in one is fine), and an internet connection for step 9 o
   *Expect:* the file shows the CreatorLand icon and kind "CreatorLand Project"; CreatorLand opens
   straight into that project. With the app already open, double-clicking it again switches to it.
 - [ ] **4. Drag and drop from Finder.** Drag the video and the HEIC photo from Finder onto the
-  media library. *Expect:* both import with thumbnails, durations and resolutions.
+  media library. *Expect:* both import with thumbnails, durations and resolutions, and nothing is
+  added to the timeline. Then drag the video from Finder onto the **preview**. *Expect:* it is
+  added to the timeline at the playhead (and shows in the preview). Drag the photo onto the
+  **timeline** a few seconds in. *Expect:* it lands where you dropped it.
 - [ ] **5. HEIC.** *Expect:* the iPhone photo imported as an image (converted locally with
   macOS `sips`), right side up, and shows on the canvas when added to the timeline.
 - [ ] **6. Trash.** Home → a project's ⋯ menu → *Move to Trash*. *Expect:* it disappears from
@@ -34,7 +37,9 @@ a microphone (the built-in one is fine), and an internet connection for step 9 o
 ## Editing
 
 - [ ] **7. Playback.** Put the video on the timeline and press Space. *Expect:* smooth
-  playback, sound in sync with the picture, no stutter at 1080p.
+  playback, sound in sync with the picture, no stutter at 1080p. Click anywhere on the timeline
+  (ruler, empty space, or on a clip). *Expect:* the playhead and the preview jump there. Click
+  the ⤢ fullscreen button under the preview. *Expect:* the preview fills the screen; Esc exits.
 - [ ] **8. Fonts.** Add a Title (Text tab), open the font list. *Expect:* your Mac's fonts
   appear (for example *Helvetica Neue*, *Avenir Next*, *Futura*, plus any you installed) and the
   preview draws the chosen font.

@@ -10,6 +10,7 @@ import { Resizer } from '../ui/Resizer'
 import { TooltipLayer } from '../ui/Tooltip'
 import { ContextMenuLayer } from '../ui/ContextMenu'
 import { Toasts } from '../ui/Toasts'
+import { ShortcutsDialog } from '../features/settings/ShortcutsDialog'
 import { ExportDialog } from '../features/export/ExportDialog'
 import { subscribeExportUpdates } from '../features/export/exportStore'
 import { installExportTestHooks } from '../features/export/testHooks'
@@ -53,12 +54,17 @@ export function App() {
   const view = useSession((s) => s.view)
   useEffect(() => void api.app.setDocumentEdited(dirty), [dirty])
   useEffect(() => {
-    // Files dropped anywhere (outside a specific drop zone) are imported; never navigate.
-    const over = (e: DragEvent) => e.preventDefault()
+    // Files dropped anywhere in the editor (preview, panels...) are imported AND
+    // added to the timeline at the playhead. The library (import only) and the
+    // timeline (place at the drop point) handle their own drops. Never navigate.
+    const over = (e: DragEvent) => {
+      e.preventDefault()
+      if (e.dataTransfer && e.dataTransfer.types.includes('Files')) e.dataTransfer.dropEffect = 'copy'
+    }
     const drop = (e: DragEvent) => {
       e.preventDefault()
       if (useSession.getState().view !== 'editor') return
-      if (e.dataTransfer?.files.length) void importDroppedFiles(e.dataTransfer.files)
+      if (e.dataTransfer?.files.length) void importDroppedFiles(e.dataTransfer.files, { at: 'playhead' })
     }
     window.addEventListener('dragover', over)
     window.addEventListener('drop', drop)
@@ -98,6 +104,7 @@ export function App() {
       <TrackingDialog />
       <UnsavedDialog />
       <Toasts />
+      <ShortcutsDialog />
     </div>
   )
 }

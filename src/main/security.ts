@@ -22,8 +22,10 @@ export function hardenWebContents(contents: WebContents): void {
 }
 
 export function installSessionPolicies(): void {
-  // Only the microphone (voice-over recording) may be requested; everything else is denied.
+  // Only the microphone (voice-over recording) and HTML fullscreen (the preview's
+  // fullscreen button) may be requested; everything else is denied.
   session.defaultSession.setPermissionRequestHandler((_wc, permission, cb, details) => {
+    if (permission === 'fullscreen') return cb(true)
     const mediaTypes = (details as { mediaTypes?: string[] }).mediaTypes ?? []
     cb(permission === 'media' && mediaTypes.every((t) => t === 'audio'))
   })

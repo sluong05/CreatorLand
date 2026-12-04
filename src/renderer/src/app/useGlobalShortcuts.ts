@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { eventCombo, isEditableTarget, loadShortcuts, matchCommand } from '../platform/shortcuts'
+import { MENU_RESERVED, eventCombo, getShortcuts, isEditableTarget, matchCommand } from '../platform/shortcuts'
 import { runCommand } from './commands'
 
 /**
@@ -7,17 +7,17 @@ import { runCommand } from './commands'
  * are delivered via the menu instead, so those combos are skipped here when
  * running in Electron on macOS to avoid double-firing.
  */
-const MENU_HANDLED = new Set(['mod+z', 'mod+shift+z', 'mod+c', 'mod+v', 'mod+x', 'mod+d', 'mod+b', 'mod+a', 'mod+s', 'mod+e', 'mod+i'])
 
 export function useGlobalShortcuts(menuPresent: boolean): void {
   useEffect(() => {
-    const map = loadShortcuts()
     const onKey = (e: KeyboardEvent) => {
-      if (e.repeat && !['ArrowLeft', 'ArrowRight'].includes(e.key)) return
+      if (e.defaultPrevented) return
+      if (e.repeat && !e.key.startsWith('Arrow')) return
       const combo = eventCombo(e)
-      if (menuPresent && MENU_HANDLED.has(combo)) return
+      if (menuPresent && combo in MENU_RESERVED) return
       const editing = isEditableTarget(e.target)
-      const cmd = matchCommand(map, combo, editing)
+      // Read the live map so edits in the shortcuts dialog apply immediately.
+      const cmd = matchCommand(getShortcuts(), combo, editing)
       if (!cmd) return
       e.preventDefault()
       runCommand(cmd)

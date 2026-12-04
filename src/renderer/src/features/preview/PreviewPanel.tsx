@@ -6,7 +6,7 @@ import { projectDuration } from '@core/model/queries'
 import { formatTimecode } from '@core/model/time'
 import type { AspectPreset } from '@core/model/types'
 import { editorStore, useEditor } from '../../state/editor'
-import { useUi } from '../../state/ui'
+import { toast, useUi } from '../../state/ui'
 import { runCommand } from '../../app/commands'
 import { IconButton } from '../../ui/IconButton'
 import { FrameRenderer } from './render/frameRenderer'
@@ -39,6 +39,16 @@ export interface PreviewView {
   /** Canvas CSS px per project px. */
   viewScale: number
   frame: ResolvedFrame | null
+}
+
+/** Show the preview stage fullscreen (Esc or the button again exits). */
+function toggleFullscreen(el: HTMLElement | null): void {
+  if (document.fullscreenElement) {
+    void document.exitFullscreen().catch(() => undefined)
+    return
+  }
+  if (!el?.requestFullscreen) return
+  el.requestFullscreen().catch((e: unknown) => toast(`Fullscreen preview failed: ${e instanceof Error ? e.message : String(e)}`, 'error'))
 }
 
 export function PreviewPanel() {
@@ -288,7 +298,7 @@ export function PreviewPanel() {
         <div className="transport__right">
           <AudioMeter />
           <MixerButton />
-          <IconButton icon={<Maximize size={14} />} label="Fullscreen preview" onClick={() => void stageRef.current?.requestFullscreen?.()} />
+          <IconButton icon={<Maximize size={14} />} label="Fullscreen preview" onClick={() => toggleFullscreen(stageRef.current)} />
         </div>
       </div>
     </section>
