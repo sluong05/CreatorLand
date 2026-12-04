@@ -1,0 +1,121 @@
+/**
+ * The Web Audio node graph behind the mix, shared by live playback and the
+ * offline (export) render so both sound identical:
+ *
+ *   piece source ─► piece gain (clipGainAt curve: volume, keyframes, fades,
+ *   normalization, ducking) ─► clip chain (EQ biquads, one per clip so filter
+ *   state is continuous across pieces) ─► track bus (track volume)
+ *   ─► master (master volume) ─► destination
+ *
+ * Track and master gains live on bus nodes so faders can move during playback
+ * without rescheduling any audio. Live graphs also attach analysers to each
+ * track bus for the mixer's meters.
+ */
+import type { AudioSegment } from '@core/composition/resolve'
+import type { EqBand, Id } from '@core/model/types'
+
+export interface TrackBus {
+  gain: GainNode
+  analyser: AnalyserNode | null
+}
+
+/** Smoothing time constant (s) for live fader moves. */
+const FADER_TC = 0.015
+
+export class MixGraph {
+  readonly master: GainNode
+  private tracks = new Map<Id, TrackBus>()
+  private clips = new Map<Id, AudioNode>()
+  private nodes: AudioNode[] = []
+
+  constructor(
+    private ctx: BaseAudioContext,
+    dest: AudioNode,
+    masterGain: number,
+    private opts: { analysers?: boolean } = {}
+  ) {
+    this.master = ctx.createGain()
+    this.master.gain.value = masterGain
+    this.master.connect(dest)
+    this.nodes.push(this.master)
+  }
+
+  /** The track bus for a segment (created on first use). */
+  track(trackId: Id, gain: number): TrackBus {
+    let bus = this.tracks.get(trackId)
+    if (!bus) {
+      const g = this.ctx.createGain()
+      g.gain.value = gain
+      g.connect(this.master)
+      let analyser: AnalyserNode | null = null
+      if (this.opts.analysers) {
+        analyser = this.ctx.createAnalyser()
+        analyser.fftSize = 1024
+        g.connect(analyser)
+        this.nodes.push(analyser)
+      }
+      bus = { gain: g, analyser }
+      this.tracks.set(trackId, bus)
+      this.nodes.push(g)
+    }
+    return bus
+  }
+
+  /** Input node of a clip's processing chain (EQ), feeding its track bus. */
+  clipInput(seg: AudioSegment): AudioNode {
+    let input = this.clips.get(seg.clipId)
+    if (!input) {
+      const out = this.track(seg.trackId, seg.trackGain).gain
+      const filters = buildEq(this.ctx, seg.eq)
+      this.nodes.push(...filters)
+      input = this.ctx.createGain()
+      this.nodes.push(input)
+      let node: AudioNode = input
+      for (const f of filters) {
+        node.connect(f)
+        node = f
+      }
+      node.connect(out)
+      this.clips.set(seg.clipId, input)
+    }
+    return input
+  }
+
+  /** Move track/master faders (live: smoothed). */
+  setGains(segments: readonly AudioSegment[], masterGain: number): void {
+    const now = this.ctx.currentTime
+    const set = (p: AudioParam, v: number) => {
+      if (Math.abs(p.value - v) < 1e-6) return
+      if (this.ctx instanceof AudioContext) p.setTargetAtTime(v, now, FADER_TC)
+      else p.value = v
+    }
+    set(this.master.gain, masterGain)
+    for (const s of segments) {
+      const bus = this.tracks.get(s.trackId)
+      if (bus) set(bus.gain.gain, s.trackGain)
+    }
+  }
+
+  analyser(trackId: Id): AnalyserNode | null {
+    return this.tracks.get(trackId)?.analyser ?? null
+  }
+
+  dispose(): void {
+    for (const n of this.nodes) n.disconnect()
+    this.nodes = []
+    this.tracks.clear()
+    this.clips.clear()
+  }
+}
+
+/** Biquad filters for EQ bands (Web Audio semantics; Q is ignored by shelves). */
+export function buildEq(ctx: BaseAudioContext, bands: readonly EqBand[]): BiquadFilterNode[] {
+  return bands.map((b) => {
+    const f = ctx.createBiquadFilter()
+    f.type = b.type ?? 'peaking'
+    f.frequency.value = b.frequency
+    f.gain.value = b.gain
+    f.Q.value = b.q
+    return f
+  })
+}

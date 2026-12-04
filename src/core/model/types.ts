@@ -63,6 +63,17 @@ export interface ProjectSettings {
   background: CanvasBackground
   /** Master output gain, linear (1 = unity). */
   masterVolume: number
+  /** Auto-ducking of clips marked `duckUnderVoice` while voice-over tracks play (defaults in core/audio/ducking.ts). */
+  ducking?: DuckingSettings
+}
+
+export interface DuckingSettings {
+  /** How far ducked clips are lowered, in dB (negative, e.g. -12). */
+  amountDb: number
+  /** Ramp down before the voice starts (µs). */
+  attack: Micros
+  /** Ramp back up after the voice ends (µs). */
+  release: Micros
 }
 
 export type CanvasBackground =
@@ -111,6 +122,8 @@ export interface MediaAsset {
   convertedPath?: string
   /** Why a conversion is needed (shown in the library while it runs). */
   conversionNote?: string
+  /** Loudness measurements of source spans, for normalization (key: core/audio/loudness.ts `loudnessKey`). Derived data. */
+  loudness?: Record<string, LoudnessMeasurement>
   /**
    * Path of the original relative to the project file's folder, written on
    * save. Lets moved or packaged projects find their media automatically.
@@ -149,6 +162,8 @@ export interface Track {
   solo: boolean
   /** Track gain, linear (1 = unity). */
   volume: number
+  /** Audio tracks: voice-over track. Its clips trigger auto-ducking of clips marked `duckUnderVoice`. */
+  voiceover?: boolean
 }
 
 // ---------------------------------------------------------------------------
@@ -401,12 +416,27 @@ export interface VisualProps {
 // Audio properties
 // ---------------------------------------------------------------------------
 
+export type EqBandType = 'peaking' | 'lowshelf' | 'highshelf' | 'highpass' | 'lowpass'
+
 export interface EqBand {
+  /** Filter shape; default 'peaking'. Same meaning as Web Audio BiquadFilterNode types. */
+  type?: EqBandType
   /** Center frequency in Hz. */
   frequency: number
   /** Gain in dB. */
   gain: number
   q: number
+}
+
+/**
+ * Result of a loudness analysis of a source span (see audio:analyze), cached
+ * on the media asset under `loudnessKey(...)` (core/audio/loudness.ts).
+ */
+export interface LoudnessMeasurement {
+  /** Integrated loudness (LUFS), or null if the span is silent. */
+  lufs: number | null
+  /** True peak (dBTP). */
+  truePeakDb: number
 }
 
 export interface AudioProps {
@@ -423,6 +453,8 @@ export interface AudioProps {
   denoise: { enabled: boolean; strength: number }
   /** Loudness normalization target (LUFS) or null when off. */
   normalizeLufs: number | null
+  /** Name of the EQ preset the bands came from ('custom' after manual edits). UI only. */
+  eqPreset?: string
   /** Duck (lower) this clip when voice-over clips play. */
   duckUnderVoice: boolean
 }

@@ -5,6 +5,7 @@ import { editorStore, useEditor } from '../../state/editor'
 import { NumberField } from '../../ui/NumberField'
 import { IconButton } from '../../ui/IconButton'
 import { VisualStyleSections } from './VisualStyleSections'
+import { AudioProperties } from '../audio/AudioProperties'
 
 
 function updateClip(id: Id, label: string, key: string, fn: (c: Clip) => void) {
@@ -133,22 +134,7 @@ function ClipProperties({ clip, project }: { clip: Clip; project: Project }) {
       </div>
       {clip.type !== 'audio' && <VisualSection clip={clip} />}
       {clip.type !== 'audio' && <VisualStyleSections clip={clip} />}
-      {(clip.type === 'audio' || clip.type === 'video') && (
-        <div className="prop-section">
-          <div className="prop-section__title">Audio</div>
-          <div className="prop-grid">
-            <NumberField
-              label="Volume"
-              value={clip.audio.volume}
-              displayScale={100}
-              suffix="%"
-              min={0}
-              max={4}
-              onChange={(v, k) => updateClip(clip.id, 'Volume', k, (c) => void ((c.type === 'audio' || c.type === 'video') && (c.audio.volume = v)))}
-            />
-          </div>
-        </div>
-      )}
+      {(clip.type === 'audio' || clip.type === 'video') && <AudioProperties clip={clip} project={project} />}
     </>
   )
 }

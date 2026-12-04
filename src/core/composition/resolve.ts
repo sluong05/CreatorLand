@@ -11,6 +11,9 @@
  * renderer working at a different preview resolution scales uniformly.
  */
 import { applyEasing, evaluateProperty } from '../model/keyframes'
+import { createDuckEnvelope, DEFAULT_DUCKING, duckGain, type DuckEnvelope } from '../audio/ducking'
+import { activeBands } from '../audio/eq'
+import { findLoudness, normalizeGain } from '../audio/loudness'
 import { clipEnd, isVisualTrackKind } from '../model/queries'
 import { clamp, type Micros } from '../model/time'
 import type {
@@ -24,6 +27,7 @@ import type {
   ColorAdjustments,
   Crop,
   Effect,
+  EqBand,
   FilterRef,
   Id,
   Mask,
@@ -431,10 +435,24 @@ export interface AudioSegment {
   reverse: boolean
   pitchSemitones: number
   preservePitch: boolean
-  /** Static gain = track volume × master volume. Clip volume (+ keyframes) and fades are applied by gainAt. */
+  /**
+   * Total static gain = track × master × normalization. `gainAt` includes it.
+   * Players apply track and master on bus nodes (so faders move without
+   * rescheduling) and use `clipGainAt` for the per-clip envelope.
+   */
   staticGain: number
+  trackGain: number
+  masterGain: number
+  /** Loudness normalization gain (linear, 1 when off). Part of `clipGainAt`. */
+  normalizeGain: number
   fadeIn: Micros
   fadeOut: Micros
+  /** Auto-ducking envelope (null when the clip isn't ducked or no voice-over plays). */
+  duck: DuckEnvelope | null
+  /** EQ bands that change the sound (empty = bypass). */
+  eq: EqBand[]
+  /** Denoise strength 0..1 applied to the decoded source (null = off). */
+  denoise: number | null
   clip: AudibleClip
 }
 
@@ -444,14 +462,24 @@ export interface AudioSegment {
  */
 export function resolveAudio(p: Project): AudioSegment[] {
   const anySolo = p.tracks.some((t) => t.solo)
+  const audible = (c: Clip): c is AudibleClip => {
+    if (!c.enabled || (c.type !== 'audio' && c.type !== 'video')) return false
+    if (c.type === 'video' && (c.audioDetached || c.freezeFrame || !p.media[c.mediaId]?.hasAudio)) return false
+    return !c.audio.muted
+  }
+  // Voice-over spans (heard voice clips) drive auto-ducking.
+  const voiceSpans: [number, number][] = []
+  for (const track of p.tracks) {
+    if (!track.voiceover || track.muted || (anySolo && !track.solo)) continue
+    for (const c of Object.values(p.clips)) if (c.trackId === track.id && audible(c)) voiceSpans.push([c.start, c.start + c.duration])
+  }
+  const duckEnv = createDuckEnvelope(voiceSpans, p.settings.ducking ?? DEFAULT_DUCKING)
   const out: AudioSegment[] = []
   for (const track of p.tracks) {
     if (track.muted || (anySolo && !track.solo)) continue
     for (const c of Object.values(p.clips)) {
-      if (c.trackId !== track.id || !c.enabled) continue
-      if (c.type !== 'audio' && c.type !== 'video') continue
-      if (c.type === 'video' && (c.audioDetached || c.freezeFrame || !p.media[c.mediaId]?.hasAudio)) continue
-      if (c.audio.muted) continue
+      if (c.trackId !== track.id || !audible(c)) continue
+      const normalize = normalizeGain(c.audio.normalizeLufs, findLoudness(p.media[c.mediaId], c))
       out.push({
         clipId: c.id,
         trackId: track.id,
@@ -463,9 +491,15 @@ export function resolveAudio(p: Project): AudioSegment[] {
         reverse: c.reverse,
         pitchSemitones: c.audio.pitchSemitones,
         preservePitch: c.audio.preservePitch,
-        staticGain: track.volume * p.settings.masterVolume,
+        staticGain: track.volume * p.settings.masterVolume * normalize,
+        trackGain: track.volume,
+        masterGain: p.settings.masterVolume,
+        normalizeGain: normalize,
         fadeIn: c.audio.fadeIn,
         fadeOut: c.audio.fadeOut,
+        duck: c.audio.duckUnderVoice && !track.voiceover ? duckEnv : null,
+        eq: activeBands(c.audio.eq ?? []),
+        denoise: c.audio.denoise?.enabled ? clamp(c.audio.denoise.strength, 0, 1) : null,
         clip: c
       })
     }
@@ -473,13 +507,22 @@ export function resolveAudio(p: Project): AudioSegment[] {
   return out.sort((a, b) => a.start - b.start)
 }
 
-/** Linear gain of a segment at timeline time `t` (volume keyframes × fades × static gain). */
-export function gainAt(seg: AudioSegment, t: Micros): number {
+/**
+ * Per-clip gain at timeline time `t`: volume (+ keyframes) × fades ×
+ * normalization × auto-ducking. Excludes track and master gain.
+ */
+export function clipGainAt(seg: AudioSegment, t: Micros): number {
   const local = t - seg.start
   if (local < 0 || local >= seg.duration) return 0
-  let g = (evaluateProperty(seg.clip, 'audio.volume', local) ?? 1) * seg.staticGain
+  let g = (evaluateProperty(seg.clip, 'audio.volume', local) ?? 1) * seg.normalizeGain
   if (seg.fadeIn > 0 && local < seg.fadeIn) g *= local / seg.fadeIn
   const remaining = seg.duration - local
   if (seg.fadeOut > 0 && remaining < seg.fadeOut) g *= remaining / seg.fadeOut
+  if (seg.duck) g *= duckGain(seg.duck, t)
   return Math.max(0, g)
+}
+
+/** Total linear gain of a segment at timeline time `t` (clip envelope × track × master). */
+export function gainAt(seg: AudioSegment, t: Micros): number {
+  return clipGainAt(seg, t) * seg.trackGain * seg.masterGain
 }

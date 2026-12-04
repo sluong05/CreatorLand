@@ -7,11 +7,14 @@
  * playhead is derived from it (`timelineNow()`), and video decoders follow the
  * playhead, so audio and video cannot drift apart.
  */
-import { gainAt, resolveAudio, type AudioSegment } from '@core/composition/resolve'
+import { clipGainAt, resolveAudio, type AudioSegment } from '@core/composition/resolve'
 import { gainCurve, planAudio, PCM_SAMPLE_RATE, type AudioPiece } from '@core/playback/audioPlan'
 import type { Micros } from '@core/model/time'
 import type { Project } from '@core/model/types'
 import { exportAudioPath, previewPath } from '../preview/render/mediaSource'
+import type { PcmProcessing } from '@shared/ipc'
+import { MixGraph } from './mixGraph'
+import { withMeasuredLoudness } from './normalize'
 import { pcmStore, type PcmStore } from './pcmStore'
 
 /** How far ahead of the playhead audio is scheduled (µs). */
@@ -25,12 +28,50 @@ interface Anchor {
   timelineUs: number
 }
 
-function pathsFor(project: Project, forExport: boolean): (mediaId: string) => string | null {
-  return (id) => {
-    const m = project.media[id]
+/** Where a segment's decoded audio comes from: file + processing baked into the PCM (denoise). */
+export interface PcmSource {
+  path: string
+  proc: PcmProcessing | null
+}
+
+function sourcesFor(project: Project, forExport: boolean): (seg: AudioSegment) => PcmSource | null {
+  return (seg) => {
+    const m = project.media[seg.mediaId]
     if (!m) return null
-    return forExport ? exportAudioPath(m) : previewPath(m, false) // proxies may drop audio; use the full file
+    // Proxies may drop audio; preview uses the full file too.
+    const path = forExport ? exportAudioPath(m) : previewPath(m, false)
+    return { path, proc: seg.denoise != null ? { denoise: seg.denoise } : null }
   }
+}
+
+/**
+ * Total decoded frames per media (any processing variant: denoise keeps the
+ * length). planAudio asks per mediaId.
+ */
+function framesLookup(store: PcmStore, segments: readonly AudioSegment[], src: (seg: AudioSegment) => PcmSource | null): (mediaId: string) => number | undefined {
+  const byMedia = new Map<string, number>()
+  for (const seg of segments) {
+    if (byMedia.has(seg.mediaId)) continue
+    const s = src(seg)
+    const info = s ? store.infoNow(s.path, s.proc) : undefined
+    if (info) byMedia.set(seg.mediaId, info.frames)
+  }
+  return (id) => byMedia.get(id)
+}
+
+/**
+ * True when two resolved mixes differ only in track/master gain, so a live
+ * player can move faders instead of rescheduling.
+ */
+export function sameMixStructure(a: readonly AudioSegment[], b: readonly AudioSegment[]): boolean {
+  if (a.length !== b.length) return false
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i]
+    const y = b[i]
+    if (x.clip !== y.clip || x.trackId !== y.trackId || x.normalizeGain !== y.normalizeGain) return false
+    if (JSON.stringify(x.duck) !== JSON.stringify(y.duck)) return false
+  }
+  return true
 }
 
 /**
@@ -63,7 +104,7 @@ function schedulePiece(ctx: Ctx, dest: AudioNode, piece: AudioPiece, data: Float
   src.buffer = buf
   src.playbackRate.value = piece.speed
   const g = ctx.createGain()
-  const curve = gainCurve(piece, fromUs, gainAt)
+  const curve = gainCurve(piece, fromUs, clipGainAt)
   let constant = true
   for (let i = 1; i < curve.length; i++) if (Math.abs(curve[i] - curve[0]) > 1e-5) constant = false
   if (constant) g.gain.value = curve[0]
@@ -82,11 +123,14 @@ export interface Levels {
 
 export class AudioEngine {
   readonly ctx: AudioContext
+  /** Master output tap: the mix graph's master feeds this; analysers hang off it. */
   private out: GainNode
   private analysers: AnalyserNode[]
+  private graph: MixGraph | null = null
   private anchor: Anchor | null = null
   private segments: AudioSegment[] = []
-  private paths: (mediaId: string) => string | null = () => null
+  private media: Project['media'] | null = null
+  private sourceOf: (seg: AudioSegment) => PcmSource | null = () => null
   private scheduled = new Set<string>()
   private sources = new Set<AudioBufferSourceNode>()
   private scheduledUntil = 0
@@ -137,27 +181,40 @@ export class AudioEngine {
     this.pump()
   }
 
-  /** Re-read the mix after an edit without moving the clock. */
+  /**
+   * Re-read the mix after an edit without moving the clock. Fader-only edits
+   * (track/master volume) just move the bus gains; anything else reschedules.
+   */
   update(project: Project): void {
     if (!this.anchor) return
+    const next = resolveAudio(project)
+    if (this.graph && project.media === this.media && sameMixStructure(this.segments, next)) {
+      this.segments = next
+      this.graph.setGains(next, project.settings.masterVolume)
+      return
+    }
     this.stopSources()
-    this.setProject(project)
+    this.setProject(project, next)
     this.pump()
   }
 
-  private setProject(project: Project) {
-    this.segments = resolveAudio(project)
-    this.paths = pathsFor(project, false)
+  private setProject(project: Project, segments = resolveAudio(project)) {
+    this.segments = segments
+    this.media = project.media
+    this.sourceOf = sourcesFor(project, false)
+    this.graph?.dispose()
+    this.graph = new MixGraph(this.ctx, this.out, project.settings.masterVolume, { analysers: true })
     this.scheduledUntil = this.timelineNow() ?? 0
     this.prefetch(project)
   }
 
-  /** Start decoding audio for every audible media in the project (so playback starts promptly). */
+  /** Start decoding audio for every audible clip in the project (so playback starts promptly). */
   prefetch(project: Project): void {
-    const paths = pathsFor(project, false)
-    for (const seg of resolveAudio(project)) {
-      const p = paths(seg.mediaId)
-      if (p) void this.store.info(p)
+    const segs = resolveAudio(project)
+    const src = sourcesFor(project, false)
+    for (const seg of segs) {
+      const s = src(seg)
+      if (s) void this.store.info(s.path, s.proc)
     }
   }
 
@@ -166,6 +223,8 @@ export class AudioEngine {
     this.anchor = null
     if (this.timer) clearInterval(this.timer)
     this.timer = null
+    this.graph?.dispose()
+    this.graph = null
   }
 
   private stopSources() {
@@ -185,39 +244,36 @@ export class AudioEngine {
   /** Schedule everything due within the lookahead window. Called on a timer and after start/update. */
   pump(): void {
     const anchor = this.anchor
+    const graph = this.graph
     const now = this.timelineNow()
-    if (!anchor || now == null) return
+    if (!anchor || !graph || now == null) return
     const until = now + LOOKAHEAD
     if (until <= this.scheduledUntil) return
     const from = Math.min(this.scheduledUntil, now)
     this.scheduledUntil = until
-    const framesFor = (id: string) => {
-      const p = this.paths(id)
-      const info = p ? this.store.infoNow(p) : undefined
-      return info ? info.frames : undefined
-    }
+    const framesFor = framesLookup(this.store, this.segments, this.sourceOf)
     const gen = this.gen
     for (const piece of planAudio(this.segments, from, until, { framesFor })) {
       const key = `${piece.clipId}:${piece.frameStart}:${piece.frameEnd}`
       if (this.scheduled.has(key)) continue
-      const path = this.paths(piece.mediaId)
-      if (!path) continue
-      const info = this.store.infoNow(path)
+      const src = this.sourceOf(piece.segment)
+      if (!src) continue
+      const info = this.store.infoNow(src.path, src.proc)
       if (info === null) continue // no audio in this file
       if (info === undefined) {
-        // Still decoding: try again on a later pump.
-        void this.store.info(path)
+        // Still decoding / processing: try again on a later pump.
+        void this.store.info(src.path, src.proc)
         this.scheduledUntil = Math.min(this.scheduledUntil, piece.timelineStart)
         continue
       }
       this.scheduled.add(key)
-      void this.store.range(path, piece.frameStart, piece.frameEnd).then(
+      void this.store.range(src.path, piece.frameStart, piece.frameEnd, src.proc).then(
         (data) => {
-          if (gen !== this.gen || this.anchor !== anchor) return
-          const src = schedulePiece(this.ctx, this.out, piece, data, anchor, this.ctx.currentTime + 0.005)
-          if (src) {
-            this.sources.add(src)
-            src.onended = () => this.sources.delete(src)
+          if (gen !== this.gen || this.anchor !== anchor || this.graph !== graph) return
+          const node = schedulePiece(this.ctx, graph.clipInput(piece.segment), piece, data, anchor, this.ctx.currentTime + 0.005)
+          if (node) {
+            this.sources.add(node)
+            node.onended = () => this.sources.delete(node)
           }
         },
         () => this.scheduled.delete(key)
@@ -226,21 +282,15 @@ export class AudioEngine {
   }
 
   levels(): Levels {
-    const peak: [number, number] = [0, 0]
-    const rms: [number, number] = [0, 0]
-    this.analysers.forEach((a, i) => {
-      a.getFloatTimeDomainData(this.buf)
-      let p = 0
-      let s = 0
-      for (const v of this.buf) {
-        const x = Math.abs(v)
-        if (x > p) p = x
-        s += v * v
-      }
-      peak[i] = p
-      rms[i] = Math.sqrt(s / this.buf.length)
-    })
-    return { peak, rms }
+    return measure(this.analysers, this.buf)
+  }
+
+  /** Mono peak/RMS of one track's bus (post track fader), or null if the track isn't playing. */
+  trackLevel(trackId: string): { peak: number; rms: number } | null {
+    const a = this.graph?.analyser(trackId)
+    if (!a) return null
+    const l = measure([a], this.buf)
+    return { peak: l.peak[0], rms: l.rms[0] }
   }
 
   /** Number of sources currently scheduled or playing (for tests/diagnostics). */
@@ -254,31 +304,53 @@ export class AudioEngine {
   }
 }
 
+function measure(analysers: AnalyserNode[], buf: Float32Array<ArrayBuffer>): Levels {
+  const peak: [number, number] = [0, 0]
+  const rms: [number, number] = [0, 0]
+  analysers.forEach((a, i) => {
+    const n = Math.min(buf.length, a.fftSize)
+    const view = buf.subarray(0, n)
+    a.getFloatTimeDomainData(view)
+    let p = 0
+    let s = 0
+    for (const v of view) {
+      const x = Math.abs(v)
+      if (x > p) p = x
+      s += v * v
+    }
+    peak[i] = p
+    rms[i] = Math.sqrt(s / n)
+  })
+  return { peak, rms }
+}
+
 /**
- * Mix [from, to) of the project's audio offline, exactly as the preview plays it.
+ * Mix [from, to) of the project's audio offline, exactly as the preview plays it
+ * (same pieces, same gain curves, same EQ/bus/master graph).
  * Returns a stereo AudioBuffer at 48 kHz. Used by export (and tests).
  */
-export async function mixAudioOffline(project: Project, from: Micros, to: Micros, store: PcmStore = pcmStore): Promise<AudioBuffer> {
+export async function mixAudioOffline(projectIn: Project, from: Micros, to: Micros, store: PcmStore = pcmStore): Promise<AudioBuffer> {
+  // Normalized clips need their loudness measured; measure any that the panel hasn't yet.
+  const project = await withMeasuredLoudness(projectIn)
   const frames = Math.max(1, Math.ceil(((to - from) * PCM_SAMPLE_RATE) / 1e6))
   const ctx = new OfflineAudioContext(2, frames, PCM_SAMPLE_RATE)
-  const paths = pathsFor(project, true)
+  const src = sourcesFor(project, true)
   const segments = resolveAudio(project)
-  for (const seg of segments) {
-    const p = paths(seg.mediaId)
-    if (p) await store.info(p)
-  }
-  const framesFor = (id: string) => {
-    const p = paths(id)
-    return p ? (store.infoNow(p)?.frames ?? 0) : 0
-  }
+  await Promise.all(
+    segments.map((seg) => {
+      const s = src(seg)
+      return s ? store.info(s.path, s.proc) : null
+    })
+  )
+  const graph = new MixGraph(ctx, ctx.destination, project.settings.masterVolume)
   const anchor: Anchor = { ctxTime: 0, timelineUs: from }
-  const pieces = planAudio(segments, from, to, { framesFor })
+  const pieces = planAudio(segments, from, to, { framesFor: framesLookup(store, segments, src) })
   await Promise.all(
     pieces.map(async (piece) => {
-      const p = paths(piece.mediaId)
-      if (!p || !store.infoNow(p)) return
-      const data = await store.range(p, piece.frameStart, piece.frameEnd)
-      schedulePiece(ctx, ctx.destination, piece, data, anchor, 0)
+      const s = src(piece.segment)
+      if (!s || !store.infoNow(s.path, s.proc)) return
+      const data = await store.range(s.path, piece.frameStart, piece.frameEnd, s.proc)
+      schedulePiece(ctx, graph.clipInput(piece.segment), piece, data, anchor, 0)
     })
   )
   return ctx.startRendering()

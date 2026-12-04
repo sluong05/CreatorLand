@@ -16,6 +16,7 @@ import { mixAudioOffline } from '../audio/audioEngine'
 import { playback } from './playback'
 import { usePreviewSettings, type PreviewQuality, type PreviewZoom } from './previewSettings'
 import { AudioMeter } from './AudioMeter'
+import { MixerButton } from '../audio/Mixer'
 import { CanvasOverlay } from './CanvasOverlay'
 
 const ASPECTS: AspectPreset[] = ['16:9', '9:16', '1:1', '4:3', '21:9']
@@ -122,6 +123,9 @@ export function PreviewPanel() {
           return Math.sqrt(s / Math.max(1, d.length))
         })
       },
+      /** Live output levels while playing (master L/R, and one track's bus). */
+      levels: () => playback.levels(),
+      trackLevel: (trackId: string) => playback.trackLevel(trackId),
       editor: editorStore
     }
     ;(window as unknown as { __clPreview: typeof hooks }).__clPreview = hooks
@@ -225,6 +229,7 @@ export function PreviewPanel() {
         </div>
         <div className="transport__right">
           <AudioMeter />
+          <MixerButton />
           <IconButton icon={<Maximize size={14} />} label="Fullscreen preview" onClick={() => void stageRef.current?.requestFullscreen?.()} />
         </div>
       </div>

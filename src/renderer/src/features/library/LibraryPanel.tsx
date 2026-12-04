@@ -5,6 +5,7 @@ import type { MediaKind } from '@core/model/types'
 import { editorStore } from '../../state/editor'
 import { toast, useUi, type LibraryTab } from '../../state/ui'
 import { MediaBrowser } from './MediaBrowser'
+import { VoiceoverRecorder } from '../audio/VoiceoverRecorder'
 
 const ALL_KINDS: MediaKind[] = ['video', 'image', 'audio']
 const AUDIO_KINDS: MediaKind[] = ['audio']
@@ -76,7 +77,12 @@ export function LibraryPanel() {
       </nav>
       <div className="library__content">
         {tab === 'media' && <MediaBrowser kinds={ALL_KINDS} />}
-        {tab === 'audio' && <MediaBrowser kinds={AUDIO_KINDS} />}
+        {tab === 'audio' && (
+          <div className="library__audio">
+            <VoiceoverRecorder />
+            <MediaBrowser kinds={AUDIO_KINDS} />
+          </div>
+        )}
         {tab === 'text' && <TextTab />}
         {tab === 'transitions' && <ComingSoon what="Transitions" phase={7} />}
         {tab === 'effects' && <ComingSoon what="Effects" phase={7} />}

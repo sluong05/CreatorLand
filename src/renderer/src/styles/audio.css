@@ -1,0 +1,249 @@
+/* Audio tools: properties section, EQ, mixer popover, voice-over recorder. */
+@keyframes cl-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.spin {
+  animation: cl-spin 0.9s linear infinite;
+  vertical-align: -1px;
+}
+
+.audio-props__slider {
+  width: 100%;
+  accent-color: var(--accent);
+}
+.audio-props__row {
+  display: grid;
+  grid-template-columns: 60px 1fr 40px;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-2);
+}
+.audio-props__row input[type='range'] {
+  accent-color: var(--accent);
+}
+.audio-props .prop-check select {
+  margin-left: auto;
+}
+.audio-props .btn {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.prop-section__title.prop-row {
+  justify-content: space-between;
+}
+
+.eq {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 4px;
+  padding: 4px 0;
+}
+.eq__band {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-2);
+  font-size: 10.5px;
+}
+.eq__slider {
+  writing-mode: vertical-lr;
+  direction: rtl;
+  height: 96px;
+  width: 18px;
+  accent-color: var(--accent);
+}
+.eq__value {
+  color: var(--text-1);
+  font-size: 10px;
+}
+
+.mixer-anchor {
+  position: relative;
+}
+.mixer {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  z-index: 50;
+  width: 380px;
+  max-height: 60vh;
+  overflow: auto;
+  background: var(--bg-1);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+  padding: 6px 0;
+}
+.mixer__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 8px 6px 12px;
+  font-weight: 600;
+  color: var(--text-0);
+  border-bottom: 1px solid var(--line);
+}
+.mixer__row {
+  display: grid;
+  grid-template-columns: 92px auto 1fr 26px;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+}
+.mixer__row--master {
+  grid-template-columns: 92px 1fr 26px;
+  border-bottom: 1px solid var(--line);
+}
+.mixer__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-1);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.mixer__buttons {
+  display: flex;
+  gap: 3px;
+}
+.mixer__btn {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line-strong);
+  background: var(--bg-2);
+  color: var(--text-2);
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.mixer__btn.is-on {
+  color: #0b0c0e;
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.mixer__btn.is-mute {
+  background: var(--danger);
+  border-color: var(--danger);
+}
+.mixer__btn.is-solo {
+  background: var(--warn);
+  border-color: var(--warn);
+}
+.mixer__fader {
+  display: grid;
+  grid-template-columns: 1fr 38px;
+  align-items: center;
+  gap: 6px;
+}
+.mixer__fader input {
+  width: 100%;
+  accent-color: var(--accent);
+}
+.mixer__db {
+  font-size: 10.5px;
+  color: var(--text-2);
+  text-align: right;
+}
+.mixer__meter {
+  display: flex;
+  gap: 2px;
+  height: 18px;
+}
+.mixer__meter-bar {
+  --level: 0;
+  flex: 1;
+  border-radius: 1px;
+  background: linear-gradient(to top, #22d3c5 0%, #a3e635 75%, #f5a524 90%, #f05252 100%);
+  clip-path: inset(calc((1 - var(--level)) * 100%) 0 0 0);
+  box-shadow: inset 0 0 0 100px rgba(0, 0, 0, 0);
+  outline: 1px solid var(--bg-3);
+}
+.mixer__duck {
+  display: grid;
+  grid-template-columns: 92px 1fr 44px;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px 4px;
+  border-top: 1px solid var(--line);
+  color: var(--text-2);
+}
+.mixer__duck input {
+  accent-color: var(--accent);
+}
+
+.library__audio {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.recorder {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 10px 10px 4px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg-2);
+}
+.recorder__head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  color: var(--text-0);
+}
+.recorder__meter {
+  --level: 0;
+  margin-left: auto;
+  width: 70px;
+  height: 6px;
+  border-radius: 3px;
+  background: linear-gradient(to right, #22d3c5 0%, #a3e635 75%, #f5a524 90%, #f05252 100%);
+  clip-path: inset(0 calc((1 - var(--level)) * 100%) 0 0);
+}
+.recorder__btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.recorder .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.recorder__count {
+  font-size: 34px;
+  font-weight: 800;
+  text-align: center;
+  color: var(--accent);
+}
+.recorder__time {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+  color: var(--text-0);
+}
+.recorder__dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--danger);
+  animation: cl-blink 1s steps(2) infinite;
+}
+@keyframes cl-blink {
+  50% {
+    opacity: 0.2;
+  }
+}
