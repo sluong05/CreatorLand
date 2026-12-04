@@ -1,0 +1,149 @@
+/* Keyframe UI: property diamonds, keyframe list, presets, timeline diamonds. */
+.kf-field {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+.kf-field > .num-field {
+  flex: 1;
+}
+.kf-list {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 6px;
+}
+.kf-list .num-field__label {
+  width: 84px;
+}
+.kf-btn-group {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+}
+.kf-btn,
+.kf-nav {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-3);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.kf-nav {
+  width: 14px;
+  color: var(--text-2);
+}
+.kf-btn:hover:not(:disabled),
+.kf-nav:hover:not(:disabled) {
+  background: var(--bg-3);
+  color: var(--text-0);
+}
+.kf-btn:disabled,
+.kf-nav:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.kf-btn--animated {
+  color: var(--accent);
+}
+.kf-btn--on {
+  color: var(--accent);
+}
+.kf-prop {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 0;
+  border-top: 1px solid var(--line);
+}
+.kf-prop__head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.kf-prop__name {
+  flex: 1;
+  color: var(--text-1);
+  font-weight: 500;
+}
+.kf-key {
+  display: grid;
+  grid-template-columns: 74px 1fr 92px 24px;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 2px;
+  border-radius: var(--radius-sm);
+}
+.kf-key.is-selected {
+  background: var(--accent-soft);
+}
+.kf-key .num-field__label {
+  width: 10px;
+}
+.kf-key select {
+  min-width: 0;
+}
+.kf-key__time {
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  text-align: left;
+  padding: 0;
+  cursor: pointer;
+  font-size: 11px;
+}
+.kf-key__time:hover {
+  color: var(--accent);
+}
+.kf-anim-row {
+  display: grid;
+  grid-template-columns: 52px 1fr 1fr;
+  align-items: center;
+  gap: 6px;
+}
+.kf-presets {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.kf-presets__head {
+  display: grid;
+  grid-template-columns: 1fr 120px;
+  gap: 6px;
+  align-items: center;
+}
+
+/* Timeline diamonds on the selected clip. */
+.clip__keyframes {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 1px;
+  height: 12px;
+  pointer-events: none;
+  z-index: 3;
+}
+.clip__kf {
+  position: absolute;
+  top: 0;
+  width: 14px;
+  height: 12px;
+  margin-left: -7px;
+  padding: 0;
+  border: 0;
+  background: none;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  cursor: ew-resize;
+  pointer-events: auto;
+  filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.9));
+}
+.clip__kf.is-selected {
+  color: var(--accent);
+}

@@ -6,6 +6,11 @@ import { NumberField } from '../../ui/NumberField'
 import { IconButton } from '../../ui/IconButton'
 import { TextProperties } from '../text/TextProperties'
 import { VisualStyleSections } from './VisualStyleSections'
+import { getAnimatable, setAnimatable } from '@core/composition/canvasEdit'
+import { AnimatedField } from '../keyframes/AnimatedField'
+import { AdjustSection } from '../keyframes/AdjustSection'
+import { AnimationSection } from '../keyframes/AnimationSection'
+import { KeyframeSection } from '../keyframes/KeyframeSection'
 
 
 function updateClip(id: Id, label: string, key: string, fn: (c: Clip) => void) {
@@ -15,47 +20,36 @@ function updateClip(id: Id, label: string, key: string, fn: (c: Clip) => void) {
   }, { mergeKey: key })
 }
 
+const POSITION = ['visual.transform.x', 'visual.transform.y']
+const SCALE = ['visual.transform.scaleX', 'visual.transform.scaleY']
+
+/** Set W or H at the playhead (keyframed if animated), keeping the aspect when locked. */
+function setScale(id: Id, axis: 'scaleX' | 'scaleY', v: number, key: string) {
+  const playhead = editorStore.getState().playhead
+  updateClip(id, 'Scale', key, (c) => {
+    if (c.type === 'audio') return
+    const local = Math.max(0, Math.min(c.duration - 1, playhead - c.start))
+    const other = axis === 'scaleX' ? 'scaleY' : 'scaleX'
+    const cur = getAnimatable(c, `visual.transform.${axis}`, local)
+    if (c.visual.transform.lockAspect && cur > 0) setAnimatable(c, `visual.transform.${other}`, (getAnimatable(c, `visual.transform.${other}`, local) / cur) * v, local)
+    setAnimatable(c, `visual.transform.${axis}`, v, local)
+  })
+}
+
 function VisualSection({ clip }: { clip: VisualClip }) {
   const project = useEditor((s) => s.project)
   const t = clip.visual.transform
-  const set = (label: string, fn: (c: VisualClip) => void) => (_v: number, key: string) => updateClip(clip.id, label, key, (c) => fn(c as VisualClip))
   return (
     <>
       <div className="prop-section">
         <div className="prop-section__title">Transform</div>
         <div className="prop-grid">
-          <NumberField label="X" value={t.x} displayScale={100} precision={1} suffix="%" step={0.5} onChange={(v, k) => set('Move', (c) => void (c.visual.transform.x = v))(v, k)} />
-          <NumberField label="Y" value={t.y} displayScale={100} precision={1} suffix="%" step={0.5} onChange={(v, k) => set('Move', (c) => void (c.visual.transform.y = v))(v, k)} />
-          <NumberField
-            label="W"
-            value={t.scaleX}
-            displayScale={100}
-            suffix="%"
-            min={0.01}
-            onChange={(v, k) =>
-              set('Scale', (c) => {
-                const tr = c.visual.transform
-                if (tr.lockAspect) tr.scaleY = (tr.scaleY / tr.scaleX) * v
-                tr.scaleX = v
-              })(v, k)
-            }
-          />
-          <NumberField
-            label="H"
-            value={t.scaleY}
-            displayScale={100}
-            suffix="%"
-            min={0.01}
-            onChange={(v, k) =>
-              set('Scale', (c) => {
-                const tr = c.visual.transform
-                if (tr.lockAspect) tr.scaleX = (tr.scaleX / tr.scaleY) * v
-                tr.scaleY = v
-              })(v, k)
-            }
-          />
-          <NumberField label="Rotate" value={t.rotation} suffix="°" onChange={(v, k) => set('Rotate', (c) => void (c.visual.transform.rotation = v))(v, k)} />
-          <NumberField label="Opacity" value={clip.visual.opacity} displayScale={100} suffix="%" min={0} max={1} onChange={(v, k) => set('Opacity', (c) => void (c.visual.opacity = v))(v, k)} />
+          <AnimatedField clip={clip} path="visual.transform.x" label="X" undoLabel="Move" displayScale={100} precision={1} suffix="%" step={0.5} diamond={false} />
+          <AnimatedField clip={clip} path="visual.transform.y" label="Y" undoLabel="Move" displayScale={100} precision={1} suffix="%" step={0.5} keyPaths={POSITION} keyLabel="Position" />
+          <AnimatedField clip={clip} path="visual.transform.scaleX" label="W" displayScale={100} suffix="%" min={0.01} diamond={false} onChange={(v, k) => setScale(clip.id, 'scaleX', v, k)} />
+          <AnimatedField clip={clip} path="visual.transform.scaleY" label="H" displayScale={100} suffix="%" min={0.01} keyPaths={SCALE} keyLabel="Scale" onChange={(v, k) => setScale(clip.id, 'scaleY', v, k)} />
+          <AnimatedField clip={clip} path="visual.transform.rotation" label="Rotate" suffix="°" />
+          <AnimatedField clip={clip} path="visual.opacity" label="Opacity" displayScale={100} suffix="%" min={0} max={1} />
         </div>
         <div className="prop-row">
           <IconButton
@@ -111,22 +105,17 @@ function ClipProperties({ clip, project }: { clip: Clip; project: Project }) {
       </div>
       {clip.type !== 'audio' && <VisualSection clip={clip} />}
       {clip.type !== 'audio' && <VisualStyleSections clip={clip} />}
+      {(clip.type === 'video' || clip.type === 'image') && <AdjustSection clip={clip} />}
+      {(clip.type === 'video' || clip.type === 'image' || clip.type === 'shape') && <AnimationSection clip={clip} />}
       {(clip.type === 'audio' || clip.type === 'video') && (
         <div className="prop-section">
           <div className="prop-section__title">Audio</div>
           <div className="prop-grid">
-            <NumberField
-              label="Volume"
-              value={clip.audio.volume}
-              displayScale={100}
-              suffix="%"
-              min={0}
-              max={4}
-              onChange={(v, k) => updateClip(clip.id, 'Volume', k, (c) => void ((c.type === 'audio' || c.type === 'video') && (c.audio.volume = v)))}
-            />
+            <AnimatedField clip={clip} path="audio.volume" label="Volume" displayScale={100} suffix="%" min={0} max={4} />
           </div>
         </div>
       )}
+      <KeyframeSection clip={clip} />
     </>
   )
 }

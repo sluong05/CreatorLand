@@ -20,6 +20,7 @@ import { boxBounds } from '@core/composition/geometry'
 import type { BlendMode, MaskShape, VisualClip } from '@core/model/types'
 import { editorStore, useEditor } from '../../state/editor'
 import { NumberField } from '../../ui/NumberField'
+import { AnimatedField } from '../keyframes/AnimatedField'
 import { IconButton } from '../../ui/IconButton'
 import { useCropMode } from '../preview/CanvasOverlay'
 import { measureText } from '../preview/textLayout'
@@ -81,8 +82,6 @@ export function VisualStyleSections({ clip }: { clip: VisualClip }) {
   const local = Math.max(0, Math.min(clip.duration - 1, playhead - clip.start))
   const v = clip.visual
   const isMedia = clip.type === 'video' || clip.type === 'image'
-  const num = (path: string) => getAnimatable(clip, path, local)
-  const setNum = (label: string, path: string) => (val: number, key: string) => edit(clip.id, label, key, (c, l) => setAnimatable(c, path, val, l))
 
   /** Align the layer's on-canvas bounds to a canvas edge/centre. */
   const align = (axis: 'x' | 'y', where: 0 | 0.5 | 1) => {
@@ -165,7 +164,7 @@ export function VisualStyleSections({ clip }: { clip: VisualClip }) {
           </div>
           <div className="prop-grid">
             {(['left', 'top', 'right', 'bottom'] as const).map((s) => (
-              <NumberField key={s} label={s[0].toUpperCase() + s.slice(1)} value={num(`visual.crop.${s}`)} displayScale={100} precision={1} suffix="%" min={0} max={0.98} onChange={setNum('Crop', `visual.crop.${s}`)} />
+              <AnimatedField key={s} clip={clip} path={`visual.crop.${s}`} label={s[0].toUpperCase() + s.slice(1)} undoLabel="Crop" displayScale={100} precision={1} suffix="%" min={0} max={0.98} />
             ))}
           </div>
         </div>
@@ -232,12 +231,12 @@ export function VisualStyleSections({ clip }: { clip: VisualClip }) {
           </div>
           {v.mask.shape !== 'none' && (
             <div className="prop-grid">
-              <NumberField label="X" value={num('visual.mask.centerX')} displayScale={100} precision={1} suffix="%" onChange={setNum('Mask position', 'visual.mask.centerX')} />
-              <NumberField label="Y" value={num('visual.mask.centerY')} displayScale={100} precision={1} suffix="%" onChange={setNum('Mask position', 'visual.mask.centerY')} />
-              {v.mask.shape !== 'linear' && <NumberField label="W" value={num('visual.mask.width')} displayScale={100} suffix="%" min={0} onChange={setNum('Mask size', 'visual.mask.width')} />}
-              {v.mask.shape !== 'linear' && <NumberField label="H" value={num('visual.mask.height')} displayScale={100} suffix="%" min={0} onChange={setNum('Mask size', 'visual.mask.height')} />}
-              <NumberField label="Rotate" value={num('visual.mask.rotation')} suffix="°" onChange={setNum('Mask rotation', 'visual.mask.rotation')} />
-              <NumberField label="Feather" value={num('visual.mask.feather')} displayScale={100} suffix="%" min={0} max={1} onChange={setNum('Mask feather', 'visual.mask.feather')} />
+              <AnimatedField clip={clip} path="visual.mask.centerX" label="X" undoLabel="Mask position" displayScale={100} precision={1} suffix="%" />
+              <AnimatedField clip={clip} path="visual.mask.centerY" label="Y" undoLabel="Mask position" displayScale={100} precision={1} suffix="%" />
+              {v.mask.shape !== 'linear' && <AnimatedField clip={clip} path="visual.mask.width" label="W" undoLabel="Mask size" displayScale={100} suffix="%" min={0} />}
+              {v.mask.shape !== 'linear' && <AnimatedField clip={clip} path="visual.mask.height" label="H" undoLabel="Mask size" displayScale={100} suffix="%" min={0} />}
+              <AnimatedField clip={clip} path="visual.mask.rotation" label="Rotate" undoLabel="Mask rotation" suffix="°" />
+              <AnimatedField clip={clip} path="visual.mask.feather" label="Feather" undoLabel="Mask feather" displayScale={100} suffix="%" min={0} max={1} />
               {v.mask.shape === 'rectangle' && <NumberField label="Round" value={v.mask.roundness} displayScale={100} suffix="%" min={0} max={1} onChange={(val, k) => edit(clip.id, 'Mask roundness', k, (c) => void (c.visual.mask.roundness = val))} />}
             </div>
           )}
