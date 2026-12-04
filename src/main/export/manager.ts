@@ -1,0 +1,474 @@
+/**
+ * Export queue and pipeline (main process).
+ *
+ * One job runs at a time. For each job main opens a hidden "export worker"
+ * window that loads the normal renderer bundle (`#export-worker=<jobId>`), so
+ * frames are produced by exactly the same FrameRenderer/compositor/text code as
+ * the preview. The worker drives the pipeline over IPC:
+ *
+ *   init → audio chunks (float32, appended to a temp file) → begin (main spawns
+ *   FFmpeg with the rendered frame size) → frame × N (RGBA piped to FFmpeg's
+ *   stdin with back-pressure) → finish (close stdin, wait for FFmpeg)
+ *
+ * Every worker call is checked against the job's worker webContents id, so no
+ * other page can feed frames into an export. Cancel kills FFmpeg, closes the
+ * worker and deletes the partial output. Originals are never written: an
+ * output path that is an imported media file is refused.
+ */
+import type { ChildProcess } from 'node:child_process'
+import { once } from 'node:events'
+import { closeSync, existsSync, openSync, readdirSync, statSync, unlinkSync, writeSync } from 'node:fs'
+import { basename, dirname, extname, join, normalize } from 'node:path'
+import { randomUUID } from 'node:crypto'
+import { app, BrowserWindow, type WebContents } from 'electron'
+import {
+  buildPlan,
+  formatKind,
+  normalizeSettings,
+  validateExportSettings,
+  type ExportJob,
+  type ExportPlan,
+  type ExportSettings
+} from '../../shared/export'
+import { IPC } from '../../shared/ipc'
+import { isAllowed } from '../media/pathPolicy'
+import { cacheSubdir } from '../services/appPaths'
+import { spawnFfmpeg } from '../services/ffmpeg'
+import { buildEncodeArgs } from './ffmpegArgs'
+import { exportCapabilities } from './encoders'
+import { EtaEstimator } from './eta'
+import { addToHistory, loadHistory, saveHistory } from './history'
+
+interface ProjectLike {
+  name?: string
+  settings: { width: number; height: number }
+  media?: Record<string, { path?: string; convertedPath?: string; proxyPath?: string }>
+}
+
+interface Runtime {
+  job: ExportJob
+  project: ProjectLike
+  plan: ExportPlan
+  worker: BrowserWindow | null
+  workerId: number | null
+  ffmpeg: ChildProcess | null
+  ffmpegExit: Promise<{ code: number | null; signal: string | null }> | null
+  stderr: string
+  audioPath: string | null
+  audioFd: number | null
+  audioFramesWritten: number
+  cancelled: boolean
+  eta: EtaEstimator
+  lastEmit: number
+  /** Output file or printf pattern. */
+  target: string
+}
+
+/** Paths a user picked in the export save dialog (only these may be written). */
+const chosenOutputs = new Set<string>()
+
+export function allowOutputPath(p: string): void {
+  chosenOutputs.add(normalize(p))
+}
+
+function sequencePattern(outputPath: string): string {
+  const ext = extname(outputPath)
+  const base = basename(outputPath, ext)
+  return join(dirname(outputPath), `${base}_%05d${ext}`)
+}
+
+function sequenceFiles(outputPath: string): string[] {
+  const ext = extname(outputPath)
+  const base = basename(outputPath, ext)
+  const dir = dirname(outputPath)
+  const re = new RegExp(`^${base.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}_\\d{5}${ext.replace('.', '\\.')}$`)
+  try {
+    return readdirSync(dir)
+      .filter((f) => re.test(f))
+      .sort()
+      .map((f) => join(dir, f))
+  } catch {
+    return []
+  }
+}
+
+/** Append `frames` stereo float32 frames of silence, in 1 MiB writes. */
+function writeSilence(fd: number, frames: number): void {
+  const zero = new Uint8Array(1 << 20)
+  let bytes = Math.max(0, frames) * 8
+  while (bytes > 0) {
+    const n = Math.min(bytes, zero.byteLength)
+    writeSync(fd, zero, 0, n)
+    bytes -= n
+  }
+}
+
+function safeUnlink(p: string): void {
+  try {
+    if (existsSync(p)) unlinkSync(p)
+  } catch {
+    /* ignore */
+  }
+}
+
+/** True if `out` would overwrite a media file of the project or any imported file. */
+export function wouldOverwriteMedia(out: string, project: ProjectLike): boolean {
+  const n = normalize(out)
+  for (const m of Object.values(project.media ?? {})) {
+    for (const p of [m.path, m.convertedPath, m.proxyPath]) if (p && normalize(p) === n) return true
+  }
+  return isAllowed(n) && existsSync(n) && !chosenOutputs.has(n)
+}
+
+export class ExportManager {
+  private queue: Runtime[] = []
+  private running: Runtime | null = null
+  private history: ExportJob[] = loadHistory()
+
+  constructor(private rendererEntry: { preload: string; load: (w: BrowserWindow, hash: string) => Promise<void> }) {
+    app.on('before-quit', () => this.shutdown())
+  }
+
+  // ---------------------------------------------------------------- queue API
+
+  list(): { jobs: ExportJob[]; history: ExportJob[] } {
+    const jobs = [this.running, ...this.queue].filter((r): r is Runtime => !!r).map((r) => r.job)
+    return { jobs, history: this.history }
+  }
+
+  clearHistory(): void {
+    this.history = []
+    saveHistory(this.history)
+  }
+
+  async enqueue(projectIn: unknown, settingsIn: unknown, opts: { allowUnchosenOutput?: boolean } = {}): Promise<ExportJob> {
+    const project = projectIn as ProjectLike
+    if (!project || typeof project !== 'object' || !project.settings || !(project.settings.width > 0) || !(project.settings.height > 0)) {
+      throw new Error('Invalid project')
+    }
+    const settings = normalizeSettings(settingsIn as ExportSettings)
+    const errs = validateExportSettings(settings)
+    if (errs.length) throw new Error(errs.join('; '))
+    const out = normalize(settings.outputPath)
+    if (!opts.allowUnchosenOutput && !chosenOutputs.has(out)) throw new Error('Choose the output file in the save dialog')
+    if (!existsSync(dirname(out))) throw new Error('Output folder does not exist')
+    if (wouldOverwriteMedia(out, project)) throw new Error('Refusing to overwrite an imported media file. Choose another name.')
+    if ([this.running, ...this.queue].some((r) => r && normalize(r.job.outputPath) === out)) throw new Error('Another queued export writes to the same file')
+    settings.outputPath = out
+
+    const plan = buildPlan(settings, project.settings.width, project.settings.height)
+    const caps = await exportCapabilities()
+    const sequence = formatKind(settings.format) === 'image' && settings.frameMode === 'sequence'
+    const preview = buildEncodeArgs(settings, caps, plan.hasVideo ? { renderWidth: settings.width, renderHeight: settings.height } : {}, out)
+    const job: ExportJob = {
+      id: randomUUID(),
+      name: basename(out),
+      projectName: String(project.name ?? 'Untitled'),
+      outputPath: out,
+      outputFiles: [],
+      settings,
+      summary: preview.summary,
+      state: 'queued',
+      progress: 0,
+      etaSec: null,
+      renderFps: null,
+      framesDone: 0,
+      framesTotal: plan.frames,
+      videoEncoder: preview.videoEncoder,
+      audioEncoder: preview.audioEncoder,
+      notes: preview.notes,
+      createdAt: Date.now()
+    }
+    const rt: Runtime = {
+      job,
+      project,
+      plan,
+      worker: null,
+      workerId: null,
+      ffmpeg: null,
+      ffmpegExit: null,
+      stderr: '',
+      audioPath: null,
+      audioFd: null,
+      audioFramesWritten: 0,
+      cancelled: false,
+      eta: new EtaEstimator(),
+      lastEmit: 0,
+      target: sequence ? sequencePattern(out) : out
+    }
+    this.queue.push(rt)
+    this.emit(rt, true)
+    this.pump()
+    return job
+  }
+
+  cancel(jobId: string): boolean {
+    const qi = this.queue.findIndex((r) => r.job.id === jobId)
+    if (qi >= 0) {
+      const [rt] = this.queue.splice(qi, 1)
+      this.finalize(rt, 'cancelled')
+      return true
+    }
+    if (this.running?.job.id === jobId) {
+      this.running.cancelled = true
+      this.abort(this.running, 'cancelled')
+      return true
+    }
+    return false
+  }
+
+  private pump(): void {
+    if (this.running || this.queue.length === 0) return
+    const rt = this.queue.shift()!
+    this.running = rt
+    void this.start(rt)
+  }
+
+  private async start(rt: Runtime): Promise<void> {
+    rt.job.state = 'preparing'
+    rt.job.startedAt = Date.now()
+    this.emit(rt, true)
+    try {
+      const win = new BrowserWindow({
+        show: false,
+        width: 640,
+        height: 360,
+        paintWhenInitiallyHidden: true,
+        webPreferences: {
+          preload: this.rendererEntry.preload,
+          contextIsolation: true,
+          nodeIntegration: false,
+          sandbox: true,
+          webSecurity: true,
+          spellcheck: false,
+          backgroundThrottling: false
+        }
+      })
+      rt.worker = win
+      rt.workerId = win.webContents.id
+      win.webContents.on('render-process-gone', (_e, d) => this.fail(rt, `Export renderer stopped (${d.reason})`))
+      win.on('closed', () => {
+        if (this.running === rt && !rt.cancelled && rt.job.state !== 'done') this.fail(rt, 'Export window closed')
+      })
+      await this.rendererEntry.load(win, `export-worker=${rt.job.id}`)
+    } catch (err) {
+      this.fail(rt, err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  // ---------------------------------------------------------------- worker API
+
+  /** Finds the running job for a worker call, or throws if the sender isn't its worker. */
+  private workerJob(sender: WebContents, jobId: unknown): Runtime | null {
+    const rt = this.running
+    if (!rt || rt.job.id !== jobId || rt.workerId !== sender.id) throw new Error('Not an export worker for this job')
+    return rt.cancelled ? null : rt
+  }
+
+  workerInit(sender: WebContents, jobId: unknown) {
+    const rt = this.workerJob(sender, jobId)
+    if (!rt) return null
+    rt.job.state = 'rendering'
+    this.emit(rt, true)
+    return { jobId: rt.job.id, project: rt.project, settings: rt.job.settings, plan: rt.plan }
+  }
+
+  /** Append interleaved float32 stereo samples (one chunk). Returns false when cancelled. */
+  workerAudio(sender: WebContents, jobId: unknown, data: unknown): boolean {
+    const rt = this.workerJob(sender, jobId)
+    if (!rt) return false
+    if (!(data instanceof Uint8Array) || data.byteLength % 8 !== 0) throw new Error('Invalid audio chunk')
+    if (rt.audioFd == null) {
+      rt.audioPath = join(cacheSubdir('export'), `${rt.job.id}.f32`)
+      rt.audioFd = openSync(rt.audioPath, 'w')
+    }
+    const remaining = (rt.plan.audioFrames - rt.audioFramesWritten) * 8
+    const bytes = Math.min(remaining, data.byteLength)
+    if (bytes > 0) writeSync(rt.audioFd, data, 0, bytes)
+    rt.audioFramesWritten += bytes / 8
+    // Audio mixing is the first ~5% of progress for video exports.
+    const audioShare = rt.plan.hasVideo ? 0.05 : 0.9
+    rt.job.progress = Math.min(audioShare, (rt.audioFramesWritten / Math.max(1, rt.plan.audioFrames)) * audioShare)
+    this.emit(rt)
+    return true
+  }
+
+  /** Spawn FFmpeg once audio is ready and the worker knows its frame size. */
+  async workerBegin(sender: WebContents, jobId: unknown, size: unknown): Promise<boolean> {
+    const rt = this.workerJob(sender, jobId)
+    if (!rt) return false
+    if (rt.audioFd != null) {
+      // Pad with silence if the worker sent fewer samples than planned.
+      writeSilence(rt.audioFd, rt.plan.audioFrames - rt.audioFramesWritten)
+      closeSync(rt.audioFd)
+      rt.audioFd = null
+    }
+    if (rt.plan.hasAudio && !rt.audioPath) {
+      rt.audioPath = join(cacheSubdir('export'), `${rt.job.id}.f32`)
+      const fd = openSync(rt.audioPath, 'w')
+      writeSilence(fd, rt.plan.audioFrames)
+      closeSync(fd)
+    }
+    let renderWidth: number | undefined
+    let renderHeight: number | undefined
+    if (rt.plan.hasVideo) {
+      const s = size as { width?: unknown; height?: unknown }
+      renderWidth = Number(s?.width)
+      renderHeight = Number(s?.height)
+      if (!Number.isInteger(renderWidth) || !Number.isInteger(renderHeight) || renderWidth < 1 || renderHeight < 1 || renderWidth > rt.job.settings.width || renderHeight > rt.job.settings.height) {
+        throw new Error('Invalid frame size')
+      }
+    }
+    const caps = await exportCapabilities()
+    const plan = buildEncodeArgs(rt.job.settings, caps, { renderWidth, renderHeight, audioRawPath: rt.audioPath ?? undefined }, rt.target)
+    rt.job.videoEncoder = plan.videoEncoder
+    rt.job.audioEncoder = plan.audioEncoder
+    rt.job.notes = plan.notes
+    rt.job.summary = plan.summary
+    const proc = spawnFfmpeg(plan.args)
+    rt.ffmpeg = proc
+    proc.stderr?.on('data', (d: Buffer) => {
+      rt.stderr = (rt.stderr + d.toString()).slice(-4000)
+    })
+    proc.stdin?.on('error', () => {
+      /* EPIPE when FFmpeg exits early; reported via the exit code */
+    })
+    rt.ffmpegExit = new Promise((resolve) => {
+      proc.on('error', (err) => {
+        rt.stderr += `\n${err.message}`
+        resolve({ code: -1, signal: null })
+      })
+      proc.on('close', (code, signal) => resolve({ code, signal }))
+    })
+    void rt.ffmpegExit.then(({ code }) => {
+      // FFmpeg died while frames were still coming: fail now instead of waiting for the worker.
+      if (this.running === rt && rt.job.state === 'rendering' && code !== 0 && !rt.cancelled) this.fail(rt, this.ffmpegError(rt, code))
+    })
+    if (!rt.plan.hasVideo) proc.stdin?.end()
+    rt.eta.reset()
+    this.emit(rt, true)
+    return true
+  }
+
+  /** One RGBA frame. Resolves once FFmpeg accepted it (back-pressure). Returns false when cancelled. */
+  async workerFrame(sender: WebContents, jobId: unknown, data: unknown): Promise<boolean> {
+    const rt = this.workerJob(sender, jobId)
+    if (!rt) return false
+    const stdin = rt.ffmpeg?.stdin
+    if (!stdin || stdin.destroyed) throw new Error(this.ffmpegError(rt, null))
+    if (!(data instanceof Uint8Array)) throw new Error('Invalid frame')
+    if (!stdin.write(data)) {
+      await Promise.race([once(stdin, 'drain'), rt.ffmpegExit])
+    }
+    rt.job.framesDone += 1
+    const now = Date.now()
+    rt.eta.update(rt.job.framesDone, now)
+    const base = rt.plan.hasAudio ? 0.05 : 0
+    rt.job.progress = base + (rt.job.framesDone / Math.max(1, rt.plan.frames)) * (0.99 - base)
+    rt.job.renderFps = rt.eta.rate()
+    rt.job.etaSec = rt.eta.eta(rt.plan.frames)
+    this.emit(rt)
+    return !rt.cancelled
+  }
+
+  async workerFinish(sender: WebContents, jobId: unknown): Promise<void> {
+    const rt = this.workerJob(sender, jobId)
+    if (!rt) return
+    rt.job.state = 'finishing'
+    rt.job.etaSec = null
+    this.emit(rt, true)
+    rt.ffmpeg?.stdin?.end()
+    const res = (await rt.ffmpegExit) ?? { code: -1, signal: null }
+    if (rt.cancelled || this.running !== rt) return
+    if (res.code !== 0) return this.fail(rt, this.ffmpegError(rt, res.code))
+    const files = rt.target === rt.job.outputPath ? [rt.job.outputPath] : sequenceFiles(rt.job.outputPath)
+    if (!files.length || !files.every((f) => existsSync(f))) return this.fail(rt, 'FFmpeg finished but wrote no output')
+    rt.job.outputFiles = files
+    rt.job.fileSize = files.reduce((n, f) => n + statSync(f).size, 0)
+    rt.job.progress = 1
+    rt.job.framesDone = rt.plan.frames
+    this.cleanupRuntime(rt)
+    this.finalize(rt, 'done')
+  }
+
+  workerFail(sender: WebContents, jobId: unknown, message: unknown): void {
+    const rt = this.workerJob(sender, jobId)
+    if (!rt) return
+    this.fail(rt, typeof message === 'string' ? message.slice(0, 500) : 'Export failed')
+  }
+
+  // ---------------------------------------------------------------- internals
+
+  private ffmpegError(rt: Runtime, code: number | null): string {
+    const tail = rt.stderr.trim().split('\n').slice(-3).join(' ')
+    return `Encoding failed${code != null ? ` (FFmpeg exit ${code})` : ''}${tail ? `: ${tail}` : ''}`
+  }
+
+  private fail(rt: Runtime, error: string): void {
+    if (this.running !== rt || rt.job.state === 'done' || rt.job.state === 'failed' || rt.job.state === 'cancelled') return
+    rt.job.error = error
+    this.abort(rt, 'failed')
+  }
+
+  /** Stop everything for a running job, delete partial output, record it. */
+  private abort(rt: Runtime, state: 'failed' | 'cancelled'): void {
+    if (rt.ffmpeg && rt.ffmpeg.exitCode == null) {
+      rt.ffmpeg.stdin?.destroy()
+      rt.ffmpeg.kill('SIGKILL')
+    }
+    const files = rt.target === rt.job.outputPath ? [rt.job.outputPath] : sequenceFiles(rt.job.outputPath)
+    const remove = () => files.forEach(safeUnlink)
+    remove()
+    void rt.ffmpegExit?.then(remove)
+    this.cleanupRuntime(rt)
+    this.finalize(rt, state)
+  }
+
+  private cleanupRuntime(rt: Runtime): void {
+    if (rt.audioFd != null) {
+      try {
+        closeSync(rt.audioFd)
+      } catch {
+        /* ignore */
+      }
+      rt.audioFd = null
+    }
+    if (rt.audioPath) safeUnlink(rt.audioPath)
+    const w = rt.worker
+    rt.worker = null
+    if (w && !w.isDestroyed()) setImmediate(() => !w.isDestroyed() && w.destroy())
+  }
+
+  private finalize(rt: Runtime, state: 'done' | 'failed' | 'cancelled'): void {
+    rt.job.state = state
+    rt.job.finishedAt = Date.now()
+    rt.job.etaSec = null
+    this.history = addToHistory(this.history, { ...rt.job })
+    saveHistory(this.history)
+    this.emit(rt, true)
+    if (this.running === rt) {
+      this.running = null
+      this.pump()
+    }
+  }
+
+  private emit(rt: Runtime, force = false): void {
+    const now = Date.now()
+    if (!force && now - rt.lastEmit < 100) return
+    rt.lastEmit = now
+    const workers = new Set([this.running?.workerId].filter((x): x is number => x != null))
+    for (const w of BrowserWindow.getAllWindows()) {
+      if (w.isDestroyed() || workers.has(w.webContents.id)) continue
+      w.webContents.send(IPC.exportUpdate, { ...rt.job })
+    }
+  }
+
+  private shutdown(): void {
+    for (const rt of this.queue.splice(0)) rt.cancelled = true
+    if (this.running) {
+      this.running.cancelled = true
+      this.abort(this.running, 'cancelled')
+    }
+  }
+}
+

@@ -10,11 +10,14 @@ import { Resizer } from '../ui/Resizer'
 import { TooltipLayer } from '../ui/Tooltip'
 import { ContextMenuLayer } from '../ui/ContextMenu'
 import { Toasts } from '../ui/Toasts'
+import { ExportDialog } from '../features/export/ExportDialog'
+import { subscribeExportUpdates } from '../features/export/exportStore'
+import { installExportTestHooks } from '../features/export/testHooks'
 import { MediaPreviewDialog } from '../features/library/MediaPreviewDialog'
 import { HomeScreen } from '../features/home/HomeScreen'
 import { UnsavedDialog } from '../features/home/UnsavedDialog'
 import { startSessionServices, useSession } from '../state/session'
-import { useUi } from '../state/ui'
+import { toast, useUi } from '../state/ui'
 import { useEditor } from '../state/editor'
 import { api, isDesktop } from '../platform/api'
 import { runMenuCommand } from './commands'
@@ -28,6 +31,13 @@ export function App() {
   useGlobalShortcuts(isDesktop)
 
   useEffect(() => api.menu.onCommand(runMenuCommand), [])
+  useEffect(() => {
+    installExportTestHooks()
+    subscribeExportUpdates((job) => {
+      if (job.state === 'done') toast(`Exported ${job.name}`, 'success')
+      else if (job.state === 'failed') toast(`Export failed: ${job.error ?? 'unknown error'}`, 'error')
+    })
+  }, [])
   useEffect(startSessionServices, [])
   const view = useSession((s) => s.view)
   useEffect(() => void api.app.setDocumentEdited(dirty), [dirty])
@@ -72,6 +82,7 @@ export function App() {
       <TimelinePanel />
       <TooltipLayer />
       <ContextMenuLayer />
+      <ExportDialog />
       <MediaPreviewDialog />
       <UnsavedDialog />
       <Toasts />

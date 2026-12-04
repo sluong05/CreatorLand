@@ -1,0 +1,302 @@
+/**
+ * Export settings, jobs and the pure helpers both processes use.
+ *
+ * The renderer builds an `ExportSettings` in the export dialog, main validates
+ * it (`validateExportSettings`) and turns it into FFmpeg arguments
+ * (`src/main/export/ffmpegArgs.ts`). Frames are rendered by the SAME renderer
+ * code as the preview (see docs/ARCHITECTURE.md §5 and §5.2).
+ */
+
+export type ExportFormat = 'mp4' | 'mov' | 'webm' | 'mp3' | 'wav' | 'png' | 'jpg'
+export type VideoCodec = 'h264' | 'hevc' | 'prores' | 'vp9'
+export type AudioCodec = 'aac' | 'opus' | 'pcm' | 'mp3'
+export type ProresProfile = 'proxy' | 'lt' | 'standard' | 'hq' | '4444'
+export type QualityPreset = 'best' | 'high' | 'medium' | 'low'
+export type EncoderSpeed = 'fast' | 'balanced' | 'quality'
+
+export interface ExportRange {
+  /** Timeline µs, inclusive. */
+  start: number
+  /** Timeline µs, exclusive. */
+  end: number
+}
+
+export interface ExportSettings {
+  format: ExportFormat
+  /** Video formats only. MP4: h264/hevc. MOV: h264/hevc/prores. WebM: vp9. */
+  videoCodec: VideoCodec
+  /** Prefer the hardware (VideoToolbox) encoder when the Mac has one. Falls back to software. */
+  hardware: boolean
+  /** Output size in pixels (even numbers for 4:2:0 codecs; fixed up by `normalizeSettings`). */
+  width: number
+  height: number
+  fps: number
+  /** 'quality' = constant quality (CRF / -q:v), 'bitrate' = target bitrate. */
+  rateControl: 'quality' | 'bitrate'
+  quality: QualityPreset
+  /** Target video bitrate (kbit/s) when rateControl is 'bitrate'. */
+  videoBitrateKbps: number
+  encoderSpeed: EncoderSpeed
+  proresProfile: ProresProfile
+  includeAudio: boolean
+  audioCodec: AudioCodec
+  audioBitrateKbps: number
+  sampleRate: number
+  channels: 1 | 2
+  /** WAV / PCM sample size. */
+  bitDepth: 16 | 24
+  /** PNG/JPG: one frame at `range.start`, or every frame of the range as a numbered sequence. */
+  frameMode: 'single' | 'sequence'
+  /** JPG quality 1..100. */
+  jpgQuality: number
+  range: ExportRange
+  /** Absolute output file path, chosen by the user in a save dialog. */
+  outputPath: string
+}
+
+export type ExportJobState = 'queued' | 'preparing' | 'rendering' | 'finishing' | 'done' | 'failed' | 'cancelled'
+
+export interface ExportJob {
+  id: string
+  /** Display name (output file name). */
+  name: string
+  projectName: string
+  outputPath: string
+  /** Files written (one, or the frames of an image sequence). */
+  outputFiles: string[]
+  settings: ExportSettings
+  /** Human summary, e.g. "MP4 · H.264 (VideoToolbox) · 1920×1080 · 30 fps". */
+  summary: string
+  state: ExportJobState
+  /** 0..1 */
+  progress: number
+  /** Seconds remaining (null until measurable). */
+  etaSec: number | null
+  /** Rendered frames per second (null until measurable). */
+  renderFps: number | null
+  framesDone: number
+  framesTotal: number
+  /** Encoders actually used (after hardware fallback). */
+  videoEncoder?: string
+  audioEncoder?: string
+  /** Non-fatal notes, e.g. "VideoToolbox unavailable, used libx264". */
+  notes: string[]
+  createdAt: number
+  startedAt?: number
+  finishedAt?: number
+  fileSize?: number
+  error?: string
+}
+
+export interface ExportCapabilities {
+  platform: string
+  arch: string
+  /** FFmpeg encoder names available in the bundled binary. */
+  encoders: string[]
+  /** Hardware encoders that passed a test encode (e.g. h264_videotoolbox). */
+  hardware: string[]
+}
+
+/** What the export worker window needs to render a job. */
+export interface ExportWorkerInit {
+  jobId: string
+  project: unknown
+  settings: ExportSettings
+  plan: ExportPlan
+}
+
+export interface ExportPlan {
+  hasVideo: boolean
+  hasAudio: boolean
+  /** Output frame times (timeline µs) are `start + frameOffsetUs(i, fps)`. */
+  start: number
+  frames: number
+  fps: number
+  /** Exact number of 48 kHz audio sample frames to mix (= video duration). */
+  audioFrames: number
+  /** Scale from project canvas to the rendered frame. */
+  renderScale: number
+}
+
+/** Rate the worker mixes audio at (PCM cache rate); FFmpeg resamples to `sampleRate`. */
+export const MIX_SAMPLE_RATE = 48_000
+/** Audio is mixed and sent in chunks of exactly this many µs (an integer number of 48 kHz samples). */
+export const AUDIO_CHUNK_US = 10_000_000
+
+export const EXPORT_FORMATS: { id: ExportFormat; label: string; kind: 'video' | 'audio' | 'image'; ext: string }[] = [
+  { id: 'mp4', label: 'MP4', kind: 'video', ext: 'mp4' },
+  { id: 'mov', label: 'MOV', kind: 'video', ext: 'mov' },
+  { id: 'webm', label: 'WebM', kind: 'video', ext: 'webm' },
+  { id: 'mp3', label: 'MP3 (audio only)', kind: 'audio', ext: 'mp3' },
+  { id: 'wav', label: 'WAV (audio only)', kind: 'audio', ext: 'wav' },
+  { id: 'png', label: 'PNG image', kind: 'image', ext: 'png' },
+  { id: 'jpg', label: 'JPG image', kind: 'image', ext: 'jpg' }
+]
+
+export function formatKind(f: ExportFormat): 'video' | 'audio' | 'image' {
+  return EXPORT_FORMATS.find((x) => x.id === f)?.kind ?? 'video'
+}
+
+export function extensionFor(f: ExportFormat): string {
+  return EXPORT_FORMATS.find((x) => x.id === f)?.ext ?? f
+}
+
+export const VIDEO_CODECS_FOR: Record<'mp4' | 'mov' | 'webm', VideoCodec[]> = {
+  mp4: ['h264', 'hevc'],
+  mov: ['h264', 'hevc', 'prores'],
+  webm: ['vp9']
+}
+
+export const AUDIO_CODECS_FOR: Record<'mp4' | 'mov' | 'webm', AudioCodec[]> = {
+  mp4: ['aac'],
+  mov: ['aac', 'pcm'],
+  webm: ['opus']
+}
+
+export const CODEC_LABELS: Record<VideoCodec | AudioCodec, string> = {
+  h264: 'H.264',
+  hevc: 'HEVC (H.265)',
+  prores: 'Apple ProRes',
+  vp9: 'VP9',
+  aac: 'AAC',
+  opus: 'Opus',
+  pcm: 'PCM (uncompressed)',
+  mp3: 'MP3'
+}
+
+/** Resolution presets by output height (short side for portrait projects). */
+export const RESOLUTION_PRESETS: { id: string; label: string; short: number }[] = [
+  { id: '480p', label: '480p', short: 480 },
+  { id: '720p', label: '720p HD', short: 720 },
+  { id: '1080p', label: '1080p Full HD', short: 1080 },
+  { id: '1440p', label: '1440p 2K', short: 1440 },
+  { id: '2160p', label: '2160p 4K', short: 2160 }
+]
+
+export const FPS_PRESETS = [23.976, 24, 25, 29.97, 30, 50, 59.94, 60]
+export const SAMPLE_RATES = [44_100, 48_000, 96_000]
+
+const even = (n: number) => Math.max(2, 2 * Math.round(n / 2))
+
+/** Output size for a preset: short side = `short`, long side keeps the project aspect ratio. */
+export function sizeForPreset(projectWidth: number, projectHeight: number, short: number): { width: number; height: number } {
+  const portrait = projectHeight > projectWidth
+  const aspect = projectWidth / projectHeight
+  if (portrait) return { width: even(short), height: even(short / aspect) }
+  return { width: even(short * aspect), height: even(short) }
+}
+
+/** FFmpeg rational for a frame rate (NTSC rates become exact fractions). */
+export function fpsRational(fps: number): string {
+  const ntsc: Record<string, string> = { '23.976': '24000/1001', '29.97': '30000/1001', '59.94': '60000/1001', '119.88': '120000/1001' }
+  const key = String(Math.round(fps * 1000) / 1000)
+  if (ntsc[key]) return ntsc[key]
+  if (Number.isInteger(fps)) return `${fps}/1`
+  return `${Math.round(fps * 1000)}/1000`
+}
+
+/** Exact frame rate as a number (29.97 → 30000/1001). */
+export function exactFps(fps: number): number {
+  const [n, d] = fpsRational(fps).split('/').map(Number)
+  return n / d
+}
+
+/** Timeline offset (µs) of output frame `i`. */
+export function frameOffsetUs(i: number, fps: number): number {
+  return Math.round((i * 1e6) / exactFps(fps))
+}
+
+/** Number of output frames covering [start, end). */
+export function frameCountFor(range: ExportRange, fps: number): number {
+  const n = Math.ceil(((range.end - range.start) * exactFps(fps)) / 1e6 - 1e-6)
+  return Math.max(1, n)
+}
+
+export function buildPlan(settings: ExportSettings, projectWidth: number, projectHeight: number): ExportPlan {
+  const kind = formatKind(settings.format)
+  const fps = settings.fps
+  let frames = kind === 'image' && settings.frameMode === 'single' ? 1 : frameCountFor(settings.range, fps)
+  const hasVideo = kind !== 'audio'
+  const hasAudio = kind === 'audio' || (kind === 'video' && settings.includeAudio)
+  if (kind === 'audio') frames = 0
+  const durationUs = kind === 'audio' ? settings.range.end - settings.range.start : (frames * 1e6) / exactFps(fps)
+  const audioFrames = hasAudio ? Math.max(1, Math.round((durationUs * MIX_SAMPLE_RATE) / 1e6)) : 0
+  const renderScale = Math.min(settings.width / projectWidth, settings.height / projectHeight)
+  return { hasVideo, hasAudio, start: settings.range.start, frames, fps, audioFrames, renderScale }
+}
+
+/** Fix up a settings object (codec valid for container, even sizes, clamps). */
+export function normalizeSettings(s: ExportSettings): ExportSettings {
+  const out: ExportSettings = { ...s, range: { ...s.range } }
+  if (out.format === 'mp4' || out.format === 'mov' || out.format === 'webm') {
+    if (!VIDEO_CODECS_FOR[out.format].includes(out.videoCodec)) out.videoCodec = VIDEO_CODECS_FOR[out.format][0]
+    if (!AUDIO_CODECS_FOR[out.format].includes(out.audioCodec)) out.audioCodec = AUDIO_CODECS_FOR[out.format][0]
+  }
+  if (out.format === 'mp3') out.audioCodec = 'mp3'
+  if (out.format === 'wav') out.audioCodec = 'pcm'
+  const evenNeeded = out.format !== 'png' && out.format !== 'jpg'
+  out.width = Math.round(out.width)
+  out.height = Math.round(out.height)
+  if (evenNeeded) {
+    out.width = even(out.width)
+    out.height = even(out.height)
+  }
+  out.jpgQuality = Math.min(100, Math.max(1, Math.round(out.jpgQuality)))
+  out.audioBitrateKbps = Math.min(512, Math.max(32, Math.round(out.audioBitrateKbps)))
+  out.videoBitrateKbps = Math.min(400_000, Math.max(100, Math.round(out.videoBitrateKbps)))
+  return out
+}
+
+/** Returns a list of problems (empty = valid). */
+export function validateExportSettings(s: ExportSettings): string[] {
+  const errs: string[] = []
+  if (!EXPORT_FORMATS.some((f) => f.id === s.format)) errs.push(`Unknown format "${String(s.format)}"`)
+  const kind = formatKind(s.format)
+  if (kind !== 'audio') {
+    if (!Number.isFinite(s.width) || !Number.isFinite(s.height) || s.width < 16 || s.height < 16) errs.push('Resolution must be at least 16×16')
+    if (s.width > 8192 || s.height > 8192) errs.push('Resolution can be at most 8192×8192')
+    if (!Number.isFinite(s.fps) || s.fps < 1 || s.fps > 240) errs.push('Frame rate must be between 1 and 240')
+  }
+  if (kind !== 'image' && ![8000, 16000, 22050, 24000, 32000, 44100, 48000, 88200, 96000].includes(s.sampleRate)) errs.push('Unsupported sample rate')
+  if (s.channels !== 1 && s.channels !== 2) errs.push('Channels must be mono or stereo')
+  if (!Number.isFinite(s.range?.start) || !Number.isFinite(s.range?.end) || s.range.start < 0 || s.range.end <= s.range.start) errs.push('Export range is empty')
+  if (typeof s.outputPath !== 'string' || !s.outputPath) errs.push('Choose where to save the export')
+  return errs
+}
+
+export function defaultExportSettings(project: { settings: { width: number; height: number; fps: number; sampleRate: number } }, range: ExportRange): ExportSettings {
+  const { width, height, fps, sampleRate } = project.settings
+  return {
+    format: 'mp4',
+    videoCodec: 'h264',
+    hardware: true,
+    width: even(width),
+    height: even(height),
+    fps,
+    rateControl: 'quality',
+    quality: 'high',
+    videoBitrateKbps: 12_000,
+    encoderSpeed: 'balanced',
+    proresProfile: 'hq',
+    includeAudio: true,
+    audioCodec: 'aac',
+    audioBitrateKbps: 256,
+    sampleRate: SAMPLE_RATES.includes(sampleRate) ? sampleRate : 48_000,
+    channels: 2,
+    bitDepth: 16,
+    frameMode: 'single',
+    jpgQuality: 92,
+    range,
+    outputPath: ''
+  }
+}
+
+/** Seconds → "1:05" / "1:02:03". */
+export function formatEta(sec: number | null): string {
+  if (sec == null || !Number.isFinite(sec)) return '—'
+  const s = Math.max(0, Math.round(sec))
+  const h = Math.floor(s / 3600)
+  const m = Math.floor((s % 3600) / 60)
+  const r = s % 60
+  return h ? `${h}:${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}` : `${m}:${String(r).padStart(2, '0')}`
+}

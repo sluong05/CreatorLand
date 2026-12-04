@@ -154,6 +154,32 @@ resolveFrame (core) ──► FrameRenderer (features/preview/render/frameRender
 - Not yet: pitch-preserving speed change (speed currently shifts pitch), effects/filters/LUTs
   in the pixel pass (extension point documented in layerProcessor.ts).
 
+### 5.2 Export pipeline (`src/main/export`, `features/export`)
+
+```
+editor window ──export:start(project snapshot, settings)──► ExportManager (main, one job at a time)
+                                                             │ opens hidden worker window
+worker window (#export-worker=<id>, same renderer bundle) ◄──┘
+  init → mixAudioOffline in 10 s chunks ──export:workerAudio──► temp f32le file (cache/export)
+       → begin {frame size} ─────────────────────────────────► spawn FFmpeg (args from ffmpegArgs.ts)
+       → createExportRenderer.renderAt(t_i) ──export:workerFrame──► RGBA → FFmpeg stdin (back-pressure)
+       → finish ────────────────────────────────────────────► close stdin, wait, record history
+```
+
+- Frames: `t_i = range.start + frameOffsetUs(i, fps)` (exact NTSC rationals), rendered at
+  `renderScale = min(outW/projW, outH/projH)` by the preview's `renderExact` path; FFmpeg pads
+  (letterbox) when the output aspect differs, converts RGB→YUV with the BT.709 matrix and tags
+  the stream BT.709. PNG frames are lossless copies of the render (tested bit-exact).
+- Audio: the preview's `mixAudioOffline`, 48 kHz stereo float, exactly as long as the video;
+  FFmpeg resamples to the chosen rate. Mono = (L+R)/2.
+- Encoders (`encoders.ts`): parsed from `ffmpeg -encoders`; VideoToolbox (`h264_/hevc_/
+  prores_videotoolbox`) is offered only after a test encode succeeds (macOS), else software
+  (libx264/libx265/prores_ks/libvpx-vp9) with a note on the job. Quality presets map to CRF /
+  VideoToolbox `-q:v`; bitrate mode sets `-b:v` (+VBV for x264/x265).
+- Safety: the worker IPC checks the sender is that job's worker window; output paths must come
+  from the export save dialog and may never be an imported media file; cancel/failure kills
+  FFmpeg and deletes partial output. History (100 entries) in `<state>/export/history.json`.
+
 Hardware encoders for export: `h264_videotoolbox`/`hevc_videotoolbox` (Apple Silicon).
 
 ## 6. IPC contract (`src/shared/ipc.ts`)
@@ -204,7 +230,12 @@ Planned additions per work stream (names are suggestions; keep them in this file
     serve anything under the cache dir, so other modules (e.g. PCM for preview audio) just write there.
   - **Which file to decode**: never read `asset.path` directly; use `core/model/mediaPaths.ts`
     `previewSourcePath(asset, {useProxies})` (proxy → converted → original) and `exportSourcePath(asset)`.
-- Export: `export:start|cancel|list`, progress events `{ jobId, progress, etaSec }`.
+- Export (implemented, `src/main/ipc/export.ts`, types in `src/shared/export.ts`):
+  `export:capabilities`, `export:chooseOutput(name, format)` (save dialog; only paths chosen here
+  are writable), `export:start(project, settings)` → queued `ExportJob`, `export:cancel(id)`,
+  `export:list` → `{ jobs, history }`, `export:clearHistory`, `export:reveal|open(path)` (history
+  files only), main→renderer `export:update` (job with progress, etaSec, renderFps, framesDone).
+  Worker-only: `export:workerInit|workerAudio|workerBegin|workerFrame|workerFinish|workerFail`.
 - Audio: `audio:analyze` (loudness for normalize), voice-over recording via `getUserMedia`
   in the renderer (microphone permission is already allowed), saved through an IPC call.
 
