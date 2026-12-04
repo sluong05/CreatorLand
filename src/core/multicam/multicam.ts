@@ -191,7 +191,10 @@ export function switchAngleAt(p: Project, groupId: Id, t: Micros, angle: number)
     target.duration = avail
   }
   setClipAngle(p, target.id, angle)
-  return target.id
+  // Tidy up: neighbouring clips that now show the same angle continuously become one.
+  mergeSameAngle(p, groupId)
+  const now = Object.values(p.clips).find((c) => c.type === 'video' && c.multicam?.groupId === groupId && c.start <= t && t < clipEnd(c))
+  return now?.id ?? target.id
 }
 
 /** Program clips of a group in timeline order. */

@@ -152,13 +152,25 @@ export function regenerateTrackingKeyframes(p: Project, followerId: Id, toleranc
   const last = trackedPointAt(p, src, span[1] - 1)
   if (last) pts.push(last)
   if (pts.length === 0) return 0
-  const simple = simplifyTrack(pts, tolerance)
+  // Light centred smoothing removes sub-pixel tracker jitter (exact for straight-line motion).
+  const smooth = pts.map((q, i) => {
+    if (i < 2 || i >= pts.length - 2) return q
+    const w = [1, 2, 3, 2, 1]
+    let x = 0
+    let y = 0
+    for (let k = -2; k <= 2; k++) {
+      x += pts[i + k].x * w[k + 2]
+      y += pts[i + k].y * w[k + 2]
+    }
+    return { ...q, x: x / 9, y: y / 9 }
+  })
+  const simple = simplifyTrack(smooth, tolerance)
   const mk = (t: Micros, value: number): Keyframe => ({ id: createId('kf'), time: clamp(t - f.start, 0, f.duration), value, easing: 'linear' })
   f.keyframes['visual.transform.x'] = simple.map((q) => mk(q.t, q.x + link.offsetX))
   f.keyframes['visual.transform.y'] = simple.map((q) => mk(q.t, q.y + link.offsetY))
   if (link.followScale && link.refSize && link.refSize > 0) {
     const sizes = simplifyTrack(
-      pts.map((q) => ({ ...q, x: q.size / link.refSize!, y: 0 })),
+      smooth.map((q) => ({ ...q, x: q.size / link.refSize!, y: 0 })),
       0.004
     )
     f.keyframes['visual.transform.scaleX'] = sizes.map((q) => mk(q.t, (link.baseScaleX ?? 1) * q.x))

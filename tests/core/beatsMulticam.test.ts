@@ -138,9 +138,9 @@ describe('multi-camera', () => {
     expect(multicamTimeAt(grp, c, t)).toBe(S(4))
     // cam2 shows source 1 s at multicam 4 s (cam2 starts at m = 3 s).
     expect(resolveFrame(p, t).layers.find((l) => l.clipId === id)!.sourceTime).toBe(S(1))
-    // Switching back and merging restores one clip of cam1 over that span.
+    // Switching back merges the pieces into one clip of cam1 again.
     switchAngleAt(p, g, S(5), 0)
-    expect(mergeSameAngle(p, g)).toBeGreaterThan(0)
+    expect(mergeSameAngle(p, g)).toBe(0)
     expect(programClips(p, g).map((x) => x.multicam!.angle)).toEqual([2, 0, 1])
   })
   it('refuses angles without footage and truncates partial coverage', () => {
