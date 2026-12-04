@@ -114,9 +114,11 @@ class PlaybackController {
   }
 
   /** Diagnostics for tests: which clock drives playback and how many audio sources are live. */
-  debug(): { clock: 'audio' | 'performance' | 'stopped'; activeSources: number; contextState: string | null } {
+  debug(): { clock: 'audio' | 'performance' | 'stopped'; time: number | null; activeSources: number; contextState: string | null } {
     return {
       clock: !this.playing ? 'stopped' : this.perfAnchor ? 'performance' : 'audio',
+      /** The live clock (µs) right now, independent of the last rendered frame. */
+      time: this.playing ? this.now() : null,
       activeSources: this.audio?.activeSources ?? 0,
       contextState: this.audio?.ctx.state ?? null
     }

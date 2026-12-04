@@ -182,6 +182,30 @@ const px = (buf, w, x, y) => Array.from(buf.subarray((y * w + x) * 4, (y * w + x
     assert.equal(ref.width, W)
     const db = psnr(frames[n], buf)
     psnrs.push(db.toFixed(1))
+    if (db < 33) {
+      // Diagnostics: where the frames differ (4×4 grid of mean |diff|) and the mean colour of the worst cell.
+      const cells = []
+      let worst = { d: -1 }
+      for (let gy = 0; gy < 4; gy++)
+        for (let gx = 0; gx < 4; gx++) {
+          let d = 0, k = 0, ea = [0, 0, 0], ra = [0, 0, 0]
+          for (let y = (gy * H) / 4; y < ((gy + 1) * H) / 4; y += 2)
+            for (let x = (gx * W) / 4; x < ((gx + 1) * W) / 4; x += 2) {
+              const i = (y * W + x) * 4
+              for (let c = 0; c < 3; c++) { d += Math.abs(frames[n][i + c] - buf[i + c]); ea[c] += frames[n][i + c]; ra[c] += buf[i + c] }
+              k++
+            }
+          cells.push((d / k / 3).toFixed(0))
+          if (d / k > worst.d) worst = { d: d / k, gx, gy, exp: ea.map((v) => Math.round(v / k)), ref: ra.map((v) => Math.round(v / k)) }
+        }
+      console.log(`frame ${n} diff grid:`, cells.join(' '), 'worst cell', JSON.stringify(worst))
+      for (const dn of [-1, 1]) {
+        const alt = await P(([t]) => window.__clExport.renderFrame(t, 1), [frameTime(n + dn)])
+        console.log(`frame ${n} vs render of frame ${n + dn}: PSNR ${psnr(frames[n], Buffer.from(alt.rgba, 'base64')).toFixed(1)}`)
+      }
+      const again = await P(([t]) => window.__clExport.renderFrame(t, 1), [frameTime(n)])
+      console.log(`frame ${n} vs a second render: PSNR ${psnr(frames[n], Buffer.from(again.rgba, 'base64')).toFixed(1)}; render vs render ${psnr(buf, Buffer.from(again.rgba, 'base64')).toFixed(1)}`)
+    }
     assert.ok(db >= 33, `frame ${n} matches the preview render (PSNR ${db.toFixed(1)} dB)`)
   }
   log('mp4 matches preview renders, PSNR dB:', psnrs.join(' '), 'worst red', worstRed)
