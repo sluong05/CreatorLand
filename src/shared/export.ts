@@ -176,6 +176,37 @@ export const RESOLUTION_PRESETS: { id: string; label: string; short: number }[] 
 export const FPS_PRESETS = [23.976, 24, 25, 29.97, 30, 50, 59.94, 60]
 export const SAMPLE_RATES = [44_100, 48_000, 96_000]
 
+/**
+ * Snap a measured frame rate to the standard rate it was recorded at: phones
+ * and screen recorders write variable frame rate, so a "60 fps" clip probes as
+ * 59.1–59.97 fps. Rates within 3% of a preset snap to the nearest preset
+ * (59.6 → 59.94, 29.8 → 29.97); anything else is kept, rounded to 0.001.
+ */
+export function snapFps(fps: number): number {
+  if (!(fps > 0)) return 30
+  let best = FPS_PRESETS[0]
+  for (const f of FPS_PRESETS) if (Math.abs(f - fps) < Math.abs(best - fps)) best = f
+  return Math.abs(best - fps) / best <= 0.03 ? best : Math.round(fps * 1000) / 1000
+}
+
+interface FootageLike {
+  clips: Record<string, { type: string; enabled?: boolean; mediaId?: string }>
+  media: Record<string, { fps?: number; hasVideo?: boolean }>
+}
+
+/**
+ * Highest frame rate of the video footage on the timeline (snapped with
+ * `snapFps`), or of all imported video when the timeline has none; null with
+ * no video at all. "Match source" in export and project settings uses it.
+ */
+export function footageFps(project: FootageLike): number | null {
+  const rates = (ids: (string | undefined)[]) =>
+    ids.map((id) => (id ? project.media[id]?.fps : undefined)).filter((f): f is number => !!f && f > 0)
+  let r = rates(Object.values(project.clips).filter((c) => c.type === 'video' && c.enabled !== false).map((c) => c.mediaId))
+  if (!r.length) r = rates(Object.keys(project.media).filter((id) => project.media[id].hasVideo))
+  return r.length ? snapFps(Math.max(...r)) : null
+}
+
 const even = (n: number) => Math.max(2, 2 * Math.round(n / 2))
 
 /** Output size for a preset: short side = `short`, long side keeps the project aspect ratio. */

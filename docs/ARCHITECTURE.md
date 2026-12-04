@@ -172,7 +172,21 @@ resolveFrame (core) ──► FrameRenderer (features/preview/render/frameRender
   (`core/playback/videoSync.ts`: rate nudges while playing, exact seeks while paused) and draws.
 - `FrameRenderer.renderExact(ctx, project, t, scale)`: **export / frame grabs.** Awaits exact
   seeks of every video layer and image decodes, then draws. Output equals the paused preview.
-  `createExportRenderer(project)` wraps it: `await r.renderAt(project, t)` → `ImageData`.
+  `createExportRenderer(project, scale, { sequentialVideo })` wraps it: `await r.renderAt(project, t)`
+  → `ImageData`. With `sequentialVideo` (default; the export worker) video comes from
+  `SequentialVideoSource` (`render/sequentialVideo.ts`): a WebCodecs `VideoDecoder` per clip fed
+  in decode order from `core/media/mp4Index.ts` (moov sample tables read with Range requests),
+  so each source frame is decoded once instead of one GOP-long seek per output frame (was
+  ~5 fps at 1080p60). Frame choice = last frame with pts ≤ trunc((t + 1 ms)·1e6) µs, exactly the
+  frame a paused `<video>` lands on; colour = the container `colr`, else BT.601 for untagged
+  H.264 (Chromium's `<video>` default; WebCodecs alone would assume BT.709). Files the index
+  refuses (fragmented MP4, rotation matrix, non-square pixels, multi-entry edit lists, HEVC
+  without `colr`, other codecs) or WebCodecs can't decode keep exact seeks for that clip.
+  Frames whose video all came from it are drawn on an OffscreenCanvas (draw + readback ~6× faster than a DOM canvas
+  for VideoFrames). Parity: `tests/e2e/exportspeed.e2e.cjs` compares sequential vs seek renders
+  for phone-style 59.94 fps B-frame .mov, VFR, colour variants, trims/reuse/reverse/2×/freeze.
+  `window.__clExport.compareSequential(times)` is the test hook; `localStorage`
+  `creatorland.export.sequentialOff = '1'` makes the worker seek (A/B diagnostics).
   Video frames are decoded by Chromium from `exportPath(asset)` (conversion if any, never a
   proxy). The exporter should run this in a (hidden) renderer window, pipe frames to FFmpeg.
 - Audio: `mixAudioOffline(project, from, to)` (features/audio/audioEngine.ts) renders the mix
@@ -240,6 +254,15 @@ worker window (#export-worker=<id>, same renderer bundle) ◄──┘
        → finish ────────────────────────────────────────────► close stdin, wait, record history
 ```
 
+- Speed: sequential WebCodecs decode (§5.1), up to 3 frames in flight over IPC while the next
+  renders. 1080p60 H.264 → 1080p60 libx264 in the 4-core cloud container: 4.9 → ~30 fps.
+- Background: the worker window has `backgroundThrottling: false`; while any job is queued or
+  running main holds `powerSaveBlocker('prevent-app-suspension')` (no system sleep / App Nap).
+  e2e exports with the editor window hidden at full speed.
+- Frame rate: the dialog defaults to the project fps (a fixed rate is NOT remembered across
+  exports); "Match source" = `footageFps(project)` (highest fps of timeline video, snapped by
+  `snapFps`: VFR 59.1–59.97 → 59.94) and that choice is remembered. Project properties show
+  "Use N fps (footage)" when the project rate differs from the footage.
 - Frames: `t_i = range.start + frameOffsetUs(i, fps)` (exact NTSC rationals), rendered at
   `renderScale = min(outW/projW, outH/projH)` by the preview's `renderExact` path; FFmpeg pads
   (letterbox) when the output aspect differs, converts RGB→YUV with the BT.709 matrix and tags
