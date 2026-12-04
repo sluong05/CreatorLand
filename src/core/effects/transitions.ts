@@ -97,7 +97,9 @@ export function extendedTransitionStyle(base: TransitionStyle, type: TransitionT
     case 'spin': {
       const e = easeInOut(p)
       return from
-        ? { ...base, rotation: e * 180, scaleMul: 1 - 0.6 * e, opacityMul: 1 - e }
+        ? // The incoming clip is drawn on top, so keep this one solid until the second half
+          // (fading both at once dimmed the whole picture mid-spin).
+          { ...base, rotation: e * 180, scaleMul: 1 - 0.6 * e, opacityMul: p < 0.5 ? 1 : 1 - easeInOut(2 * p - 1) }
         : { ...base, rotation: -(1 - e) * 180, scaleMul: 0.4 + 0.6 * e, opacityMul: e }
     }
     case 'iris':

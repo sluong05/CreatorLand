@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addClip, createClipForMedia, resolveAudio, resolveFrame } from '@core/index'
+import { addClip, createClipForMedia, resolveAudio, resolveFrame, setTransition } from '@core/index'
 import { gainAt } from '@core/composition/resolve'
 import { gainCurve, planAudio, PCM_CHUNK_FRAMES, PCM_SAMPLE_RATE } from '@core/playback/audioPlan'
 import { decideVideoSync, SEEK_EPSILON, videoRequests } from '@core/playback/videoSync'
@@ -114,6 +114,18 @@ describe('videoRequests', () => {
     const up = withPre.find((r) => r.clipId === next.id)!
     expect(up.upcoming).toBe(true)
     expect(up.sourceTime).toBe(S(5))
+  })
+
+  it('pre-rolls a clip before its transition starts and slows decoders through the transition', () => {
+    const p = baseProject()
+    const a = addClip(p, { ...createClipForMedia(p.media.med_v, { trackId: videoTrack(p), start: 0 }), duration: S(4) })
+    const b = addClip(p, { ...createClipForMedia(p.media.med_v, { trackId: videoTrack(p), start: S(4) }), duration: S(2), sourceIn: S(5) } as never)
+    setTransition(p, a.id, b.id, 'spin', S(1)) // window 3.5 .. 4.5 s
+    const early = videoRequests(p, resolveFrame(p, S(3)), S(3), S(1))
+    expect(early.find((r) => r.clipId === b.id)).toMatchObject({ upcoming: true, sourceTime: S(5) })
+    const mid = videoRequests(p, resolveFrame(p, S(4)), S(4))
+    expect(mid.map((r) => r.clipId).sort()).toEqual([a.id, b.id].sort())
+    for (const r of mid) expect(r.speed).toBeCloseTo(0.5, 2)
   })
 })
 

@@ -13,7 +13,7 @@
  *    stalls or a jump of the playhead).
  */
 import type { ResolvedFrame } from '../composition/resolve'
-import { sourceTimeAt } from '../composition/resolve'
+import { sourceTimeAt, visibleStart } from '../composition/resolve'
 import { isVisualTrackKind } from '../model/queries'
 import { instantSpeed } from '../speed/speedCurve'
 import type { Micros } from '../model/time'
@@ -115,14 +115,18 @@ export function videoRequests(project: Project, frame: ResolvedFrame, t: Micros,
     const c = project.clips[l.clipId]
     if (!c || c.type !== 'video') continue
     seen.add(c.id)
-    // Ramped clips: the decoder follows the instantaneous rate; drift correction absorbs the rest.
-    out.push({ clipId: c.id, mediaId: c.mediaId, sourceTime: l.sourceTime, speed: instantSpeed(c, t - c.start), canPlay: !c.reverse && !c.freezeFrame, upcoming: false })
+    // Ramped clips and clips easing through a transition: the decoder follows the
+    // instantaneous rate; drift correction absorbs the rest.
+    const local = Math.round(l.time * 1e6)
+    out.push({ clipId: c.id, mediaId: c.mediaId, sourceTime: l.sourceTime, speed: instantSpeed(c, local) * l.timeRate, canPlay: !c.reverse && !c.freezeFrame, upcoming: false })
   }
   if (lookahead > 0) {
     const visible = new Set(project.tracks.filter((tr) => isVisualTrackKind(tr.kind) && !tr.hidden).map((tr) => tr.id))
     for (const c of Object.values(project.clips)) {
       if (c.type !== 'video' || seen.has(c.id) || !c.enabled || !visible.has(c.trackId)) continue
-      if (c.start > t && c.start <= t + lookahead) {
+      // A transition into the clip shows it before its start.
+      const shown = visibleStart(project, c)
+      if (shown > t && shown <= t + lookahead) {
         out.push({
           clipId: c.id,
           mediaId: c.mediaId,
