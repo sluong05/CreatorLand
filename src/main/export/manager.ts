@@ -20,7 +20,7 @@ import { once } from 'node:events'
 import { closeSync, existsSync, openSync, readdirSync, statSync, unlinkSync, writeSync } from 'node:fs'
 import { basename, dirname, extname, join, normalize } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { app, BrowserWindow, type WebContents } from 'electron'
+import { app, BrowserWindow, powerSaveBlocker, type WebContents } from 'electron'
 import {
   buildPlan,
   formatKind,
@@ -124,9 +124,29 @@ export class ExportManager {
   private queue: Runtime[] = []
   private running: Runtime | null = null
   private history: ExportJob[] = loadHistory()
+  /** powerSaveBlocker id while an export runs (keeps the Mac awake and the app out of App Nap). */
+  private powerBlock: number | null = null
 
   constructor(private rendererEntry: { preload: string; load: (w: BrowserWindow, hash: string) => Promise<void> }) {
     app.on('before-quit', () => this.shutdown())
+    // e2e: is the power-save blocker on?
+    ;(globalThis as { __clExportPowerBlock?: () => boolean }).__clExportPowerBlock = () =>
+      this.powerBlock != null && powerSaveBlocker.isStarted(this.powerBlock)
+  }
+
+  /**
+   * Exports keep running while CreatorLand is in the background or minimized
+   * (the worker window has backgroundThrottling off). This also stops the Mac
+   * from sleeping or App-Napping the app until the queue is empty. Closing a
+   * laptop lid still sleeps the Mac.
+   */
+  private updatePowerBlock(): void {
+    const busy = !!this.running || this.queue.length > 0
+    if (busy && this.powerBlock == null) this.powerBlock = powerSaveBlocker.start('prevent-app-suspension')
+    else if (!busy && this.powerBlock != null) {
+      if (powerSaveBlocker.isStarted(this.powerBlock)) powerSaveBlocker.stop(this.powerBlock)
+      this.powerBlock = null
+    }
   }
 
   // ---------------------------------------------------------------- queue API
@@ -218,6 +238,7 @@ export class ExportManager {
   }
 
   private pump(): void {
+    this.updatePowerBlock()
     if (this.running || this.queue.length === 0) return
     const rt = this.queue.shift()!
     this.running = rt
@@ -450,6 +471,7 @@ export class ExportManager {
       this.running = null
       this.pump()
     }
+    this.updatePowerBlock()
   }
 
   private emit(rt: Runtime, force = false): void {

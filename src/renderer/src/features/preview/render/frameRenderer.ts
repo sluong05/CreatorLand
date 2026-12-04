@@ -19,6 +19,7 @@ import { measureText } from '../textLayout'
 import { getSharedProcessor, renderFrame, type FrameSources, type LayerSource } from './compositor'
 import { exportPath, imageSourceFor, loadImage, mediaUrlFor, previewPath } from './mediaSource'
 import { VideoPool } from './videoPool'
+import { SequentialVideoSource } from './sequentialVideo'
 import { ensureLuts } from '../../effects/lutStore'
 
 export interface FrameRendererOptions {
@@ -27,7 +28,24 @@ export interface FrameRendererOptions {
   useProxies?: boolean
   /** Called when a source finished loading/seeking and a redraw would show something new. */
   onInvalidate?: () => void
+  /**
+   * Export only: decode video sequentially with WebCodecs (each source frame
+   * decoded once) instead of an exact <video> seek per frame. Same frames;
+   * clips whose files can't be decoded this way still use seeks.
+   */
+  sequentialVideo?: boolean
 }
+
+interface SeqEntry {
+  url: string
+  /** null = this file can't be decoded sequentially; use seeks. */
+  source: Promise<SequentialVideoSource | null>
+  frame: VideoFrame | null
+  lastUsed: number
+}
+
+/** Sequential decoders not used for this many rendered frames are closed. */
+const SEQ_IDLE_FRAMES = 30
 
 /** Pre-roll window for clips about to start during playback. */
 const PREROLL: Micros = 1_500_000
@@ -35,6 +53,13 @@ const PREROLL: Micros = 1_500_000
 export class FrameRenderer {
   readonly pool: VideoPool
   private opts: FrameRendererOptions
+  private seq = new Map<string, SeqEntry>()
+  private seqTick = 0
+  /** How many video frames came from sequential decoding vs. exact seeks (for tests/diagnostics). */
+  readonly stats = { sequential: 0, seeked: 0 }
+  /** True when the last `prepare` used an exact <video> seek for any layer. */
+  lastPrepareSeeked = false
+  private preparedProject: Project | null = null
 
   constructor(opts: FrameRendererOptions) {
     this.opts = opts
@@ -66,6 +91,8 @@ export class FrameRenderer {
           return img ? { ...img, isStatic: true } : null
         }
         if (layer.type === 'video') {
+          const sf = this.seq.get(layer.clipId)?.frame
+          if (sf) return { image: sf, width: sf.displayWidth, height: sf.displayHeight, isStatic: false }
           const f = this.pool.frame(layer.clipId)
           return f ? { ...f, isStatic: false } : null
         }
@@ -109,17 +136,67 @@ export class FrameRenderer {
 
   /** Wait until every source needed for time `t` holds the exact frame. */
   async prepare(project: Project, t: Micros): Promise<ResolvedFrame> {
+    this.preparedProject = project
     const frame = this.resolve(project, t)
     const jobs: Promise<unknown>[] = [ensureLuts(project)]
+    this.lastPrepareSeeked = false
     for (const l of frame.layers) {
       if (!l.mediaId) continue
       const url = this.urlFor(project, l.mediaId)
       if (!url) continue
       if (l.type === 'image') jobs.push(loadImage(url).ready)
-      else if (l.type === 'video' && l.sourceTime != null) jobs.push(this.pool.seekExact(l.clipId, url, usToSeconds(l.sourceTime)))
+      else if (l.type === 'video' && l.sourceTime != null) {
+        const time = usToSeconds(l.sourceTime)
+        if (this.opts.sequentialVideo) jobs.push(this.prepareSequential(l.clipId, url, time))
+        else {
+          this.lastPrepareSeeked = true
+          jobs.push(this.pool.seekExact(l.clipId, url, time))
+        }
+      }
     }
     await Promise.all(jobs)
+    if (this.opts.sequentialVideo) this.closeIdleSequential()
     return frame
+  }
+
+  private async prepareSequential(clipId: string, url: string, time: number): Promise<void> {
+    let e = this.seq.get(clipId)
+    if (e && e.url !== url) {
+      void e.source.then((s) => s?.close())
+      this.seq.delete(clipId)
+      e = undefined
+    }
+    if (!e) {
+      e = { url, source: SequentialVideoSource.open(url), frame: null, lastUsed: this.seqTick }
+      this.seq.set(clipId, e)
+    }
+    e.lastUsed = this.seqTick
+    const src = await e.source
+    if (src) {
+      try {
+        e.frame = await src.frameAt(time)
+        this.stats.sequential++
+        return
+      } catch (err) {
+        console.warn('[export] sequential decode failed, using seeks:', err instanceof Error ? err.message : String(err))
+        src.close()
+        e.source = Promise.resolve(null)
+      }
+    }
+    e.frame = null
+    this.stats.seeked++
+    this.lastPrepareSeeked = true
+    await this.pool.seekExact(clipId, url, time)
+  }
+
+  private closeIdleSequential(): void {
+    const tick = ++this.seqTick
+    for (const [k, e] of this.seq) {
+      if (tick - e.lastUsed > SEQ_IDLE_FRAMES) {
+        void e.source.then((s) => s?.close())
+        this.seq.delete(k)
+      }
+    }
   }
 
   /**
@@ -128,8 +205,13 @@ export class FrameRenderer {
    */
   async renderExact(c: CanvasRenderingContext2D, project: Project, t: Micros, scale = 1, processor: 'auto' | 'cpu' = 'auto'): Promise<ResolvedFrame> {
     const frame = await this.prepare(project, t)
-    renderFrame(c, frame, { scale, sources: this.sources(project), processor: getSharedProcessor(processor), placeholders: false })
+    this.draw(c, frame, scale, processor)
     return frame
+  }
+
+  /** Draw a frame returned by `prepare` (sources must still hold it). */
+  draw(c: CanvasRenderingContext2D, frame: ResolvedFrame, scale = 1, processor: 'auto' | 'cpu' = 'auto'): void {
+    renderFrame(c, frame, { scale, sources: this.sources(this.preparedProject!), processor: getSharedProcessor(processor), placeholders: false })
   }
 
   /** Video decode errors for a clip (e.g. unsupported codec), for UI hints. */
@@ -138,6 +220,8 @@ export class FrameRenderer {
   }
 
   dispose(): void {
+    for (const e of this.seq.values()) void e.source.then((s) => s?.close())
+    this.seq.clear()
     this.pool.dispose()
   }
 }
@@ -149,19 +233,31 @@ export class FrameRenderer {
  *   for (const t of frameTimes) { const px = await r.renderAt(project, t); ... }
  *   r.dispose()
  */
-export function createExportRenderer(project: Project, scale = 1) {
-  const canvas = document.createElement('canvas')
-  canvas.width = Math.round(project.settings.width * scale)
-  canvas.height = Math.round(project.settings.height * scale)
+export function createExportRenderer(project: Project, scale = 1, opts: { sequentialVideo?: boolean } = {}) {
+  const sequentialVideo = opts.sequentialVideo ?? true
+  const width = Math.round(project.settings.width * scale)
+  const height = Math.round(project.settings.height * scale)
+  const canvas = Object.assign(document.createElement('canvas'), { width, height })
   const ctx = canvas.getContext('2d', { willReadFrequently: true, alpha: false })!
-  const renderer = new FrameRenderer({ purpose: 'export' })
+  // Frames whose video all came from the sequential decoder are drawn on an
+  // OffscreenCanvas: draw + pixel readback of a VideoFrame is several times
+  // faster there (measured 11 ms vs 69 ms at 1080p). Frames that still use
+  // <video> elements keep the DOM canvas the paused preview has always used.
+  let off: OffscreenCanvasRenderingContext2D | null = null
+  const renderer = new FrameRenderer({ purpose: 'export', sequentialVideo })
   return {
     canvas,
     renderer,
     /** Renders time `t` and returns the RGBA pixels. */
     async renderAt(p: Project, t: Micros): Promise<ImageData> {
-      await renderer.renderExact(ctx, p, t, scale)
-      return ctx.getImageData(0, 0, canvas.width, canvas.height)
+      const frame = await renderer.prepare(p, t)
+      let c: CanvasRenderingContext2D = ctx
+      if (sequentialVideo && !renderer.lastPrepareSeeked && typeof OffscreenCanvas !== 'undefined') {
+        off ??= new OffscreenCanvas(width, height).getContext('2d', { willReadFrequently: true, alpha: false })
+        if (off) c = off as unknown as CanvasRenderingContext2D
+      }
+      renderer.draw(c, frame, scale)
+      return c.getImageData(0, 0, width, height)
     },
     dispose: () => renderer.dispose()
   }

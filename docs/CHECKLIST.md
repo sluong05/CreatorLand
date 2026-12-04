@@ -244,7 +244,9 @@ node graph and gain curves as live playback (`features/audio/mixGraph.ts`). e2e 
 | No watermark | ✅ | nothing is added; PNG export bit-identical to the render |
 | Never overwrite originals; only write user-chosen paths | ✅ | e2e: output = imported file refused; unchosen path refused |
 | ⌘E opens the export dialog | ✅ | e2e (menu command path) |
-| Export speed | 🟡 | ~4 s for 4 s of 640×360 with software WebGL in CI; 4K speed on a Mac not measured yet. Frames are copied over IPC (≈33 MB per 4K frame) |
+| Export speed | 🟡 | Sequential WebCodecs decode instead of a seek per frame: 1080p60 H.264 export 4.9 → ~30 fps in the 4-core cloud container (libx264, software GPU). e2e proves identical frames to the paused preview across phone .mov/VFR/colour/trim/reverse/speed and seek fallback for VP9/rotated files. **Not yet measured on a Mac** (VideoToolbox decode/encode should be faster); HEVC sequential decode only when the file has a `colr` box; frames still cross IPC as RGBA |
+| Export keeps running in the background / Mac doesn't sleep | ✅ | e2e: export with the editor window hidden runs at full speed; power-save blocker on during export and released after (e2e). Closing a laptop lid still sleeps the Mac |
+| Export frame rate defaults to the project; "Match source" (VFR 59.6 → 59.94) | ✅ | unit (`snapFps`, `footageFps`) + e2e (default "Project (30 fps)", Match source exports 60000/1001 and is remembered, project "Use 59.94 fps (footage)" button) |
 
 ## 15. Performance
 

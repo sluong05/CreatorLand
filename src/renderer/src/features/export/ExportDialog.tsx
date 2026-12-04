@@ -16,6 +16,7 @@ import {
   formatEta,
   formatKind,
   FPS_PRESETS,
+  footageFps,
   frameCountFor,
   normalizeSettings,
   RESOLUTION_PRESETS,
@@ -44,11 +45,25 @@ function loadPrefs(): Partial<ExportSettings> {
     return {}
   }
 }
-function savePrefs(s: ExportSettings): void {
+/** How the frame rate was chosen. Only "match source" is remembered; a fixed rate is per export. */
+type FpsChoice = 'project' | 'source' | 'fixed'
+const FPS_CHOICE_KEY = 'creatorland.export.fpsChoice'
+
+function loadFpsChoice(): FpsChoice {
   try {
-    // Size/range/path are per project; remember the rest.
-    const { range: _r, outputPath: _o, width: _w, height: _h, ...rest } = s
+    return localStorage.getItem(FPS_CHOICE_KEY) === 'source' ? 'source' : 'project'
+  } catch {
+    return 'project'
+  }
+}
+
+function savePrefs(s: ExportSettings, fpsChoice: FpsChoice): void {
+  try {
+    // Size/range/path/frame rate are per project; remember the rest. (Remembering
+    // the frame rate exported a 30 fps project at 60 fps after one 60 fps export.)
+    const { range: _r, outputPath: _o, width: _w, height: _h, fps: _f, ...rest } = s
     localStorage.setItem(PREFS_KEY, JSON.stringify(rest))
+    localStorage.setItem(FPS_CHOICE_KEY, fpsChoice === 'source' ? 'source' : 'project')
   } catch {
     /* storage unavailable */
   }
@@ -83,10 +98,13 @@ function ExportDialogBody() {
   const duration = projectDuration(project)
   const selRange = selectionRange(project, selection)
 
+  const sourceFps = footageFps(project)
+  const [fpsChoice, setFpsChoice] = useState<FpsChoice>(() => (loadFpsChoice() === 'source' && sourceFps ? 'source' : 'project'))
   const [settings, setSettings] = useState<ExportSettings>(() => {
     const base = defaultExportSettings(project, { start: 0, end: Math.max(duration, 1) })
-    const prefs = loadPrefs()
-    return normalizeSettings({ ...base, ...prefs, range: base.range, outputPath: '', width: base.width, height: base.height, fps: prefs.fps ?? base.fps })
+    const { fps: _ignored, ...prefs } = loadPrefs()
+    const fps = fpsChoice === 'source' && sourceFps ? sourceFps : base.fps
+    return normalizeSettings({ ...base, ...prefs, range: base.range, outputPath: '', width: base.width, height: base.height, fps })
   })
   const [rangeMode, setRangeMode] = useState<RangeMode>(selRange ? 'selection' : 'all')
   const [custom, setCustom] = useState({ start: 0, end: secs(duration) })
@@ -151,7 +169,7 @@ function ExportDialogBody() {
       const snapshot = editorStore.getState().project
       const r = await api.export.start(snapshot, { ...final, outputPath: out })
       if (!r.ok) return toast(r.error, 'error')
-      savePrefs(final)
+      savePrefs(final, fpsChoice)
       toast(`Export queued: ${r.value.name}`, 'success')
       setTab('queue')
       void useExport.getState().refresh()
@@ -259,7 +277,16 @@ function ExportDialogBody() {
                   </div>
                 )}
                 {(kind === 'video' || settings.frameMode === 'sequence') && (
-                  <FpsField value={settings.fps} onChange={(fps) => patch({ fps })} />
+                  <FpsField
+                    value={settings.fps}
+                    choice={fpsChoice}
+                    projectFps={project.settings.fps}
+                    sourceFps={sourceFps}
+                    onChange={(fps, choice) => {
+                      setFpsChoice(choice)
+                      patch({ fps })
+                    }}
+                  />
                 )}
                 {kind === 'video' && (
                   <>
@@ -436,23 +463,38 @@ function ExportDialogBody() {
   )
 }
 
-function FpsField({ value, onChange }: { value: number; onChange: (fps: number) => void }) {
-  const isPreset = FPS_PRESETS.includes(value)
-  const [customMode, setCustomMode] = useState(!isPreset)
+function FpsField({
+  value,
+  choice,
+  projectFps,
+  sourceFps,
+  onChange
+}: {
+  value: number
+  choice: FpsChoice
+  projectFps: number
+  sourceFps: number | null
+  onChange: (fps: number, choice: FpsChoice) => void
+}) {
+  const [customMode, setCustomMode] = useState(choice === 'fixed' && !FPS_PRESETS.includes(value))
+  const selected = customMode ? 'custom' : choice === 'fixed' ? String(value) : choice
   return (
     <label className="export-row">
       <span>Frame rate</span>
       <select
-        value={customMode ? 'custom' : String(value)}
+        value={selected}
         onChange={(e) => {
-          if (e.target.value === 'custom') setCustomMode(true)
-          else {
-            setCustomMode(false)
-            onChange(Number(e.target.value))
-          }
+          const v = e.target.value
+          setCustomMode(v === 'custom')
+          if (v === 'custom') onChange(value, 'fixed')
+          else if (v === 'project') onChange(projectFps, 'project')
+          else if (v === 'source' && sourceFps) onChange(sourceFps, 'source')
+          else onChange(Number(v), 'fixed')
         }}
         data-testid="export-fps"
       >
+        <option value="project">Project ({projectFps} fps)</option>
+        {sourceFps != null && <option value="source">Match source ({sourceFps} fps)</option>}
         {FPS_PRESETS.map((f) => (
           <option key={f} value={String(f)}>
             {f} fps
@@ -460,7 +502,7 @@ function FpsField({ value, onChange }: { value: number; onChange: (fps: number) 
         ))}
         <option value="custom">Custom…</option>
       </select>
-      {customMode && <input type="number" min={1} max={240} step={0.001} value={value} onChange={(e) => onChange(Number(e.target.value))} aria-label="Custom frame rate" />}
+      {customMode && <input type="number" min={1} max={240} step={0.001} value={value} onChange={(e) => onChange(Number(e.target.value), 'fixed')} aria-label="Custom frame rate" />}
     </label>
   )
 }
@@ -526,7 +568,16 @@ function ExportQueue({ jobs, history }: { jobs: ExportJob[]; history: ExportJob[
   return (
     <div className="export-dialog__body export-queue">
       <h4>In progress</h4>
-      {jobs.length === 0 ? <p className="export-empty">No exports running.</p> : <ul>{jobs.map((j) => <JobRow key={j.id} job={j} />)}</ul>}
+      {jobs.length === 0 ? (
+        <p className="export-empty">No exports running.</p>
+      ) : (
+        <>
+          <ul>{jobs.map((j) => <JobRow key={j.id} job={j} />)}</ul>
+          <p className="export-empty" data-testid="export-background-note">
+            You can close this dialog, switch apps or minimize CreatorLand while exporting. Your Mac won&apos;t go to sleep until the export finishes (closing a laptop lid still pauses it).
+          </p>
+        </>
+      )}
       <div className="export-queue__history-head">
         <h4>History</h4>
         {history.length > 0 && (

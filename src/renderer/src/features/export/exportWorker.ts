@@ -5,12 +5,30 @@
  * → `renderExact`, which awaits exact video seeks) and mixes audio with the
  * preview's own offline mixer (`mixAudioOffline`), then streams both to main,
  * which encodes with FFmpeg. See docs/ARCHITECTURE.md §5.2.
+ *
+ * Speed: video is decoded sequentially with WebCodecs (each source frame once,
+ * see preview/render/sequentialVideo.ts) and up to FRAMES_IN_FLIGHT frames are
+ * on their way to FFmpeg while the next one renders.
  */
 import type { Project } from '@core/model/types'
 import { AUDIO_CHUNK_US, frameOffsetUs, MIX_SAMPLE_RATE, type ExportWorkerInit } from '@shared/export'
 import { api } from '../../platform/api'
 import { mixAudioOffline } from '../audio/audioEngine'
 import { createExportRenderer } from '../preview/render/frameRenderer'
+
+/** Frames sent to main but not yet accepted by FFmpeg while the next frame renders. */
+const FRAMES_IN_FLIGHT = 3
+
+/** localStorage switch to export with exact seeks instead of sequential decoding (diagnostics, A/B tests). */
+export const SEQUENTIAL_OFF_KEY = 'creatorland.export.sequentialOff'
+
+function sequentialEnabled(): boolean {
+  try {
+    return localStorage.getItem(SEQUENTIAL_OFF_KEY) !== '1'
+  } catch {
+    return true
+  }
+}
 
 export function exportWorkerJobId(hash = location.hash): string | null {
   const m = /^#export-worker=([0-9a-f-]{36})$/.exec(hash)
@@ -58,14 +76,21 @@ export async function runExportWorker(jobId: string): Promise<void> {
       await w.finish(jobId)
       return
     }
-    const r = createExportRenderer(project, init.plan.renderScale)
+    const r = createExportRenderer(project, init.plan.renderScale, { sequentialVideo: sequentialEnabled() })
     try {
       if (!(await w.begin(jobId, { width: r.canvas.width, height: r.canvas.height }))) return
+      // IPC messages arrive in order, so frames reach FFmpeg in order even with several in flight.
+      const inFlight: Promise<boolean>[] = []
       for (let i = 0; i < init.plan.frames; i++) {
         const t = init.plan.start + frameOffsetUs(i, init.plan.fps)
         const px = await r.renderAt(project, t)
-        if (!(await w.frame(jobId, new Uint8Array(px.data.buffer, px.data.byteOffset, px.data.byteLength)))) return
+        const sent = w.frame(jobId, new Uint8Array(px.data.buffer, px.data.byteOffset, px.data.byteLength))
+        sent.catch(() => undefined) // awaited below; avoid an unhandled rejection if we stop early
+        inFlight.push(sent)
+        if (inFlight.length >= FRAMES_IN_FLIGHT && !(await inFlight.shift()!)) return
       }
+      for (const p of inFlight) if (!(await p)) return
+      console.info(`[export] video frames: ${r.renderer.stats.sequential} decoded sequentially, ${r.renderer.stats.seeked} by seeking`)
     } finally {
       r.dispose()
     }

@@ -1,5 +1,6 @@
 import { FlipHorizontal2, FlipVertical2, Lock, Unlock } from 'lucide-react'
 import { formatTimecode } from '@core/model/time'
+import { footageFps, FPS_PRESETS } from '@shared/export'
 import type { Clip, Id, Project, VisualClip } from '@core/model/types'
 import { editorStore, useEditor } from '../../state/editor'
 import { NumberField } from '../../ui/NumberField'
@@ -118,6 +119,27 @@ function ClipProperties({ clip, project }: { clip: Clip; project: Project }) {
   )
 }
 
+/** One click to set the project frame rate to the footage's (e.g. 59.94 for phone clips that probe as 59.6). */
+function MatchFootageFps({ project }: { project: Project }) {
+  const fps = footageFps(project)
+  if (fps == null || fps === project.settings.fps) return null
+  return (
+    <>
+      <span />
+      <span>
+        <button
+          className="btn btn--small"
+          data-testid="match-footage-fps"
+          title="Your clips were recorded at this frame rate. Exports default to the project frame rate."
+          onClick={() => editorStore.getState().apply('Match footage frame rate', (p) => void (p.settings.fps = fps))}
+        >
+          Use {fps} fps (footage)
+        </button>
+      </span>
+    </>
+  )
+}
+
 function ProjectProperties({ project }: { project: Project }) {
   const bg = project.settings.background
   return (
@@ -135,13 +157,14 @@ function ProjectProperties({ project }: { project: Project }) {
             aria-label="Frame rate"
             onChange={(e) => editorStore.getState().apply('Frame rate', (p) => void (p.settings.fps = Number(e.target.value)))}
           >
-            {[24, 25, 29.97, 30, 50, 59.94, 60].map((f) => (
+            {[...new Set([...FPS_PRESETS, project.settings.fps])].sort((a, b) => a - b).map((f) => (
               <option key={f} value={f}>
                 {f} fps
               </option>
             ))}
           </select>
         </span>
+        <MatchFootageFps project={project} />
         <span>Background</span>
         <span className="prop-inline">
           <select

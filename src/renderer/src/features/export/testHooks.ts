@@ -19,12 +19,48 @@ export function installExportTestHooks(): void {
     /** RGBA (base64) of time t rendered at `scale` × project size, plus its size. */
     async renderFrame(t: number, scale = 1) {
       const p = editorStore.getState().project
-      const r = createExportRenderer(p, scale)
+      // The reference is the paused preview: exact <video> seeks, never the export's sequential decoder.
+      const r = createExportRenderer(p, scale, { sequentialVideo: false })
       try {
         const img = await r.renderAt(p, t)
         return { width: img.width, height: img.height, rgba: toBase64(new Uint8Array(img.data.buffer)) }
       } finally {
         r.dispose()
+      }
+    },
+    /**
+     * Render each time (µs) with the export's sequential decoder and with exact
+     * seeks (the paused preview), in order; returns the PSNR (dB) per frame and how many frames each path decoded which way.
+     */
+    async compareSequential(times: number[], scale = 1, probe: [number, number] = [0, 0]) {
+      const p = editorStore.getState().project
+      const seq = createExportRenderer(p, scale, { sequentialVideo: true })
+      const ref = createExportRenderer(p, scale, { sequentialVideo: false })
+      const diffs: number[] = []
+      /** Red channel at (`probe`) in both renders, for frame-number test patterns. */
+      const probes: [number, number][] = []
+      try {
+        for (const t of times) {
+          const a = (await seq.renderAt(p, t)).data
+          const b = (await ref.renderAt(p, t)).data
+          // PSNR: the decoders upsample chroma slightly differently at hard colour edges,
+          // but a wrong frame (or wrong colour matrix) drops it far below 35 dB.
+          let se = 0
+          for (let i = 0; i < a.length; i += 4) {
+            for (let c = 0; c < 3; c++) {
+              const d = a[i + c] - b[i + c]
+              se += d * d
+            }
+          }
+          const pi = (Math.round(probe[1] * scale) * Math.round(p.settings.width * scale) + Math.round(probe[0] * scale)) * 4
+          probes.push([a[pi], b[pi]])
+          const mse = se / ((a.length / 4) * 3)
+          diffs.push(mse === 0 ? 99 : Math.round(10 * Math.log10((255 * 255) / mse) * 10) / 10)
+        }
+        return { diffs, probes, stats: { ...seq.renderer.stats } }
+      } finally {
+        seq.dispose()
+        ref.dispose()
       }
     },
     project: () => editorStore.getState().project,
