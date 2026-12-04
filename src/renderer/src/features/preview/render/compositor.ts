@@ -1,0 +1,255 @@
+/**
+ * The compositor: draws a ResolvedFrame into a 2D canvas.
+ *
+ * SHARED BY PREVIEW AND EXPORT. Given the same ResolvedFrame and the same
+ * source pixels, it produces the same image; the only difference between
+ * preview and export is which FrameSources supplies the video frames (live
+ * synced <video> elements vs. exact seeks) and the output scale.
+ *
+ * Pipeline per layer (bottom to top):
+ *   source -> [LayerProcessor (WebGL2): crop, chroma key, adjustments, mask,
+ *   rounded corners] -> Canvas2D: transition reveal/blur, transform (translate,
+ *   rotate, flip), opacity, blend mode, shadow, background fill, border, tint.
+ * Text and shapes are drawn with Canvas2D by the text module's functions.
+ */
+import type { ResolvedFrame, VisualLayer } from '@core/composition/resolve'
+import type { BlendMode, Shadow } from '@core/model/types'
+import { LayerProcessor, needsProcessing, type PixelProcessor, type ProcessParams } from './layerProcessor'
+import { CpuProcessor } from './cpuProcessor'
+import { drawShapeLayer, drawTextLayer } from './drawText'
+
+export const BLEND_OPS: Record<BlendMode, GlobalCompositeOperation> = {
+  normal: 'source-over',
+  multiply: 'multiply',
+  screen: 'screen',
+  overlay: 'overlay',
+  darken: 'darken',
+  lighten: 'lighten',
+  'color-dodge': 'color-dodge',
+  'color-burn': 'color-burn',
+  'hard-light': 'hard-light',
+  'soft-light': 'soft-light',
+  difference: 'difference',
+  exclusion: 'exclusion',
+  add: 'lighter'
+}
+
+/** Pixels for a media layer. */
+export interface LayerSource {
+  image: CanvasImageSource & TexImageSource
+  /** Natural (decoded) size in px. */
+  width: number
+  height: number
+  /** True for still images (lets the GPU pass skip re-uploading). */
+  isStatic: boolean
+}
+
+/** Supplies decoded pixels for media layers (images and video frames). */
+export interface FrameSources {
+  get(layer: VisualLayer): LayerSource | null
+}
+
+export interface RenderOptions {
+  /** Output px per canvas px (preview: fit scale × DPR × quality; export: 1). */
+  scale: number
+  sources: FrameSources
+  /** Per-layer pixel pass (GPU, or the CPU fallback). Null skips chroma key / masks / adjustments. */
+  processor: PixelProcessor | null
+  /** Draw placeholders for missing frames (preview) instead of nothing (export). */
+  placeholders?: boolean
+}
+
+let gpu: LayerProcessor | null = null
+let gpuRetryAt = 0
+let cpu: CpuProcessor | undefined
+
+/** One processor per window: WebGL2 when available, else the CPU fallback (or forced with `prefer: 'cpu'`). */
+export function getSharedProcessor(prefer: 'auto' | 'cpu' = 'auto'): PixelProcessor {
+  if (prefer === 'auto') {
+    if (gpu?.lost) gpu = null
+    // The GPU process may not be ready at startup (or the context was lost): retry occasionally.
+    if (!gpu && performance.now() >= gpuRetryAt) {
+      gpu = LayerProcessor.create()
+      if (!gpu) gpuRetryAt = performance.now() + 2000
+    }
+    if (gpu) return gpu
+  }
+  return (cpu ??= new CpuProcessor())
+}
+
+function shadowColor(s: Shadow): string {
+  const m = /^#?([0-9a-f]{6})$/i.exec(s.color.trim())
+  if (!m) return s.color
+  const n = parseInt(m[1], 16)
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${s.opacity})`
+}
+
+function roundedRectPath(c: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
+  c.beginPath()
+  if (r > 0) c.roundRect(x, y, w, h, Math.max(0, Math.min(r, w / 2, h / 2)))
+  else c.rect(x, y, w, h)
+}
+
+function applyShadow(c: CanvasRenderingContext2D, s: Shadow, H: number, scale: number) {
+  if (!s.enabled) return
+  // Shadow parameters are in device px and ignore the current transform, so
+  // the shadow falls the same way regardless of rotation/flip.
+  c.shadowColor = shadowColor(s)
+  c.shadowBlur = s.blur * H * scale
+  c.shadowOffsetX = s.offsetX * H * scale
+  c.shadowOffsetY = s.offsetY * H * scale
+}
+
+function clearShadow(c: CanvasRenderingContext2D) {
+  c.shadowColor = 'transparent'
+  c.shadowBlur = 0
+  c.shadowOffsetX = 0
+  c.shadowOffsetY = 0
+}
+
+function drawMediaLayer(c: CanvasRenderingContext2D, L: VisualLayer, H: number, o: RenderOptions, shadowPending: boolean) {
+  const w = L.box.width
+  const h = L.box.height
+  const x = -w / 2
+  const y = -h / 2
+  const src = o.sources.get(L)
+  if (!src) {
+    if (o.placeholders) {
+      c.fillStyle = L.type === 'video' ? '#1c2a3a' : '#2a2d33'
+      c.fillRect(x, y, w, h)
+    }
+    return
+  }
+  const radius = L.cornerRadius * Math.min(w, h)
+  const params: ProcessParams = {
+    crop: L.crop,
+    chromaKey: L.chromaKey,
+    adjustments: L.adjustments,
+    mask: L.mask,
+    radiusPx: radius * o.scale
+  }
+  if (o.processor && needsProcessing(params)) {
+    // Process at on-screen resolution (box size in device px).
+    const outW = Math.abs(w * o.scale)
+    const outH = Math.abs(h * o.scale)
+    const r = o.processor.process(src.image, src.width, src.height, outW, outH, params, src.isStatic)
+    c.drawImage(r.canvas, r.sx, r.sy, r.sw, r.sh, x, y, w, h)
+    return
+  }
+  const sx = L.crop.left * src.width
+  const sy = L.crop.top * src.height
+  const sw = Math.max(1, src.width * (1 - L.crop.left - L.crop.right))
+  const sh = Math.max(1, src.height * (1 - L.crop.top - L.crop.bottom))
+  if (radius > 0) {
+    // No GPU: clip instead (the shadow is then drawn from the box below).
+    if (shadowPending) {
+      c.fillStyle = '#000'
+      roundedRectPath(c, x, y, w, h, radius)
+      c.fill()
+      clearShadow(c)
+    }
+    roundedRectPath(c, x, y, w, h, radius)
+    c.clip()
+  }
+  c.drawImage(src.image, sx, sy, sw, sh, x, y, w, h)
+}
+
+function drawLayer(c: CanvasRenderingContext2D, L: VisualLayer, frame: ResolvedFrame, o: RenderOptions) {
+  const H = frame.height
+  const { box } = L
+  if (box.width === 0 || box.height === 0 || L.opacity <= 0) return
+  const w = box.width
+  const h = box.height
+  const radius = L.cornerRadius * Math.min(w, h)
+  const tr = L.transition
+  c.save()
+  if (tr && (tr.reveal.left > 0 || tr.reveal.top > 0 || tr.reveal.right < 1 || tr.reveal.bottom < 1)) {
+    c.beginPath()
+    c.rect(tr.reveal.left * frame.width, tr.reveal.top * H, (tr.reveal.right - tr.reveal.left) * frame.width, (tr.reveal.bottom - tr.reveal.top) * H)
+    c.clip()
+  }
+  const blurPx = ((tr?.blur ?? 0) * H + (L.adjustments.blur ?? 0) * 0.02 * H) * o.scale
+  if (blurPx > 0.1) c.filter = `blur(${blurPx.toFixed(2)}px)`
+  c.globalAlpha = L.opacity
+  c.globalCompositeOperation = BLEND_OPS[L.blendMode] ?? 'source-over'
+  c.translate(box.cx, box.cy)
+  c.rotate((box.rotation * Math.PI) / 180)
+  c.scale(box.flipH ? -1 : 1, box.flipV ? -1 : 1)
+  const x = -w / 2
+  const y = -h / 2
+
+  if (L.type === 'text') {
+    drawTextLayer(c, L, H)
+  } else if (L.type === 'shape') {
+    applyShadow(c, L.shadow, H, o.scale)
+    drawShapeLayer(c, L, H)
+  } else {
+    applyShadow(c, L.shadow, H, o.scale)
+    let shadowPending = L.shadow.enabled
+    if (L.backgroundColor) {
+      c.fillStyle = L.backgroundColor
+      roundedRectPath(c, x, y, w, h, radius)
+      c.fill()
+      clearShadow(c)
+      shadowPending = false
+    }
+    drawMediaLayer(c, L, H, o, shadowPending)
+  }
+  c.restore()
+
+  if (L.border.enabled && L.border.width > 0 && L.type !== 'text') {
+    c.save()
+    c.globalAlpha = L.opacity
+    c.translate(box.cx, box.cy)
+    c.rotate((box.rotation * Math.PI) / 180)
+    c.lineWidth = L.border.width * H
+    c.strokeStyle = L.border.color
+    roundedRectPath(c, x, y, w, h, radius)
+    c.stroke()
+    c.restore()
+  }
+  if (tr?.tintColor && tr.tintAmount > 0) {
+    c.save()
+    c.globalAlpha = Math.min(1, tr.tintAmount)
+    c.fillStyle = tr.tintColor
+    c.fillRect(0, 0, frame.width, H)
+    c.restore()
+  }
+}
+
+/** Blurred, scaled-to-fill copy of the bottom-most media layer (CapCut "blur" canvas background). */
+function drawBlurBackground(c: CanvasRenderingContext2D, frame: ResolvedFrame, amount: number, o: RenderOptions) {
+  const base = frame.layers.find((l) => l.type === 'video' || l.type === 'image')
+  const src = base ? o.sources.get(base) : null
+  if (!src) return
+  const s = Math.max(frame.width / src.width, frame.height / src.height)
+  const w = src.width * s
+  const h = src.height * s
+  c.save()
+  c.filter = `blur(${Math.max(1, amount * 0.06 * frame.height * o.scale).toFixed(1)}px) brightness(0.85)`
+  // Overscan so blurred edges don't fade to transparent.
+  const pad = amount * 0.08 * frame.height
+  c.drawImage(src.image, (frame.width - w) / 2 - pad, (frame.height - h) / 2 - pad, w + pad * 2, h + pad * 2)
+  c.restore()
+}
+
+/**
+ * Draw `frame` into `c`, whose backing store is (frame.width × frame.height) × opts.scale.
+ * Synchronous: all sources must already hold the right pixels.
+ */
+export function renderFrame(c: CanvasRenderingContext2D, frame: ResolvedFrame, opts: RenderOptions): void {
+  c.setTransform(1, 0, 0, 1, 0, 0)
+  c.globalAlpha = 1
+  c.globalCompositeOperation = 'source-over'
+  c.filter = 'none'
+  c.clearRect(0, 0, c.canvas.width, c.canvas.height)
+  c.setTransform(opts.scale, 0, 0, opts.scale, 0, 0)
+  const bg = frame.background
+  c.fillStyle = bg.type === 'color' ? bg.color : '#000000'
+  c.fillRect(0, 0, frame.width, frame.height)
+  if (bg.type === 'blur') drawBlurBackground(c, frame, bg.amount, opts)
+  c.imageSmoothingEnabled = true
+  c.imageSmoothingQuality = 'high'
+  for (const layer of frame.layers) drawLayer(c, layer, frame, opts)
+  c.setTransform(1, 0, 0, 1, 0, 0)
+}

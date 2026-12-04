@@ -446,9 +446,31 @@
 .preview__stage:fullscreen {
   background: #000;
 }
+.preview__stage--scroll {
+  overflow: auto;
+  align-items: safe center;
+  justify-content: safe center;
+}
+.preview__canvas-wrap {
+  position: relative;
+  flex: none;
+  margin: 16px;
+}
 .preview__canvas {
   display: block;
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.06);
+}
+.preview__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-2);
+  font-size: 11px;
+  cursor: pointer;
+}
+.audio-meter {
+  margin-right: 8px;
+  border-radius: 2px;
 }
 .transport {
   display: grid;
@@ -481,6 +503,7 @@
 }
 .transport__right {
   display: flex;
+  align-items: center;
   justify-content: flex-end;
 }
 

@@ -9,6 +9,7 @@ import { isAllowed, registerPaths } from '../media/pathPolicy'
 import { probeMedia } from '../media/probe'
 import { binaryPaths, ffmpegVersion } from '../services/ffmpeg'
 import { registerMediaLibraryIpc } from './media'
+import { registerAudioIpc } from './audio'
 
 const NATIVE_EDIT: readonly NativeEditCommand[] = ['undo', 'redo', 'cut', 'copy', 'paste', 'selectAll', 'delete']
 
@@ -89,4 +90,5 @@ export function registerAllIpc(): void {
   registerAppIpc()
   registerMediaIpc()
   registerMediaLibraryIpc()
+  registerAudioIpc()
 }
