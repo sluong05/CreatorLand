@@ -1,0 +1,79 @@
+/**
+ * Renderer-side access to decoded audio (see main/media/audioPcm.ts): file
+ * info and fixed-size chunks of planar Float32 samples, with an LRU cache.
+ */
+import type { PcmInfo } from '@shared/ipc'
+import { PCM_CHUNK_FRAMES } from '@core/playback/audioPlan'
+import { api } from '../../platform/api'
+
+export type PcmChunk = Float32Array<ArrayBuffer>[] // one array per channel
+
+const MAX_CHUNKS = 192 // ~100 MB of float stereo at 64k frames/chunk
+
+export class PcmStore {
+  private infos = new Map<string, Promise<PcmInfo | null>>()
+  private known = new Map<string, PcmInfo | null>()
+  private chunks = new Map<string, Promise<PcmChunk>>()
+
+  /** Decode-once + describe; null if the file has no decodable audio. */
+  info(path: string): Promise<PcmInfo | null> {
+    let p = this.infos.get(path)
+    if (!p) {
+      p = api.audio.pcmInfo(path).then(
+        (r) => (r.ok ? r.value : null),
+        () => null
+      )
+      p.then((v) => this.known.set(path, v))
+      this.infos.set(path, p)
+    }
+    return p
+  }
+
+  /** Info if already known (undefined = still decoding / not requested). */
+  infoNow(path: string): PcmInfo | null | undefined {
+    return this.known.get(path)
+  }
+
+  /** Chunk `index` (frames [index*CHUNK, (index+1)*CHUNK)), possibly shorter at end of file. */
+  chunk(path: string, index: number): Promise<PcmChunk> {
+    const key = `${index}:${path}`
+    let p = this.chunks.get(key)
+    if (p) {
+      // refresh LRU position
+      this.chunks.delete(key)
+      this.chunks.set(key, p)
+      return p
+    }
+    p = api.audio.pcmRead(path, index * PCM_CHUNK_FRAMES, PCM_CHUNK_FRAMES).then((bytes) => deinterleaveS16(bytes, 2))
+    p.catch(() => this.chunks.delete(key))
+    this.chunks.set(key, p)
+    while (this.chunks.size > MAX_CHUNKS) this.chunks.delete(this.chunks.keys().next().value!)
+    return p
+  }
+
+  /** Frames [start, end) — must lie within one chunk (audio pieces never cross chunks). */
+  async range(path: string, start: number, end: number): Promise<PcmChunk> {
+    const idx = Math.floor(start / PCM_CHUNK_FRAMES)
+    const c = await this.chunk(path, idx)
+    const off = start - idx * PCM_CHUNK_FRAMES
+    const n = Math.max(0, end - start)
+    return c.map((ch) => {
+      const out = new Float32Array(n) // zero-padded past end of file
+      out.set(ch.subarray(off, Math.min(ch.length, off + n)))
+      return out
+    })
+  }
+}
+
+export function deinterleaveS16(bytes: Uint8Array, channels: number): PcmChunk {
+  const frames = Math.floor(bytes.byteLength / (2 * channels))
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  const out = Array.from({ length: channels }, () => new Float32Array(frames))
+  for (let i = 0; i < frames; i++) {
+    for (let c = 0; c < channels; c++) out[c][i] = view.getInt16((i * channels + c) * 2, true) / 32768
+  }
+  return out
+}
+
+/** One store per window. */
+export const pcmStore = new PcmStore()

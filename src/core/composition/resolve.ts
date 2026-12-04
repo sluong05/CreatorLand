@@ -151,6 +151,24 @@ export function estimateTextSize(text: TextProps, canvasHeight: number): { width
   return { width: longest * px * (0.55 + text.letterSpacing), height: lines.length * px * text.lineHeight }
 }
 
+/** Size a (cropped) source of visW×visH gets in a W×H canvas under a fit mode, before `scale`. */
+export function fittedSize(fit: VisualClip['visual']['fit'], visW: number, visH: number, W: number, H: number): { width: number; height: number } {
+  switch (fit) {
+    case 'fit': {
+      const s = Math.min(W / visW, H / visH)
+      return { width: visW * s, height: visH * s }
+    }
+    case 'fill': {
+      const s = Math.max(W / visW, H / visH)
+      return { width: visW * s, height: visH * s }
+    }
+    case 'stretch':
+      return { width: W, height: H }
+    default:
+      return { width: visW, height: visH }
+  }
+}
+
 function intrinsicSize(p: Project, clip: VisualClip, opts: ResolveOptions): { w: number; h: number } {
   const W = p.settings.width
   const H = p.settings.height
@@ -300,30 +318,7 @@ function buildLayer(p: Project, clip: VisualClip, t: Micros, z: number, opts: Re
   const src = intrinsicSize(p, clip, opts)
   const visW = Math.max(1, src.w * Math.max(0.001, 1 - crop.left - crop.right))
   const visH = Math.max(1, src.h * Math.max(0.001, 1 - crop.top - crop.bottom))
-  let bw: number
-  let bh: number
-  switch (v.fit) {
-    case 'fit': {
-      const s = Math.min(W / visW, H / visH)
-      bw = visW * s
-      bh = visH * s
-      break
-    }
-    case 'fill': {
-      const s = Math.max(W / visW, H / visH)
-      bw = visW * s
-      bh = visH * s
-      break
-    }
-    case 'stretch':
-      bw = W
-      bh = H
-      break
-    case 'none':
-      bw = visW
-      bh = visH
-      break
-  }
+  const { width: bw, height: bh } = fittedSize(v.fit, visW, visH, W, H)
   const anim = animationAt(clip, local)
   const tScale = transition?.scaleMul ?? 1
   const sx = ev(clip, 'visual.transform.scaleX', local) * anim.scale * tScale

@@ -51,6 +51,8 @@ export const IPC = {
   projectPackageProgress: 'project:packageProgress',
   /** main -> renderer: media job progress/state */
   mediaJob: 'media:job',
+  audioPcmInfo: 'audio:pcmInfo',
+  audioPcmRead: 'audio:pcmRead',
   /** main -> renderer: application menu command */
   menuCommand: 'menu:command'
 } as const
@@ -210,6 +212,13 @@ export interface RelinkMatch {
   path: string
 }
 
+/** Decoded audio available for a media file (48 kHz stereo s16le). */
+export interface PcmInfo {
+  sampleRate: number
+  channels: number
+  frames: number
+}
+
 export interface CreatorLandApi {
   app: {
     getInfo(): Promise<AppInfo>
@@ -282,6 +291,12 @@ export interface CreatorLandApi {
     relinkSearch(files: { id: string; name: string; fileSize?: number }[]): Promise<RelinkMatch[]>
     /** Show a registered file in Finder. */
     reveal(path: string): Promise<void>
+  }
+  audio: {
+    /** Decode a media file's audio to the PCM cache (once) and describe it. */
+    pcmInfo(path: string): Promise<Result<PcmInfo>>
+    /** Interleaved s16le frames [start, start+count) (fewer at end of file). */
+    pcmRead(path: string, start: number, count: number): Promise<Uint8Array>
   }
   menu: {
     onCommand(cb: (cmd: MenuCommand) => void): () => void

@@ -53,6 +53,7 @@ const browserStub: CreatorLandApi = {
     relinkSearch: async () => [],
     reveal: async () => undefined
   },
+  audio: { pcmInfo: async () => ({ ok: false, error: 'This feature needs the desktop app' }), pcmRead: unavailable },
   menu: { onCommand: () => () => undefined }
 }
 

@@ -1,0 +1,290 @@
+/**
+ * WebGL2 per-layer pixel processing: crop, chroma key, colour adjustments,
+ * sharpen, vignette, masks (rectangle / ellipse / linear / mirror with feather)
+ * and rounded corners. Produces the layer's pixels at its on-canvas size with
+ * correct alpha; the Canvas2D compositor then places them (transform, opacity,
+ * blend mode, shadow, border).
+ *
+ * One shared WebGL context renders into its own canvas; `process()` returns that
+ * canvas plus the sub-rectangle holding the result, which must be drawn
+ * immediately (the next call overwrites it).
+ *
+ * Extension point for effects/filters (phase 7): add uniforms + shader code in
+ * FRAG below and set them in `process()`; keep the math identical for export
+ * (export renders through this same class).
+ */
+import type { ChromaKey, ColorAdjustments, Crop, Mask } from '@core/model/types'
+
+const VERT = `#version 300 es
+in vec2 a_pos;
+out vec2 v_uv;
+void main() {
+  v_uv = vec2(a_pos.x, 1.0 - a_pos.y); // top-left origin
+  gl_Position = vec4(a_pos * 2.0 - 1.0, 0.0, 1.0);
+}`
+
+const FRAG = `#version 300 es
+precision highp float;
+in vec2 v_uv;
+out vec4 outColor;
+uniform sampler2D u_tex;
+uniform vec4 u_src;        // crop rect in texture uv: x0, y0, x1, y1
+uniform vec2 u_texel;      // 1 / texture size
+uniform vec2 u_size;       // output size px
+// chroma key
+uniform int u_ckOn;
+uniform vec3 u_ckColor;
+uniform float u_ckSim;
+uniform float u_ckSmooth;
+uniform float u_ckSpill;
+// adjustments (-1..1 unless noted)
+uniform float u_exposure, u_brightness, u_contrast, u_saturation, u_temperature, u_tint, u_highlights, u_shadows;
+uniform float u_sharpen;   // 0..1
+uniform float u_vignette;  // 0..1
+// mask: 0 none, 1 rectangle, 2 ellipse, 3 linear, 4 mirror
+uniform int u_maskShape;
+uniform vec2 u_maskCenter; // 0..1 of layer
+uniform vec2 u_maskSize;   // 0..1 of layer
+uniform float u_maskRot;   // radians
+uniform float u_maskFeather; // px
+uniform float u_maskRound;   // 0..1
+uniform int u_maskInvert;
+uniform float u_radius;    // corner radius px
+
+vec2 rgbToCbCr(vec3 c) {
+  return vec2(-0.168736 * c.r - 0.331264 * c.g + 0.5 * c.b, 0.5 * c.r - 0.418688 * c.g - 0.081312 * c.b);
+}
+float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+float sdRoundBox(vec2 p, vec2 b, float r) {
+  vec2 q = abs(p) - b + r;
+  return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+}
+float coverage(float sd, float feather) {
+  float f = max(feather, 1.0);
+  return 1.0 - smoothstep(-f * 0.5, f * 0.5, sd);
+}
+
+void main() {
+  vec2 uv = mix(u_src.xy, u_src.zw, v_uv);
+  vec4 tex = texture(u_tex, uv);
+  vec3 c = tex.rgb;
+  float a = tex.a;
+
+  if (u_sharpen > 0.0) {
+    vec3 n = texture(u_tex, uv + vec2(u_texel.x, 0.0)).rgb + texture(u_tex, uv - vec2(u_texel.x, 0.0)).rgb
+           + texture(u_tex, uv + vec2(0.0, u_texel.y)).rgb + texture(u_tex, uv - vec2(0.0, u_texel.y)).rgb;
+    c = clamp(c + u_sharpen * 1.5 * (4.0 * c - n), 0.0, 1.0);
+  }
+
+  if (u_ckOn == 1) {
+    float d = distance(rgbToCbCr(c), rgbToCbCr(u_ckColor));
+    float base = d - u_ckSim * 0.5;
+    float m = pow(clamp(base / max(u_ckSmooth * 0.3, 0.001), 0.0, 1.0), 1.5);
+    float spill = pow(clamp(base / max(u_ckSpill * 0.5, 0.001), 0.0, 1.0), 1.5);
+    c = mix(vec3(luma(c)), c, u_ckSpill > 0.0 ? spill : 1.0);
+    a *= m;
+  }
+
+  // Colour adjustments.
+  c *= exp2(u_exposure * 2.0);
+  c += u_brightness * 0.3;
+  c = (c - 0.5) * (1.0 + u_contrast) + 0.5;
+  float y = luma(c);
+  c = mix(vec3(y), c, 1.0 + u_saturation);
+  c.r += u_temperature * 0.1;
+  c.b -= u_temperature * 0.1;
+  c.g -= u_tint * 0.1;
+  y = luma(clamp(c, 0.0, 1.0));
+  c += u_highlights * 0.25 * smoothstep(0.5, 1.0, y);
+  c += u_shadows * 0.25 * (1.0 - smoothstep(0.0, 0.5, y));
+  if (u_vignette > 0.0) {
+    float r = length((v_uv - 0.5) * 1.4142);
+    c *= 1.0 - u_vignette * smoothstep(0.35, 1.0, r);
+  }
+  c = clamp(c, 0.0, 1.0);
+
+  vec2 px = v_uv * u_size; // output pixel position
+  if (u_maskShape > 0) {
+    vec2 p = px - u_maskCenter * u_size;
+    float cs = cos(-u_maskRot), sn = sin(-u_maskRot);
+    p = vec2(p.x * cs - p.y * sn, p.x * sn + p.y * cs);
+    vec2 hs = max(u_maskSize * u_size * 0.5, vec2(0.5));
+    float sd;
+    if (u_maskShape == 1) sd = sdRoundBox(p, hs, u_maskRound * min(hs.x, hs.y));
+    else if (u_maskShape == 2) sd = (length(p / hs) - 1.0) * min(hs.x, hs.y);
+    else if (u_maskShape == 3) sd = p.y;
+    else sd = abs(p.y) - hs.y;
+    float m = coverage(sd, u_maskFeather);
+    if (u_maskInvert == 1) m = 1.0 - m;
+    a *= m;
+  }
+  if (u_radius > 0.0) {
+    a *= coverage(sdRoundBox(px - u_size * 0.5, u_size * 0.5, min(u_radius, min(u_size.x, u_size.y) * 0.5)), 1.0);
+  }
+  outColor = vec4(c * a, a); // premultiplied for the canvas
+}`
+
+export interface ProcessParams {
+  crop: Crop
+  chromaKey: ChromaKey
+  adjustments: ColorAdjustments
+  mask: Mask
+  /** Corner radius in output px. */
+  radiusPx: number
+}
+
+export interface ProcessResult {
+  canvas: HTMLCanvasElement | OffscreenCanvas
+  sx: number
+  sy: number
+  sw: number
+  sh: number
+}
+
+/** GPU (WebGL2) or CPU implementation of the per-layer pixel pass. */
+export interface PixelProcessor {
+  readonly kind: 'gpu' | 'cpu'
+  process(source: CanvasImageSource & TexImageSource, srcW: number, srcH: number, outW: number, outH: number, p: ProcessParams, isStatic: boolean): ProcessResult
+}
+
+const ADJ_KEYS = ['exposure', 'brightness', 'contrast', 'saturation', 'temperature', 'tint', 'highlights', 'shadows', 'sharpen', 'vignette'] as const
+
+/** Whether a layer needs the GPU pass (otherwise the compositor draws the source directly). */
+export function needsProcessing(p: ProcessParams): boolean {
+  if (p.chromaKey.enabled || p.mask.shape !== 'none' || p.radiusPx > 0.5) return true
+  return ADJ_KEYS.some((k) => Math.abs(p.adjustments[k] ?? 0) > 1e-4)
+}
+
+function hexToRgb(hex: string): [number, number, number] {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim())
+  if (!m) return [0, 1, 0]
+  const n = parseInt(m[1], 16)
+  return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255]
+}
+
+export class LayerProcessor implements PixelProcessor {
+  readonly kind = 'gpu' as const
+  readonly canvas: HTMLCanvasElement | OffscreenCanvas
+  private gl: WebGL2RenderingContext
+  private prog: WebGLProgram
+  private tex: WebGLTexture
+  private loc = new Map<string, WebGLUniformLocation | null>()
+  private lastStatic: unknown = null
+  /** Set when the WebGL context is lost; the compositor then creates a new processor. */
+  lost = false
+
+  /** Why the last create() failed (diagnostics). */
+  static lastError: string | null = null
+
+  static create(): LayerProcessor | null {
+    try {
+      const canvas: HTMLCanvasElement | OffscreenCanvas =
+        typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(16, 16) : document.createElement('canvas')
+      const gl = canvas.getContext('webgl2', { premultipliedAlpha: true, preserveDrawingBuffer: true, antialias: false }) as WebGL2RenderingContext | null
+      if (!gl) {
+        LayerProcessor.lastError = 'WebGL2 unavailable'
+        return null
+      }
+      return new LayerProcessor(canvas, gl)
+    } catch (e) {
+      LayerProcessor.lastError = e instanceof Error ? e.message : String(e)
+      return null
+    }
+  }
+
+  private constructor(canvas: HTMLCanvasElement | OffscreenCanvas, gl: WebGL2RenderingContext) {
+    this.canvas = canvas
+    this.gl = gl
+    canvas.addEventListener('webglcontextlost', () => (this.lost = true))
+    const compile = (type: number, src: string) => {
+      const s = gl.createShader(type)!
+      gl.shaderSource(s, src)
+      gl.compileShader(s)
+      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s) ?? 'shader error')
+      return s
+    }
+    const prog = gl.createProgram()!
+    gl.attachShader(prog, compile(gl.VERTEX_SHADER, VERT))
+    gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, FRAG))
+    gl.linkProgram(prog)
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog) ?? 'link error')
+    this.prog = prog
+    gl.useProgram(prog)
+    const buf = gl.createBuffer()
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf)
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW)
+    const aPos = gl.getAttribLocation(prog, 'a_pos')
+    gl.enableVertexAttribArray(aPos)
+    gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0)
+    this.tex = gl.createTexture()!
+    gl.bindTexture(gl.TEXTURE_2D, this.tex)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
+    gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE)
+  }
+
+  private u(name: string): WebGLUniformLocation | null {
+    if (!this.loc.has(name)) this.loc.set(name, this.gl.getUniformLocation(this.prog, name))
+    return this.loc.get(name)!
+  }
+
+  /**
+   * Render `source` (natural size srcW×srcH) processed into an outW×outH region.
+   * `isStatic` sources (images) skip re-upload when unchanged.
+   */
+  process(
+    source: TexImageSource,
+    srcW: number,
+    srcH: number,
+    outW: number,
+    outH: number,
+    p: ProcessParams,
+    isStatic: boolean
+  ): ProcessResult {
+    const gl = this.gl
+    const w = Math.max(1, Math.min(8192, Math.round(outW)))
+    const h = Math.max(1, Math.min(8192, Math.round(outH)))
+    if (this.canvas.width < w || this.canvas.height < h) {
+      this.canvas.width = Math.max(this.canvas.width, w)
+      this.canvas.height = Math.max(this.canvas.height, h)
+    }
+    gl.bindTexture(gl.TEXTURE_2D, this.tex)
+    if (!isStatic || this.lastStatic !== source) {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source)
+      this.lastStatic = isStatic ? source : null
+    }
+    // Draw into the TOP-left w×h of the canvas (GL viewport origin is bottom-left).
+    gl.viewport(0, this.canvas.height - h, w, h)
+    gl.disable(gl.BLEND)
+    gl.clearColor(0, 0, 0, 0)
+    gl.clear(gl.COLOR_BUFFER_BIT)
+    const { crop } = p
+    gl.uniform1i(this.u('u_tex'), 0)
+    gl.uniform4f(this.u('u_src'), crop.left, crop.top, 1 - crop.right, 1 - crop.bottom)
+    gl.uniform2f(this.u('u_texel'), 1 / Math.max(1, srcW), 1 / Math.max(1, srcH))
+    gl.uniform2f(this.u('u_size'), w, h)
+    const ck = p.chromaKey
+    gl.uniform1i(this.u('u_ckOn'), ck.enabled ? 1 : 0)
+    gl.uniform3f(this.u('u_ckColor'), ...hexToRgb(ck.color))
+    gl.uniform1f(this.u('u_ckSim'), ck.similarity)
+    gl.uniform1f(this.u('u_ckSmooth'), ck.smoothness)
+    gl.uniform1f(this.u('u_ckSpill'), ck.spill)
+    const adj = p.adjustments
+    for (const k of ADJ_KEYS) gl.uniform1f(this.u(`u_${k}`), adj[k] ?? 0)
+    const m = p.mask
+    const shape = { none: 0, rectangle: 1, ellipse: 2, linear: 3, mirror: 4 }[m.shape] ?? 0
+    gl.uniform1i(this.u('u_maskShape'), shape)
+    gl.uniform2f(this.u('u_maskCenter'), m.centerX, m.centerY)
+    gl.uniform2f(this.u('u_maskSize'), m.width, m.height)
+    gl.uniform1f(this.u('u_maskRot'), (m.rotation * Math.PI) / 180)
+    gl.uniform1f(this.u('u_maskFeather'), m.feather * Math.min(w, h))
+    gl.uniform1f(this.u('u_maskRound'), m.roundness)
+    gl.uniform1i(this.u('u_maskInvert'), m.invert ? 1 : 0)
+    gl.uniform1f(this.u('u_radius'), p.radiusPx)
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
+    return { canvas: this.canvas, sx: 0, sy: 0, sw: w, sh: h }
+  }
+}

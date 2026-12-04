@@ -1,0 +1,380 @@
+/**
+ * Direct manipulation on the preview canvas: click to select a layer (Shift
+ * adds), drag to move with snapping guides, 8 resize handles (corners keep the
+ * aspect ratio when it's locked; Shift toggles; Alt/Option scales from the
+ * centre), a rotate handle (Shift snaps to 15°), and crop mode (double-click a
+ * video/image, or the Crop button in properties; Enter/Esc to finish).
+ *
+ * Coordinates: the SVG's viewBox is the project canvas (px), so layer boxes
+ * from resolveFrame are drawn as-is; handle sizes are divided by the view scale
+ * to stay constant on screen. All maths lives in core/composition/canvasEdit.ts.
+ */
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { resolveFrame, type LayerBox, type VisualLayer } from '@core/composition/resolve'
+import { hitTestLayers, layerCorners, localToCanvas, type Pt } from '@core/composition/geometry'
+import {
+  cropDrag,
+  getAnimatable,
+  resizeBox,
+  rotateAngle,
+  setAnimatable,
+  snapMove,
+  snapTargets,
+  uncroppedBox,
+  type Guide,
+  type Handle
+} from '@core/composition/canvasEdit'
+import type { Crop, Project, VisualClip } from '@core/model/types'
+import { editorStore, useEditor } from '../../state/editor'
+import { measureText } from './textLayout'
+import { usePreviewSettings } from './previewSettings'
+import { create } from 'zustand'
+
+/** Which clip (if any) is in on-canvas crop mode; shared with the properties panel's Crop button. */
+export const useCropMode = create<{ clipId: string | null; set(id: string | null): void }>()((set) => ({
+  clipId: null,
+  set: (clipId) => set({ clipId })
+}))
+
+const HANDLES: Handle[] = [
+  { hx: -1, hy: -1 },
+  { hx: 0, hy: -1 },
+  { hx: 1, hy: -1 },
+  { hx: 1, hy: 0 },
+  { hx: 1, hy: 1 },
+  { hx: 0, hy: 1 },
+  { hx: -1, hy: 1 },
+  { hx: -1, hy: 0 }
+]
+
+const CURSORS: Record<string, string> = {
+  '-1,-1': 'nwse-resize',
+  '1,1': 'nwse-resize',
+  '1,-1': 'nesw-resize',
+  '-1,1': 'nesw-resize',
+  '0,-1': 'ns-resize',
+  '0,1': 'ns-resize',
+  '-1,0': 'ew-resize',
+  '1,0': 'ew-resize'
+}
+
+/** Rotate the base cursor with the layer so handles stay intuitive. */
+function cursorFor(h: Handle, rotation: number): string {
+  const names = ['ew-resize', 'nwse-resize', 'ns-resize', 'nesw-resize']
+  const base = names.indexOf(CURSORS[`${h.hx},${h.hy}`])
+  const step = Math.round((((rotation % 180) + 180) % 180) / 45)
+  return names[(base + step) % 4]
+}
+
+type Gesture =
+  | { kind: 'move'; start: Pt; key: string; primary: LayerBox; items: { id: string; x: number; y: number; local: number }[]; exclude: Set<string> }
+  | { kind: 'resize'; key: string; id: string; local: number; box: LayerBox; handle: Handle; sx: number; sy: number; x: number; y: number; lock: boolean }
+  | { kind: 'rotate'; key: string; id: string; local: number; box: LayerBox; start: Pt; rot: number }
+  | {
+      kind: 'crop'
+      key: string
+      id: string
+      local: number
+      box: LayerBox
+      handle: Handle
+      crop: Crop
+      sx: number
+      sy: number
+      x: number
+      y: number
+      layer: VisualLayer
+    }
+
+let gestureSeq = 0
+
+function localTime(project: Project, id: string, t: number): number {
+  const c = project.clips[id]
+  return c ? Math.max(0, Math.min(c.duration - 1, t - c.start)) : 0
+}
+
+export function CanvasOverlay({ width, height, viewScale }: { width: number; height: number; viewScale: number }) {
+  const project = useEditor((s) => s.project)
+  const playhead = useEditor((s) => s.playhead)
+  const selection = useEditor((s) => s.selection.clipIds)
+  const { snapping, showSafeAreas, showGrid } = usePreviewSettings()
+  const cropId = useCropMode((s) => s.clipId)
+  const setCrop = useCropMode((s) => s.set)
+  const svgRef = useRef<SVGSVGElement>(null)
+  const gesture = useRef<Gesture | null>(null)
+  const [guides, setGuides] = useState<Guide[]>([])
+  const W = project.settings.width
+  const H = project.settings.height
+  const frame = useMemo(() => resolveFrame(project, playhead, { measureText }), [project, playhead])
+  const lockedTracks = useMemo(() => new Set(project.tracks.filter((t) => t.locked).map((t) => t.id)), [project.tracks])
+  const selected = frame.layers.filter((l) => selection.includes(l.clipId))
+  const single = selected.length === 1 ? selected[0] : null
+  const px = 1 / Math.max(0.01, viewScale) // one screen px in canvas units
+
+  // Leave crop mode when its clip is deselected or gone.
+  useEffect(() => {
+    if (cropId && (!selection.includes(cropId) || !project.clips[cropId])) setCrop(null)
+  }, [cropId, selection, project.clips, setCrop])
+  useEffect(() => {
+    if (!cropId) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' || e.key === 'Enter') {
+        e.preventDefault()
+        e.stopPropagation()
+        setCrop(null)
+      }
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [cropId, setCrop])
+
+  const toCanvas = (e: { clientX: number; clientY: number }): Pt => {
+    const r = svgRef.current!.getBoundingClientRect()
+    return { x: ((e.clientX - r.left) / r.width) * W, y: ((e.clientY - r.top) / r.height) * H }
+  }
+
+  const clipOf = (id: string) => editorStore.getState().project.clips[id] as VisualClip | undefined
+
+  const beginMove = (e: React.PointerEvent, hit: VisualLayer, ids: string[]) => {
+    const p = editorStore.getState().project
+    const items = ids
+      .filter((id) => p.clips[id] && p.clips[id].type !== 'audio' && !lockedTracks.has(p.clips[id].trackId))
+      .map((id) => {
+        const c = p.clips[id] as VisualClip
+        const local = localTime(p, id, playhead)
+        return { id, local, x: getAnimatable(c, 'visual.transform.x', local), y: getAnimatable(c, 'visual.transform.y', local) }
+      })
+    if (!items.length) return
+    gesture.current = { kind: 'move', start: toCanvas(e), key: `canvas-move-${++gestureSeq}`, primary: hit.box, items, exclude: new Set(ids) }
+  }
+
+  const onPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (e.button !== 0) return
+    const p = toCanvas(e)
+    const st = editorStore.getState()
+    const hit = hitTestLayers(frame, p, (l) => lockedTracks.has(l.trackId))
+    if (!hit) {
+      if (cropId) setCrop(null)
+      st.clearSelection()
+      return
+    }
+    e.currentTarget.setPointerCapture(e.pointerId)
+    let ids = st.selection.clipIds
+    if (e.shiftKey) {
+      st.select([hit.clipId], { additive: true })
+      ids = editorStore.getState().selection.clipIds
+    } else if (!ids.includes(hit.clipId)) {
+      st.select([hit.clipId])
+      ids = editorStore.getState().selection.clipIds
+    }
+    if (cropId && cropId !== hit.clipId) setCrop(null)
+    if (ids.includes(hit.clipId)) beginMove(e, hit, ids)
+  }
+
+  const onHandleDown = (e: React.PointerEvent, h: Handle) => {
+    if (!single || e.button !== 0) return
+    e.stopPropagation()
+    svgRef.current?.setPointerCapture(e.pointerId)
+    const c = clipOf(single.clipId)
+    if (!c) return
+    const local = localTime(editorStore.getState().project, c.id, playhead)
+    const common = {
+      key: `canvas-${cropId ? 'crop' : 'resize'}-${++gestureSeq}`,
+      id: c.id,
+      local,
+      box: single.box,
+      handle: h,
+      sx: getAnimatable(c, 'visual.transform.scaleX', local),
+      sy: getAnimatable(c, 'visual.transform.scaleY', local),
+      x: getAnimatable(c, 'visual.transform.x', local),
+      y: getAnimatable(c, 'visual.transform.y', local)
+    }
+    if (cropId === c.id) gesture.current = { kind: 'crop', ...common, crop: { ...single.crop }, layer: single }
+    else gesture.current = { kind: 'resize', ...common, lock: c.visual.transform.lockAspect }
+  }
+
+  const onRotateDown = (e: React.PointerEvent) => {
+    if (!single || e.button !== 0) return
+    e.stopPropagation()
+    svgRef.current?.setPointerCapture(e.pointerId)
+    const c = clipOf(single.clipId)
+    if (!c) return
+    const local = localTime(editorStore.getState().project, c.id, playhead)
+    gesture.current = { kind: 'rotate', key: `canvas-rotate-${++gestureSeq}`, id: c.id, local, box: single.box, start: toCanvas(e), rot: getAnimatable(c, 'visual.transform.rotation', local) }
+  }
+
+  const onPointerMove = (e: React.PointerEvent) => {
+    const g = gesture.current
+    if (!g) return
+    const p = toCanvas(e)
+    const st = editorStore.getState()
+    if (g.kind === 'move') {
+      const targets = snapping && !e.altKey ? snapTargets(frame, g.exclude) : null
+      const m = snapMove(g.primary, p.x - g.start.x, p.y - g.start.y, targets, 6 * px)
+      setGuides(m.guides)
+      st.apply(
+        g.items.length > 1 ? 'Move layers' : 'Move layer',
+        (d) => {
+          for (const it of g.items) {
+            const c = d.clips[it.id] as VisualClip
+            setAnimatable(c, 'visual.transform.x', it.x + m.dx / W, it.local)
+            setAnimatable(c, 'visual.transform.y', it.y + m.dy / H, it.local)
+          }
+        },
+        { mergeKey: g.key }
+      )
+    } else if (g.kind === 'resize') {
+      const corner = g.handle.hx !== 0 && g.handle.hy !== 0
+      const r = resizeBox({ box: g.box, handle: g.handle, pointer: p, proportional: corner ? g.lock !== e.shiftKey : e.shiftKey, fromCenter: e.altKey })
+      st.apply(
+        'Resize layer',
+        (d) => {
+          const c = d.clips[g.id] as VisualClip
+          setAnimatable(c, 'visual.transform.scaleX', Math.max(0.001, g.sx * r.kx), g.local)
+          setAnimatable(c, 'visual.transform.scaleY', Math.max(0.001, g.sy * r.ky), g.local)
+          setAnimatable(c, 'visual.transform.x', g.x + r.dcx / W, g.local)
+          setAnimatable(c, 'visual.transform.y', g.y + r.dcy / H, g.local)
+        },
+        { mergeKey: g.key }
+      )
+    } else if (g.kind === 'rotate') {
+      const rot = rotateAngle(g.box, g.rot, g.start, p, e.shiftKey ? 15 : null)
+      st.apply('Rotate layer', (d) => setAnimatable(d.clips[g.id] as VisualClip, 'visual.transform.rotation', rot, g.local), { mergeKey: g.key })
+    } else if (g.kind === 'crop') {
+      const c = clipOf(g.id)
+      if (!c) return
+      const r = cropDrag({
+        box: g.box,
+        crop: g.crop,
+        srcW: g.layer.sourceWidth,
+        srcH: g.layer.sourceHeight,
+        fit: c.visual.fit,
+        canvasW: W,
+        canvasH: H,
+        scaleX: g.sx,
+        scaleY: g.sy,
+        handle: g.handle,
+        pointer: p
+      })
+      st.apply(
+        'Crop',
+        (d) => {
+          const dc = d.clips[g.id] as VisualClip
+          for (const side of ['left', 'top', 'right', 'bottom'] as const) setAnimatable(dc, `visual.crop.${side}`, r.crop[side], g.local)
+          setAnimatable(dc, 'visual.transform.scaleX', r.scaleX, g.local)
+          setAnimatable(dc, 'visual.transform.scaleY', r.scaleY, g.local)
+          setAnimatable(dc, 'visual.transform.x', g.x + r.dcx / W, g.local)
+          setAnimatable(dc, 'visual.transform.y', g.y + r.dcy / H, g.local)
+        },
+        { mergeKey: g.key }
+      )
+    }
+  }
+
+  const endGesture = () => {
+    gesture.current = null
+    setGuides([])
+  }
+
+  const onDoubleClick = (e: React.MouseEvent) => {
+    const hit = hitTestLayers(frame, toCanvas(e), (l) => lockedTracks.has(l.trackId))
+    if (hit && (hit.type === 'video' || hit.type === 'image')) {
+      editorStore.getState().select([hit.clipId], { expandGroups: false })
+      setCrop(cropId === hit.clipId ? null : hit.clipId)
+    }
+  }
+
+  const poly = (box: LayerBox) =>
+    layerCorners(box)
+      .map((c) => `${c.x},${c.y}`)
+      .join(' ')
+
+  const hs = 7 * px // handle size
+  const inCrop = !!single && cropId === single.clipId
+  const editable = !!single && !lockedTracks.has(single.trackId)
+  const rotHandle = single ? localToCanvas(single.box, { x: 0, y: -single.box.height / 2 - 26 * px }) : null
+  const rotBase = single ? localToCanvas(single.box, { x: 0, y: -single.box.height / 2 }) : null
+
+  return (
+    <svg
+      ref={svgRef}
+      className="canvas-overlay"
+      viewBox={`0 0 ${W} ${H}`}
+      width={width}
+      height={height}
+      data-testid="canvas-overlay"
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={endGesture}
+      onPointerCancel={endGesture}
+      onDoubleClick={onDoubleClick}
+    >
+      {showGrid && (
+        <g className="canvas-overlay__grid" strokeWidth={px}>
+          {[1, 2].map((i) => (
+            <g key={i}>
+              <line x1={(W * i) / 3} y1={0} x2={(W * i) / 3} y2={H} />
+              <line x1={0} y1={(H * i) / 3} x2={W} y2={(H * i) / 3} />
+            </g>
+          ))}
+        </g>
+      )}
+      {showSafeAreas && (
+        <g className="canvas-overlay__safe" strokeWidth={px}>
+          <rect x={W * 0.05} y={H * 0.05} width={W * 0.9} height={H * 0.9} />
+          <rect x={W * 0.1} y={H * 0.1} width={W * 0.8} height={H * 0.8} strokeDasharray={`${4 * px} ${4 * px}`} />
+        </g>
+      )}
+      {guides.map((g, i) =>
+        g.axis === 'x' ? (
+          <line key={i} className="canvas-overlay__guide" x1={g.pos} y1={0} x2={g.pos} y2={H} strokeWidth={px} />
+        ) : (
+          <line key={i} className="canvas-overlay__guide" x1={0} y1={g.pos} x2={W} y2={g.pos} strokeWidth={px} />
+        )
+      )}
+      {selected.map((l) => (
+        <polygon key={l.clipId} className="canvas-overlay__box" points={poly(l.box)} strokeWidth={1.5 * px} data-clip-id={l.clipId} />
+      ))}
+      {single && inCrop && (
+        <polygon className="canvas-overlay__crop-ghost" points={poly(uncroppedBox(single.box, single.crop))} strokeWidth={px} strokeDasharray={`${5 * px} ${4 * px}`} />
+      )}
+      {single && editable && (
+        <g>
+          {!inCrop && rotHandle && rotBase && (
+            <>
+              <line className="canvas-overlay__rot-line" x1={rotBase.x} y1={rotBase.y} x2={rotHandle.x} y2={rotHandle.y} strokeWidth={px} />
+              <circle
+                className="canvas-overlay__rot"
+                cx={rotHandle.x}
+                cy={rotHandle.y}
+                r={5.5 * px}
+                strokeWidth={1.5 * px}
+                onPointerDown={onRotateDown}
+                data-handle="rotate"
+              >
+                <title>Rotate (Shift snaps to 15°)</title>
+              </circle>
+            </>
+          )}
+          {HANDLES.map((h) => {
+            const c = localToCanvas(single.box, { x: (h.hx * single.box.width) / 2, y: (h.hy * single.box.height) / 2 })
+            return (
+              <rect
+                key={`${h.hx},${h.hy}`}
+                className={inCrop ? 'canvas-overlay__handle canvas-overlay__handle--crop' : 'canvas-overlay__handle'}
+                x={c.x - hs / 2}
+                y={c.y - hs / 2}
+                width={hs}
+                height={hs}
+                strokeWidth={1.2 * px}
+                transform={`rotate(${single.box.rotation} ${c.x} ${c.y})`}
+                style={{ cursor: cursorFor(h, single.box.rotation) }}
+                onPointerDown={(e) => onHandleDown(e, h)}
+                data-handle={`${h.hx},${h.hy}`}
+              />
+            )
+          })}
+        </g>
+      )}
+    </svg>
+  )
+}
