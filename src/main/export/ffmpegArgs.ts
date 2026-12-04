@@ -24,6 +24,12 @@ export interface EncodeInputs {
   renderHeight?: number
   /** Raw f32le stereo 48 kHz audio file, if the export has audio. */
   audioRawPath?: string
+  /**
+   * Direct render (main/export/direct.ts): FFmpeg decodes the sources itself
+   * instead of reading RGBA frames from stdin. Its output is YUV already
+   * converted to BT.709 limited range.
+   */
+  direct?: { inputArgs: string[]; filter: string; outLabel: string; inputCount: number }
 }
 
 export interface EncodePlan {
@@ -158,8 +164,15 @@ export function buildEncodeArgs(s: ExportSettings, caps: ExportCapabilities, inp
 
   if (!isAudioOnly) {
     if (!inputs.renderWidth || !inputs.renderHeight) throw new Error('render size required for video export')
-    args.push('-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${inputs.renderWidth}x${inputs.renderHeight}`, '-r', fps, '-i', 'pipe:0')
-    videoIn = inputIndex++
+    if (inputs.direct) {
+      if (isImage) throw new Error('direct render is for video formats')
+      args.push(...inputs.direct.inputArgs)
+      videoIn = inputIndex
+      inputIndex += inputs.direct.inputCount
+    } else {
+      args.push('-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${inputs.renderWidth}x${inputs.renderHeight}`, '-r', fps, '-i', 'pipe:0')
+      videoIn = inputIndex++
+    }
   }
   if (inputs.audioRawPath && !isImage) {
     args.push('-f', 'f32le', '-ar', String(MIX_SAMPLE_RATE), '-ac', '2', '-i', inputs.audioRawPath)
@@ -172,8 +185,19 @@ export function buildEncodeArgs(s: ExportSettings, caps: ExportCapabilities, inp
       // Aspect differs from the project: letterbox / pillarbox in black, centered.
       filters.push(`pad=${s.width}:${s.height}:(ow-iw)/2:(oh-ih)/2:color=black`)
     }
-    args.push('-map', `${videoIn}:v`)
-    if (isImage) {
+    if (inputs.direct) {
+      const choice = chooseVideoEncoder(s, caps)
+      notes.push(...choice.notes)
+      videoEncoder = choice.encoder
+      const { args: codecArgs, pixFmt } = videoCodecArgs(s, choice.encoder)
+      // Already BT.709 YUV: only pad and change the sample format (no matrix conversion).
+      filters.push(`format=${pixFmt}`)
+      args.push('-filter_complex', `${inputs.direct.filter};[${inputs.direct.outLabel}]${filters.join(',')}[vout]`, '-map', '[vout]', '-r', fps)
+      args.push(...codecArgs, ...COLOR_TAGS)
+    } else args.push('-map', `${videoIn}:v`)
+    if (inputs.direct) {
+      /* video done above */
+    } else if (isImage) {
       if (s.format === 'png') {
         if (filters.length) args.push('-vf', filters.join(','))
         args.push('-c:v', 'png', '-pix_fmt', 'rgb24')

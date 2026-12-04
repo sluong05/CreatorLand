@@ -1,0 +1,92 @@
+import { describe, expect, it } from 'vitest'
+import { buildDirectGraph, filterValue, overlayConcatList, refineSegments, rotationFilter, shownPts, type DirectSpec, type SourceProbe } from '../../src/main/export/direct'
+
+/** 59.94 fps file: frame n at round(n × 1001/60000 s). */
+const pts5994 = (n: number) => Float64Array.from({ length: n }, (_, i) => Math.round((i * 1001e6) / 60000))
+const probe = (ptsUs: Float64Array, o: Partial<SourceProbe> = {}): SourceProbe => ({ ptsUs, rotate: '', matrix: 'bt601', fullRange: false, hdr: false, ...o })
+const seg = (o: object) => ({ kind: 'video' as const, mediaId: 'm', startFrame: 0, frames: 60, sourceTimeUs: 0, sourceWidth: 1920, sourceHeight: 1080, ...o })
+const spec = (o: Partial<DirectSpec>): DirectSpec => ({ width: 1920, height: 1080, fps: 59.94, segments: [], overlays: [], ...o })
+
+describe('shownPts', () => {
+  it('is the last frame at or before the target, else the first', () => {
+    const p = Float64Array.from([100, 200, 300])
+    expect(shownPts(p, 50)).toBe(100)
+    expect(shownPts(p, 200)).toBe(200)
+    expect(shownPts(p, 299)).toBe(200)
+    expect(shownPts(p, 9999)).toBe(300)
+  })
+})
+
+describe('buildDirectGraph', () => {
+  const sources = { m: { path: '/v/game.mov', probe: probe(pts5994(3600)) } }
+
+  it('seeks each cut near its first frame and trims to the frame the preview shows', () => {
+    const g = buildDirectGraph(spec({ segments: [seg({ sourceTimeUs: 10_000_000, frames: 120 }), { kind: 'color', color: '#ff0000', startFrame: 120, frames: 30 }] }), sources, null)
+    // Target 10.001 s → frame 599 (pts 9.993317); decoding starts 3 s before it. No FFmpeg inputs:
+    // each cut is a lazily decoded `movie` source.
+    expect(g.inputArgs).toEqual([])
+    expect(g.inputCount).toBe(0)
+    expect(g.outLabel).toBe('base')
+    const [video, color, concat] = g.filter.split(';')
+    expect(video).toMatch(/^movie=filename=\/v\/game\.mov:seek_point=6\.993317:dec_threads=\d+,trim=start=9\.993267,/)
+    // d = 10.001 − 9.993317 = 7683 µs; shift = (16683.33 − 7683 − 0.5) × 10 ticks
+    expect(video).toContain('setpts=PTS+89998,')
+    expect(video).toContain('fps=60000/1001:round=down:start_time=0:eof_action=pass,')
+    expect(video).toContain('trim=end_frame=120,')
+    expect(video).toContain(',format=yuv420p,colormatrix=bt601:bt709,scale=1920:1080:flags=bicubic:in_color_matrix=bt709:out_color_matrix=bt709:in_range=tv:out_range=tv,format=yuv420p,setsar=1[s0]')
+    expect(color).toContain('color=c=0xff0000:s=1920x1080')
+    expect(concat).toBe('[s0][s1]concat=n=2:v=1:a=0,setpts=N/(60000/1001)/TB[base]')
+  })
+
+  it('applies phone rotation, full-range / BT.709 sources and escapes awkward file names', () => {
+    const path = "/v/it's, a [clip]; 1:2.mp4"
+    const g = buildDirectGraph(spec({ segments: [seg({ sourceTimeUs: 0 })] }), { m: { path, probe: probe(pts5994(3600), { rotate: 'transpose=clock', matrix: 'bt709', fullRange: true }) } }, null)
+    expect(g.filter).toContain(`movie=filename=${filterValue(path)}:dec_threads=`)
+    expect(filterValue(path)).toBe("/v/it\\\\\\'s\\, a \\[clip\\]\\; 1\\\\:2.mp4")
+    expect(g.filter).toContain(',transpose=clock,scale=1920:1080')
+    expect(g.filter).toContain('in_color_matrix=bt709:out_color_matrix=bt709:in_range=pc:out_range=tv')
+    expect(g.filter).not.toContain('colormatrix=')
+    expect([0, -90, 90, 180, -180, 270, 45].map(rotationFilter)).toEqual(['', 'transpose=clock', 'transpose=cclock', 'hflip,vflip', 'hflip,vflip', 'transpose=clock', null])
+  })
+
+  it('shows one frame for a still segment and overlays PNGs by frame count', () => {
+    const s = spec({ segments: [seg({ still: true, frames: 45, sourceTimeUs: 1_000_000 })], overlays: [{ frames: 15, image: 0 }, { frames: 30, image: 1 }] })
+    const g = buildDirectGraph(s, sources, '/c/overlays.ffconcat')
+    expect(g.filter).toContain('trim=end_frame=1,loop=loop=-1:size=1,trim=end_frame=45,')
+    expect(g.inputArgs.slice(-5)).toEqual(['concat', '-safe', '0', '-i', '/c/overlays.ffconcat'])
+    expect(g.outLabel).toBe('comp')
+    expect(g.filter).toContain('[base][ov]overlay=')
+    expect(g.filter).toContain('trim=end_frame=45[comp]')
+    expect(overlayConcatList(s, ['/c/a.png', "/c/it's.png"]).split('\n')).toEqual([
+      'ffconcat version 1.0',
+      "file '/c/a.png'",
+      'option framerate 60000/1001',
+      'duration 0.250250',
+      "file '/c/it'\\''s.png'",
+      'option framerate 60000/1001',
+      'duration 0.500500',
+      "file '/c/it'\\''s.png'",
+      'option framerate 60000/1001',
+      ''
+    ])
+  })
+})
+
+describe('refineSegments', () => {
+  it('leaves ordinary cuts alone', () => {
+    const s = spec({ segments: [seg({ sourceTimeUs: 2_345_678, frames: 600 })] })
+    expect(refineSegments(s, { m: { probe: probe(pts5994(3600)) } })).toEqual(s.segments)
+  })
+
+  it('splits where a source frame sits exactly on a seek target (59.94 fps footage at 30 fps, 1 s in)', () => {
+    // Output frame 30 seeks to 1.001 s, which is exactly frame 60's time; in double
+    // arithmetic (1 + 0.001) × 1e6 truncates to 1000999, so the preview shows frame 59.
+    const s = spec({ fps: 30, segments: [seg({ frames: 90 })] })
+    const out = refineSegments(s, { m: { probe: probe(pts5994(3600)) } })
+    expect(out.map((x) => [x.startFrame, x.frames])).toEqual([
+      [0, 30],
+      [30, 60]
+    ])
+    expect(out.reduce((n, x) => n + x.frames, 0)).toBe(90)
+  })
+})

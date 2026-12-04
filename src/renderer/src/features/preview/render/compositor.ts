@@ -68,6 +68,8 @@ export interface RenderOptions {
   processor: PixelProcessor | null
   /** Draw placeholders for missing frames (preview) instead of nothing (export). */
   placeholders?: boolean
+  /** Leave the canvas transparent instead of drawing the project background (direct-export overlays). */
+  transparent?: boolean
 }
 
 let gpu: LayerProcessor | null = null
@@ -299,9 +301,11 @@ export function renderFrame(c: CanvasRenderingContext2D, frame: ResolvedFrame, o
   c.clearRect(0, 0, c.canvas.width, c.canvas.height)
   c.setTransform(opts.scale, 0, 0, opts.scale, 0, 0)
   const bg = frame.background
-  c.fillStyle = bg.type === 'color' ? bg.color : '#000000'
-  c.fillRect(0, 0, frame.width, frame.height)
-  if (bg.type === 'blur') drawBlurBackground(c, frame, bg.amount, opts)
+  if (!opts.transparent) {
+    c.fillStyle = bg.type === 'color' ? bg.color : '#000000'
+    c.fillRect(0, 0, frame.width, frame.height)
+    if (bg.type === 'blur') drawBlurBackground(c, frame, bg.amount, opts)
+  }
   c.imageSmoothingEnabled = true
   c.imageSmoothingQuality = 'high'
   for (const layer of frame.layers) drawLayer(c, layer, frame, opts)

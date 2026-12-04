@@ -86,6 +86,9 @@ export const IPC = {
   exportWorkerFrame: 'export:workerFrame',
   exportWorkerFinish: 'export:workerFinish',
   exportWorkerFail: 'export:workerFail',
+  exportWorkerOverlay: 'export:workerOverlay',
+  exportWorkerDirect: 'export:workerDirect',
+  exportWorkerNote: 'export:workerNote',
   analysisBeats: 'analysis:beats',
   analysisSyncAngles: 'analysis:syncAngles',
   trackingFrame: 'tracking:frame',
@@ -430,6 +433,16 @@ export interface CreatorLandApi {
       frame(jobId: string, data: Uint8Array): Promise<boolean>
       finish(jobId: string): Promise<void>
       fail(jobId: string, message: string): Promise<void>
+      /** Direct render: one overlay PNG (index = position in the overlay list). False = cancelled. */
+      overlay(jobId: string, index: number, png: Uint8Array): Promise<boolean>
+      /**
+       * Direct render: FFmpeg renders the whole video from the sources plus the
+       * overlay PNGs and finishes the job. 'fallback' = main can't (e.g. HDR
+       * source); the worker then renders frames as usual.
+       */
+      direct(jobId: string, spec: unknown): Promise<'done' | 'cancelled' | { fallback: string }>
+      /** Add a diagnostic note to the job (shown in the export queue). */
+      note(jobId: string, note: string): Promise<void>
     }
   }
   analysis: {

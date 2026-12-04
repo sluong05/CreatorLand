@@ -14,7 +14,8 @@ import type { Project } from '@core/model/types'
 import { AUDIO_CHUNK_US, frameOffsetUs, MIX_SAMPLE_RATE, type ExportWorkerInit } from '@shared/export'
 import { api } from '../../platform/api'
 import { mixAudioOffline } from '../audio/audioEngine'
-import { createExportRenderer } from '../preview/render/frameRenderer'
+import { createExportRenderer, FrameRenderer } from '../preview/render/frameRenderer'
+import { planDirect, type DirectPlan } from '@core/export/directPlan'
 
 /** Frames sent to main but not yet accepted by FFmpeg while the next frame renders. */
 const FRAMES_IN_FLIGHT = 3
@@ -27,6 +28,72 @@ function sequentialEnabled(): boolean {
     return localStorage.getItem(SEQUENTIAL_OFF_KEY) !== '1'
   } catch {
     return true
+  }
+}
+
+/** localStorage switch to never use the direct (FFmpeg-native) render (diagnostics, A/B tests). */
+export const DIRECT_OFF_KEY = 'creatorland.export.directOff'
+
+function directEnabled(): boolean {
+  try {
+    return localStorage.getItem(DIRECT_OFF_KEY) !== '1'
+  } catch {
+    return true
+  }
+}
+
+const yieldToLoop = () => new Promise<void>((r) => setTimeout(r, 0))
+
+/**
+ * Try the direct render (core/export/directPlan.ts, main/export/direct.ts):
+ * FFmpeg decodes, cuts and encodes the footage itself; only the distinct
+ * states of the titles / images above it are drawn here (once each) and sent
+ * as PNGs. Returns 'done' / 'cancelled', or the reason it can't be used.
+ */
+async function tryDirect(init: ExportWorkerInit, project: Project): Promise<'done' | 'cancelled' | { fallback: string }> {
+  const w = api.export.worker
+  const { plan } = init
+  const r = new FrameRenderer({ purpose: 'export' })
+  try {
+    const timeAt = (i: number) => plan.start + frameOffsetUs(i, plan.fps)
+    // Resolves every output frame once (a few seconds for an hour of 60 fps video).
+    await yieldToLoop()
+    const planned = planDirect(plan.frames, (i) => r.resolve(project, timeAt(i)), timeAt)
+    if (!planned.ok) return { fallback: planned.reason }
+    const dp: DirectPlan = planned.plan
+    const width = Math.round(project.settings.width * plan.renderScale)
+    const height = Math.round(project.settings.height * plan.renderScale)
+    // One PNG per distinct overlay state (+ a blank one for stretches with nothing on top).
+    const imageOf = new Map<string, number>()
+    const overlays: { frames: number; image: number }[] = []
+    let note = 'Fast export: footage cut and encoded by FFmpeg.'
+    const anyOverlay = dp.overlays.some((g) => g.renderFrame != null)
+    if (anyOverlay) {
+      const canvas = new OffscreenCanvas(width, height)
+      const c = canvas.getContext('2d', { alpha: true }) as unknown as CanvasRenderingContext2D
+      let next = 0
+      for (const g of dp.overlays) {
+        let idx = imageOf.get(g.key)
+        if (idx == null) {
+          idx = next++
+          imageOf.set(g.key, idx)
+          c.setTransform(1, 0, 0, 1, 0, 0)
+          c.clearRect(0, 0, width, height)
+          if (g.renderFrame != null) {
+            const f = r.resolve(project, timeAt(g.renderFrame))
+            const base = f.layers[0]?.type === 'video' ? 1 : 0
+            await r.drawOverlay(c, project, f, f.layers.slice(base), plan.renderScale)
+          }
+          const blob = await canvas.convertToBlob({ type: 'image/png' })
+          if (!(await w.overlay(init.jobId, idx, new Uint8Array(await blob.arrayBuffer())))) return 'cancelled'
+        }
+        overlays.push({ frames: g.frames, image: idx })
+      }
+      note = `Fast export: footage cut and encoded by FFmpeg, ${imageOf.size} title/overlay image${imageOf.size === 1 ? '' : 's'} drawn once each.`
+    }
+    return await w.direct(init.jobId, { width, height, fps: plan.fps, segments: dp.segments, overlays, note })
+  } finally {
+    r.dispose()
   }
 }
 
@@ -76,6 +143,13 @@ export async function runExportWorker(jobId: string): Promise<void> {
       await w.finish(jobId)
       return
     }
+    // PNG / JPG exports stay RGB copies of the render.
+    if (directEnabled() && init.settings.format !== 'png' && init.settings.format !== 'jpg') {
+      const res = await tryDirect(init, project)
+      if (res === 'done' || res === 'cancelled') return
+      console.info(`[export] direct render not used: ${res.fallback}`)
+      await w.note(jobId, `Frame-by-frame export (fast export not possible: ${res.fallback}).`)
+    }
     const r = createExportRenderer(project, init.plan.renderScale, { sequentialVideo: sequentialEnabled() })
     try {
       if (!(await w.begin(jobId, { width: r.canvas.width, height: r.canvas.height }))) return
@@ -90,7 +164,9 @@ export async function runExportWorker(jobId: string): Promise<void> {
         if (inFlight.length >= FRAMES_IN_FLIGHT && !(await inFlight.shift()!)) return
       }
       for (const p of inFlight) if (!(await p)) return
-      console.info(`[export] video frames: ${r.renderer.stats.sequential} decoded sequentially, ${r.renderer.stats.seeked} by seeking`)
+      const st = r.renderer.stats
+      console.info(`[export] video frames: ${st.sequential} decoded sequentially, ${st.seeked} by seeking`)
+      if (st.seeked > 0) await w.note(jobId, `${st.seeked} of ${st.sequential + st.seeked} video frames needed slow seeking${r.renderer.seqProblems.length ? ` (${r.renderer.seqProblems.join('; ')})` : ''}.`)
     } finally {
       r.dispose()
     }
