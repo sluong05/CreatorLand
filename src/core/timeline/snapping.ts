@@ -2,12 +2,15 @@
 import { clipEnd } from '../model/queries'
 import type { Micros } from '../model/time'
 import type { Id, Project } from '../model/types'
+import { projectBeats } from '../beats/beatOps'
 
 export interface SnapOptions {
   playhead?: Micros
   /** Clips being dragged (their own edges are not snap targets). */
   exclude?: ReadonlySet<Id>
   includeMarkers?: boolean
+  /** Snap to detected music beats (default true). */
+  includeBeats?: boolean
 }
 
 export function collectSnapPoints(p: Project, opts: SnapOptions = {}): Micros[] {
@@ -18,6 +21,7 @@ export function collectSnapPoints(p: Project, opts: SnapOptions = {}): Micros[] 
     pts.add(clipEnd(c))
   }
   if (opts.includeMarkers !== false) for (const m of p.markers) pts.add(m.time)
+  if (opts.includeBeats !== false) for (const b of projectBeats(p)) pts.add(b.t)
   if (opts.playhead !== undefined) pts.add(opts.playhead)
   return [...pts].sort((a, b) => a - b)
 }
