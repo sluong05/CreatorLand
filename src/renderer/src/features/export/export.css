@@ -1,0 +1,247 @@
+/* Export dialog, queue and toolbar progress chip. */
+.export-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 900;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.55);
+}
+.export-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(620px, 92vw);
+  max-height: 88vh;
+  border-radius: 10px;
+  background: var(--bg-1);
+  border: 1px solid var(--line-strong);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+}
+.export-dialog__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+.export-tabs {
+  display: flex;
+  gap: 4px;
+}
+.export-tabs button {
+  padding: 8px 12px;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--text-1);
+  font-weight: 600;
+  cursor: pointer;
+}
+.export-tabs button.is-active {
+  color: var(--text-0);
+  border-bottom-color: var(--accent);
+}
+.export-close {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  cursor: pointer;
+  color: var(--text-1);
+}
+.export-close:hover {
+  background: var(--bg-3);
+}
+.export-dialog__body {
+  overflow-y: auto;
+  padding: 8px 16px 12px;
+}
+.export-section {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+.export-section h4,
+.export-queue h4 {
+  margin: 4px 0 8px;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-2);
+}
+.export-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+}
+.export-row > span:first-child {
+  flex: 0 0 130px;
+  color: var(--text-1);
+}
+.export-row select,
+.export-row input[type='text'],
+.export-row input:not([type]) {
+  flex: 1;
+  min-width: 0;
+}
+.export-row input[type='number'] {
+  width: 90px;
+}
+.export-row em {
+  font-style: normal;
+  color: var(--text-2);
+  font-size: 11px;
+}
+.export-row em.is-ok {
+  color: var(--accent);
+}
+.export-row--check input {
+  margin: 0;
+}
+.export-summary {
+  margin: 6px 0 0;
+  color: var(--text-2);
+  font-family: var(--mono);
+  font-size: 11px;
+}
+.export-problem {
+  margin: 8px 0 0;
+  color: var(--warn);
+}
+.export-dialog__footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 12px;
+}
+.export-dialog__footer .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.export-queue ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.export-queue__history-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 12px;
+}
+.export-empty {
+  color: var(--text-3);
+  margin: 4px 0 8px;
+}
+.export-job {
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--bg-2);
+  border: 1px solid var(--line);
+}
+.export-job__head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.export-job__head strong {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.export-job__state {
+  color: var(--text-2);
+  text-transform: capitalize;
+}
+.export-job--failed .export-job__state {
+  color: var(--danger);
+}
+.export-job__summary {
+  margin-top: 2px;
+  color: var(--text-2);
+  font-size: 11px;
+}
+.export-job__meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 6px;
+  color: var(--text-2);
+  font-size: 11px;
+}
+.export-job__meta .btn {
+  margin-left: auto;
+}
+.export-job__meta .btn + .btn {
+  margin-left: 0;
+}
+.export-job__error {
+  margin-top: 4px;
+  color: var(--danger);
+  font-size: 11px;
+  user-select: text;
+}
+.export-job__note {
+  margin-top: 4px;
+  color: var(--warn);
+  font-size: 11px;
+}
+.export-progress {
+  height: 6px;
+  margin-top: 6px;
+  border-radius: 3px;
+  background: var(--bg-4);
+  overflow: hidden;
+}
+.export-progress > div {
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.15s linear;
+}
+.is-ok {
+  color: var(--accent);
+}
+.is-bad {
+  color: var(--danger);
+}
+.btn--small {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  font-size: 11px;
+}
+.export-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 13px;
+  background: var(--bg-2);
+  color: var(--text-1);
+  font-size: 11px;
+  cursor: pointer;
+}
+.export-chip__bar {
+  width: 48px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--bg-4);
+  overflow: hidden;
+}
+.export-chip__bar > div {
+  height: 100%;
+  background: var(--accent);
+}

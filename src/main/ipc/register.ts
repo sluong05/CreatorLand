@@ -8,9 +8,11 @@ import { ALL_MEDIA_EXTENSIONS, MEDIA_EXTENSIONS } from '../../shared/mediaFormat
 import { isAllowed, registerPaths } from '../media/pathPolicy'
 import { probeMedia } from '../media/probe'
 import { binaryPaths, ffmpegVersion } from '../services/ffmpeg'
+import { registerTextIpc } from '../text/ipc'
 import { registerMediaLibraryIpc } from './media'
 import { registerAudioIpc } from './audio'
 import { registerProjectIpc } from './project'
+import { registerExportIpc } from './export'
 
 const NATIVE_EDIT: readonly NativeEditCommand[] = ['undo', 'redo', 'cut', 'copy', 'paste', 'selectAll', 'delete']
 
@@ -90,7 +92,9 @@ export function registerMediaIpc(): void {
 export function registerAllIpc(): void {
   registerAppIpc()
   registerMediaIpc()
+  registerTextIpc()
   registerMediaLibraryIpc()
   registerAudioIpc()
   registerProjectIpc()
+  registerExportIpc()
 }

@@ -148,3 +148,77 @@ export function sliceKeyframes(map: KeyframeMap, from: Micros, to: Micros): Keyf
   }
   return out
 }
+
+// ---------------------------------------------------------------------------
+// Editing helpers (used by core/timeline/keyframeOps.ts, the properties panel
+// keyframe buttons, the timeline keyframe lane and motion tracking).
+// ---------------------------------------------------------------------------
+
+/** Keys within this distance (µs) of a time count as "at" that time. Half a frame at 60 fps. */
+export const KEYFRAME_TIME_TOLERANCE: Micros = 8000
+
+/** The keyframe of `keys` at `time` (± tolerance), if any. */
+export function keyframeAt(keys: readonly Keyframe[] | undefined, time: Micros, tolerance: Micros = KEYFRAME_TIME_TOLERANCE): Keyframe | undefined {
+  if (!keys) return undefined
+  let best: Keyframe | undefined
+  for (const k of keys) {
+    const d = Math.abs(k.time - time)
+    if (d <= tolerance && (!best || d < Math.abs(best.time - time))) best = k
+  }
+  return best
+}
+
+/** Nearest keyframe time strictly before / after `time` across `paths` (for prev/next navigation). */
+export function adjacentKeyframeTime(map: KeyframeMap, paths: readonly string[], time: Micros, dir: -1 | 1, tolerance: Micros = 500): Micros | undefined {
+  let best: Micros | undefined
+  for (const p of paths) {
+    for (const k of map[p] ?? []) {
+      if (dir < 0 ? k.time < time - tolerance : k.time > time + tolerance) {
+        if (best === undefined || (dir < 0 ? k.time > best : k.time < best)) best = k.time
+      }
+    }
+  }
+  return best
+}
+
+/**
+ * Replace the keys of `path` inside the clip-local window [from, to] with
+ * `samples` (e.g. motion-tracking results), keeping keys outside the window.
+ * Samples outside the window are ignored. Mutates `map`.
+ */
+export function replaceKeyframeRange(
+  map: KeyframeMap,
+  path: string,
+  from: Micros,
+  to: Micros,
+  samples: readonly { time: Micros; value: number }[],
+  easing: Easing = 'linear'
+): void {
+  const kept = (map[path] ?? []).filter((k) => k.time < from || k.time > to)
+  const added: Keyframe[] = samples
+    .filter((s) => s.time >= from && s.time <= to && Number.isFinite(s.value))
+    .map((s) => ({ id: createId('kf'), time: Math.round(s.time), value: s.value, easing }))
+  const all = [...kept, ...added].sort((a, b) => a.time - b.time)
+  if (all.length) map[path] = all
+  else delete map[path]
+}
+
+/** One column of keyframes on the timeline: every key of the clip at (about) the same time. */
+export interface KeyframeColumn {
+  time: Micros
+  refs: { path: string; id: string }[]
+}
+
+/** Group a clip's keyframes by time (within `tolerance`), sorted. Used to draw diamonds on timeline clips. */
+export function keyframeColumns(map: KeyframeMap, tolerance: Micros = 500): KeyframeColumn[] {
+  const all: { path: string; key: Keyframe }[] = []
+  for (const [path, keys] of Object.entries(map)) for (const key of keys) all.push({ path, key })
+  all.sort((a, b) => a.key.time - b.key.time)
+  const out: KeyframeColumn[] = []
+  for (const { path, key } of all) {
+    const last = out[out.length - 1]
+    if (last && key.time - last.time <= tolerance) last.refs.push({ path, id: key.id })
+    else out.push({ time: key.time, refs: [{ path, id: key.id }] })
+  }
+  return out
+}

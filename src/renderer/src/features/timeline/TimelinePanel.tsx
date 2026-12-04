@@ -21,6 +21,7 @@ import { runCommand } from '../../app/commands'
 import { IconButton } from '../../ui/IconButton'
 import { openContextMenu, type MenuEntry } from '../../ui/ContextMenu'
 import { formatCombo } from '../../platform/shortcuts'
+import { ClipKeyframes } from './ClipKeyframes'
 
 export const MEDIA_DRAG_TYPE = 'application/x-creatorland-media'
 
@@ -144,6 +145,7 @@ function ClipView({ clip, pps, selected, onPointerDown, onContextMenu }: { clip:
       <div className="clip__handle clip__handle--start" onPointerDown={(e) => onPointerDown(e, 'trim-start')} />
       <span className="clip__label">{clip.name}</span>
       {'speed' in clip && clip.speed !== 1 && <span className="clip__badge">{clip.speed}×</span>}
+      {selected && <ClipKeyframes clip={clip} pps={pps} />}
       <div className="clip__handle clip__handle--end" onPointerDown={(e) => onPointerDown(e, 'trim-end')} />
     </div>
   )

@@ -60,7 +60,27 @@ const browserStub: CreatorLandApi = {
     saveRecording: async () => ({ ok: false, error: 'This feature needs the desktop app' }),
     micAccess: async () => 'unknown' as const
   },
-  menu: { onCommand: () => () => undefined }
+  export: {
+    capabilities: async () => ({ platform: 'browser', arch: '', encoders: [], hardware: [] }),
+    chooseOutput: unavailable,
+    start: async () => ({ ok: false, error: 'This feature needs the desktop app' }),
+    cancel: async () => false,
+    list: async () => ({ jobs: [], history: [] }),
+    clearHistory: async () => undefined,
+    reveal: async () => undefined,
+    open: async () => undefined,
+    onUpdate: () => () => undefined,
+    worker: { init: unavailable, audio: unavailable, begin: unavailable, frame: unavailable, finish: unavailable, fail: unavailable }
+  },
+  menu: { onCommand: () => () => undefined },
+  text: {
+    listFonts: async () => [],
+    listTemplates: async () => [],
+    saveTemplate: async () => ({ ok: false, error: 'This feature needs the desktop app' }),
+    deleteTemplate: async () => false,
+    openSubtitleFile: async () => ({ ok: false, error: 'This feature needs the desktop app' }),
+    saveSubtitleFile: async () => ({ ok: false, error: 'This feature needs the desktop app' })
+  }
 }
 
 export const api: CreatorLandApi = window.creatorland ?? browserStub

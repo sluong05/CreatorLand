@@ -19,6 +19,8 @@ import { pcmStore, type PcmStore } from './pcmStore'
 
 /** How far ahead of the playhead audio is scheduled (µs). */
 const LOOKAHEAD: Micros = 1_200_000
+/** Offline mixes start rendering this much before `from` so filter state is settled (seamless chunks). */
+const MIX_PREROLL: Micros = 250_000
 
 type Ctx = BaseAudioContext
 
@@ -333,7 +335,13 @@ export async function mixAudioOffline(projectIn: Project, from: Micros, to: Micr
   // Normalized clips need their loudness measured; measure any that the panel hasn't yet.
   const project = await withMeasuredLoudness(projectIn)
   const frames = Math.max(1, Math.ceil(((to - from) * PCM_SAMPLE_RATE) / 1e6))
-  const ctx = new OfflineAudioContext(2, frames, PCM_SAMPLE_RATE)
+  // Pre-roll so EQ filters have settled state at `from`: an export rendered in
+  // chunks is then seamless. 125 µs = exactly 6 frames at 48 kHz, so the
+  // pre-roll is a whole number of frames and output sample 0 is at `from`.
+  const prerollUs = Math.floor(Math.min(from, MIX_PREROLL) / 125) * 125
+  const preFrames = Math.round((prerollUs * PCM_SAMPLE_RATE) / 1e6)
+  const ctx = new OfflineAudioContext(2, frames + preFrames, PCM_SAMPLE_RATE)
+  const start = from - prerollUs
   const src = sourcesFor(project, true)
   const segments = resolveAudio(project)
   await Promise.all(
@@ -343,8 +351,8 @@ export async function mixAudioOffline(projectIn: Project, from: Micros, to: Micr
     })
   )
   const graph = new MixGraph(ctx, ctx.destination, project.settings.masterVolume)
-  const anchor: Anchor = { ctxTime: 0, timelineUs: from }
-  const pieces = planAudio(segments, from, to, { framesFor: framesLookup(store, segments, src) })
+  const anchor: Anchor = { ctxTime: 0, timelineUs: start }
+  const pieces = planAudio(segments, start, to, { framesFor: framesLookup(store, segments, src) })
   await Promise.all(
     pieces.map(async (piece) => {
       const s = src(piece.segment)
@@ -353,5 +361,9 @@ export async function mixAudioOffline(projectIn: Project, from: Micros, to: Micr
       schedulePiece(ctx, graph.clipInput(piece.segment), piece, data, anchor, 0)
     })
   )
-  return ctx.startRendering()
+  const rendered = await ctx.startRendering()
+  if (!preFrames) return rendered
+  const out = new AudioBuffer({ numberOfChannels: 2, length: frames, sampleRate: PCM_SAMPLE_RATE })
+  for (let c = 0; c < 2; c++) out.copyToChannel(rendered.getChannelData(c).subarray(preFrames, preFrames + frames), c)
+  return out
 }

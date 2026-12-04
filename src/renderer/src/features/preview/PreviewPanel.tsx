@@ -123,6 +123,19 @@ export function PreviewPanel() {
           return Math.sqrt(s / Math.max(1, d.length))
         })
       },
+      /** Max sample difference between one offline mix of [a, c) and two chunks [a, b) + [b, c) (export renders in chunks). */
+      async mixChunkDiff(a: number, b: number, c: number) {
+        const p = editorStore.getState().project
+        const [whole, x, y] = await Promise.all([mixAudioOffline(p, a, c), mixAudioOffline(p, a, b), mixAudioOffline(p, b, c)])
+        let max = 0
+        for (let ch = 0; ch < 2; ch++) {
+          const w = whole.getChannelData(ch)
+          const parts = [x.getChannelData(ch), y.getChannelData(ch)]
+          let i = 0
+          for (const part of parts) for (const v of part) if (i < w.length) max = Math.max(max, Math.abs(v - w[i++]))
+        }
+        return max
+      },
       /** Live output levels while playing (master L/R, and one track's bus). */
       levels: () => playback.levels(),
       trackLevel: (trackId: string) => playback.trackLevel(trackId),

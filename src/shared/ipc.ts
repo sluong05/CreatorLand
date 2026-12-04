@@ -12,6 +12,8 @@
  *  3. expose it in src/preload/index.ts.
  */
 import type { MediaKind, Project } from '../core/model/types'
+import type { GraphicTemplate } from '../core/text/templates'
+import type { ExportCapabilities, ExportJob, ExportSettings, ExportWorkerInit } from './export'
 
 export const IPC = {
   appGetInfo: 'app:getInfo',
@@ -20,6 +22,12 @@ export const IPC = {
   dialogOpenMedia: 'dialog:openMedia',
   mediaRegister: 'media:register',
   mediaProbe: 'media:probe',
+  textListFonts: 'text:listFonts',
+  textTemplatesList: 'textTemplates:list',
+  textTemplatesSave: 'textTemplates:save',
+  textTemplatesDelete: 'textTemplates:delete',
+  subtitlesOpen: 'subtitles:open',
+  subtitlesSave: 'subtitles:save',
   mediaPoster: 'media:poster',
   mediaThumbnails: 'media:thumbnails',
   mediaWaveform: 'media:waveform',
@@ -56,6 +64,22 @@ export const IPC = {
   audioAnalyze: 'audio:analyze',
   audioSaveRecording: 'audio:saveRecording',
   audioMicAccess: 'audio:micAccess',
+  exportCapabilities: 'export:capabilities',
+  exportChooseOutput: 'export:chooseOutput',
+  exportStart: 'export:start',
+  exportCancel: 'export:cancel',
+  exportList: 'export:list',
+  exportClearHistory: 'export:clearHistory',
+  exportReveal: 'export:reveal',
+  exportOpen: 'export:open',
+  /** main -> renderer: export job state/progress */
+  exportUpdate: 'export:update',
+  exportWorkerInit: 'export:workerInit',
+  exportWorkerAudio: 'export:workerAudio',
+  exportWorkerBegin: 'export:workerBegin',
+  exportWorkerFrame: 'export:workerFrame',
+  exportWorkerFinish: 'export:workerFinish',
+  exportWorkerFail: 'export:workerFail',
   /** main -> renderer: application menu command */
   menuCommand: 'menu:command'
 } as const
@@ -215,6 +239,12 @@ export interface RelinkMatch {
   path: string
 }
 
+/** A subtitle file the user picked: base name (no extension) and decoded text. */
+export interface SubtitleFile {
+  name: string
+  content: string
+}
+
 /** Decoded audio available for a media file (48 kHz stereo s16le). */
 export interface PcmInfo {
   sampleRate: number
@@ -322,7 +352,45 @@ export interface CreatorLandApi {
     /** Ask macOS for microphone access (prompts the first time). Other platforms: 'granted'. */
     micAccess(): Promise<MicAccess>
   }
+  export: {
+    capabilities(): Promise<ExportCapabilities>
+    /** Native save dialog; the returned path is the only kind `start` accepts. Null if cancelled. */
+    chooseOutput(suggestedName: string, format: ExportSettings['format']): Promise<string | null>
+    /** Queue an export of a project snapshot. */
+    start(project: unknown, settings: ExportSettings): Promise<Result<ExportJob>>
+    cancel(jobId: string): Promise<boolean>
+    /** Active/queued jobs and the persisted history (newest first). */
+    list(): Promise<{ jobs: ExportJob[]; history: ExportJob[] }>
+    clearHistory(): Promise<void>
+    /** Show / open an exported file (only files listed in the history). */
+    reveal(path: string): Promise<void>
+    open(path: string): Promise<void>
+    onUpdate(cb: (job: ExportJob) => void): () => void
+    /** Used only by the hidden export worker window; main checks the sender. */
+    worker: {
+      init(jobId: string): Promise<ExportWorkerInit | null>
+      /** Interleaved float32 stereo 48 kHz. False = cancelled. */
+      audio(jobId: string, data: Uint8Array): Promise<boolean>
+      begin(jobId: string, size: { width: number; height: number } | null): Promise<boolean>
+      /** One RGBA frame of the size passed to begin. False = cancelled. */
+      frame(jobId: string, data: Uint8Array): Promise<boolean>
+      finish(jobId: string): Promise<void>
+      fail(jobId: string, message: string): Promise<void>
+    }
+  }
   menu: {
     onCommand(cb: (cmd: MenuCommand) => void): () => void
+  }
+  text: {
+    /** Installed font family names (scanned locally, cached). */
+    listFonts(): Promise<string[]>
+    /** The user's saved text/graphic templates (stored in the app data folder). */
+    listTemplates(): Promise<GraphicTemplate[]>
+    saveTemplate(template: GraphicTemplate): Promise<Result<GraphicTemplate>>
+    deleteTemplate(id: string): Promise<boolean>
+    /** Pick and read an .srt file. value null = cancelled. */
+    openSubtitleFile(): Promise<Result<SubtitleFile | null>>
+    /** Save dialog + write an .srt. value = written path, null = cancelled. */
+    saveSubtitleFile(content: string, suggestedName: string): Promise<Result<string | null>>
   }
 }

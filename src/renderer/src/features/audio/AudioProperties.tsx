@@ -4,18 +4,20 @@
  * auto-ducking, loudness normalization, noise reduction and a 5-band EQ.
  */
 import '../../styles/audio.css'
-import { Diamond, Loader2, Unlink, Undo2 } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { Loader2, Unlink, Undo2 } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
 import { DEFAULT_NORMALIZE_TARGET, NORMALIZE_TARGETS, findLoudness, normalizeGainDb } from '@core/audio/loudness'
 import { EQ_LAYOUT, EQ_MAX_DB, EQ_PRESETS, eqFromGains, eqGains, eqPreset } from '@core/audio/eq'
 import { dbToGain, gainToDb } from '@core/audio/ducking'
 import { restoreAudio, separateAudio } from '@core/audio/operations'
-import { evaluateProperty, removeKeyframe, setPath, upsertKeyframe } from '@core/model/keyframes'
-import type { AudibleClip, Clip, Id, Project } from '@core/model/types'
+import { evaluateProperty } from '@core/model/keyframes'
+import type { AudibleClip, Id, Project } from '@core/model/types'
 import { editorStore, useEditor } from '../../state/editor'
 import { toast } from '../../state/ui'
 import { NumberField } from '../../ui/NumberField'
-import { IconButton } from '../../ui/IconButton'
+import { setAnimatedValue } from '../keyframes/AnimatedField'
+import { KeyframeButton } from '../keyframes/KeyframeButton'
+import { clipLocal } from '../keyframes/keyframeState'
 import { exportAudioPath } from '../preview/render/mediaSource'
 import { clipNeedsLoudness, measureClip } from './normalize'
 import { pcmStore } from './pcmStore'
@@ -44,19 +46,11 @@ function dbToVolume(db: number): number {
   return db <= MIN_DB ? 0 : Math.min(4, dbToGain(db))
 }
 
-/** Set volume; when volume is keyframed, add/replace a keyframe at the playhead instead. */
-function setVolume(c: Clip, value: number, local: number) {
-  const keys = c.keyframes['audio.volume']
-  if (keys?.length) upsertKeyframe(c.keyframes, 'audio.volume', local, value)
-  else setPath(c, 'audio.volume', value)
-}
-
 export function AudioProperties({ clip, project }: { clip: AudibleClip; project: Project }) {
   const playhead = useEditor((s) => s.playhead)
-  const local = Math.max(0, Math.min(clip.duration, playhead - clip.start))
-  const volume = evaluateProperty(clip, 'audio.volume', local) ?? clip.audio.volume
-  const volKeys = clip.keyframes['audio.volume'] ?? []
-  const keyHere = volKeys.find((k) => Math.abs(k.time - local) <= 1000)
+  const { local } = clipLocal(clip, playhead)
+  const volume = evaluateProperty(clip, 'audio.volume', Math.min(local, Math.max(0, clip.duration - 1))) ?? clip.audio.volume
+  const sliderKey = useRef(once())
   const track = project.tracks.find((t) => t.id === clip.trackId)
   const media = project.media[clip.mediaId]
   const hasOwnAudio = clip.type === 'audio' || (!!media?.hasAudio && !clip.audioDetached && !clip.freezeFrame)
@@ -118,7 +112,7 @@ export function AudioProperties({ clip, project }: { clip: AudibleClip; project:
     <>
       <div className="prop-section audio-props" data-testid="audio-props">
         <div className="prop-section__title">Audio</div>
-        <div className="prop-row">
+        <div className="kf-field">
           <NumberField
             label="Volume"
             value={volumeToDb(volume)}
@@ -127,19 +121,9 @@ export function AudioProperties({ clip, project }: { clip: AudibleClip; project:
             min={MIN_DB}
             max={MAX_DB}
             suffix="dB"
-            onChange={(v, k) => update(clip.id, 'Volume', k, (c) => setVolume(c, dbToVolume(v), local))}
+            onChange={(v, k) => setAnimatedValue(clip.id, 'Volume', 'audio.volume', dbToVolume(v), k)}
           />
-          <IconButton
-            icon={<Diamond size={13} fill={keyHere ? 'currentColor' : 'none'} />}
-            label={keyHere ? 'Remove volume keyframe' : 'Add volume keyframe at playhead'}
-            active={volKeys.length > 0}
-            onClick={() =>
-              update(clip.id, keyHere ? 'Remove volume keyframe' : 'Add volume keyframe', once(), (c) => {
-                if (keyHere) removeKeyframe(c.keyframes, 'audio.volume', keyHere.id)
-                else upsertKeyframe(c.keyframes, 'audio.volume', local, volume)
-              })
-            }
-          />
+          <KeyframeButton clip={clip} paths={['audio.volume']} label="Volume" nav={false} />
         </div>
         <input
           type="range"
@@ -149,7 +133,8 @@ export function AudioProperties({ clip, project }: { clip: AudibleClip; project:
           max={MAX_DB}
           step={0.5}
           value={volumeToDb(volume)}
-          onChange={(e) => update(clip.id, 'Volume', `vol-slider-${clip.id}`, (c) => setVolume(c, dbToVolume(Number(e.target.value)), local))}
+          onPointerDown={() => (sliderKey.current = once())}
+          onChange={(e) => setAnimatedValue(clip.id, 'Volume', 'audio.volume', dbToVolume(Number(e.target.value)), sliderKey.current)}
         />
         <div className="prop-grid">
           <NumberField label="Fade in" value={a.fadeIn / 1e6} precision={2} step={0.05} min={0} max={maxFade} suffix="s" onChange={(v, k) => update(clip.id, 'Fade in', k, (c) => void (c.audio.fadeIn = Math.round(v * 1e6)))} />

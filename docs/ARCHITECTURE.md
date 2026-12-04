@@ -105,6 +105,29 @@ changing meaning requires bumping `PROJECT_SCHEMA_VERSION` and a step in `migrat
   Commands (`app/commands.ts`) are the single place shortcuts, the native menu and buttons
   call into; add new commands there.
 
+### 4.1 Keyframes (`core/model/keyframes.ts`, `core/timeline/keyframeOps.ts`, `core/animation/*`)
+
+- Data: `clip.keyframes[path] = Keyframe[]` (`{ id, time, value, easing }`), sorted, times clip-local µs in
+  `[0, clip.duration]`; `easing` is the curve from that key to the next (linear, ease-in, ease-out,
+  ease-in-out, hold). Any numeric dot path works (`getPath`/`setPath`), including
+  `visual.effects.<effectId>.<param>`. `core/animation/properties.ts` names/formats the known paths
+  (`ANIMATABLE_PROPERTIES`, `describeProperty`, `ADJUSTMENTS`).
+- Edits (all undoable, throw `TimelineError`): `addKeyframes(p, clipId, paths, local, {values?, easing?})`,
+  `toggleKeyframes` (the ◇ button; a group such as position = x+y toggles together), `removeKeyframes`,
+  `clearKeyframes`, `moveKeyframes` (clamped, replaces keys it lands on), `setKeyframeEasing`,
+  `updateKeyframe`. Removing the last key of a property writes the animated value into the static field,
+  so nothing jumps. New keys inherit the easing of the segment they split.
+- UI rule: never write an animated property's static field. Use `setAnimatable(clip, path, value, local)`
+  (canvas, properties) which keys at the playhead when the property is animated. Renderer helpers:
+  `features/keyframes/{AnimatedField,KeyframeButton}` (field + ◇ with prev/next), `KeyframeSection`
+  (key list: value, interpolation, delete), `timeline/ClipKeyframes` (diamonds on the selected clip:
+  click, drag, right-click interpolation/delete, Delete key via `deleteSelectedKeyframes`).
+- Bulk writers (motion tracking, beat sync): `replaceKeyframeRange(map, path, from, to, samples, easing)`
+  replaces keys inside a window and keeps the rest.
+- Presets: `visual.animationIn/Out/Loop` are procedural (resolver, follow trims); `applyKeyframePreset`
+  (`core/animation/presets.ts`: fade, slide, zoom, pan, Ken Burns variants) writes ordinary editable keys
+  relative to the layer's current value.
+
 ## 5. Preview / export parity (the most important rule)
 
 Both the preview and the exporter must get "what is on screen/heard at time t" from
@@ -115,8 +138,10 @@ Both the preview and the exporter must get "what is on screen/heard at time t" f
   blend, mask, chroma key, adjustments, effects, `sourceTime` for video, and an optional
   `transition` style (opacity/offset/scale/blur/reveal/tint). Keyframes, in/out animations,
   fit modes, hidden tracks, disabled clips and transitions are all applied here.
-- `resolveAudio(project)` → `AudioSegment[]` with mute/solo/detach applied; `gainAt(seg, t)`
-  gives clip volume × keyframes × fades × track × master.
+- `resolveAudio(project)` → `AudioSegment[]` with mute/solo/detach applied, plus per segment:
+  `eq` bands, `denoise` strength, `normalizeGain`, `duck` envelope, `trackGain`, `masterGain`.
+  `clipGainAt(seg, t)` = clip volume × keyframes × fades × normalization × auto-ducking;
+  `gainAt(seg, t)` = `clipGainAt` × track × master (the total).
 - `sourceTimeAt(clip, t, media)` maps timeline time to source time (speed, reverse, freeze).
 
 ### 5.1 The reusable render API (preview and export share it)
@@ -144,22 +169,107 @@ resolveFrame (core) ──► FrameRenderer (features/preview/render/frameRender
   proxy). The exporter should run this in a (hidden) renderer window, pipe frames to FFmpeg.
 - Audio: `mixAudioOffline(project, from, to)` (features/audio/audioEngine.ts) renders the mix
   with an OfflineAudioContext using exactly the live engine's scheduling (`core/playback/
-  audioPlan.ts` pieces + `gainAt` curves). Source audio comes from the PCM cache
-  (`audio:pcmInfo` / `audio:pcmRead`, main/media/audioPcm.ts: FFmpeg → 48 kHz stereo s16le in
-  `<cache>/pcm`, mono upmixed at full level), read via `exportAudioPath(asset)`.
+  audioPlan.ts` pieces) and the same node graph (`features/audio/mixGraph.ts`, §5.3). Source
+  audio comes from the PCM cache (`audio:pcmInfo` / `audio:pcmRead`, main/media/audioPcm.ts:
+  FFmpeg → 48 kHz stereo s16le in `<cache>/pcm`, mono upmixed at full level), read via
+  `exportAudioPath(asset)`. It renders 250 ms of pre-roll before `from` so EQ filter state is
+  settled: chunked export mixes equal one long mix (e2e-checked). It also measures any missing
+  loudness for normalized clips first.
 - Live playback clock: the AudioContext (`features/preview/playback.ts`). The playhead is what
   is being heard; video follows it using the frame actually presented
   (`requestVideoFrameCallback`). Falls back to `performance.now()` if audio can't start.
 - Preview settings (quality 1, 1/2, 1/4; zoom; proxies) live in `features/preview/previewSettings.ts`.
-- Not yet: pitch-preserving speed change (speed currently shifts pitch), effects/filters/LUTs
-  in the pixel pass (extension point documented in layerProcessor.ts).
+- Not yet: pitch-preserving speed change and pitch shift (owned by the speed-curves work:
+  WSOLA time-stretch producing each piece's buffer), effects/filters/LUTs in the pixel pass
+  (extension point documented in layerProcessor.ts).
+
+### 5.3 Audio graph and tools (`features/audio`, `core/audio`)
+
+```
+piece source (audioPlan piece, PCM buffer [+ stretch/pitch: speed thread])
+  → piece gain (clipGainAt curve: volume, keyframes, fades, normalize, ducking)
+  → clip chain: EQ biquads (one chain per clip, so filter state spans pieces)
+  → track bus GainNode (track volume; live: + AnalyserNode for mixer meters)
+  → master GainNode (master volume) → destination (live: + master L/R analysers)
+```
+
+- `MixGraph` builds this for both the live `AudioEngine` and `mixAudioOffline`. Track and master
+  volume live on bus nodes, so `AudioEngine.update` only moves faders (no rescheduling) when an
+  edit changes nothing but track/master volume (`sameMixStructure`).
+- Denoise: baked into a processed PCM variant (`audio:pcmInfo/pcmRead(path, …, { denoise })`,
+  cached as `<key>.dn<strength>.s16le`). Made from the raw PCM with FFmpeg `afftdn`, after
+  estimating the source's noise floor (10th percentile of 50 ms RMS windows). Same length.
+- Normalize: `audio:analyze(path, fromUs, toUs, proc)` runs EBU R128 (`loudnorm` measure) on the
+  PCM the mix hears. Results are derived data on the media asset (`MediaAsset.loudness[key]`,
+  key = source span + denoise, `core/audio/loudness.ts`) written with `patchMedia` (no undo step).
+  Gain = target − measured, capped so true peak ≤ −1 dBTP and boost ≤ 24 dB.
+- EQ: 5 bands (low shelf 100 Hz, peaking 400/1k/3.5k, high shelf 10 kHz) with presets
+  (`core/audio/eq.ts`); `EqBand.type` follows BiquadFilterNode types.
+- Auto-ducking: `Track.voiceover` marks voice-over tracks; clips with `audio.duckUnderVoice`
+  (not on a voice-over track) are lowered by `settings.ducking.amountDb` (default −12 dB) while
+  heard voice-over clips play, with a 250 ms anticipatory attack and 500 ms release (cosine,
+  dB-linear); gaps < 0.8 s are bridged (`core/audio/ducking.ts`). Timeline-driven, so preview
+  and export are identical.
+- Separate audio: `core/audio/operations.ts` `separateAudio` / `restoreAudio` (copies timing,
+  speed, reverse and any other media-clip fields, audio props and `audio.*` keyframes).
+- Voice-over: `VoiceoverRecorder` records with MediaRecorder (optionally playing the project),
+  `audio:saveRecording` converts to 48 kHz WAV in `<projects root>/Recordings`, the file is
+  imported and placed at the start playhead on a voice-over track (`findOrCreateVoiceoverTrack`).
+  `audio:micAccess` asks macOS for microphone permission (Info.plist has the usage string).
+
+### 5.2 Export pipeline (`src/main/export`, `features/export`)
+
+```
+editor window ──export:start(project snapshot, settings)──► ExportManager (main, one job at a time)
+                                                             │ opens hidden worker window
+worker window (#export-worker=<id>, same renderer bundle) ◄──┘
+  init → mixAudioOffline in 10 s chunks ──export:workerAudio──► temp f32le file (cache/export)
+       → begin {frame size} ─────────────────────────────────► spawn FFmpeg (args from ffmpegArgs.ts)
+       → createExportRenderer.renderAt(t_i) ──export:workerFrame──► RGBA → FFmpeg stdin (back-pressure)
+       → finish ────────────────────────────────────────────► close stdin, wait, record history
+```
+
+- Frames: `t_i = range.start + frameOffsetUs(i, fps)` (exact NTSC rationals), rendered at
+  `renderScale = min(outW/projW, outH/projH)` by the preview's `renderExact` path; FFmpeg pads
+  (letterbox) when the output aspect differs, converts RGB→YUV with the BT.709 matrix and tags
+  the stream BT.709. PNG frames are lossless copies of the render (tested bit-exact).
+- Audio: the preview's `mixAudioOffline`, 48 kHz stereo float, exactly as long as the video;
+  FFmpeg resamples to the chosen rate. Mono = (L+R)/2.
+- Encoders (`encoders.ts`): parsed from `ffmpeg -encoders`; VideoToolbox (`h264_/hevc_/
+  prores_videotoolbox`) is offered only after a test encode succeeds (macOS), else software
+  (libx264/libx265/prores_ks/libvpx-vp9) with a note on the job. Quality presets map to CRF /
+  VideoToolbox `-q:v`; bitrate mode sets `-b:v` (+VBV for x264/x265).
+- Safety: the worker IPC checks the sender is that job's worker window; output paths must come
+  from the export save dialog and may never be an imported media file; cancel/failure kills
+  FFmpeg and deletes partial output. History (100 entries) in `<state>/export/history.json`.
 
 Hardware encoders for export: `h264_videotoolbox`/`hevc_videotoolbox` (Apple Silicon).
+
+## 5b. Text, subtitles and templates
+
+- `src/core/text/layout.ts`: `layoutText(text, W, H, measureLine)` does line breaking (explicit
+  breaks, `wrapWidth` word wrap, all caps). The resolver sizes text boxes with it and the drawing
+  code draws the same lines, so pass the same measurer everywhere (`features/preview/textLayout.ts`).
+- Text/shape drawing: `features/text/drawText.ts` exports `drawTextLayer(c, L, H)` and
+  `drawShapeLayer(c, L, H)`. The compositor sets position, rotation, flips, opacity, blend and
+  transition offsets and calls them with the origin at the layer centre; they draw only the
+  layer's own content (fill, outline, background box, text shadow, typewriter reveal via
+  `L.textReveal`).
+- `src/core/text/srt.ts` parse/serialize SRT; `subtitles.ts`: a subtitle track is a text track with
+  `subtitles: true`, one text clip per cue (`importSubtitleCues`, `addSubtitleCue`,
+  `subtitleCuesFromTrack`, `applySubtitleStyleToTrack`).
+- `src/core/text/templates.ts`: `GraphicTemplate` = text/shape clips with a `row` (0 = top) and an
+  `offset`. `insertTemplate` places rows on text tracks above whatever is visible then, in order,
+  and groups the clips; `templateFromClips` saves a selection; built-ins in `BUILT_IN_TEMPLATES`.
 
 ## 6. IPC contract (`src/shared/ipc.ts`)
 
 Current channels include `audio:pcmInfo`, `audio:pcmRead`, `app:getInfo`, `app:nativeEdit`, `app:setDocumentEdited`,
-`dialog:openMedia`, `media:register`, `media:probe`, and the main→renderer `menu:command`.
+`dialog:openMedia`, `media:register`, `media:probe`, the main→renderer `menu:command`, and for
+text & graphics (`src/main/text`): `text:listFonts` (installed families, scanned from the font
+folders and cached), `textTemplates:list|save|delete` (user templates in
+`<userData>/text-templates.json`, validated with `parseTemplate`), `subtitles:open|save` (.srt via
+native dialogs; decoded as UTF-8/UTF-16/Windows-1252).
 To add one: (1) add the channel and the method on `CreatorLandApi`, (2) implement and validate
 in `src/main/ipc/` (or the module's own file, registered from `register.ts`), (3) expose in
 `src/preload/index.ts`. Long jobs (proxies, export) should report progress with
@@ -204,9 +314,15 @@ Planned additions per work stream (names are suggestions; keep them in this file
     serve anything under the cache dir, so other modules (e.g. PCM for preview audio) just write there.
   - **Which file to decode**: never read `asset.path` directly; use `core/model/mediaPaths.ts`
     `previewSourcePath(asset, {useProxies})` (proxy → converted → original) and `exportSourcePath(asset)`.
-- Export: `export:start|cancel|list`, progress events `{ jobId, progress, etaSec }`.
-- Audio: `audio:analyze` (loudness for normalize), voice-over recording via `getUserMedia`
-  in the renderer (microphone permission is already allowed), saved through an IPC call.
+- Export (implemented, `src/main/ipc/export.ts`, types in `src/shared/export.ts`):
+  `export:capabilities`, `export:chooseOutput(name, format)` (save dialog; only paths chosen here
+  are writable), `export:start(project, settings)` → queued `ExportJob`, `export:cancel(id)`,
+  `export:list` → `{ jobs, history }`, `export:clearHistory`, `export:reveal|open(path)` (history
+  files only), main→renderer `export:update` (job with progress, etaSec, renderFps, framesDone).
+  Worker-only: `export:workerInit|workerAudio|workerBegin|workerFrame|workerFinish|workerFail`.
+- Audio (implemented, `src/main/ipc/audio.ts`): `audio:pcmInfo|pcmRead` (optional processing
+  `{ denoise }`), `audio:analyze` (EBU R128 loudness + true peak), `audio:saveRecording`
+  (MediaRecorder blob → WAV in Recordings, registered), `audio:micAccess`. See §5.3.
 
 ## 7. UI shell conventions
 

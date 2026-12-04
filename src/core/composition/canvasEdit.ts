@@ -8,7 +8,7 @@
  * `setAnimatable`, so a property that already has keyframes gets a keyframe at
  * the current time instead of losing its animation.
  */
-import { evaluateProperty, setPath, upsertKeyframe } from '../model/keyframes'
+import { evaluateProperty, keyframeAt, setPath, upsertKeyframe } from '../model/keyframes'
 import type { Micros } from '../model/time'
 import type { Crop, VisualClip } from '../model/types'
 import { boxBounds, canvasToLocal, localToCanvas, rotate, type Pt } from './geometry'
@@ -21,8 +21,12 @@ import { fittedSize, type LayerBox, type ResolvedFrame } from './resolve'
 /** Set a numeric property; keyframed properties get a keyframe at clip-local `local` instead. */
 export function setAnimatable(clip: VisualClip, path: string, value: number, local: Micros): void {
   const keys = clip.keyframes[path]
-  if (keys && keys.length > 0) upsertKeyframe(clip.keyframes, path, local, value)
-  else setPath(clip, path, value)
+  if (keys && keys.length > 0) {
+    const existing = keyframeAt(keys, local)
+    if (existing) existing.value = value
+    // New keys inherit the easing of the segment they split.
+    else upsertKeyframe(clip.keyframes, path, local, value, keys.filter((k) => k.time < local).pop()?.easing ?? 'linear')
+  } else setPath(clip, path, value)
 }
 
 export function getAnimatable(clip: VisualClip, path: string, local: Micros): number {
