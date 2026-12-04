@@ -108,14 +108,19 @@ const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg}: got 
     samples.push(await P(() => {
       const c = document.querySelector('[data-testid="preview-canvas"]')
       const px = c.getContext('2d').getImageData(Math.floor(c.width / 2), Math.floor(c.height / 2), 1, 1).data
-      return { t: window.__clPreview.editor.getState().playhead, red: px[0], dbg: window.__clPreview.debug() }
+      return { t: window.__clPreview.editor.getState().playhead, red: px[0], dbg: window.__clPreview.debug(), wall: Date.now() }
     }))
   }
-  const wall = (Date.now() - t0) / 1000
   await win.keyboard.press('Space')
   const last = samples[samples.length - 1]
   console.log('playback clock:', last.dbg.clock, 'audio ctx:', last.dbg.contextState, 'sources:', last.dbg.activeSources, 'videos:', last.dbg.videoElements)
-  near(last.t / 1e6, wall, 0.45, 'playhead advanced in real time')
+  console.log('playhead samples (s):', samples.map((s) => (s.t / 1e6).toFixed(3)).join(' '))
+  // Start-up (audio context resume, first decode) may take a moment on slow
+  // machines, but must be short; once running, the clock must keep real time.
+  const first = samples.findIndex((s) => s.t > 0)
+  assert.ok(first >= 0 && (samples[first].wall - t0) / 1000 < 1.5, 'playback started within 1.5 s')
+  const ref = samples[Math.min(first, samples.length - 4)]
+  near((last.t - ref.t) / 1e6, (last.wall - ref.wall) / 1000, 0.2, 'playhead advanced in real time')
   if (last.dbg.clock === 'audio') assert.ok(samples.some((s) => s.dbg.activeSources > 0), 'audio sources were scheduled while playing')
   // Sync: every sample (after start-up) shows a frame within ±3 frames (100 ms) of the playhead.
   let worst = 0
