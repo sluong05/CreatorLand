@@ -28,7 +28,7 @@ Last updated: phase 1 (foundation and workspace).
 | Top toolbar: project name (rename), undo, redo | ✅ | e2e: undo/redo buttons and labels |
 | Toolbar: save, settings, export buttons | 🟡 | Present; show "coming in phase N" notices until persistence/export exist |
 | Left panel tabs: media, audio, text, transitions, effects, filters | 🟡 | Media/Audio/Text work; Transitions/Effects/Filters are placeholders (phase 7) |
-| Center preview canvas | 🟡 | Draws images, text, shapes with transforms; video frames are placeholders (phase 4) |
+| Center preview canvas | ✅ | Real video frames, images, text, shapes; e2e checks exact decoded frames on the canvas |
 | Right properties panel | 🟡 | Transform, opacity, fit, flip, text content/size/color, volume, enable, project settings |
 | Bottom multitrack timeline | ✅ | See section 4 for details |
 | Resizable panels (persisted) | ✅ | e2e drags the library resizer; keyboard resizing supported |
@@ -79,9 +79,12 @@ Last updated: phase 1 (foundation and workspace).
 | Model for position/scale/rotation/flip/crop/opacity/blend/radius/border/shadow/background/mask/chroma key | ✅ | types + resolver unit tests (fit/fill/stretch/crop/transform) |
 | Numeric transform editing in properties | ✅ | e2e (X, W with aspect lock) |
 | Fit/fill/stretch | ✅ | unit |
-| On-canvas selection, handles, guides, crop UI, masks, chroma key, blend rendering | ⬜ | Phase 5 (WebGL compositor) |
+| Rendering of masks (rect/ellipse/linear/mirror, feather, invert), chroma key, blend modes, rounded corners | ✅ | e2e pixel checks, GPU (WebGL2) and CPU fallback must agree |
+| Rendering of crop, shadows, borders, background fill, blurred canvas background | 🟡 | implemented in compositor; not pixel-tested yet |
+| On-canvas selection, handles, guides, crop UI, mask/chroma UI | ⬜ | Phase 5 (next PR) |
 | In/out/Ken Burns animation presets | 🟡 | evaluated in resolver; no UI yet; dedicated tests pending |
-| Color adjustments, blur/sharpen, background removal | ⬜ | Phase 5/7 (model fields exist) |
+| Color adjustments, blur/sharpen rendering | 🟡 | in the pixel pass (GPU+CPU); no UI and no pixel test yet |
+| Background removal | ⬜ | Phase 7 (optional local model download) |
 
 ## 7. Keyframes
 
@@ -99,7 +102,10 @@ Last updated: phase 1 (foundation and workspace).
 | Audio model: volume, fades, pitch, EQ, denoise, normalize, duck | 🟡 | types only; volume + fades + keyframes evaluated (unit) |
 | Mute/solo resolution, detached video audio | ✅ | unit (`resolveAudio`) |
 | Clip volume in properties | 🟡 | implemented, not tested; no playback yet |
-| Playback, meters, master volume UI, recording, EQ, denoise, ducking | ⬜ | Phases 4 and 8 |
+| Multitrack audio playback (Web Audio, sample-accurate, any length via PCM cache) | ✅ | e2e: audio clock runs, sources scheduled; offline mix RMS matches source, clip volume, track mute |
+| Speed / reverse in audio playback | 🟡 | unit-tested plan; speed changes pitch (pitch-preserving stretch is phase 8) |
+| Master level meters (L/R peak + RMS) | 🟡 | in transport bar; not tested |
+| Master volume UI, recording, EQ, denoise, ducking | ⬜ | Phase 8 |
 
 ## 9–11. Video controls, text, transitions, effects
 
@@ -119,7 +125,11 @@ Last updated: phase 1 (foundation and workspace).
 | Play/pause/restart, frame stepping, timecode + duration | ✅ | e2e (Space plays ~1s, arrow steps a frame) |
 | Aspect ratios 16:9, 9:16, 1:1, 4:3, 21:9 | ✅ | e2e switches to 9:16 and back |
 | Fullscreen preview | 🟡 | button implemented; not tested |
-| Video frames in preview, audio playback, sync | ⬜ | Phase 4 |
+| Frame-accurate video decoding (paused / scrubbing / frame step) | ✅ | e2e: frame-numbered fixture, exact frames at 6 times + live canvas after seeks and → step |
+| Audio/video sync during playback (audio clock master) | ✅ | e2e: shown frame within 2 frames of the clock in software-decoded CI (limit 3) |
+| Export render API (same compositor, exact frames, offline audio mix) | ✅ | e2e uses it for all pixel and RMS checks |
+| Preview quality (Full, 1/2, 1/4), canvas zoom, proxies toggle | 🟡 | implemented; not tested |
+| Reverse / freeze-frame video, speed changes in preview | 🟡 | seek-driven / rate-driven; unit-tested decisions, no e2e |
 | Custom resolution, preview quality, canvas zoom, guides, safe areas, blurred background | ⬜ | Phases 4–5 (blurred background in model) |
 
 ## 13. Project management
@@ -143,7 +153,8 @@ Last updated: phase 1 (foundation and workspace).
 | --- | --- | --- |
 | Large files streamed (Range), never fully loaded | ✅ | e2e Range request; protocol streams from disk |
 | Structural-sharing undo history (bounded at 300 steps) | ✅ | unit |
-| Proxies, HW decode/encode, caches, workers, virtualization | ⬜ | Phases 2, 4, 6, 8 |
+| Proxies used by preview when enabled | 🟡 | via previewSourcePath; not e2e-tested |
+| HW decode (Chromium/VideoToolbox), HW encode, workers, virtualization | ⬜ | Phases 6, 8 |
 
 ## 16. Keyboard shortcuts
 
