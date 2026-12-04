@@ -193,6 +193,7 @@ node graph and gain curves as live playback (`features/audio/mixGraph.ts`). e2e 
 | Fullscreen preview | 🟡 | button implemented; not tested |
 | Frame-accurate video decoding (paused / scrubbing / frame step) | ✅ | e2e: frame-numbered fixture, exact frames at 6 times + live canvas after seeks and → step |
 | Audio/video sync during playback (audio clock master) | ✅ | e2e: shown frame within 3 frames of the clock (one sample may reach 5 on the slow 2-core CI runner); clock rate within 0.2 s of wall time. Real-hardware sync: MAC-TEST step 7 |
+| Audio stays on the video's timeline over long clips (holes in the audio timestamps, late-starting audio) | ✅ | decoded audio for preview, export and waveforms follows timestamps (AI captions/voice use the same filter, not separately tested); main test (MKV + MP4 with a dropped AAC frame every second: no drift over 40 s; audio starting 0.5 s late keeps its offset) + e2e `avsync` (40 s clip: flash and beep coincide at 2/20/38 s in the mix, and within one frame in an exported MP4). Not yet checked on Steven's own files |
 | Export render API (same compositor, exact frames, offline audio mix) | ✅ | e2e uses it for all pixel and RMS checks |
 | Preview quality (Full, 1/2, 1/4), canvas zoom, proxies toggle | 🟡 | implemented; not tested |
 | Reverse / freeze-frame video, speed changes in preview | 🟡 | seek-driven / rate-driven; unit-tested decisions, no e2e |

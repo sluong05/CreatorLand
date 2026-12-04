@@ -7,6 +7,7 @@ import { stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { VOICE_PRESETS, type SourceSpan, type VoicePresetId } from '../../shared/ai'
 import { produceAtomically } from '../media/cache'
+import { timedAudioFilter } from '../media/audioTiming'
 import { spawnFfmpeg } from '../services/ffmpeg'
 import { CancelledError, generatedDir } from './streams'
 import { generatedName } from './tasks'
@@ -76,7 +77,7 @@ export async function renderVoice(span: SourceSpan, preset: VoicePresetId, signa
     const args = ['-v', 'error', '-y', '-nostdin', '-progress', 'pipe:1']
     if (span.start > 0) args.push('-ss', (span.start / 1e6).toFixed(6))
     if (span.duration > 0) args.push('-t', (span.duration / 1e6).toFixed(6))
-    args.push('-i', span.path, '-map', '0:a:0', '-vn', '-af', voiceFilter(preset), '-ac', '2', '-ar', String(RATE), '-c:a', 'flac', '-t', (span.duration / 1e6).toFixed(6), tmp)
+    args.push('-i', span.path, '-map', '0:a:0', '-vn', ...timedAudioFilter(voiceFilter(preset)), '-ac', '2', '-ar', String(RATE), '-c:a', 'flac', '-t', (span.duration / 1e6).toFixed(6), tmp)
     const proc = spawnFfmpeg(args)
     let stderr = ''
     proc.stderr!.on('data', (c: Buffer) => (stderr = (stderr + c.toString()).slice(-3000)))
