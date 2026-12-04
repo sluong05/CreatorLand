@@ -6,7 +6,7 @@ Legend: ✅ done **and tested** · 🟡 partially implemented (details say what 
 drives the real Electron app) unless noted as a manual check. Tests run on Linux in CI-like
 conditions; items that need a real Mac to verify are marked 🟡 until checked on macOS.
 
-Last updated: phase 1 (foundation and workspace).
+Last updated: phase 2 (media library and project persistence).
 
 ## 1. Local desktop application
 
@@ -26,7 +26,7 @@ Last updated: phase 1 (foundation and workspace).
 | --- | --- | --- |
 | Dark CapCut-inspired workspace, original branding | ✅ | Screenshot review in e2e run |
 | Top toolbar: project name (rename), undo, redo | ✅ | e2e: undo/redo buttons and labels |
-| Toolbar: save, settings, export buttons | 🟡 | Present; show "coming in phase N" notices until persistence/export exist |
+| Toolbar: save, settings, export buttons | 🟡 | Save works (e2e via menu ⌘S path); settings/export still show phase notices |
 | Left panel tabs: media, audio, text, transitions, effects, filters | 🟡 | Media/Audio/Text work; Transitions/Effects/Filters are placeholders (phase 7) |
 | Center preview canvas | ✅ | Real video frames, images, text, shapes; e2e checks exact decoded frames on the canvas |
 | Right properties panel | 🟡 | Transform, opacity, fit, flip, text content/size/color, volume, enable, project settings |
@@ -39,14 +39,21 @@ Last updated: phase 1 (foundation and workspace).
 
 | Feature | Status | Notes / evidence |
 | --- | --- | --- |
-| Multi-file import via file picker | ✅ | e2e (native dialog mocked in main) imports 3 files |
+| Multi-file import via file picker | ✅ | e2e (native dialog mocked in main) imports 3–4 files at once |
 | Drag & drop import | 🟡 | Implemented (library + window drop); not covered by e2e (needs real OS drag) |
-| Format support MP4/MOV/M4V/WebM/MKV, PNG/JPG/WebP/HEIC, MP3/WAV/AAC/M4A/FLAC | 🟡 | Accepted and probed; HEIC preview needs conversion (phase 2) |
-| Duration / resolution / metadata | 🟡 | Probed and stored; shown on cards; full metadata view phase 2 |
-| Search and sort | 🟡 | Implemented; not yet covered by a test |
-| Thumbnails, waveforms, folders, rename, single-media preview, relink, proxies | ⬜ | Phase 2 |
-| Drag media onto the timeline / reuse media | 🟡 | Double-click/“+” add is e2e-tested; drag-to-timeline implemented, untested |
-| Unsupported formats handled gracefully | 🟡 | Rejected with a toast; conversion fallback phase 2 |
+| Format support MP4/MOV/M4V/WebM/MKV, PNG/JPG/WebP, MP3/WAV/AAC/M4A/FLAC | ✅ | unit (probe) + e2e imports mp4/mkv/png/wav |
+| HEIC import | 🟡 | Converted to PNG during import with macOS `sips`; cannot run on Linux CI, needs a check on a Mac |
+| Video and image thumbnails (library posters) | ✅ | unit (real FFmpeg, cache invalidation) + e2e posters appear; PNG keeps transparency |
+| Timeline thumbnail strips and waveforms (cached) | ✅ | unit + e2e IPC call; drawing on clips is the timeline thread's work |
+| Duration, resolution, metadata | ✅ | cards show duration/resolution/fps; preview dialog shows codecs, audio, size, usage (e2e) |
+| Search, sort (newest/name/duration/size/type), filter (kind/missing) | ✅ | unit (`queryMedia`) + e2e |
+| Rename media within the project (file untouched) | ✅ | unit + e2e checks original file still exists |
+| Media folders (create, nest, rename, delete, move by drag or menu, breadcrumbs) | ✅ | unit (folder ops) + e2e (menu move, open folder, import into folder); drag-to-folder not e2e-tested |
+| Preview individual media | ✅ | e2e opens dialog, video reaches readyState ≥ 2 |
+| Drag media onto the timeline / reuse media | 🟡 | Reuse e2e-tested (same media added twice); drag-to-timeline implemented, untested |
+| Relink missing or moved files | ✅ | e2e: move footage, reopen → Missing badge → "Find missing media…" folder search relinks; replace file via picker (e2e); moved-with-project files found automatically (unit) |
+| Unsupported codecs converted locally | ✅ | MPEG-2 → H.264 background job with progress (unit + e2e); ProRes/ALAC/PCM-BE detection unit-tested, conversion of those not run on real files |
+| Proxy generation (≤540p H.264) + "use proxies" toggle | ✅ | unit (job, progress, cancel leaves no file) + e2e creates a proxy; preview thread consumes the toggle |
 
 ## 4. Multitrack timeline
 
@@ -148,7 +155,14 @@ Last updated: phase 1 (foundation and workspace).
 | Undo/redo (one step per gesture) | ✅ | unit (store) + e2e |
 | Dirty-state tracking (dot in toolbar, macOS close button) | 🟡 | unit for dirty flag; macOS indicator unverified |
 | Schema version + migration framework, validation | ✅ | unit (`validateProject`); migrations ready, none needed yet |
-| Dashboard, save/open, autosave, crash recovery, templates, packaging | ⬜ | Phase 2 |
+| Home dashboard (new with aspect presets, open, search, covers) | ✅ | e2e |
+| Save / Save As / open (atomic write, .bak fallback, schema check) | ✅ | unit (round trip, damaged file → .bak, newer schema refused) + e2e save; Save As dialog not e2e-tested |
+| Auto-save to file (30 s, and on leaving/closing) | ✅ | e2e: unsaved edit is written on window close |
+| Crash recovery | ✅ | e2e: edit, SIGKILL the app, relaunch → Recover restores the edit |
+| Rename / duplicate / move to Trash from the dashboard | ✅ | unit + e2e (Trash verified on Linux; macOS Trash uses the same Electron API) |
+| Templates (save as template, new from template) | ✅ | e2e |
+| Package project with media (copies originals, portable) | ✅ | unit (dedupes names, skips missing, survives being moved) + e2e |
+| "Save changes?" prompt when auto-save is off | 🟡 | Implemented; not e2e-tested |
 
 ## 14. Export
 
@@ -162,14 +176,16 @@ Last updated: phase 1 (foundation and workspace).
 | --- | --- | --- |
 | Large files streamed (Range), never fully loaded | ✅ | e2e Range request; protocol streams from disk |
 | Structural-sharing undo history (bounded at 300 steps) | ✅ | unit |
-| Proxies used by preview when enabled | 🟡 | via previewSourcePath; not e2e-tested |
+| Thumbnail/waveform/poster caches keyed by file version, atomic, deduplicated | ✅ | unit |
+| Proxies for large media | ✅ | see §3; preview reads them via `previewSourcePath` when the library's proxy toggle is on (preview use not e2e-tested) |
+| Decoded-audio PCM cache (one FFmpeg decode per file, streamed in chunks) | ✅ | e2e (offline mix + live playback read it) |
 | HW decode (Chromium/VideoToolbox), HW encode, workers, virtualization | ⬜ | Phases 6, 8 |
 
 ## 16. Keyboard shortcuts
 
 | Feature | Status | Notes / evidence |
 | --- | --- | --- |
-| ⌘S save, ⌘E export | 🟡 | bound; show phase notice until implemented |
+| ⌘S save, ⌘E export | 🟡 | ⌘S saves (e2e via menu path); ⌘E shows the export phase notice |
 | ⌘Z / ⌘⇧Z undo/redo | ✅ | unit (mapping) + e2e (via menu command path) |
 | ⌘C / ⌘V / ⌘D / ⌘B / ⌘A, Delete, Space, ←/→ | ✅ | unit (mapping) + store unit tests; e2e for ⌘B, Space, → |
 | Native menu routes edit keys to focused text fields | 🟡 | implemented; needs manual check on macOS |

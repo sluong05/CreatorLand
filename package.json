@@ -17,7 +17,7 @@
     "test:watch": "vitest",
     "dist:mac": "electron-vite build && electron-builder --mac",
     "dist:dir": "electron-vite build && electron-builder --dir",
-    "test:e2e": "node tests/e2e/smoke.e2e.cjs && node tests/e2e/library.e2e.cjs && node tests/e2e/preview.e2e.cjs && node tests/e2e/canvas.e2e.cjs"
+    "test:e2e": "node tests/e2e/smoke.e2e.cjs && node tests/e2e/library.e2e.cjs && node tests/e2e/projects.e2e.cjs && node tests/e2e/preview.e2e.cjs && node tests/e2e/canvas.e2e.cjs"
   },
   "dependencies": {
     "ffmpeg-static": "^5.3.0",

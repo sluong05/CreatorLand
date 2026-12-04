@@ -30,7 +30,7 @@ const frameTime = (n) => Math.round((n * 1e6) / FPS)
 const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg}: got ${a}, expected ${b} ±${tol}`)
 
 ;(async () => {
-  const app = await _electron.launch({ executablePath: require('electron'), args: ['--no-sandbox', '--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--ignore-gpu-blocklist', '.'] /* software WebGL on GPU-less CI */, env: { ...process.env, CREATORLAND_CACHE: path.join(SP, 'cache') } })
+  const app = await _electron.launch({ executablePath: require('electron'), args: ['--no-sandbox', '--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--ignore-gpu-blocklist', '.'] /* software WebGL on GPU-less CI */, env: { ...process.env, CREATORLAND_CACHE: path.join(SP, 'cache'), CREATORLAND_HOME: path.join(SP, 'home') } })
   const win = await app.firstWindow()
   const errors = []
   win.on('pageerror', (e) => errors.push('pageerror: ' + e.message))
