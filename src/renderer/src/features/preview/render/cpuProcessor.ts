@@ -4,6 +4,7 @@
  * formula for formula, so results match within rounding. Slower (JS loop over
  * the layer's on-screen pixels) but keeps every feature working.
  */
+import { applyLookCpu, lookIsEmpty } from '@core/effects/look'
 import type { PixelProcessor, ProcessParams, ProcessResult } from './layerProcessor'
 
 const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v)
@@ -165,6 +166,7 @@ export class CpuProcessor implements PixelProcessor {
         d[i + 3] = al * 255
       }
     }
+    if (!lookIsEmpty(p.look)) applyLookCpu(d, w, h, p.look!)
     c.putImageData(img, 0, 0)
     return { canvas: this.canvas, sx: 0, sy: 0, sw: w, sh: h }
   }

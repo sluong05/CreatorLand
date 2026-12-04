@@ -6,7 +6,7 @@ Legend: ✅ done **and tested** · 🟡 partially implemented (details say what 
 drives the real Electron app) unless noted as a manual check. Tests run on Linux in CI-like
 conditions; items that need a real Mac to verify are marked 🟡 until checked on macOS.
 
-Last updated: audio tools (phase 8).
+Last updated: content library (effects, filters, transitions, stickers, sounds).
 
 ## 1. Local desktop application
 
@@ -27,7 +27,7 @@ Last updated: audio tools (phase 8).
 | Dark CapCut-inspired workspace, original branding | ✅ | Screenshot review in e2e run |
 | Top toolbar: project name (rename), undo, redo | ✅ | e2e: undo/redo buttons and labels |
 | Toolbar: save, settings, export buttons | 🟡 | Save and Export work (e2e); settings still shows a phase notice |
-| Left panel tabs: media, audio, text, transitions, effects, filters | 🟡 | Media/Audio/Text work (Text: presets, templates, shapes, subtitles); Transitions/Effects/Filters are placeholders (phase 7) |
+| Left panel tabs: media, audio, text, stickers, sounds, transitions, effects, filters, AI | ✅ | all tabs functional; e2e drives each (`tests/e2e/effects.e2e.cjs` for the content-library tabs) |
 | Center preview canvas | ✅ | Real video frames, images, text, shapes; e2e checks exact decoded frames on the canvas |
 | Right properties panel | 🟡 | Transform, opacity, fit, flip, text content/size/color, volume, enable, project settings |
 | Bottom multitrack timeline | ✅ | See section 4 for details |
@@ -116,7 +116,7 @@ Last updated: audio tools (phase 8).
 | Keyframe list per clip: jump, edit value, interpolation (linear / ease in / ease out / ease in-out / hold), delete, clear property | ✅ | e2e (hold and ease-in verified by pixels; clear keeps the value at the playhead) |
 | Timeline diamonds on the selected clip: click selects + seeks, drag moves (frame-snapped, one undo), right-click interpolation/delete, Delete key | ✅ | e2e |
 | Move selected keys to playhead | 🟡 | implemented; not e2e-tested |
-| Effect-parameter keyframe UI | 🟡 | core + `AnimatedField` ready; effects panel controls belong to the effects work |
+| Effect-parameter keyframe UI | ✅ | every effect parameter in Properties is an `AnimatedField`; e2e keys pixelate size and checks the frame changes over time |
 | Motion tracking writes keyframes | ✅ | unit + e2e: followers get sorted, simplified linear `visual.transform.x/y` (and scale) keys; see §19 |
 
 ## 8. Audio
@@ -166,8 +166,16 @@ node graph and gain curves as live playback (`features/audio/mixGraph.ts`). e2e 
 | Manual subtitles (add at playhead, edit text in a list, jump to cue, style whole track) | ✅ | unit (`addSubtitleCue`, style copy); e2e adds/edits cues and applies style to all |
 | SRT import (BOM, CRLF, tags, missing blank lines, overlaps, UTF-16/Windows-1252) and export | ✅ | unit (parser, serializer round trip, decoding); e2e imports a file and exports an edited one |
 | Text in export matches preview | ✅ | export renders with the preview compositor, which calls `features/text/drawText.ts`; export e2e compares exported frames containing a title with the preview render (PSNR ≥ 33 dB). Styled text (outline/box/typewriter) shares that path but is not separately compared in an export |
-| Transitions model + resolver styles (dissolve, fade, slide, push, wipe, zoom, blur) | 🟡 | model + dissolve unit-tested; no UI, other styles untested |
-| Effects/filters UI | ⬜ | Phase 7 |
+| Transitions: 30 (dissolve, dips, flash, blur, slide/push/wipe ×4, zoom in/out, soft zoom, spin, whip ×2, circle, clock, diagonal, blinds, glitch, pixelate) with animated previews, duration slider, applied at the nearest cut | ✅ | unit (every type: endpoints show only the outgoing/incoming clip) + e2e (each applied through the Transitions tab at a cut; GPU and CPU renders agree and differ from a hard cut) |
+| Video effects: 32 (color, retro/VHS/film, light leak, glow, distort, blur, stylize, camera shake, zoom pulse), stackable, reorder/enable/remove, keyframable params | ✅ | unit (CPU kernels, deterministic noise) + e2e (each added through the Effects tab; WebGL2 and CPU fallback agree: worst mean diff 0.13/255, p99 2) |
+| Filters: 48 built-in looks in 9 categories with intensity | ✅ | unit (all distinct, valid LUTs) + e2e (5 applied via UI, GPU = CPU) |
+| Import your own .cube LUTs (3D, DOMAIN_MIN/MAX) | ✅ | unit (parser, errors) + e2e (imported inverting LUT inverts the preview, CPU path and an exported PNG) |
+| Stickers: 60 built-in animated vector stickers (8 categories) + import your own sticker packs (PNG/JPG/GIF/WebP/SVG) | ✅ | unit (SVG sanity, PNG cache) + e2e (heart lands on an overlay track with its heartbeat loop and draws red; pack import copies into ~/Movies/CreatorLand/Library) |
+| Loop animations (pulse, bounce, spin, wiggle, float, swing, heartbeat, flicker) on any visual clip | ✅ | unit (motion math) + e2e (sticker moves between frames) |
+| Sound effects (30) and music loops (6), synthesized locally, license-free; preview + add at playhead | 🟡 | unit (all render, loudness-normalized, valid WAV) + e2e (sound lands on an audio track and is audible in the mix). Sound quality is only judged by numbers: nobody has listened to them yet |
+| Import your own sound packs (WAV/MP3/M4A/AIFF/FLAC/OGG) | ✅ | unit + e2e (pack listed after import) |
+| Effects, filters and LUTs render identically in export | ✅ | e2e: exported PNG with an effect + imported LUT equals the preview render |
+| Effects/transitions checked on a real Mac GPU (Metal via ANGLE) | 🟡 | all tests ran on Linux with SwiftShader |
 
 ## 12. Preview
 

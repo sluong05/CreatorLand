@@ -411,7 +411,42 @@ export interface ColorAdjustments {
   vignette: number
 }
 
-export type EffectType = 'grayscale' | 'sepia' | 'invert' | 'pixelate' | 'vignette' | 'motion-blur' | 'film-grain' | 'lut'
+/** Built-in effects. Definitions (names, params, ranges): `core/effects/catalog.ts`. */
+export type EffectType =
+  | 'grayscale'
+  | 'sepia'
+  | 'invert'
+  | 'posterize'
+  | 'threshold'
+  | 'duotone'
+  | 'solarize'
+  | 'hue-cycle'
+  | 'vignette'
+  | 'film-grain'
+  | 'scanlines'
+  | 'vhs'
+  | 'old-film'
+  | 'light-leak'
+  | 'strobe'
+  | 'glow'
+  | 'pixelate'
+  | 'mirror'
+  | 'kaleidoscope'
+  | 'swirl'
+  | 'bulge'
+  | 'wave'
+  | 'rgb-split'
+  | 'glitch'
+  | 'zoom-blur'
+  | 'motion-blur'
+  | 'edge-detect'
+  | 'emboss'
+  | 'halftone'
+  | 'tv-static'
+  | 'shake'
+  | 'zoom-pulse'
+  /** Legacy placeholder from the first schema; renders nothing. Use `VisualProps.filter` for LUTs. */
+  | 'lut'
 
 export interface Effect {
   id: Id
@@ -421,7 +456,10 @@ export interface Effect {
   params: Record<string, number>
 }
 
-/** A named reusable filter look (preset of color adjustments + effects). */
+/**
+ * A color look applied as a 3D LUT. `presetId` is a built-in preset id
+ * (`core/effects/filters.ts`) or `user:<id>` for an imported .cube LUT.
+ */
 export interface FilterRef {
   presetId: string
   /** 0..1 mix of the filter. */
@@ -444,6 +482,15 @@ export type AnimationPreset =
   | 'pop'
   /** Short upward slide (6% of canvas height) with a fade. */
   | 'rise'
+  // Continuous loop presets (for animationLoop; see core/effects/animations.ts)
+  | 'pulse'
+  | 'bounce'
+  | 'spin'
+  | 'wiggle'
+  | 'float'
+  | 'swing'
+  | 'heartbeat'
+  | 'flicker'
 
 export interface ClipAnimation {
   preset: AnimationPreset
@@ -609,6 +656,26 @@ export type TransitionType =
   | 'wipe-right'
   | 'zoom'
   | 'blur'
+  // Extended set (core/effects/transitions.ts)
+  | 'slide-up'
+  | 'slide-down'
+  | 'push-up'
+  | 'push-down'
+  | 'wipe-up'
+  | 'wipe-down'
+  | 'zoom-in'
+  | 'zoom-out'
+  | 'spin'
+  | 'iris'
+  | 'clock'
+  | 'diagonal'
+  | 'blinds'
+  | 'flash'
+  | 'glitch'
+  | 'whip-left'
+  | 'whip-right'
+  | 'pixelate'
+  | 'dissolve-zoom'
 
 /**
  * A transition between two ADJACENT clips on the same visual track

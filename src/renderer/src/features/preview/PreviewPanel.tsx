@@ -17,6 +17,7 @@ import { playback } from './playback'
 import { usePreviewSettings, type PreviewQuality, type PreviewZoom } from './previewSettings'
 import { AudioMeter } from './AudioMeter'
 import { MixerButton } from '../audio/Mixer'
+import { onLutLoaded } from '../effects/lutStore'
 import { CanvasOverlay } from './CanvasOverlay'
 
 const ASPECTS: AspectPreset[] = ['16:9', '9:16', '1:1', '4:3', '21:9']
@@ -85,6 +86,7 @@ export function PreviewPanel() {
       if (s.project.media !== p.project.media || s.project.clips !== p.project.clips) playback.prefetch(s.project)
     })
     playback.prefetch(editorStore.getState().project)
+    const unsubLut = onLutLoaded(() => (dirtyRef.current = true))
     let raf = 0
     const loop = () => {
       const t = playback.tick()
@@ -96,6 +98,7 @@ export function PreviewPanel() {
     }
     raf = requestAnimationFrame(loop)
     // Test/diagnostic hooks (renderer-only; no privileged access).
+    const snapshots = new Map<string, Uint8ClampedArray>()
     const hooks = {
       debug: () => ({ ...playback.debug(), videoElements: renderer.pool.size, processor: getSharedProcessor().kind, gpuError: LayerProcessor.lastError }),
       /** Frame-accurate render of time t (µs) at project resolution; returns RGBA of pixel (x, y). */
@@ -139,12 +142,54 @@ export function PreviewPanel() {
       /** Live output levels while playing (master L/R, and one track's bus). */
       levels: () => playback.levels(),
       trackLevel: (trackId: string) => playback.trackLevel(trackId),
+      /**
+       * Store an exact render of time t (via the GPU path, or forced CPU) under
+       * `name`, for parity checks with diffSnapshots (effects/filters e2e).
+       */
+      async snapshot(name: string, t: number, processor: 'auto' | 'cpu' = 'auto') {
+        const p = editorStore.getState().project
+        const c = document.createElement('canvas')
+        c.width = p.settings.width
+        c.height = p.settings.height
+        const cx = c.getContext('2d', { willReadFrequently: true })!
+        const r = new FrameRenderer({ purpose: 'export' })
+        try {
+          await r.renderExact(cx, p, t, 1, processor)
+          snapshots.set(name, cx.getImageData(0, 0, c.width, c.height).data)
+          return getSharedProcessor(processor).kind
+        } finally {
+          r.dispose()
+        }
+      },
+      /** Per-channel |a-b| stats over RGB (0..255): mean, 99th percentile, max. */
+      diffSnapshots(a: string, b: string) {
+        const x = snapshots.get(a)
+        const y = snapshots.get(b)
+        if (!x || !y || x.length !== y.length) return null
+        const hist = new Uint32Array(256)
+        let sum = 0
+        let n = 0
+        for (let i = 0; i < x.length; i++) {
+          if ((i & 3) === 3) continue
+          const d = Math.abs(x[i] - y[i])
+          hist[d]++
+          sum += d
+          n++
+        }
+        let acc = 0
+        let p99 = 0
+        while (p99 < 255 && (acc += hist[p99]) < n * 0.99) p99++
+        let max = 255
+        while (max > 0 && !hist[max]) max--
+        return { mean: sum / n, p99, max }
+      },
       editor: editorStore
     }
     ;(window as unknown as { __clPreview: typeof hooks }).__clPreview = hooks
     return () => {
       cancelAnimationFrame(raf)
       unsub()
+      unsubLut()
       renderer.dispose()
       rendererRef.current = null
     }

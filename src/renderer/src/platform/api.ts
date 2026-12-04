@@ -92,6 +92,15 @@ const browserStub: CreatorLandApi = {
     listJobs: async () => [],
     onJob: () => () => undefined,
     revealModels: async () => undefined
+  },
+  library: {
+    soundPath: async () => ({ ok: false, error: 'This feature needs the desktop app' }),
+    stickerPath: async () => null,
+    storeSticker: async () => ({ ok: false, error: 'This feature needs the desktop app' }),
+    listPacks: async () => [],
+    importPack: async () => null,
+    removePack: async () => false,
+    readLut: async () => ({ ok: false, error: 'This feature needs the desktop app' })
   }
 }
 

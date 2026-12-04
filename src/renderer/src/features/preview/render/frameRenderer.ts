@@ -19,6 +19,7 @@ import { measureText } from '../textLayout'
 import { getSharedProcessor, renderFrame, type FrameSources, type LayerSource } from './compositor'
 import { exportPath, imageSourceFor, loadImage, mediaUrlFor, previewPath } from './mediaSource'
 import { VideoPool } from './videoPool'
+import { ensureLuts } from '../../effects/lutStore'
 
 export interface FrameRendererOptions {
   /** 'preview' may use proxies and draws placeholders for frames not yet decoded; 'export' never does. */
@@ -109,7 +110,7 @@ export class FrameRenderer {
   /** Wait until every source needed for time `t` holds the exact frame. */
   async prepare(project: Project, t: Micros): Promise<ResolvedFrame> {
     const frame = this.resolve(project, t)
-    const jobs: Promise<unknown>[] = []
+    const jobs: Promise<unknown>[] = [ensureLuts(project)]
     for (const l of frame.layers) {
       if (!l.mediaId) continue
       const url = this.urlFor(project, l.mediaId)

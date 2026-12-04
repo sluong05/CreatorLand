@@ -16,8 +16,10 @@ import { activeBands } from '../audio/eq'
 import { findLoudness, normalizeGain } from '../audio/loudness'
 import { curvedSourceOffset } from '../speed/speedCurve'
 import { clipEnd, isVisualTrackKind } from '../model/queries'
-import { clamp, type Micros } from '../model/time'
+import { clamp, usToSeconds, type Micros } from '../model/time'
 import { estimateMeasure, layoutText } from '../text/layout'
+import { effectMotion, loopMotion } from '../effects/animations'
+import { extendedTransitionStyle } from '../effects/transitions'
 import type {
   AnimationPreset,
   AudibleClip,
@@ -79,6 +81,12 @@ export interface TransitionStyle {
   /** Solid color overlay (fade to black/white) drawn on top of the layer with `tintAmount` alpha. */
   tintColor: string | null
   tintAmount: number
+  /** Extra rotation in degrees (spin). */
+  rotation: number
+  /** Shaped reveal of the layer over the canvas (iris, clock, diagonal, blinds). */
+  shape: { kind: 'circle' | 'clock' | 'diagonal' | 'blinds'; progress: number } | null
+  /** Pixel effects applied after the clip's own (glitch, pixelate, whip blur). */
+  effects: { type: Effect['type']; params: Record<string, number> }[]
 }
 
 export interface VisualLayer {
@@ -113,6 +121,8 @@ export interface VisualLayer {
   textCanvasWidth?: number
   shape?: ShapeProps
   transition?: TransitionStyle
+  /** Clip-local time in seconds (drives animated effects). */
+  time: number
 }
 
 export interface ResolvedFrame {
@@ -211,13 +221,15 @@ interface AnimState {
   scale: number
   /** Fraction of text characters shown (typewriter). */
   reveal: number
+  /** Degrees (loop animations, shake). */
+  rotation: number
 }
 
 function presetAt(preset: AnimationPreset, p: number, entering: boolean): AnimState {
   // p goes 0 -> 1 as the animation runs. For "in" the layer arrives; for "out" it leaves.
   const k = entering ? 1 - p : p // amount "away" from rest
   const q = 1 - k // amount "present"
-  const base: AnimState = { opacity: 1, dx: 0, dy: 0, scale: 1, reveal: 1 }
+  const base: AnimState = { opacity: 1, dx: 0, dy: 0, scale: 1, reveal: 1, rotation: 0 }
   switch (preset) {
     case 'fade':
       return { ...base, opacity: q }
@@ -245,13 +257,14 @@ function presetAt(preset: AnimationPreset, p: number, entering: boolean): AnimSt
 }
 
 function animationAt(clip: VisualClip, local: Micros): AnimState {
-  const out: AnimState = { opacity: 1, dx: 0, dy: 0, scale: 1, reveal: 1 }
+  const out: AnimState = { opacity: 1, dx: 0, dy: 0, scale: 1, reveal: 1, rotation: 0 }
   const combine = (a: AnimState) => {
     out.opacity *= a.opacity
     out.dx += a.dx
     out.dy += a.dy
     out.scale *= a.scale
     out.reveal = Math.min(out.reveal, a.reveal)
+    out.rotation += a.rotation
   }
   // Typewriter reveals at a constant rate; everything else eases.
   const ease = (preset: AnimationPreset, e: 'ease-in' | 'ease-out', x: number) => (preset === 'typewriter' ? clamp(x, 0, 1) : applyEasing(e, x))
@@ -268,7 +281,10 @@ function animationAt(clip: VisualClip, local: Micros): AnimState {
     out.scale *= 1 + 0.15 * p
     out.dx += 0.03 * p
     out.dy += 0.02 * p
+  } else if (v.animationLoop && v.animationLoop.preset !== 'none') {
+    combine({ ...loopMotion(v.animationLoop.preset, usToSeconds(local), usToSeconds(v.animationLoop.duration)), reveal: 1 })
   }
+  if (v.effects.length) combine({ ...effectMotion(v.effects, usToSeconds(local)), reveal: 1 })
   return out
 }
 
@@ -287,7 +303,10 @@ export function transitionStyle(type: TransitionType, progress: number, role: 'f
     blur: 0,
     reveal: FULL_REVEAL,
     tintColor: null,
-    tintAmount: 0
+    tintAmount: 0,
+    rotation: 0,
+    shape: null,
+    effects: []
   }
   const from = role === 'from'
   switch (type) {
@@ -319,6 +338,8 @@ export function transitionStyle(type: TransitionType, progress: number, role: 'f
       const b = 0.03 * (from ? p : 1 - p)
       return { ...base, blur: b, opacityMul: from ? 1 : p }
     }
+    default:
+      return extendedTransitionStyle(base, type, p, from) ?? { ...base, opacityMul: from ? 1 : p }
   }
 }
 
@@ -364,7 +385,7 @@ function buildLayer(p: Project, clip: VisualClip, t: Micros, z: number, opts: Re
       cy: y * H,
       width: bw * sx,
       height: bh * sy,
-      rotation: ev(clip, 'visual.transform.rotation', local),
+      rotation: ev(clip, 'visual.transform.rotation', local) + anim.rotation + (transition?.rotation ?? 0),
       flipH: v.transform.flipH,
       flipV: v.transform.flipV
     },
@@ -395,7 +416,8 @@ function buildLayer(p: Project, clip: VisualClip, t: Micros, z: number, opts: Re
         ...e,
         params: Object.fromEntries(Object.keys(e.params).map((k) => [k, ev(clip, `visual.effects.${e.id}.${k}`, local)]))
       })),
-    transition
+    transition,
+    time: usToSeconds(local)
   }
   if (clip.type === 'video') {
     layer.mediaId = clip.mediaId
