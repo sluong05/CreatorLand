@@ -63,7 +63,7 @@ export function ShortcutsDialog() {
         if (problem) {
           setError(
             problem.reason === 'menu'
-              ? `${formatCombo(combo)} belongs to “${commandLabels[problem.owner]}” in the app menu.`
+              ? `${formatCombo(combo)} belongs to “${(commandLabels as Record<string, string>)[problem.owner] ?? problem.owner}” in the app menu.`
               : `${formatCombo(combo)} is already used by “${commandLabels[problem.owner]}”. Remove it there first.`
           )
           return
@@ -138,7 +138,7 @@ export function ShortcutsDialog() {
             </section>
           ))}
         </div>
-        <footer className="modal__footer">Shortcuts never fire while you type in a text field. ⌘Z, ⌘C, ⌘V, ⌘X, ⌘D, ⌘B, ⌘A, ⌘S, ⌘E and ⌘I belong to the app menu.</footer>
+        <footer className="modal__footer">Shortcuts never fire while you type in a text field. Combos used by the app menu (⌘Z, ⌘C, ⌘V, ⌘S, ⌘N, ⌘O and others) can't be reassigned.</footer>
       </div>
     </div>
   )

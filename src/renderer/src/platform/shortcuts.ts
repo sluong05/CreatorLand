@@ -77,11 +77,19 @@ export const DEFAULT_SHORTCUTS: ShortcutMap = {
   shortcutsDialog: ['Mod+/']
 }
 
+/** Native-menu items that are not editor commands (shown by name). */
+export type MenuOnlyItem = 'New project' | 'Open project' | 'Home' | 'Save as' | 'Settings'
+
 /**
  * Combos the macOS native menu owns (see main/menu.ts). They reach the
  * renderer as menu commands, so they cannot be reassigned to other commands.
  */
-export const MENU_RESERVED: Readonly<Record<string, CommandId>> = {
+export const MENU_RESERVED: Readonly<Record<string, CommandId | MenuOnlyItem>> = {
+  'mod+n': 'New project',
+  'mod+o': 'Open project',
+  'mod+shift+h': 'Home',
+  'mod+shift+s': 'Save as',
+  'mod+,': 'Settings',
   'mod+z': 'undo',
   'mod+shift+z': 'redo',
   'mod+c': 'copy',
@@ -153,7 +161,7 @@ export function subscribeShortcuts(cb: (m: ShortcutMap) => void): () => void {
  * Why `combo` can't be bound to `cmd`, or null if it can: menu-owned combos
  * belong to their menu command, and a combo may only be used once.
  */
-export function bindingProblem(map: ShortcutMap, cmd: CommandId, combo: string): { reason: 'menu' | 'taken'; owner: CommandId } | null {
+export function bindingProblem(map: ShortcutMap, cmd: CommandId, combo: string): { reason: 'menu'; owner: CommandId | MenuOnlyItem } | { reason: 'taken'; owner: CommandId } | null {
   const n = normalizeCombo(combo)
   const menuOwner = MENU_RESERVED[n]
   if (menuOwner && menuOwner !== cmd) return { reason: 'menu', owner: menuOwner }

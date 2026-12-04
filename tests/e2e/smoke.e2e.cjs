@@ -24,6 +24,8 @@ const log = (...a) => console.log('STEP', ...a)
   win.on('pageerror', (e) => errors.push('pageerror: ' + e.message))
   win.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + m.text()) })
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1600, 960))
+  // The app opens on the Home dashboard; start a new project.
+  await win.click('[data-testid="home-new-project"]')
   await win.waitForSelector('.toolbar')
   await win.screenshot({ path: path.join(SP, '01-empty.png') })
   // Mock the native file dialog in main, then use the real Import button.
