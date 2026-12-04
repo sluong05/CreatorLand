@@ -52,7 +52,7 @@ function WaveformCanvas({ clip, media, pps, view0, view1, className }: { clip: V
   const t1 = Math.min(clip.start + clip.duration, view1)
   const left = toX(t0 - clip.start, pps)
   const width = Math.max(0, Math.round(toX(t1 - t0, pps)))
-  const gain = Math.min(2, Math.max(0, clip.audio.volume))
+  const gain = Math.min(50, Math.max(0, clip.audio.volume))
   useEffect(() => {
     const cv = ref.current
     if (!cv || !wave || width <= 0) return

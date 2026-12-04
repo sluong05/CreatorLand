@@ -549,7 +549,7 @@ export interface LoudnessMeasurement {
 }
 
 export interface AudioProps {
-  /** Linear gain (1 = unity, 0 = silent, up to 4). Keyframable as `audio.volume`. */
+  /** Linear gain (1 = unity, 0 = silent, up to 50 = +34 dB, see core/audio/limiter.ts). Keyframable as `audio.volume`. */
   volume: number
   muted: boolean
   fadeIn: Micros

@@ -23,6 +23,7 @@ const sine = (f, d) => `sine=frequency=${f}:sample_rate=48000:duration=${d}`
 run(['-f', 'lavfi', '-i', sine(1000, 6), path.join(SP, 'tone.wav')])
 run(['-f', 'lavfi', '-i', sine(440, 2), path.join(SP, 'voice.wav')])
 run(['-f', 'lavfi', '-i', sine(1000, 4), '-af', 'volume=0.25', path.join(SP, 'quiet.wav')])
+run(['-f', 'lavfi', '-i', sine(1000, 4), '-af', 'volume=0.01', path.join(SP, 'whisper.wav')])
 run(['-f', 'lavfi', '-i', 'anoisesrc=color=white:amplitude=0.1:sample_rate=48000:duration=4', path.join(SP, 'noise.wav')])
 run(['-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=mono:d=1', '-f', 'lavfi', '-i', sine(1000, 1), '-filter_complex', '[0][1]concat=n=2:v=0:a=1', path.join(SP, 'late.wav')])
 run(['-f', 'lavfi', '-i', 'testsrc=size=320x180:rate=30:duration=4', '-f', 'lavfi', '-i', sine(1000, 4), '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '192k', '-shortest', path.join(SP, 'cam.mp4')])
@@ -45,7 +46,7 @@ const S = (s) => Math.round(s * 1e6)
   const home = await win.waitForSelector('button[data-testid="home-new-project"], .toolbar', { timeout: 15000 })
   if ((await home.getAttribute('data-testid')) === 'home-new-project') await home.click()
   await win.waitForSelector('.toolbar')
-  const names = ['tone.wav', 'voice.wav', 'quiet.wav', 'noise.wav', 'late.wav', 'cam.mp4']
+  const names = ['tone.wav', 'voice.wav', 'quiet.wav', 'whisper.wav', 'noise.wav', 'late.wav', 'cam.mp4']
   await app.evaluate(({ dialog }, files) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: files }) }, names.map((f) => path.join(SP, f)))
   await win.click('text=Import')
   await win.waitForSelector(`.media-card >> nth=${names.length - 1}`)
@@ -103,7 +104,7 @@ const S = (s) => Math.round(s * 1e6)
 
   // ---- 2. Volume (dB field), fades, volume keyframes.
   await reset()
-  const toneId = await add('tone.wav')
+  let toneId = await add('tone.wav')
   near(await mix(1, 2), TONE, 0.004, 'tone at unity')
   await setNumber('Volume', -6)
   near(db(await mix(1, 2) / TONE), -6, 0.3, 'volume -6 dB')
@@ -125,6 +126,26 @@ const S = (s) => Math.round(s * 1e6)
   near(await mix(1.98, 2.02), TONE * 0.5, 0.004, 'volume keyframes interpolate in the mix')
   near(await mix(3.5, 4), 0, 0.001, 'silent after the last keyframe')
   log('volume, fades, keyframes ok')
+
+  // ---- 2b. 50x boost (+34 dB) for very quiet sounds, and the output soft limiter.
+  await reset()
+  await add('whisper.wav')
+  near(db(await mix(1, 2) / TONE), -40, 0.3, 'whisper is -40 dB')
+  await setNumber('Volume', 40) // clamps to the 50x maximum
+  s = await state()
+  const wid = Object.keys(s.project.clips)[0]
+  near(s.project.clips[wid].audio.volume, 50, 1e-9, 'volume clamps to 50x')
+  assert.match(await win.textContent('[data-testid="clip-gain"]'), /50×/, 'gain readout shows 50×')
+  near(await mix(1, 2), TONE * 0.5, 0.003, '50x boost applied in the mix (0.01 × 50 = 0.5)')
+  await reset()
+  toneId = await add('tone.wav')
+  await setNumber('Volume', 34)
+  const hot = await mix(1, 2)
+  // Unlimited this would be 6.25 × the 1/8 tone (RMS ≈ 4.4); the limiter keeps it under full scale.
+  assert.ok(hot > 0.7 && hot < 0.99, `boosted full-level tone is limited below full scale (rms ${hot})`)
+  await setNumber('Volume', 0)
+  near(await mix(1, 2), TONE, 0.004, 'unity tone passes the limiter unchanged')
+  log('50x boost + limiter ok')
 
   // ---- 3. EQ: cut the 1 kHz band by 12 dB.
   await P(([id]) => window.__clPreview.editor.getState().apply('clear kf', (p) => { p.clips[id].keyframes = {} }), [toneId])

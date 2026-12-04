@@ -5,13 +5,16 @@
  *   piece source ─► piece gain (clipGainAt curve: volume, keyframes, fades,
  *   normalization, ducking) ─► clip chain (EQ biquads, one per clip so filter
  *   state is continuous across pieces) ─► track bus (track volume)
- *   ─► master (master volume) ─► destination
+ *   ─► master (master volume) ─► soft clipper (core/audio/limiter.ts: transparent
+ *   below -1 dBFS, smooth knee above, so 50x clip boosts don't clip harshly)
+ *   ─► destination
  *
  * Track and master gains live on bus nodes so faders can move during playback
  * without rescheduling any audio. Live graphs also attach analysers to each
  * track bus for the mixer's meters.
  */
 import type { AudioSegment } from '@core/composition/resolve'
+import { SOFT_CLIP_RANGE, softClipCurve } from '@core/audio/limiter'
 import type { EqBand, Id } from '@core/model/types'
 
 export interface TrackBus {
@@ -21,6 +24,8 @@ export interface TrackBus {
 
 /** Smoothing time constant (s) for live fader moves. */
 const FADER_TC = 0.015
+
+let sharedCurve: Float32Array<ArrayBuffer> | null = null
 
 export class MixGraph {
   readonly master: GainNode
@@ -36,8 +41,14 @@ export class MixGraph {
   ) {
     this.master = ctx.createGain()
     this.master.gain.value = masterGain
-    this.master.connect(dest)
-    this.nodes.push(this.master)
+    // Safety stage: scale into the shaper's [-1, 1] input span, soft clip, scale back.
+    const pre = ctx.createGain()
+    pre.gain.value = 1 / SOFT_CLIP_RANGE
+    const shaper = ctx.createWaveShaper()
+    shaper.curve = sharedCurve ??= softClipCurve()
+    shaper.oversample = 'none'
+    this.master.connect(pre).connect(shaper).connect(dest)
+    this.nodes.push(this.master, pre, shaper)
   }
 
   /** The track bus for a segment (created on first use). */

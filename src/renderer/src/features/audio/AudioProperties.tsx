@@ -7,6 +7,7 @@ import '../../styles/audio.css'
 import { Loader2, Unlink, Undo2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { DEFAULT_NORMALIZE_TARGET, NORMALIZE_TARGETS, findLoudness, normalizeGainDb } from '@core/audio/loudness'
+import { MAX_CLIP_DB, MAX_CLIP_GAIN } from '@core/audio/limiter'
 import { EQ_LAYOUT, EQ_MAX_DB, EQ_PRESETS, eqFromGains, eqGains, eqPreset } from '@core/audio/eq'
 import { dbToGain, gainToDb } from '@core/audio/ducking'
 import { restoreAudio, separateAudio } from '@core/audio/operations'
@@ -23,7 +24,7 @@ import { clipNeedsLoudness, measureClip } from './normalize'
 import { pcmStore } from './pcmStore'
 
 const MIN_DB = -60
-const MAX_DB = 12
+const MAX_DB = Math.ceil(MAX_CLIP_DB) // +34 dB ≈ 50x, for very quiet recordings
 
 function update(id: Id, label: string, key: string, fn: (c: AudibleClip, p: Project) => void) {
   const r = editorStore.getState().apply(
@@ -43,7 +44,11 @@ function volumeToDb(v: number): number {
   return v <= dbToGain(MIN_DB) ? MIN_DB : Math.round(gainToDb(v) * 10) / 10
 }
 function dbToVolume(db: number): number {
-  return db <= MIN_DB ? 0 : Math.min(4, dbToGain(db))
+  return db <= MIN_DB ? 0 : Math.min(MAX_CLIP_GAIN, dbToGain(db))
+}
+
+function formatGain(v: number): string {
+  return `${v < 10 ? Math.round(v * 100) / 100 : Math.round(v * 10) / 10}×`
 }
 
 export function AudioProperties({ clip, project }: { clip: AudibleClip; project: Project }) {
@@ -136,6 +141,10 @@ export function AudioProperties({ clip, project }: { clip: AudibleClip; project:
           onPointerDown={() => (sliderKey.current = once())}
           onChange={(e) => setAnimatedValue(clip.id, 'Volume', 'audio.volume', dbToVolume(Number(e.target.value)), sliderKey.current)}
         />
+        <div className="library-note audio-props__gain" data-testid="clip-gain">
+          {volume <= 0 ? 'Muted' : `${formatGain(volume)} the original level`}
+          {volume > 4 ? ' (big boosts raise background noise too; peaks are softly limited)' : ''}
+        </div>
         <div className="prop-grid">
           <NumberField label="Fade in" value={a.fadeIn / 1e6} precision={2} step={0.05} min={0} max={maxFade} suffix="s" onChange={(v, k) => update(clip.id, 'Fade in', k, (c) => void (c.audio.fadeIn = Math.round(v * 1e6)))} />
           <NumberField label="Fade out" value={a.fadeOut / 1e6} precision={2} step={0.05} min={0} max={maxFade} suffix="s" onChange={(v, k) => update(clip.id, 'Fade out', k, (c) => void (c.audio.fadeOut = Math.round(v * 1e6)))} />
