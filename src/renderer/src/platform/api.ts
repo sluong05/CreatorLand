@@ -74,6 +74,16 @@ const browserStub: CreatorLandApi = {
     deleteTemplate: async () => false,
     openSubtitleFile: async () => ({ ok: false, error: 'This feature needs the desktop app' }),
     saveSubtitleFile: async () => ({ ok: false, error: 'This feature needs the desktop app' })
+  },
+  ai: {
+    status: unavailable,
+    voices: async () => [],
+    deleteModel: async () => ({ ok: false, error: 'This feature needs the desktop app' }),
+    startJob: async () => ({ ok: false, error: 'This feature needs the desktop app' }),
+    cancelJob: async () => false,
+    listJobs: async () => [],
+    onJob: () => () => undefined,
+    revealModels: async () => undefined
   }
 }
 

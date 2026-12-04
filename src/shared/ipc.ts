@@ -14,6 +14,7 @@
 import type { MediaKind, Project } from '../core/model/types'
 import type { GraphicTemplate } from '../core/text/templates'
 import type { ExportCapabilities, ExportJob, ExportSettings, ExportWorkerInit } from './export'
+import type { AiApi } from './ai'
 
 export const IPC = {
   appGetInfo: 'app:getInfo',
@@ -369,4 +370,6 @@ export interface CreatorLandApi {
     /** Save dialog + write an .srt. value = written path, null = cancelled. */
     saveSubtitleFile(content: string, suggestedName: string): Promise<Result<string | null>>
   }
+  /** Offline AI tools (captions, text-to-speech, voice changer, cutout, reframe). */
+  ai: AiApi
 }
