@@ -6,6 +6,7 @@ import { projectDuration } from '@core/model/queries'
 import { formatTimecode } from '@core/model/time'
 import type { AspectPreset } from '@core/model/types'
 import { editorStore, useEditor } from '../../state/editor'
+import { useUi } from '../../state/ui'
 import { runCommand } from '../../app/commands'
 import { IconButton } from '../../ui/IconButton'
 import { FrameRenderer } from './render/frameRenderer'
@@ -44,7 +45,8 @@ export function PreviewPanel() {
   const project = useEditor((s) => s.project)
   const playhead = useEditor((s) => s.playhead)
   const playing = useEditor((s) => s.playing)
-  const { quality, useProxies, zoom, set: setPreview } = usePreviewSettings()
+  const { quality, zoom, set: setPreview } = usePreviewSettings()
+  const useProxies = useUi((s) => s.useProxies)
   const { width: W, height: H, fps, aspectPreset } = project.settings
   const duration = projectDuration(project)
 
@@ -72,7 +74,7 @@ export function PreviewPanel() {
     if (!canvas || !ctx) return
     const renderer = new FrameRenderer({
       purpose: 'preview',
-      useProxies: usePreviewSettings.getState().useProxies,
+      useProxies: useUi.getState().useProxies,
       onInvalidate: () => (dirtyRef.current = true)
     })
     rendererRef.current = renderer
@@ -179,10 +181,6 @@ export function PreviewPanel() {
             <option value="1">100%</option>
             <option value="2">200%</option>
           </select>
-          <label className="preview__toggle" data-tooltip="Play low-resolution proxies when available">
-            <input type="checkbox" checked={useProxies} onChange={(e) => setPreview({ useProxies: e.target.checked })} />
-            Proxies
-          </label>
           <span className="preview__res mono">
             {W}×{H} · {fps}fps
           </span>

@@ -1,4 +1,4 @@
-/** Preview-only settings (not part of the project): quality, proxies, zoom, overlays. */
+/** Preview-only settings (not part of the project): quality, zoom, overlays. Proxy use is `useUi().useProxies`. */
 import { create } from 'zustand'
 
 /** Fraction of full device resolution the preview canvas renders at. */
@@ -8,7 +8,6 @@ export type PreviewZoom = 'fit' | 0.25 | 0.5 | 1 | 2
 
 export interface PreviewSettings {
   quality: PreviewQuality
-  useProxies: boolean
   zoom: PreviewZoom
   showSafeAreas: boolean
   showGrid: boolean
@@ -29,7 +28,6 @@ function load(): Partial<PreviewSettings> {
 
 export const usePreviewSettings = create<PreviewSettings>()((set, get) => ({
   quality: 1,
-  useProxies: true,
   zoom: 'fit',
   showSafeAreas: false,
   showGrid: false,
@@ -37,9 +35,9 @@ export const usePreviewSettings = create<PreviewSettings>()((set, get) => ({
   ...load(),
   set(patch) {
     set(patch)
-    const { quality, useProxies, zoom, showSafeAreas, showGrid, snapping } = get()
+    const { quality, zoom, showSafeAreas, showGrid, snapping } = get()
     try {
-      localStorage.setItem(KEY, JSON.stringify({ quality, useProxies, zoom, showSafeAreas, showGrid, snapping }))
+      localStorage.setItem(KEY, JSON.stringify({ quality, zoom, showSafeAreas, showGrid, snapping }))
     } catch {
       /* storage unavailable */
     }
