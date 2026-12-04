@@ -18,7 +18,7 @@ Last updated: phase 1 (foundation and workspace).
 | FFmpeg/ffprobe bundled, run without a shell | ✅ | unit test probes real generated video/image/audio with bundled binaries |
 | Works offline, no telemetry/accounts | ✅ | No network code; CSP forbids remote origins |
 | Launch like a normal Mac app (.app / DMG) | 🟡 | `electron-builder.yml` written; packaging not yet run on a Mac (phase 9) |
-| Never modifies original media | 🟡 | Nothing writes to media paths (by design); explicit test added when export/proxies exist |
+| Never modifies original media | 🟡 | Nothing writes to media paths (by design); export refuses an imported file as output (e2e) |
 
 ## 2. User interface
 
@@ -145,7 +145,22 @@ Last updated: phase 1 (foundation and workspace).
 
 | Feature | Status | Notes / evidence |
 | --- | --- | --- |
-| All export features | ⬜ | Phase 6 (resolver API ready for it) |
+| Renders with the preview's own renderer (layers, transforms, keyframes, masks, text, blend) | ✅ | e2e: every one of 120 exported MP4 frames shows the right source frame (frame-numbered fixture); 6 full frames vs editor render PSNR 37–43 dB; PNG export bit-identical to the render |
+| Audio mix in export equals the preview mix | ✅ | e2e: MP4/WAV tone at source level, length = video length; mono keeps level |
+| MP4 (H.264/HEVC + AAC), MOV (H.264/HEVC/ProRes + AAC/PCM), WebM (VP9 + Opus) | ✅ | e2e probes codec/tag/fps of each; unit tests for every argument set |
+| MP3 and WAV (16/24-bit, mono/stereo) audio-only export | ✅ | e2e |
+| PNG/JPG frame export (playhead frame or numbered sequence) | ✅ | e2e |
+| VideoToolbox hardware encoding (H.264/HEVC/ProRes) on Apple Silicon | 🟡 | Encoder picked only after a test encode passes, else software + note (unit-tested). **Not yet run on a Mac**; the bundled macOS FFmpeg must include VideoToolbox |
+| Resolution presets 480p–4K, custom size (letterbox if aspect differs) | ✅ | unit (preset math) + e2e (720p, 360×360 letterbox, 4K job started) |
+| Frame-rate presets incl. exact 23.976/29.97/59.94, custom fps | ✅ | unit + e2e (25, 29.97 → 30000/1001) |
+| Quality presets, target bitrate, encoder speed, audio codec/bitrate/sample rate/channels | ✅ | unit (args) + e2e (bitrate, 44.1 kHz MP3, mono WAV) |
+| Range export: whole project, selected clips, custom in/out | 🟡 | custom range e2e-tested (frames 30–59 exactly); "selected clips" option implemented, untested |
+| Queue, progress, ETA, render fps, cancel, history (persisted) | ✅ | e2e: 7 jobs queued at once run in order; cancel deletes the partial file; history shown with Finder/Open buttons; ETA unit-tested |
+| Keep editing during export (snapshot + background worker window) | 🟡 | design guarantees it; no test edits during an export yet |
+| No watermark | ✅ | nothing is added; PNG export bit-identical to the render |
+| Never overwrite originals; only write user-chosen paths | ✅ | e2e: output = imported file refused; unchosen path refused |
+| ⌘E opens the export dialog | ✅ | e2e (menu command path) |
+| Export speed | 🟡 | ~4 s for 4 s of 640×360 with software WebGL in CI; 4K speed on a Mac not measured yet. Frames are copied over IPC (≈33 MB per 4K frame) |
 
 ## 15. Performance
 
@@ -160,7 +175,7 @@ Last updated: phase 1 (foundation and workspace).
 
 | Feature | Status | Notes / evidence |
 | --- | --- | --- |
-| ⌘S save, ⌘E export | 🟡 | bound; show phase notice until implemented |
+| ⌘S save, ⌘E export | 🟡 | ⌘E opens export (e2e); ⌘S see §13 |
 | ⌘Z / ⌘⇧Z undo/redo | ✅ | unit (mapping) + e2e (via menu command path) |
 | ⌘C / ⌘V / ⌘D / ⌘B / ⌘A, Delete, Space, ←/→ | ✅ | unit (mapping) + store unit tests; e2e for ⌘B, Space, → |
 | Native menu routes edit keys to focused text fields | 🟡 | implemented; needs manual check on macOS |

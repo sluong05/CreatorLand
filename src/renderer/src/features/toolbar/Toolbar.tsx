@@ -5,6 +5,7 @@ import { editorStore, useEditor } from '../../state/editor'
 import { runCommand, runMenuCommand } from '../../app/commands'
 import { IconButton } from '../../ui/IconButton'
 import { formatCombo } from '../../platform/shortcuts'
+import { ExportChip } from '../export/ExportChip'
 
 export function Toolbar() {
   const name = useEditor((s) => s.project.name)
@@ -54,7 +55,8 @@ export function Toolbar() {
         <span className="toolbar__divider" />
         <IconButton icon={<Save size={16} />} label="Save project (phase 2)" shortcut={formatCombo('Mod+S')} onClick={() => runCommand('save')} />
         <IconButton icon={<Settings size={16} />} label="Settings (later phase)" onClick={() => runMenuCommand('settings')} />
-        <IconButton icon={<Download size={15} />} label="Export (phase 6)" shortcut={formatCombo('Mod+E')} variant="primary" onClick={() => runCommand('export')}>
+        <ExportChip />
+        <IconButton icon={<Download size={15} />} label="Export" shortcut={formatCombo('Mod+E')} variant="primary" onClick={() => runCommand('export')}>
           <span>Export</span>
         </IconButton>
       </div>

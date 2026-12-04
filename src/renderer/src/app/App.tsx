@@ -10,7 +10,10 @@ import { Resizer } from '../ui/Resizer'
 import { TooltipLayer } from '../ui/Tooltip'
 import { ContextMenuLayer } from '../ui/ContextMenu'
 import { Toasts } from '../ui/Toasts'
-import { useUi } from '../state/ui'
+import { ExportDialog } from '../features/export/ExportDialog'
+import { subscribeExportUpdates } from '../features/export/exportStore'
+import { installExportTestHooks } from '../features/export/testHooks'
+import { toast, useUi } from '../state/ui'
 import { useEditor } from '../state/editor'
 import { api, isDesktop } from '../platform/api'
 import { runMenuCommand } from './commands'
@@ -24,6 +27,13 @@ export function App() {
   useGlobalShortcuts(isDesktop)
 
   useEffect(() => api.menu.onCommand(runMenuCommand), [])
+  useEffect(() => {
+    installExportTestHooks()
+    subscribeExportUpdates((job) => {
+      if (job.state === 'done') toast(`Exported ${job.name}`, 'success')
+      else if (job.state === 'failed') toast(`Export failed: ${job.error ?? 'unknown error'}`, 'error')
+    })
+  }, [])
   useEffect(() => void api.app.setDocumentEdited(dirty), [dirty])
   useEffect(() => {
     // Files dropped anywhere (outside a specific drop zone) are imported; never navigate.
@@ -55,6 +65,7 @@ export function App() {
       <TimelinePanel />
       <TooltipLayer />
       <ContextMenuLayer />
+      <ExportDialog />
       <Toasts />
     </div>
   )

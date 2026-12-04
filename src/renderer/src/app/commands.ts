@@ -12,6 +12,7 @@ import { toast } from '../state/ui'
 import { api } from '../platform/api'
 import { isEditableTarget, type CommandId } from '../platform/shortcuts'
 import { importMediaFromDialog } from '../features/library/importMedia'
+import { useExport } from '../features/export/exportStore'
 
 const s = () => editorStore.getState()
 
@@ -45,8 +46,7 @@ export const commandLabels: Record<CommandId, string> = {
 
 /** Commands not built yet in this phase; they report clearly instead of silently doing nothing. */
 const NOT_YET: Partial<Record<CommandId, string>> = {
-  save: 'Project saving is coming in phase 2 (media & persistence).',
-  export: 'Export is coming in phase 6.'
+  save: 'Project saving is coming in phase 2 (media & persistence).'
 }
 
 export function runCommand(cmd: CommandId): void {
@@ -114,6 +114,8 @@ export function runCommand(cmd: CommandId): void {
       return st.setZoom(st.pxPerSecond / 1.25)
     case 'import':
       return void importMediaFromDialog()
+    case 'export':
+      return useExport.getState().show('settings')
   }
 }
 
