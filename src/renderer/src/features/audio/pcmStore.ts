@@ -2,7 +2,7 @@
  * Renderer-side access to decoded audio (see main/media/audioPcm.ts): file
  * info and fixed-size chunks of planar Float32 samples, with an LRU cache.
  */
-import type { PcmInfo } from '@shared/ipc'
+import type { PcmInfo, PcmProcessing } from '@shared/ipc'
 import { PCM_CHUNK_FRAMES } from '@core/playback/audioPlan'
 import { api } from '../../platform/api'
 
@@ -10,33 +10,39 @@ export type PcmChunk = Float32Array<ArrayBuffer>[] // one array per channel
 
 const MAX_CHUNKS = 192 // ~100 MB of float stereo at 64k frames/chunk
 
+/** Stable cache key for a file + processing combination. */
+export function pcmKey(path: string, proc?: PcmProcessing | null): string {
+  return proc?.denoise != null ? `${path}|dn${Math.round(proc.denoise * 100)}` : path
+}
+
 export class PcmStore {
   private infos = new Map<string, Promise<PcmInfo | null>>()
   private known = new Map<string, PcmInfo | null>()
   private chunks = new Map<string, Promise<PcmChunk>>()
 
   /** Decode-once + describe; null if the file has no decodable audio. */
-  info(path: string): Promise<PcmInfo | null> {
-    let p = this.infos.get(path)
+  info(path: string, proc?: PcmProcessing | null): Promise<PcmInfo | null> {
+    const key = pcmKey(path, proc)
+    let p = this.infos.get(key)
     if (!p) {
-      p = api.audio.pcmInfo(path).then(
+      p = api.audio.pcmInfo(path, proc ?? null).then(
         (r) => (r.ok ? r.value : null),
         () => null
       )
-      p.then((v) => this.known.set(path, v))
-      this.infos.set(path, p)
+      p.then((v) => this.known.set(key, v))
+      this.infos.set(key, p)
     }
     return p
   }
 
   /** Info if already known (undefined = still decoding / not requested). */
-  infoNow(path: string): PcmInfo | null | undefined {
-    return this.known.get(path)
+  infoNow(path: string, proc?: PcmProcessing | null): PcmInfo | null | undefined {
+    return this.known.get(pcmKey(path, proc))
   }
 
   /** Chunk `index` (frames [index*CHUNK, (index+1)*CHUNK)), possibly shorter at end of file. */
-  chunk(path: string, index: number): Promise<PcmChunk> {
-    const key = `${index}:${path}`
+  chunk(path: string, index: number, proc?: PcmProcessing | null): Promise<PcmChunk> {
+    const key = `${index}:${pcmKey(path, proc)}`
     let p = this.chunks.get(key)
     if (p) {
       // refresh LRU position
@@ -44,7 +50,7 @@ export class PcmStore {
       this.chunks.set(key, p)
       return p
     }
-    p = api.audio.pcmRead(path, index * PCM_CHUNK_FRAMES, PCM_CHUNK_FRAMES).then((bytes) => deinterleaveS16(bytes, 2))
+    p = api.audio.pcmRead(path, index * PCM_CHUNK_FRAMES, PCM_CHUNK_FRAMES, proc ?? null).then((bytes) => deinterleaveS16(bytes, 2))
     p.catch(() => this.chunks.delete(key))
     this.chunks.set(key, p)
     while (this.chunks.size > MAX_CHUNKS) this.chunks.delete(this.chunks.keys().next().value!)
@@ -52,9 +58,9 @@ export class PcmStore {
   }
 
   /** Frames [start, end) — must lie within one chunk (audio pieces never cross chunks). */
-  async range(path: string, start: number, end: number): Promise<PcmChunk> {
+  async range(path: string, start: number, end: number, proc?: PcmProcessing | null): Promise<PcmChunk> {
     const idx = Math.floor(start / PCM_CHUNK_FRAMES)
-    const c = await this.chunk(path, idx)
+    const c = await this.chunk(path, idx, proc)
     const off = start - idx * PCM_CHUNK_FRAMES
     const n = Math.max(0, end - start)
     return c.map((ch) => {
@@ -66,11 +72,11 @@ export class PcmStore {
 }
 
 /** Frames [start, end) across any number of chunks (zero-padded past the end of the file). */
-export async function rangeAcross(store: PcmStore, path: string, start: number, end: number): Promise<PcmChunk> {
+export async function rangeAcross(store: PcmStore, path: string, start: number, end: number, proc?: PcmProcessing | null): Promise<PcmChunk> {
   const n = Math.max(0, end - start)
   const first = Math.floor(start / PCM_CHUNK_FRAMES)
   const last = Math.floor(Math.max(start, end - 1) / PCM_CHUNK_FRAMES)
-  const chunks = await Promise.all(Array.from({ length: last - first + 1 }, (_, i) => store.chunk(path, first + i)))
+  const chunks = await Promise.all(Array.from({ length: last - first + 1 }, (_, i) => store.chunk(path, first + i, proc)))
   const channels = Math.max(1, ...chunks.map((c) => c.length))
   return Array.from({ length: channels }, (_, ch) => {
     const out = new Float32Array(n)

@@ -62,6 +62,9 @@ export const IPC = {
   mediaJob: 'media:job',
   audioPcmInfo: 'audio:pcmInfo',
   audioPcmRead: 'audio:pcmRead',
+  audioAnalyze: 'audio:analyze',
+  audioSaveRecording: 'audio:saveRecording',
+  audioMicAccess: 'audio:micAccess',
   exportCapabilities: 'export:capabilities',
   exportChooseOutput: 'export:chooseOutput',
   exportStart: 'export:start',
@@ -257,6 +260,20 @@ export interface PcmInfo {
   frames: number
 }
 
+/** Processing baked into decoded PCM (see main/media/audioPcm.ts). */
+export interface PcmProcessing {
+  /** Noise reduction strength 0..1; null/undefined = off. */
+  denoise?: number | null
+}
+
+export interface LoudnessResult {
+  /** Integrated loudness (LUFS), null for silence. */
+  lufs: number | null
+  /** True peak (dBTP). */
+  truePeakDb: number
+}
+
+export type MicAccess = 'granted' | 'denied' | 'restricted' | 'not-determined' | 'unknown'
 /** Audio-sync result for one camera angle relative to the first: A time = this time + offsetSec. */
 export interface AngleSyncResult {
   offsetSec: number
@@ -361,9 +378,15 @@ export interface CreatorLandApi {
   }
   audio: {
     /** Decode a media file's audio to the PCM cache (once) and describe it. */
-    pcmInfo(path: string): Promise<Result<PcmInfo>>
+    pcmInfo(path: string, proc?: PcmProcessing | null): Promise<Result<PcmInfo>>
     /** Interleaved s16le frames [start, start+count) (fewer at end of file). */
-    pcmRead(path: string, start: number, count: number): Promise<Uint8Array>
+    pcmRead(path: string, start: number, count: number, proc?: PcmProcessing | null): Promise<Uint8Array>
+    /** EBU R128 loudness of the source span [fromUs, toUs), as the mix hears it (denoise, upmix). */
+    analyze(path: string, fromUs: number, toUs: number, proc?: PcmProcessing | null): Promise<Result<LoudnessResult>>
+    /** Save a microphone recording (MediaRecorder output) as WAV in <projects root>/Recordings. Returns the registered path. */
+    saveRecording(bytes: Uint8Array, mimeType: string): Promise<Result<string>>
+    /** Ask macOS for microphone access (prompts the first time). Other platforms: 'granted'. */
+    micAccess(): Promise<MicAccess>
   }
   export: {
     capabilities(): Promise<ExportCapabilities>

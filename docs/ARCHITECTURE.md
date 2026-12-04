@@ -138,8 +138,10 @@ Both the preview and the exporter must get "what is on screen/heard at time t" f
   blend, mask, chroma key, adjustments, effects, `sourceTime` for video, and an optional
   `transition` style (opacity/offset/scale/blur/reveal/tint). Keyframes, in/out animations,
   fit modes, hidden tracks, disabled clips and transitions are all applied here.
-- `resolveAudio(project)` → `AudioSegment[]` with mute/solo/detach applied; `gainAt(seg, t)`
-  gives clip volume × keyframes × fades × track × master.
+- `resolveAudio(project)` → `AudioSegment[]` with mute/solo/detach applied, plus per segment:
+  `eq` bands, `denoise` strength, `normalizeGain`, `duck` envelope, `trackGain`, `masterGain`.
+  `clipGainAt(seg, t)` = clip volume × keyframes × fades × normalization × auto-ducking;
+  `gainAt(seg, t)` = `clipGainAt` × track × master (the total).
 - `sourceTimeAt(clip, t, media)` maps timeline time to source time (speed, reverse, freeze).
 
 ### 5.1 The reusable render API (preview and export share it)
@@ -167,15 +169,53 @@ resolveFrame (core) ──► FrameRenderer (features/preview/render/frameRender
   proxy). The exporter should run this in a (hidden) renderer window, pipe frames to FFmpeg.
 - Audio: `mixAudioOffline(project, from, to)` (features/audio/audioEngine.ts) renders the mix
   with an OfflineAudioContext using exactly the live engine's scheduling (`core/playback/
-  audioPlan.ts` pieces + `gainAt` curves). Source audio comes from the PCM cache
-  (`audio:pcmInfo` / `audio:pcmRead`, main/media/audioPcm.ts: FFmpeg → 48 kHz stereo s16le in
-  `<cache>/pcm`, mono upmixed at full level), read via `exportAudioPath(asset)`.
+  audioPlan.ts` pieces) and the same node graph (`features/audio/mixGraph.ts`, §5.3). Source
+  audio comes from the PCM cache (`audio:pcmInfo` / `audio:pcmRead`, main/media/audioPcm.ts:
+  FFmpeg → 48 kHz stereo s16le in `<cache>/pcm`, mono upmixed at full level), read via
+  `exportAudioPath(asset)`. It renders 250 ms of pre-roll before `from` so EQ filter state is
+  settled: chunked export mixes equal one long mix (e2e-checked). It also measures any missing
+  loudness for normalized clips first.
 - Live playback clock: the AudioContext (`features/preview/playback.ts`). The playhead is what
   is being heard; video follows it using the frame actually presented
   (`requestVideoFrameCallback`). Falls back to `performance.now()` if audio can't start.
 - Preview settings (quality 1, 1/2, 1/4; zoom; proxies) live in `features/preview/previewSettings.ts`.
-- Not yet: pitch-preserving speed change (speed currently shifts pitch), effects/filters/LUTs
-  in the pixel pass (extension point documented in layerProcessor.ts).
+- Pitch-preserving speed and pitch shift: WSOLA in `core/playback/pieceRender.ts` produces each
+  piece's buffer (speed-curves work); the audio graph (§5.3) starts after that buffer.
+- Not yet: effects/filters/LUTs in the pixel pass (extension point documented in layerProcessor.ts).
+
+### 5.3 Audio graph and tools (`features/audio`, `core/audio`)
+
+```
+piece source (audioPlan piece, PCM buffer [+ stretch/pitch: speed thread])
+  → piece gain (clipGainAt curve: volume, keyframes, fades, normalize, ducking)
+  → clip chain: EQ biquads (one chain per clip, so filter state spans pieces)
+  → track bus GainNode (track volume; live: + AnalyserNode for mixer meters)
+  → master GainNode (master volume) → destination (live: + master L/R analysers)
+```
+
+- `MixGraph` builds this for both the live `AudioEngine` and `mixAudioOffline`. Track and master
+  volume live on bus nodes, so `AudioEngine.update` only moves faders (no rescheduling) when an
+  edit changes nothing but track/master volume (`sameMixStructure`).
+- Denoise: baked into a processed PCM variant (`audio:pcmInfo/pcmRead(path, …, { denoise })`,
+  cached as `<key>.dn<strength>.s16le`). Made from the raw PCM with FFmpeg `afftdn`, after
+  estimating the source's noise floor (10th percentile of 50 ms RMS windows). Same length.
+- Normalize: `audio:analyze(path, fromUs, toUs, proc)` runs EBU R128 (`loudnorm` measure) on the
+  PCM the mix hears. Results are derived data on the media asset (`MediaAsset.loudness[key]`,
+  key = source span + denoise, `core/audio/loudness.ts`) written with `patchMedia` (no undo step).
+  Gain = target − measured, capped so true peak ≤ −1 dBTP and boost ≤ 24 dB.
+- EQ: 5 bands (low shelf 100 Hz, peaking 400/1k/3.5k, high shelf 10 kHz) with presets
+  (`core/audio/eq.ts`); `EqBand.type` follows BiquadFilterNode types.
+- Auto-ducking: `Track.voiceover` marks voice-over tracks; clips with `audio.duckUnderVoice`
+  (not on a voice-over track) are lowered by `settings.ducking.amountDb` (default −12 dB) while
+  heard voice-over clips play, with a 250 ms anticipatory attack and 500 ms release (cosine,
+  dB-linear); gaps < 0.8 s are bridged (`core/audio/ducking.ts`). Timeline-driven, so preview
+  and export are identical.
+- Separate audio: `core/audio/operations.ts` `separateAudio` / `restoreAudio` (copies timing,
+  speed, reverse and any other media-clip fields, audio props and `audio.*` keyframes).
+- Voice-over: `VoiceoverRecorder` records with MediaRecorder (optionally playing the project),
+  `audio:saveRecording` converts to 48 kHz WAV in `<projects root>/Recordings`, the file is
+  imported and placed at the start playhead on a voice-over track (`findOrCreateVoiceoverTrack`).
+  `audio:micAccess` asks macOS for microphone permission (Info.plist has the usage string).
 
 ### 5.2 Export pipeline (`src/main/export`, `features/export`)
 
@@ -352,8 +392,9 @@ Planned additions per work stream (names are suggestions; keep them in this file
   `<cache>/analysis`), `analysis:syncAngles(paths)` → offsets vs the first file,
   `tracking:frame(path, sec)` → JPEG data URL, `tracking:start(path, req)` / `tracking:cancel(id)` +
   main→renderer `tracking:progress` events (`state` running/done/error/cancelled; all samples on done).
-- Audio: `audio:analyze` (loudness for normalize), voice-over recording via `getUserMedia`
-  in the renderer (microphone permission is already allowed), saved through an IPC call.
+- Audio (implemented, `src/main/ipc/audio.ts`): `audio:pcmInfo|pcmRead` (optional processing
+  `{ denoise }`), `audio:analyze` (EBU R128 loudness + true peak), `audio:saveRecording`
+  (MediaRecorder blob → WAV in Recordings, registered), `audio:micAccess`. See §5.3.
 
 ## 7. UI shell conventions
 

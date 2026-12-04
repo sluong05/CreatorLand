@@ -6,6 +6,7 @@ import { NumberField } from '../../ui/NumberField'
 import { IconButton } from '../../ui/IconButton'
 import { TextProperties } from '../text/TextProperties'
 import { VisualStyleSections } from './VisualStyleSections'
+import { AudioProperties } from '../audio/AudioProperties'
 import { getAnimatable, setAnimatable } from '@core/composition/canvasEdit'
 import { AnimatedField } from '../keyframes/AnimatedField'
 import { AdjustSection } from '../keyframes/AdjustSection'
@@ -109,14 +110,7 @@ function ClipProperties({ clip, project }: { clip: Clip; project: Project }) {
       {(clip.type === 'video' || clip.type === 'image') && <AdjustSection clip={clip} />}
       {(clip.type === 'video' || clip.type === 'image' || clip.type === 'shape') && <AnimationSection clip={clip} />}
       <MotionSections clip={clip} project={project} />
-      {(clip.type === 'audio' || clip.type === 'video') && (
-        <div className="prop-section">
-          <div className="prop-section__title">Audio</div>
-          <div className="prop-grid">
-            <AnimatedField clip={clip} path="audio.volume" label="Volume" displayScale={100} suffix="%" min={0} max={4} />
-          </div>
-        </div>
-      )}
+      {(clip.type === 'audio' || clip.type === 'video') && <AudioProperties clip={clip} project={project} />}
       <KeyframeSection clip={clip} />
     </>
   )

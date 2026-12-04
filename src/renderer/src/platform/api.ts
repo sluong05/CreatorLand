@@ -53,7 +53,13 @@ const browserStub: CreatorLandApi = {
     relinkSearch: async () => [],
     reveal: async () => undefined
   },
-  audio: { pcmInfo: async () => ({ ok: false, error: 'This feature needs the desktop app' }), pcmRead: unavailable },
+  audio: {
+    pcmInfo: async () => ({ ok: false, error: 'This feature needs the desktop app' }),
+    pcmRead: unavailable,
+    analyze: async () => ({ ok: false, error: 'This feature needs the desktop app' }),
+    saveRecording: async () => ({ ok: false, error: 'This feature needs the desktop app' }),
+    micAccess: async () => 'unknown' as const
+  },
   export: {
     capabilities: async () => ({ platform: 'browser', arch: '', encoders: [], hardware: [] }),
     chooseOutput: unavailable,

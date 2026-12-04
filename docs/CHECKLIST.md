@@ -6,7 +6,7 @@ Legend: ✅ done **and tested** · 🟡 partially implemented (details say what 
 drives the real Electron app) unless noted as a manual check. Tests run on Linux in CI-like
 conditions; items that need a real Mac to verify are marked 🟡 until checked on macOS.
 
-Last updated: keyframe animation system.
+Last updated: audio tools (phase 8).
 
 ## 1. Local desktop application
 
@@ -121,16 +121,31 @@ Last updated: keyframe animation system.
 
 ## 8. Audio
 
+"Mix" checks below measure the offline mix (`mixAudioOffline`, the export path), which uses the same
+node graph and gain curves as live playback (`features/audio/mixGraph.ts`). e2e = `tests/e2e/audio.e2e.cjs`.
+
 | Feature | Status | Notes / evidence |
 | --- | --- | --- |
-| Audio model: volume, fades, pitch, EQ, denoise, normalize, duck | 🟡 | types only; volume + fades + keyframes evaluated (unit) |
-| Mute/solo resolution, detached video audio | ✅ | unit (`resolveAudio`) |
-| Clip volume in properties (keyframable) | ✅ | e2e: volume keys shape the offline mix |
+| Import audio, multiple independent audio tracks, overlay music/SFX/voice/video audio | ✅ | e2e: several files mixed at the expected combined level |
+| Mute/solo resolution, detached video audio | ✅ | unit (`resolveAudio`) + e2e mixer mute |
+| Separate audio from video (and restore) | ✅ | unit (timing, speed, reverse, audio keyframes carried over) + e2e: mix unchanged after separate and restore |
+| Move / trim / split / duplicate / delete audio clips | ✅ | shared timeline operations (unit + timeline e2e) |
+| Clip volume in dB, slider, keyframable (◇) | ✅ | e2e: -6 dB field edit; keyframes 0 dB→-∞ give 0.5× at the midpoint in the mix |
+| Fade in / fade out | ✅ | e2e: 1 s linear fade RMS shape at both ends |
+| Track volume, mute, solo (mixer) | ✅ | e2e: track -6 dB + master -6 dB = -12 dB in the mix; mixer mute silences |
+| Master volume | ✅ | e2e: master -6 dB; live fader moves don't reschedule audio (sources kept while playing) |
+| Level meters: master L/R + per-track meters in the mixer | ✅ | e2e: master and track meters read signal during live playback |
+| Equalizer: 5 bands + presets (voice, podcast, bass, treble, music, telephone) | ✅ | unit (presets) + e2e: 1 kHz band -12 dB → -12 dB in the mix; chunked export mix seamless with EQ (diff < 1e-6) |
+| Loudness normalization (-14 / -16 / -23 LUFS, true-peak capped) | ✅ | unit (gain math, cache keys) + main unit (EBU R128 on real audio) + e2e: measured gain applied in the mix |
+| Noise reduction (local FFT denoiser, strength slider) | ✅ | main unit: white noise down > 6 dB, clean tone kept within 1.5 dB; e2e: noise -31 dB at full strength |
+| Auto-ducking under voice-over tracks (depth setting) | ✅ | unit (envelope: attack/release, gap bridging, mute disables) + e2e: music -12 dB under voice, full level elsewhere |
+| Record voice-over with the microphone | ✅ | main unit (WebM → WAV, Recordings folder) + e2e with Chromium's fake microphone: clip on a voice-over track at the playhead, ~2 s, has signal. macOS permission prompt needs a check on a Mac |
+| Reverse audio | ✅ | e2e: silence-then-tone file reversed puts the tone first |
+| Display waveforms on clips | ⬜ | waveform data exists (phase 2); drawing on clips is the timeline's work |
+| Recording sync with playback | 🟡 | clip starts where the playhead was when capture began; input latency (~tens of ms) isn't compensated |
 | Multitrack audio playback (Web Audio, sample-accurate, any length via PCM cache) | ✅ | e2e: audio clock runs, sources scheduled; offline mix RMS matches source, clip volume, track mute |
 | Speed / reverse in audio playback | ✅ | unit (plan + WSOLA stretch: 440 Hz stays 440 Hz at 0.5×/2×) + e2e (export mix of a ramped clip keeps 1 kHz) |
 | Keep pitch on speed change (on by default) / pitch shift in semitones | ✅ | unit (2× keeps pitch, +12 st doubles it, durations exact); e2e (keep pitch off → pitch follows speed, 1 kHz → ~250 Hz at 0.25×) |
-| Master level meters (L/R peak + RMS) | 🟡 | in transport bar; not tested |
-| Master volume UI, recording, EQ, denoise, ducking | ⬜ | Phase 8 |
 
 ## 9–11. Video controls, text, transitions, effects
 

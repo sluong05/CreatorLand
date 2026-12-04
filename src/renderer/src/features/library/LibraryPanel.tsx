@@ -2,6 +2,7 @@ import { BrainCircuit, Clapperboard, Film, Music, Sparkles, SlidersHorizontal, T
 import type { MediaKind } from '@core/model/types'
 import { useUi, type LibraryTab } from '../../state/ui'
 import { MediaBrowser } from './MediaBrowser'
+import { VoiceoverRecorder } from '../audio/VoiceoverRecorder'
 import { TextLibrary } from '../text/TextLibrary'
 import { AiPanel } from '../ai/AiPanel'
 
@@ -46,7 +47,12 @@ export function LibraryPanel() {
       </nav>
       <div className="library__content">
         {tab === 'media' && <MediaBrowser kinds={ALL_KINDS} />}
-        {tab === 'audio' && <MediaBrowser kinds={AUDIO_KINDS} />}
+        {tab === 'audio' && (
+          <div className="library__audio">
+            <VoiceoverRecorder />
+            <MediaBrowser kinds={AUDIO_KINDS} />
+          </div>
+        )}
         {tab === 'text' && <TextLibrary />}
         {tab === 'ai' && <AiPanel />}
         {tab === 'transitions' && <ComingSoon what="Transitions" phase={7} />}
