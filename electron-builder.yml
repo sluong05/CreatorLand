@@ -1,0 +1,28 @@
+# macOS packaging (phase 9 finalizes signing, icon and DMG polish).
+# Build on the Mac you will run on: ffmpeg-static downloads the binary for the
+# host architecture at `npm install` time (Apple Silicon -> arm64, Intel -> x64).
+appId: com.creatorland.app
+productName: CreatorLand
+directories:
+  output: release
+  buildResources: resources
+files:
+  - out/**
+  - package.json
+  - '!node_modules/ffprobe-static/bin/win32/**'
+  - '!node_modules/ffprobe-static/bin/linux/**'
+asarUnpack:
+  - node_modules/ffmpeg-static/**
+  - node_modules/ffprobe-static/**
+mac:
+  category: public.app-category.video
+  target:
+    - target: dmg
+    - target: dir
+  # Personal, unsigned build. First launch: right-click the app > Open.
+  identity: null
+  hardenedRuntime: false
+  extendInfo:
+    NSMicrophoneUsageDescription: CreatorLand uses the microphone to record voice-overs.
+dmg:
+  title: CreatorLand

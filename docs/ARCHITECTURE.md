@@ -1,0 +1,169 @@
+# CreatorLand architecture
+
+This document is the contract between the modules. Several work streams build on it in
+parallel, so **change an interface here first, then in code**, and keep both in sync.
+
+## 1. Process model and security
+
+```
+┌──────────────────────────── Electron main (Node) ────────────────────────────┐
+│ src/main                                                                      │
+│  index.ts        window lifecycle, single instance                            │
+│  security.ts     navigation / window.open / permission lockdown               │
+│  menu.ts         native menu → 'menu:command' events to the renderer          │
+│  ipc/register.ts all ipcMain.handle registrations (one register*Ipc per module)│
+│  media/          pathPolicy (allowlist), probe (ffprobe), protocol (clmedia://)│
+│  services/ffmpeg bundled binary lookup, safe execFile/spawn                    │
+│  persistence/    (phase 2) project files, autosave, recovery                  │
+│  export/         (phase 6) FFmpeg render pipeline and job queue               │
+└──────────────▲───────────────────────────────────────────────────────────────┘
+               │ typed IPC (src/shared/ipc.ts) via contextBridge (src/preload)
+┌──────────────┴─────────── Renderer (sandboxed Chromium) ─────────────────────┐
+│ src/renderer/src   React UI, preview compositor, Web Audio                     │
+│ src/core           framework-agnostic model + logic (no DOM, no Node)          │
+└───────────────────────────────────────────────────────────────────────────────┘
+```
+
+Security rules (do not weaken):
+
+- `contextIsolation: true`, `sandbox: true`, `nodeIntegration: false`, `webSecurity: true`.
+- The renderer only sees `window.creatorland` (`CreatorLandApi` in `src/shared/ipc.ts`).
+  No raw `ipcRenderer`, fs, shell or process access.
+- Every IPC handler validates its arguments. File paths are accepted only via
+  `media/pathPolicy.ts` (absolute, normalized, regular file, supported extension) and only
+  for files the user chose (dialog, drag & drop, or a project file the user opened).
+- `clmedia://local/<encoded path>` serves **only allowlisted** files, read-only, with Range
+  support (seeking in multi-GB files without loading them) and CORS so canvases/WebGL stay
+  untainted (the exporter reads pixels back). Always set `crossOrigin = 'anonymous'` on
+  `<img>/<video>` elements that draw into a canvas.
+- FFmpeg/ffprobe are spawned with argument arrays (`execFile`/`spawn`), never a shell.
+- CSP in `src/renderer/index.html`: no remote origins. The app works fully offline.
+- Original media is never written. Generated files (proxies, thumbnails, waveforms,
+  conversions, exports) go to the app cache dir or the user's chosen output folder.
+
+## 2. Folder layout (maps to the requested module separation)
+
+| Concern (spec §17)            | Where                                                                 |
+| ----------------------------- | --------------------------------------------------------------------- |
+| User interface                | `src/renderer/src/{app,ui,features/*}`                                |
+| Timeline state management     | `src/core/{model,timeline,store}` + `src/renderer/src/state`          |
+| Media management              | `src/main/media`, `src/renderer/src/features/library`                 |
+| Video preview and compositing | `src/core/composition` (what to draw), `src/renderer/src/features/preview` (how) |
+| Audio processing              | `src/core/composition/resolve.ts` (`resolveAudio`, `gainAt`), `src/renderer/src/features/audio` (phase 4/8), FFmpeg filters in `src/main/export` |
+| Project persistence           | `src/main/persistence` (phase 2), `src/core/model/{migrations,validate}.ts` |
+| Export and rendering          | `src/main/export` (phase 6), shares `src/core/composition`            |
+| Shared IPC types              | `src/shared`                                                           |
+
+Path aliases: `@core/*`, `@shared/*`, `@renderer/*`.
+
+## 3. The data model (`src/core/model/types.ts`)
+
+One JSON-serializable `Project` describes everything. Persistence writes it verbatim.
+
+- **Time** is integer microseconds (`Micros`) everywhere. Convert only at the edges
+  (`usToSeconds` for `<video>.currentTime`, FFmpeg args, display). Helpers in `time.ts`.
+- **Tracks** `project.tracks` is in display order, **top first**. For visual tracks, earlier
+  in the array = composited **on top** (CapCut convention). Kinds: `video` (video/image clips),
+  `text` (text/shape clips), `audio`. Visual clips may move between any visual tracks.
+- **Clips** `project.clips: Record<id, Clip>`; each names its `trackId`. Union of
+  `VideoClip | ImageClip | AudioClip | TextClip | ShapeClip`.
+  - `start`/`duration` are timeline µs. Media clips add `mediaId`, `sourceIn`, `speed`,
+    `reverse`; source span = `duration × speed`.
+  - Visual clips carry `visual: VisualProps` (fit mode, transform, crop, opacity, blend mode,
+    corner radius, border, shadow, background, mask, chroma key, color adjustments, filter,
+    effects, in/out/loop animations).
+  - Audible clips carry `audio: AudioProps` (volume, fades, pitch, EQ, denoise, normalize, duck).
+  - `keyframes: Record<propertyPath, Keyframe[]>` with dot paths such as
+    `visual.transform.x`, `visual.opacity`, `audio.volume`, `visual.adjustments.brightness`,
+    `visual.crop.left`, `visual.mask.feather`, `visual.effects.<effectId>.<param>`.
+    Keyframe times are **clip-local**. Easing: linear, ease-in, ease-out, ease-in-out, hold.
+- **Spatial values are normalized**: `transform.x/y` are fractions of the canvas (0.5 = center),
+  `scale` multiplies the size produced by the fit mode, sizes of borders/shadows/fonts are
+  fractions of canvas height. Changing resolution or aspect ratio never breaks a layout.
+- **Transitions** live in `project.transitions` between two touching clips on one track,
+  centered on the cut (half before, half after; edge frames are held).
+- **Media** `project.media` holds `MediaAsset`s (absolute original path, probe metadata,
+  optional `proxyPath`, `missing` flag for relinking).
+
+Rules: create objects with `factories.ts`; adding optional fields is free; renaming or
+changing meaning requires bumping `PROJECT_SCHEMA_VERSION` and a step in `migrations.ts`.
+`validateProject()` must return `[]` after every operation (tests enforce this).
+
+## 4. Editing: operations and the store
+
+- `src/core/timeline/operations.ts`: pure functions that mutate a draft project and throw
+  `TimelineError` on invalid input (overlap, locked track, wrong track kind, out of source).
+  Includes add/move/trim/split/delete (+ripple)/duplicate/paste/speed/group/enable,
+  track add/remove/move/update, transitions, markers. `snapping.ts` for snap points.
+- `src/core/store/editorStore.ts` (zustand/vanilla + immer). **All project changes go through**
+  `apply(label, recipe, { mergeKey? })`:
+  - success → new frozen project (structural sharing) + one undo entry named `label`;
+  - error → no change, `{ ok: false, error }` (show it to the user);
+  - same `mergeKey` on consecutive applies → one undo step (use one key per drag/scrub gesture).
+  - Selection, playhead, zoom and clipboard are editor state, **not** in undo history.
+- Renderer binding: `import { editorStore, useEditor } from '@renderer/state/editor'`.
+  Commands (`app/commands.ts`) are the single place shortcuts, the native menu and buttons
+  call into; add new commands there.
+
+## 5. Preview / export parity (the most important rule)
+
+Both the preview and the exporter must get "what is on screen/heard at time t" from
+`src/core/composition/resolve.ts`, never by reading clip fields themselves:
+
+- `resolveFrame(project, t, { measureText })` → `ResolvedFrame` with layers **bottom-to-top**,
+  each with an evaluated `box` (center, size, rotation, flips in canvas px), crop, opacity,
+  blend, mask, chroma key, adjustments, effects, `sourceTime` for video, and an optional
+  `transition` style (opacity/offset/scale/blur/reveal/tint). Keyframes, in/out animations,
+  fit modes, hidden tracks, disabled clips and transitions are all applied here.
+- `resolveAudio(project)` → `AudioSegment[]` with mute/solo/detach applied; `gainAt(seg, t)`
+  gives clip volume × keyframes × fades × track × master.
+- `sourceTimeAt(clip, t, media)` maps timeline time to source time (speed, reverse, freeze).
+
+Recommended export strategy (phase 6 decides, but must keep parity): render each output frame
+with the **same canvas/WebGL compositor** the preview uses (offscreen, in a hidden renderer
+window), decoding source frames at exact `sourceTime`s, and pipe raw frames into FFmpeg for
+encoding; mix audio from `resolveAudio`/`gainAt` (OfflineAudioContext or an FFmpeg filter
+graph generated from the same segments). Text must be measured with the same `measureText`
+(`features/preview/textLayout.ts`). Hardware encoders: `h264_videotoolbox`/`hevc_videotoolbox`.
+
+## 6. IPC contract (`src/shared/ipc.ts`)
+
+Current channels: `app:getInfo`, `app:nativeEdit`, `app:setDocumentEdited`,
+`dialog:openMedia`, `media:register`, `media:probe`, and the main→renderer `menu:command`.
+To add one: (1) add the channel and the method on `CreatorLandApi`, (2) implement and validate
+in `src/main/ipc/` (or the module's own file, registered from `register.ts`), (3) expose in
+`src/preload/index.ts`. Long jobs (proxies, export) should report progress with
+main→renderer events and support cancellation by job id.
+
+Planned additions per work stream (names are suggestions; keep them in this file):
+
+- Persistence: `project:new|open|save|saveAs|list|rename|duplicate|delete|recent`,
+  autosave + crash-recovery files, `project:package` (copy project + media to a folder).
+  On open, call `migrateProject` → `validateProject`, register media paths, flag `missing`.
+- Media: `media:thumbnails`, `media:waveform` (cached in app cache dir keyed by path+mtime+size),
+  `media:proxy` (background FFmpeg jobs), `media:convert` (HEIC → PNG via `sips` or FFmpeg),
+  `media:relink`.
+- Export: `export:start|cancel|list`, progress events `{ jobId, progress, etaSec }`.
+- Audio: `audio:analyze` (loudness for normalize), voice-over recording via `getUserMedia`
+  in the renderer (microphone permission is already allowed), saved through an IPC call.
+
+## 7. UI shell conventions
+
+- Layout grid in `app/App.tsx`; sizes in `state/ui.ts` (persisted to localStorage).
+  `ui/Resizer.tsx` for draggable/keyboard-resizable splits.
+- `ui/IconButton` (tooltip via `data-tooltip`, shown by `ui/Tooltip.tsx`), `ui/ContextMenu`
+  (`openContextMenu(e, items)`), `toast(message, kind)` for user feedback, `ui/NumberField`
+  (drag-to-scrub label; passes a gesture key to use as `mergeKey`).
+- Theme tokens in `styles/global.css`; component styles in `styles/app.css`.
+- Shortcuts: `platform/shortcuts.ts` (data-driven, customizable, ignored while typing).
+  On macOS the native menu owns Cmd+Z/C/V/X/D/B/A/S/E/I and forwards `menu:command`; when a text
+  field has focus those go to the field instead (`app:nativeEdit`).
+
+## 8. Testing
+
+- Unit tests (`npm test`, Vitest, Node): `tests/core` (model, ops, store, resolver),
+  `tests/main` (probe against real bundled FFmpeg, range parsing), `tests/renderer` (shortcuts).
+- E2E (`npm run build && npm run test:e2e`): `tests/e2e/smoke.e2e.cjs` launches the real
+  Electron app with Playwright, generates media with FFmpeg, and drives the UI.
+- Every new operation should keep `validateProject` clean and have a test. Only mark a
+  checklist item done once it has a test or a recorded manual check.
