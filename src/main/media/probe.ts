@@ -1,0 +1,79 @@
+/** Media inspection with ffprobe. */
+import { stat } from 'node:fs/promises'
+import type { MediaProbe } from '../../shared/ipc'
+import { extensionOf, mediaKindForPath } from '../../shared/mediaFormats'
+import { runTool } from '../services/ffmpeg'
+
+interface FfStream {
+  codec_type?: string
+  codec_name?: string
+  width?: number
+  height?: number
+  avg_frame_rate?: string
+  r_frame_rate?: string
+  sample_rate?: string
+  channels?: number
+  duration?: string
+  nb_frames?: string
+  tags?: Record<string, string>
+  side_data_list?: { rotation?: number }[]
+  disposition?: { attached_pic?: number }
+}
+
+interface FfOutput {
+  streams?: FfStream[]
+  format?: { duration?: string; format_name?: string }
+}
+
+function parseRate(r?: string): number | undefined {
+  if (!r) return undefined
+  const [n, d] = r.split('/').map(Number)
+  if (!n || !d) return undefined
+  const v = n / d
+  return v > 0 && v < 1000 ? Math.round(v * 1000) / 1000 : undefined
+}
+
+/** Pure parser, exported for tests. */
+export function parseProbe(path: string, json: FfOutput, file: { size: number; mtimeMs: number }): MediaProbe {
+  const streams = json.streams ?? []
+  // Cover art in audio files shows up as a video stream with attached_pic.
+  const video = streams.find((s) => s.codec_type === 'video' && !s.disposition?.attached_pic)
+  const audio = streams.find((s) => s.codec_type === 'audio')
+  const extKind = mediaKindForPath(path)
+  const warnings: string[] = []
+  let kind = extKind ?? (video ? 'video' : 'audio')
+  if (kind === 'video' && !video && audio) kind = 'audio'
+  const durationSec = Number(json.format?.duration ?? video?.duration ?? audio?.duration ?? 0)
+  const rotationRaw = video?.side_data_list?.find((s) => typeof s.rotation === 'number')?.rotation ?? Number(video?.tags?.rotate ?? 0)
+  const rotation = (((Math.round(rotationRaw / 90) * 90) % 360) + 360) % 360
+  if (extensionOf(path) === 'heic' || extensionOf(path) === 'heif') warnings.push('HEIC images need conversion before preview')
+  if (!video && !audio) throw new Error('No audio or video streams found')
+  if (kind === 'video' && !video) throw new Error('No video stream found')
+  return {
+    path,
+    kind,
+    fileSize: file.size,
+    fileMtimeMs: file.mtimeMs,
+    duration: kind === 'image' ? 0 : Math.max(0, Math.round((Number.isFinite(durationSec) ? durationSec : 0) * 1_000_000)),
+    width: video?.width,
+    height: video?.height,
+    fps: kind === 'video' ? parseRate(video?.avg_frame_rate) ?? parseRate(video?.r_frame_rate) : undefined,
+    hasVideo: !!video,
+    hasAudio: !!audio,
+    videoCodec: video?.codec_name,
+    audioCodec: audio?.codec_name,
+    sampleRate: audio?.sample_rate ? Number(audio.sample_rate) : undefined,
+    channels: audio?.channels,
+    rotation: rotation || undefined,
+    format: json.format?.format_name,
+    warnings
+  }
+}
+
+export async function probeMedia(path: string): Promise<MediaProbe> {
+  const st = await stat(path)
+  const out = await runTool('ffprobe', ['-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', path], {
+    timeoutMs: 30_000
+  })
+  return parseProbe(path, JSON.parse(out) as FfOutput, { size: st.size, mtimeMs: st.mtimeMs })
+}

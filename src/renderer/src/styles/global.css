@@ -1,0 +1,103 @@
+/* CreatorLand dark theme. All colors come from these tokens. */
+:root {
+  --bg-0: #0b0c0e; /* app background / gutters */
+  --bg-1: #141518; /* panels */
+  --bg-2: #1b1c20; /* raised controls */
+  --bg-3: #24262b; /* hover */
+  --bg-4: #2e3036; /* active */
+  --line: #2a2c31;
+  --line-strong: #3a3d44;
+  --text-0: #f2f3f5;
+  --text-1: #b9bcc4;
+  --text-2: #80848e;
+  --text-3: #5b5f68;
+  --accent: #22d3c5; /* teal: CreatorLand brand */
+  --accent-strong: #14b8a6;
+  --accent-soft: rgba(34, 211, 197, 0.14);
+  --danger: #f05252;
+  --warn: #f5a524;
+  --playhead: #ff4d6d;
+  --clip-video: #2f5d8a;
+  --clip-image: #5a4a8a;
+  --clip-audio: #2f7a5a;
+  --clip-text: #8a5a2f;
+  --clip-shape: #7a2f5f;
+  --radius: 6px;
+  --radius-sm: 4px;
+  --font: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', 'Segoe UI', Roboto, sans-serif;
+  --mono: 'SF Mono', ui-monospace, Menlo, Consolas, monospace;
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg-0);
+  color: var(--text-0);
+  font-family: var(--font);
+  font-size: 12px;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+}
+
+input,
+select,
+textarea {
+  font: inherit;
+  color: var(--text-0);
+  background: var(--bg-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  padding: 4px 6px;
+  outline: none;
+  user-select: text;
+}
+input:focus,
+select:focus,
+textarea:focus {
+  border-color: var(--accent);
+}
+input[type='range'] {
+  padding: 0;
+  border: none;
+  background: transparent;
+  accent-color: var(--accent);
+}
+input[type='color'] {
+  padding: 0;
+  width: 28px;
+  height: 22px;
+  border-radius: var(--radius-sm);
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--bg-4);
+  border-radius: 5px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-corner,
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.mono {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}

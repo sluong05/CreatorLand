@@ -1,0 +1,63 @@
+import { Download, Redo2, Save, Settings, Undo2 } from 'lucide-react'
+import { useState } from 'react'
+import { isDirty } from '@core/store/editorStore'
+import { editorStore, useEditor } from '../../state/editor'
+import { runCommand, runMenuCommand } from '../../app/commands'
+import { IconButton } from '../../ui/IconButton'
+import { formatCombo } from '../../platform/shortcuts'
+
+export function Toolbar() {
+  const name = useEditor((s) => s.project.name)
+  const dirty = useEditor(isDirty)
+  const canUndo = useEditor((s) => s.history.past.length > 0)
+  const canRedo = useEditor((s) => s.history.future.length > 0)
+  const undoLabel = useEditor((s) => s.history.past.at(-1)?.label)
+  const redoLabel = useEditor((s) => s.history.future[0]?.label)
+  const [editing, setEditing] = useState(false)
+
+  const rename = (value: string) => {
+    const v = value.trim()
+    setEditing(false)
+    if (v && v !== name) editorStore.getState().apply('Rename project', (p) => void (p.name = v))
+  }
+
+  return (
+    <header className="toolbar">
+      <div className="toolbar__left">
+        <div className="brand" aria-label="CreatorLand">
+          <span className="brand__mark" />
+          <span className="brand__name">CreatorLand</span>
+        </div>
+      </div>
+      <div className="toolbar__center">
+        {editing ? (
+          <input
+            className="project-name-input"
+            autoFocus
+            defaultValue={name}
+            onBlur={(e) => rename(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') (e.target as HTMLInputElement).blur()
+              if (e.key === 'Escape') setEditing(false)
+            }}
+          />
+        ) : (
+          <button type="button" className="project-name" onDoubleClick={() => setEditing(true)} data-tooltip="Double-click to rename">
+            {name}
+            {dirty && <span className="project-name__dirty" aria-label="Unsaved changes" />}
+          </button>
+        )}
+      </div>
+      <div className="toolbar__right">
+        <IconButton icon={<Undo2 size={16} />} label={undoLabel ? `Undo ${undoLabel}` : 'Undo'} shortcut={formatCombo('Mod+Z')} onClick={() => runCommand('undo')} disabled={!canUndo} />
+        <IconButton icon={<Redo2 size={16} />} label={redoLabel ? `Redo ${redoLabel}` : 'Redo'} shortcut={formatCombo('Mod+Shift+Z')} onClick={() => runCommand('redo')} disabled={!canRedo} />
+        <span className="toolbar__divider" />
+        <IconButton icon={<Save size={16} />} label="Save project (phase 2)" shortcut={formatCombo('Mod+S')} onClick={() => runCommand('save')} />
+        <IconButton icon={<Settings size={16} />} label="Settings (later phase)" onClick={() => runMenuCommand('settings')} />
+        <IconButton icon={<Download size={15} />} label="Export (phase 6)" shortcut={formatCombo('Mod+E')} variant="primary" onClick={() => runCommand('export')}>
+          <span>Export</span>
+        </IconButton>
+      </div>
+    </header>
+  )
+}

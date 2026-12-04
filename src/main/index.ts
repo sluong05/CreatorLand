@@ -1,0 +1,74 @@
+/**
+ * Electron main process entry.
+ *
+ * Responsibilities: window lifecycle, security policy, native menu, the
+ * clmedia:// protocol, and IPC handlers for privileged work (filesystem,
+ * FFmpeg). All editing logic lives in the renderer + src/core.
+ */
+import { join } from 'node:path'
+import { app, BrowserWindow, nativeTheme } from 'electron'
+import { registerAllIpc } from './ipc/register'
+import { handleMediaProtocol, registerMediaSchemePrivileges } from './media/protocol'
+import { buildMenu } from './menu'
+import { installSessionPolicies } from './security'
+
+app.setName('CreatorLand')
+registerMediaSchemePrivileges()
+
+let mainWindow: BrowserWindow | null = null
+
+function createWindow(): void {
+  nativeTheme.themeSource = 'dark'
+  mainWindow = new BrowserWindow({
+    width: 1600,
+    height: 980,
+    minWidth: 1100,
+    minHeight: 700,
+    show: false,
+    backgroundColor: '#0f1012',
+    title: 'CreatorLand',
+    titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
+    trafficLightPosition: { x: 14, y: 14 },
+    webPreferences: {
+      preload: join(__dirname, '../preload/index.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      webSecurity: true,
+      spellcheck: false
+    }
+  })
+  mainWindow.once('ready-to-show', () => mainWindow?.show())
+  mainWindow.on('closed', () => (mainWindow = null))
+
+  const devUrl = process.env['ELECTRON_RENDERER_URL']
+  if (!app.isPackaged && devUrl) void mainWindow.loadURL(devUrl)
+  else void mainWindow.loadFile(join(__dirname, '../renderer/index.html'))
+}
+
+const gotLock = app.requestSingleInstanceLock()
+if (!gotLock) {
+  app.quit()
+} else {
+  app.on('second-instance', () => {
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) mainWindow.restore()
+      mainWindow.focus()
+    }
+  })
+
+  void app.whenReady().then(() => {
+    installSessionPolicies()
+    handleMediaProtocol()
+    registerAllIpc()
+    buildMenu(() => mainWindow)
+    createWindow()
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0) createWindow()
+    })
+  })
+
+  app.on('window-all-closed', () => {
+    if (process.platform !== 'darwin') app.quit()
+  })
+}

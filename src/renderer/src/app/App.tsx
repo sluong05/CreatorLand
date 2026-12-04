@@ -1,0 +1,62 @@
+import { useEffect } from 'react'
+import { isDirty } from '@core/store/editorStore'
+import { Toolbar } from '../features/toolbar/Toolbar'
+import { LibraryPanel } from '../features/library/LibraryPanel'
+import { PreviewPanel } from '../features/preview/PreviewPanel'
+import { PropertiesPanel } from '../features/properties/PropertiesPanel'
+import { TimelinePanel } from '../features/timeline/TimelinePanel'
+import { importDroppedFiles } from '../features/library/importMedia'
+import { Resizer } from '../ui/Resizer'
+import { TooltipLayer } from '../ui/Tooltip'
+import { ContextMenuLayer } from '../ui/ContextMenu'
+import { Toasts } from '../ui/Toasts'
+import { useUi } from '../state/ui'
+import { useEditor } from '../state/editor'
+import { api, isDesktop } from '../platform/api'
+import { runMenuCommand } from './commands'
+import { useGlobalShortcuts } from './useGlobalShortcuts'
+import '../styles/app.css'
+
+export function App() {
+  const layout = useUi((s) => s.layout)
+  const setLayout = useUi((s) => s.setLayout)
+  const dirty = useEditor(isDirty)
+  useGlobalShortcuts(isDesktop)
+
+  useEffect(() => api.menu.onCommand(runMenuCommand), [])
+  useEffect(() => void api.app.setDocumentEdited(dirty), [dirty])
+  useEffect(() => {
+    // Files dropped anywhere (outside a specific drop zone) are imported; never navigate.
+    const over = (e: DragEvent) => e.preventDefault()
+    const drop = (e: DragEvent) => {
+      e.preventDefault()
+      if (e.dataTransfer?.files.length) void importDroppedFiles(e.dataTransfer.files)
+    }
+    window.addEventListener('dragover', over)
+    window.addEventListener('drop', drop)
+    return () => {
+      window.removeEventListener('dragover', over)
+      window.removeEventListener('drop', drop)
+    }
+  }, [])
+
+  const maxSide = Math.max(240, window.innerWidth * 0.4)
+  return (
+    <div className="app" style={{ gridTemplateRows: `44px minmax(220px, 1fr) 4px ${layout.timelineHeight}px` }} onContextMenu={(e) => e.preventDefault()}>
+      <Toolbar />
+      <div className="workspace" style={{ gridTemplateColumns: `${layout.leftWidth}px 4px minmax(320px, 1fr) 4px ${layout.rightWidth}px` }}>
+        <LibraryPanel />
+        <Resizer direction="vertical" label="Resize library" size={layout.leftWidth} min={220} max={maxSide} sign={1} onResize={(leftWidth) => setLayout({ leftWidth })} />
+        <PreviewPanel />
+        <Resizer direction="vertical" label="Resize properties" size={layout.rightWidth} min={240} max={maxSide} sign={-1} onResize={(rightWidth) => setLayout({ rightWidth })} />
+        <PropertiesPanel />
+      </div>
+      <Resizer direction="horizontal" label="Resize timeline" size={layout.timelineHeight} min={160} max={Math.max(200, window.innerHeight - 320)} sign={-1} onResize={(timelineHeight) => setLayout({ timelineHeight })} />
+      <TimelinePanel />
+      <TooltipLayer />
+      <ContextMenuLayer />
+      <Toasts />
+    </div>
+  )
+}
+
