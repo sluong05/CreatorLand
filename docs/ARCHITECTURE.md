@@ -143,13 +143,28 @@ Planned additions per work stream (names are suggestions; keep them in this file
 - Persistence: `project:new|open|save|saveAs|list|rename|duplicate|delete|recent`,
   autosave + crash-recovery files, `project:package` (copy project + media to a folder).
   On open, call `migrateProject` → `validateProject`, register media paths, flag `missing`.
-- Media: `media:thumbnails`, `media:waveform` (cached in app cache dir keyed by path+mtime+size).
-  Agreed shapes (consumed by `features/timeline/clipVisuals.ts`):
-  `media.thumbnails(path, { intervalSec, height }) → { intervalSec, urls }` (urls[i] = source time
-  i×intervalSec; the returned interval may be larger for long files) and
-  `media.waveform(path) → { peaksPerSecond, peaks }` (0..1, max abs per bucket, mono).
-  `media:proxy` (background FFmpeg jobs), `media:convert` (HEIC → PNG via `sips` or FFmpeg),
-  `media:relink`.
+- Media (implemented, `src/main/ipc/media.ts`, generators in `src/main/media/{derived,jobs,relink}.ts`):
+  - `media:poster(path, {height?})` → clmedia:// URL of a library cover (video frame at min(1s,10%) as JPG,
+    images as PNG so transparency survives).
+  - `media:thumbnails(path, {intervalSec, height})` → `{ intervalSec, urls }`; `urls[i]` = frame at source
+    time `i × intervalSec`. Capped at 600 frames, so **use the returned intervalSec**.
+  - `media:waveform(path)` → `{ peaksPerSecond: 100, peaks }`, peaks 0..1 (max abs per bucket, mono mix).
+    The timeline consumes both only through `features/timeline/clipVisuals.ts`.
+  - `media:startJob('proxy'|'convert', path)` / `media:cancelJob(id)` + main→renderer `media:job` events
+    `{ id, kind, path, outputPath, state, progress, error? }`. One job runs at a time.
+    Proxy = H.264 ≤540p, GOP 15 (fast seeking). Convert = full quality for codecs Chromium can't decode
+    (`shared/mediaSupport.ts`): video → H.264 (or stream copy + AAC when only the audio is unsupported),
+    audio → FLAC. HEIC/HEIF → PNG happens inline during `media:probe` (`sips` on macOS) and the probe
+    returns `convertedPath`; other formats return `conversionNote` and the library queues a convert job.
+  - `media:checkFiles([{path,fileSize}])` → `'ok'|'missing'|'changed'` (registers found files),
+    `media:relinkFile(name)` (file dialog), `media:relinkSearch([{id,name,fileSize}])` (folder dialog +
+    recursive search by name, size match preferred), `media:reveal(path)`.
+  - All generated files live in the cache dir (`services/appPaths.ts`: `cacheDir()`, `cacheSubdir(name)`;
+    env `CREATORLAND_CACHE` overrides for tests), keyed by `cacheKey(path, size, mtime)`
+    (`media/cache.ts`), written atomically. `pathPolicy.allowGeneratedRoot(cacheDir())` lets clmedia://
+    serve anything under the cache dir, so other modules (e.g. PCM for preview audio) just write there.
+  - **Which file to decode**: never read `asset.path` directly; use `core/model/mediaPaths.ts`
+    `previewSourcePath(asset, {useProxies})` (proxy → converted → original) and `exportSourcePath(asset)`.
 - Export: `export:start|cancel|list`, progress events `{ jobId, progress, etaSec }`.
 - Audio: `audio:analyze` (loudness for normalize), voice-over recording via `getUserMedia`
   in the renderer (microphone permission is already allowed), saved through an IPC call.

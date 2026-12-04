@@ -924,7 +924,7 @@
 .clip__wave {
   position: absolute;
   top: 2px;
-  bottom: 2px;
+  height: calc(100% - 4px); /* canvases don't stretch with top+bottom */
   pointer-events: none;
 }
 .clip__wave--under {

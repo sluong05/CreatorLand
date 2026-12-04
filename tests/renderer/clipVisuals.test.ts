@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 
 vi.stubGlobal('window', {})
-const { peaksForSpan } = await import('@renderer/features/timeline/clipVisuals')
+const { peaksForSpan, displayLevel } = await import('@renderer/features/timeline/clipVisuals')
 
 describe('waveform envelope', () => {
   const w = { peaksPerSecond: 10, peaks: Array.from({ length: 100 }, (_, i) => i / 100) }
@@ -18,5 +18,15 @@ describe('waveform envelope', () => {
   it('zoomed in past one peak per column still shows a value', () => {
     const cols = Array.from(peaksForSpan(w, 1, 1.1, 10))
     expect(cols.every((v) => v > 0)).toBe(true)
+  })
+})
+
+describe('waveform display scale', () => {
+  it('maps peaks onto a 48 dB scale', () => {
+    expect(displayLevel(1)).toBe(1)
+    expect(displayLevel(0.125)).toBeCloseTo(0.624, 2) // -18 dBFS
+    expect(displayLevel(0.001)).toBe(0) // below -48 dB
+    expect(displayLevel(0)).toBe(0)
+    expect(displayLevel(2)).toBe(1)
   })
 })

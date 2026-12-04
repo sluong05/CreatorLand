@@ -20,6 +20,17 @@ export const IPC = {
   dialogOpenMedia: 'dialog:openMedia',
   mediaRegister: 'media:register',
   mediaProbe: 'media:probe',
+  mediaPoster: 'media:poster',
+  mediaThumbnails: 'media:thumbnails',
+  mediaWaveform: 'media:waveform',
+  mediaStartJob: 'media:startJob',
+  mediaCancelJob: 'media:cancelJob',
+  mediaCheckFiles: 'media:checkFiles',
+  mediaRelinkFile: 'media:relinkFile',
+  mediaRelinkSearch: 'media:relinkSearch',
+  mediaReveal: 'media:reveal',
+  /** main -> renderer: media job progress/state */
+  mediaJob: 'media:job',
   /** main -> renderer: application menu command */
   menuCommand: 'menu:command'
 } as const
@@ -82,6 +93,46 @@ export interface MediaProbe {
   format?: string
   /** Non-fatal issues, e.g. "HEIC needs conversion for preview". */
   warnings: string[]
+  /** Set when the file was converted during import (HEIC → PNG). */
+  convertedPath?: string
+  /** Set when the file needs a background conversion job before it can be previewed. */
+  conversionNote?: string
+}
+
+export type MediaJobKind = 'proxy' | 'convert'
+
+export interface MediaJob {
+  id: string
+  kind: MediaJobKind
+  /** Original media path. */
+  path: string
+  /** Where the result will be (in the app cache). */
+  outputPath: string
+  state: 'queued' | 'running' | 'done' | 'failed' | 'cancelled'
+  /** 0..1 */
+  progress: number
+  error?: string
+}
+
+export interface ThumbnailStripResult {
+  /** Actual spacing; may be larger than requested for long media (max ~600 frames). */
+  intervalSec: number
+  /** urls[i] is a clmedia:// image of the frame at source time i * intervalSec. */
+  urls: string[]
+}
+
+export interface WaveformResult {
+  peaksPerSecond: number
+  /** Max absolute amplitude per bucket of the mono mix, 0..1. */
+  peaks: number[]
+}
+
+export type FileCheckStatus = 'ok' | 'missing' | 'changed'
+
+export interface RelinkMatch {
+  /** Caller-supplied id (media asset id). */
+  id: string
+  path: string
 }
 
 export interface CreatorLandApi {
@@ -108,6 +159,24 @@ export interface CreatorLandApi {
     urlFor(path: string): string
     /** Absolute path of a File from a drop event. */
     pathForFile(file: File): string
+    /** Small cover image for library cards (video frame or downscaled image). */
+    poster(path: string, opts?: { height?: number; decodePath?: string }): Promise<string>
+    /** Timeline thumbnail strip. Rejects on error. */
+    thumbnails(path: string, opts: { intervalSec: number; height: number; decodePath?: string }): Promise<ThumbnailStripResult>
+    /** Audio peaks (100/s). Rejects on error. */
+    waveform(path: string, opts?: { decodePath?: string }): Promise<WaveformResult>
+    /** Start (or join) a background proxy/conversion job. */
+    startJob(kind: MediaJobKind, path: string, opts?: { videoPlayable?: boolean }): Promise<Result<MediaJob>>
+    cancelJob(jobId: string): Promise<boolean>
+    onJob(cb: (job: MediaJob) => void): () => void
+    /** Whether originals still exist unchanged (size compared). Registers the ones found. */
+    checkFiles(files: { path: string; fileSize: number }[]): Promise<FileCheckStatus[]>
+    /** Let the user pick a replacement for one missing file. Returns the registered path, or null if cancelled. */
+    relinkFile(name: string): Promise<string | null>
+    /** Let the user pick a folder; searches it (recursively) for the named files. Found paths are registered. */
+    relinkSearch(files: { id: string; name: string; fileSize?: number }[]): Promise<RelinkMatch[]>
+    /** Show a registered file in Finder. */
+    reveal(path: string): Promise<void>
   }
   menu: {
     onCommand(cb: (cmd: MenuCommand) => void): () => void

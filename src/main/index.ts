@@ -11,8 +11,10 @@ import { registerAllIpc } from './ipc/register'
 import { handleMediaProtocol, registerMediaSchemePrivileges } from './media/protocol'
 import { buildMenu } from './menu'
 import { installSessionPolicies } from './security'
+import { bindElectronApp } from './services/appPaths'
 
 app.setName('CreatorLand')
+bindElectronApp(app)
 registerMediaSchemePrivileges()
 
 let mainWindow: BrowserWindow | null = null

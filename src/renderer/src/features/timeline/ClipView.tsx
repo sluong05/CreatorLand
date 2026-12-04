@@ -9,7 +9,8 @@ import { sourceTimeAt } from '@core/composition/resolve'
 import type { Micros } from '@core/model/time'
 import type { AudioClip, Clip, MediaAsset, VideoClip } from '@core/model/types'
 import { api } from '../../platform/api'
-import { peaksForSpan, useThumbnails, useWaveform, type ThumbStrip } from './clipVisuals'
+import { previewSourcePath } from '@core/model/mediaPaths'
+import { displayLevel, peaksForSpan, useThumbnails, useWaveform, type ThumbStrip } from './clipVisuals'
 import { toX } from './geometry'
 
 export type ClipDragKind = 'move' | 'trim-start' | 'trim-end'
@@ -43,8 +44,8 @@ function VideoThumbs({ clip, media, strip, pps, view0, view1, height }: { clip: 
   return <div className="clip__thumbs">{tiles}</div>
 }
 
-function WaveformCanvas({ clip, media, path, pps, view0, view1, className }: { clip: VideoClip | AudioClip; media: MediaAsset; path: string; pps: number; view0: Micros; view1: Micros; className: string }) {
-  const wave = useWaveform(path)
+function WaveformCanvas({ clip, media, pps, view0, view1, className }: { clip: VideoClip | AudioClip; media: MediaAsset; pps: number; view0: Micros; view1: Micros; className: string }) {
+  const wave = useWaveform(media)
   const ref = useRef<HTMLCanvasElement>(null)
   const t0 = Math.max(clip.start, view0)
   const t1 = Math.min(clip.start + clip.duration, view1)
@@ -68,7 +69,7 @@ function WaveformCanvas({ clip, media, path, pps, view0, view1, className }: { c
     ctx.fillStyle = 'rgba(255,255,255,0.55)'
     const mid = h / 2
     for (let x = 0; x < width; x++) {
-      const a = Math.min(1, cols[x] * gain) * mid
+      const a = displayLevel(cols[x] * gain) * mid
       ctx.fillRect(x, mid - a, 1, Math.max(1, a * 2))
     }
   }, [wave, width, t0, t1, clip, media, gain])
@@ -79,10 +80,10 @@ function WaveformCanvas({ clip, media, path, pps, view0, view1, className }: { c
 function ClipViewImpl({ clip, media, pps, view0, view1, height, selected, onPointerDown, onContextMenu }: ClipViewProps) {
   const left = toX(clip.start, pps)
   const width = Math.max(2, toX(clip.duration, pps))
-  const path = media && !media.missing ? media.proxyPath ?? media.path : null
+  const path = media && !media.missing ? previewSourcePath(media) : null
   const isVideo = clip.type === 'video' && !!media?.hasVideo
-  const strip = useThumbnails(isVideo ? media!.path : null)
-  const hasWave = !!media && media.hasAudio && ((clip.type === 'video' && !clip.audioDetached && !clip.freezeFrame) || clip.type === 'audio')
+  const strip = useThumbnails(isVideo && !media!.missing ? media! : null)
+  const hasWave = !!media && !media.missing && media.hasAudio && ((clip.type === 'video' && !clip.audioDetached && !clip.freezeFrame) || clip.type === 'audio')
   const bodyH = height - 6
   return (
     <div
@@ -98,7 +99,7 @@ function ClipViewImpl({ clip, media, pps, view0, view1, height, selected, onPoin
       )}
       {clip.type === 'image' && path && <div className="clip__tiles" style={{ backgroundImage: `url("${api.media.urlFor(path)}")` }} />}
       {hasWave && media && (
-        <WaveformCanvas clip={clip as VideoClip | AudioClip} media={media} path={media.path} pps={pps} view0={view0} view1={view1} className={clip.type === 'audio' ? 'clip__wave' : 'clip__wave clip__wave--under'} />
+        <WaveformCanvas clip={clip as VideoClip | AudioClip} media={media} pps={pps} view0={view0} view1={view1} className={clip.type === 'audio' ? 'clip__wave' : 'clip__wave clip__wave--under'} />
       )}
       <div className="clip__handle clip__handle--start" onPointerDown={(e) => onPointerDown(e, clip, 'trim-start')} />
       <span className="clip__label">{clip.type === 'text' ? clip.text.content || clip.name : clip.name}</span>

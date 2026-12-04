@@ -18,7 +18,7 @@ execFileSync(ff, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=220:
 console.log('fixtures + screenshots in', SP)
 const log = (...a) => console.log('STEP', ...a)
 ;(async () => {
-  const app = await _electron.launch({ executablePath: require('electron') /* resolves the binary, downloading it on first use (Electron 45+) */, args: ['--no-sandbox', '.'] })
+  const app = await _electron.launch({ env: { ...process.env, CREATORLAND_CACHE: path.join(SP, 'cache'), CREATORLAND_HOME: path.join(SP, 'home') }, executablePath: require('electron') /* resolves the binary, downloading it on first use (Electron 45+) */, args: ['--no-sandbox', '.'] })
   const win = await app.firstWindow()
   const errors = []
   win.on('pageerror', (e) => errors.push('pageerror: ' + e.message))
@@ -33,6 +33,23 @@ const log = (...a) => console.log('STEP', ...a)
   await win.waitForSelector('.media-card >> nth=2')
   assert.equal(await win.locator('.media-card').count(), 3, 'three media imported')
   log('imported 3 files')
+  // Media services: thumbnails, waveform, poster served from the cache via clmedia://
+  const derived = await win.evaluate(async (files) => {
+    const api = window.creatorland.media
+    const strip = await api.thumbnails(files[0], { intervalSec: 1, height: 40 })
+    const wave = await api.waveform(files[2])
+    const poster = await api.poster(files[1])
+    const img = await fetch(strip.urls[0])
+    let refused = 0
+    try { await api.thumbnails('/etc/passwd', { intervalSec: 1, height: 40 }) } catch { refused = 1 }
+    return { n: strip.urls.length, interval: strip.intervalSec, peaks: wave.peaks.length, pps: wave.peaksPerSecond, status: img.status, poster: poster.startsWith('clmedia://'), refused }
+  }, files)
+  assert.ok(derived.n >= 3 && derived.interval === 1, 'thumbnail strip')
+  assert.ok(derived.peaks >= 590 && derived.pps === 100, 'waveform peaks')
+  assert.equal(derived.status, 200, 'cached thumbnail served')
+  assert.ok(derived.poster, 'poster url')
+  assert.equal(derived.refused, 1, 'non-imported path refused')
+  log('media services ok')
   // Double-click video to add to timeline, then logo, then music
   await win.dblclick('.media-card:has-text("tennis match.mp4")')
   await win.dblclick('.media-card:has-text("logo.png")')

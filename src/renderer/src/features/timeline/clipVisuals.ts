@@ -4,7 +4,7 @@
  * Generation and disk caching belong to the media module (main process,
  * `media:thumbnails` / `media:waveform`, cached by path+mtime+size). This file
  * only consumes them, keeps an in-memory cache per file, and degrades to a
- * plain clip when the API is missing or fails (clips stay fully editable).
+ * plain clip when generation fails or is still running (clips stay fully editable).
  */
 import { useEffect, useState } from 'react'
 import { api } from '../../platform/api'
@@ -22,14 +22,6 @@ export interface Waveform {
   peaks: ArrayLike<number>
 }
 
-/** Shapes agreed with the media module; optional until that module ships them. */
-interface MediaVisualApi {
-  thumbnails(path: string, opts: { intervalSec: number; height: number }): Promise<ThumbStrip>
-  waveform(path: string): Promise<Waveform>
-}
-
-const mediaApi = api.media as unknown as Partial<MediaVisualApi>
-
 export const THUMB_HEIGHT = 96 // px of the generated image (drawn smaller, crisp on Retina)
 const THUMB_INTERVAL_SEC = 1
 
@@ -37,10 +29,10 @@ type Entry<T> = { value?: T; failed?: boolean; promise?: Promise<void>; listener
 const thumbCache = new Map<string, Entry<ThumbStrip>>()
 const waveCache = new Map<string, Entry<Waveform>>()
 
-function useCached<T>(cache: Map<string, Entry<T>>, key: string | null, load: ((key: string) => Promise<T>) | undefined): T | null {
+function useCached<T>(cache: Map<string, Entry<T>>, key: string | null, load: (key: string) => Promise<T>): T | null {
   const [, force] = useState(0)
   useEffect(() => {
-    if (!key || !load) return
+    if (!key) return
     let e = cache.get(key)
     if (!e) {
       const entry: Entry<T> = { listeners: new Set() }
@@ -59,21 +51,37 @@ function useCached<T>(cache: Map<string, Entry<T>>, key: string | null, load: ((
   return key ? cache.get(key)?.value ?? null : null
 }
 
-const loadThumbs = mediaApi.thumbnails ? (path: string) => mediaApi.thumbnails!(path, { intervalSec: THUMB_INTERVAL_SEC, height: THUMB_HEIGHT }) : undefined
-const loadWave = mediaApi.waveform ? (path: string) => mediaApi.waveform!(path) : undefined
-
-export function useThumbnails(path: string | null): ThumbStrip | null {
-  return useCached(thumbCache, path, loadThumbs)
+/** What to ask the media module for: the original path, decoding a local conversion when there is one. */
+export interface VisualSource {
+  path: string
+  convertedPath?: string
 }
 
-export function useWaveform(path: string | null): Waveform | null {
-  return useCached(waveCache, path, loadWave)
+const keyOf = (src: VisualSource | null) => (src ? `${src.path}\n${src.convertedPath ?? ''}` : null)
+const sourceOf = (key: string): VisualSource => {
+  const [path, convertedPath] = key.split('\n')
+  return { path, convertedPath: convertedPath || undefined }
+}
+const loadThumbs = (key: string) => {
+  const s = sourceOf(key)
+  return api.media.thumbnails(s.path, { intervalSec: THUMB_INTERVAL_SEC, height: THUMB_HEIGHT, decodePath: s.convertedPath })
+}
+const loadWave = (key: string) => {
+  const s = sourceOf(key)
+  return api.media.waveform(s.path, s.convertedPath ? { decodePath: s.convertedPath } : undefined)
+}
+
+export function useThumbnails(src: VisualSource | null): ThumbStrip | null {
+  return useCached(thumbCache, keyOf(src), loadThumbs)
+}
+
+export function useWaveform(src: VisualSource | null): Waveform | null {
+  return useCached(waveCache, keyOf(src), loadWave)
 }
 
 /** Forget cached visuals for a file (e.g. after relinking). */
 export function invalidateClipVisuals(path: string): void {
-  thumbCache.delete(path)
-  waveCache.delete(path)
+  for (const cache of [thumbCache, waveCache] as Map<string, unknown>[]) for (const k of cache.keys()) if (k.startsWith(`${path}\n`)) cache.delete(k)
 }
 
 /**
@@ -98,4 +106,10 @@ export function peaksForSpan(w: Waveform, srcStart: number, srcEnd: number, colu
     out[x] = m
   }
   return out
+}
+
+/** Waveform drawing height (0..1) for a linear peak: a 48 dB scale, so quiet audio stays visible like in other editors. */
+export function displayLevel(peak: number): number {
+  if (!(peak > 0)) return 0
+  return Math.min(1, Math.max(0, (20 * Math.log10(peak) + 48) / 48))
 }

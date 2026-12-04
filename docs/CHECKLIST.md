@@ -73,8 +73,8 @@ Last updated: phase 3 (timeline). Other sections still reflect phase 1 unless th
 | Frame-accurate positions: drags, trims, ruler scrub and drops land on frame boundaries | ✅ | tl-e2e: a 37.3 px drag leaves the clip start on an exact frame boundary |
 | Markers: add (M), drag, rename (double-click), colour/delete menu, jump prev/next (⇧↑/⇧↓) | ✅ | tl-e2e (add, drag, rename, jump); colour/delete menu untested |
 | Zoom (buttons, slider, ⌘-wheel anchored at cursor, zoom to fit ⇧Z) and scroll | 🟡 | zoom to fit tl-e2e; cursor anchoring implemented, verified by hand only in screenshots |
-| Video thumbnails on clips | 🟡 | drawn from `media.thumbnails` (agreed with the media work stream); not shown until that API lands on main, then needs a test |
-| Audio waveforms on clips (audio clips and under video clips) | 🟡 | envelope math unit-tested (`clipVisuals.test.ts`); drawn from `media.waveform` once that API lands |
+| Video thumbnails on clips | ✅ | from `media.thumbnails`; tl-e2e waits for clmedia:// thumbnail tiles on video clips |
+| Audio waveforms on clips (audio clips and under video clips, 48 dB display scale) | ✅ | from `media.waveform`; envelope + scale unit-tested (`clipVisuals.test.ts`); tl-e2e checks the canvases are drawn |
 | Photo clips show their image tiled along the clip | 🟡 | implemented; not tested |
 | Frame-by-frame navigation, edit-point jumps (↑/↓), ±1 s (⇧←/⇧→), timestamps | ✅ | unit (time, navigation) + e2e |
 | Playhead + ruler scrubbing, ruler labels down to single frames | ✅ | e2e ruler click; tick generation unit-tested |
