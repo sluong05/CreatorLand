@@ -148,6 +148,7 @@ node graph and gain curves as live playback (`features/audio/mixGraph.ts`). e2e 
 | Separate audio from video (and restore) | ✅ | unit (timing, speed, reverse, audio keyframes carried over) + e2e: mix unchanged after separate and restore |
 | Move / trim / split / duplicate / delete audio clips | ✅ | shared timeline operations (unit + timeline e2e) |
 | Clip volume in dB, slider, keyframable (◇) | ✅ | e2e: -6 dB field edit; keyframes 0 dB→-∞ give 0.5× at the midpoint in the mix |
+| Clip volume boost up to 50x (+34 dB) with a soft output limiter | ✅ | unit (limiter curve transparent below -1 dBFS, bounded, smooth knee); e2e: -40 dB tone × 50 = -6 dB in the mix, field clamps at 50×, a boosted full-level tone stays under full scale, unity level unchanged |
 | Fade in / fade out | ✅ | e2e: 1 s linear fade RMS shape at both ends |
 | Track volume, mute, solo (mixer) | ✅ | e2e: track -6 dB + master -6 dB = -12 dB in the mix; mixer mute silences |
 | Master volume | ✅ | e2e: master -6 dB; live fader moves don't reschedule audio (sources kept while playing) |

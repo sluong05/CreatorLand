@@ -6,6 +6,7 @@
  * `describeProperty` generically.
  */
 import type { Clip } from '../model/types'
+import { MAX_CLIP_GAIN } from '../audio/limiter'
 
 export interface AnimatablePropertyDef {
   path: string
@@ -59,7 +60,7 @@ export const ANIMATABLE_PROPERTIES: AnimatablePropertyDef[] = [
   { path: 'visual.mask.rotation', label: 'Mask rotation', group: 'Mask', displayScale: 1, suffix: '°', precision: 1 },
   { path: 'visual.mask.feather', label: 'Mask feather', group: 'Mask', ...pct, min: 0, max: 1 },
   ...ADJUSTMENTS.map((a) => ({ path: `visual.adjustments.${a.key}`, label: a.label, group: 'Adjust' as const, ...pct, min: a.min, max: a.max })),
-  { path: 'audio.volume', label: 'Volume', group: 'Audio', ...pct, min: 0, max: 4 }
+  { path: 'audio.volume', label: 'Volume', group: 'Audio', ...pct, min: 0, max: MAX_CLIP_GAIN }
 ]
 
 const BY_PATH = new Map(ANIMATABLE_PROPERTIES.map((d) => [d.path, d]))

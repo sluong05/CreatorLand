@@ -215,7 +215,10 @@ piece source (audioPlan piece, PCM buffer [+ stretch/pitch: speed thread])
   → piece gain (clipGainAt curve: volume, keyframes, fades, normalize, ducking)
   → clip chain: EQ biquads (one chain per clip, so filter state spans pieces)
   → track bus GainNode (track volume; live: + AnalyserNode for mixer meters)
-  → master GainNode (master volume) → destination (live: + master L/R analysers)
+  → master GainNode (master volume) → soft clipper (×1/8 GainNode → WaveShaperNode with
+    `core/audio/limiter.ts` curve: identity below -1 dBFS, tanh knee to -0.1 dBFS, no latency)
+    → destination (live: + master L/R analysers). Clip volume goes up to 50x (+34 dB,
+    `MAX_CLIP_GAIN`); the clipper keeps big boosts from clipping harshly.
 ```
 
 - `MixGraph` builds this for both the live `AudioEngine` and `mixAudioOffline`. Track and master
