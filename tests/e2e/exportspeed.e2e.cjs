@@ -119,10 +119,14 @@ run(['-display_rotation', '90', '-i', F('untagged.mp4'), '-c', 'copy', '-t', '3'
     let refFlakes = 0
     for (let i = 0; i < times.length; i++) {
       if (r.diffs[i] >= minPsnr) continue
-      const again = await P(([t]) => window.__clExport.compareSequential([t], 1, [40, 330]), [times[i]])
-      if (again.diffs[0] >= minPsnr) {
-        r.diffs[i] = again.diffs[0]
-        refFlakes++
+      for (let attempt = 1; attempt <= 2 && r.diffs[i] < minPsnr; attempt++) {
+        // Move the reference somewhere else first so it has to seek afresh.
+        await P(([t]) => window.__clExport.renderFrame(t, 1), [times[i] + 700_000 * attempt])
+        const again = await P(([t]) => window.__clExport.compareSequential([t], 1, [40, 330]), [times[i]])
+        if (again.diffs[0] >= minPsnr) {
+          r.diffs[i] = again.diffs[0]
+          refFlakes++
+        }
       }
     }
     if (refFlakes) log(label, `reference re-rendered for ${refFlakes} frame(s)`)
