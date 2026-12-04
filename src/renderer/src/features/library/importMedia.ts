@@ -1,13 +1,21 @@
 /**
  * Media import: user-chosen paths -> ffprobe -> MediaAsset in the project.
- * The media thread (phase 2) extends this with thumbnails, waveforms,
- * proxies and HEIC conversion.
+ * HEIC stills arrive already converted (probe returns convertedPath); other
+ * formats Chromium can't decode get a background conversion job. Imported
+ * media goes into the library folder the user is looking at.
  */
 import { createId } from '@core/model/ids'
 import type { MediaAsset } from '@core/model/types'
 import { editorStore } from '../../state/editor'
 import { toast } from '../../state/ui'
 import { api } from '../../platform/api'
+import { isVideoPlayable, startMediaJob } from './mediaJobs'
+
+/** Folder new imports go into (the library sets this to the folder being viewed). */
+let importFolderId: string | null = null
+export function setImportFolder(id: string | null): void {
+  importFolderId = id
+}
 
 export async function importPaths(paths: string[]): Promise<MediaAsset[]> {
   if (!paths.length) return []
@@ -32,7 +40,7 @@ export async function importPaths(paths: string[]): Promise<MediaAsset[]> {
           kind: pr.kind,
           path,
           name: path.split(/[\\/]/).pop() ?? path,
-          folderId: null,
+          folderId: importFolderId && editorStore.getState().project.mediaFolders[importFolderId] ? importFolderId : null,
           importedAt: new Date().toISOString(),
           fileSize: pr.fileSize,
           fileMtimeMs: pr.fileMtimeMs,
@@ -46,7 +54,9 @@ export async function importPaths(paths: string[]): Promise<MediaAsset[]> {
           audioCodec: pr.audioCodec,
           sampleRate: pr.sampleRate,
           channels: pr.channels,
-          rotation: pr.rotation
+          rotation: pr.rotation,
+          ...(pr.convertedPath ? { convertedPath: pr.convertedPath } : {}),
+          ...(pr.conversionNote ? { conversionNote: pr.conversionNote } : {})
         })
       })
   )
@@ -57,6 +67,7 @@ export async function importPaths(paths: string[]): Promise<MediaAsset[]> {
       for (const a of assets) p.media[a.id] = a
     })
     toast(`Imported ${assets.length} file${assets.length > 1 ? 's' : ''}`, 'success')
+    for (const a of assets) if (a.conversionNote) void startMediaJob('convert', a, { videoPlayable: isVideoPlayable(a.videoCodec) })
   }
   return assets
 }

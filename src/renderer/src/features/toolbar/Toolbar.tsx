@@ -1,4 +1,4 @@
-import { Download, Redo2, Save, Settings, Undo2 } from 'lucide-react'
+import { Download, Home, Redo2, Save, Settings, Undo2 } from 'lucide-react'
 import { useState } from 'react'
 import { isDirty } from '@core/store/editorStore'
 import { editorStore, useEditor } from '../../state/editor'
@@ -6,6 +6,7 @@ import { runCommand, runMenuCommand } from '../../app/commands'
 import { IconButton } from '../../ui/IconButton'
 import { formatCombo } from '../../platform/shortcuts'
 import { ExportChip } from '../export/ExportChip'
+import { goHome, useSession } from '../../state/session'
 
 export function Toolbar() {
   const name = useEditor((s) => s.project.name)
@@ -15,6 +16,8 @@ export function Toolbar() {
   const undoLabel = useEditor((s) => s.history.past.at(-1)?.label)
   const redoLabel = useEditor((s) => s.history.future[0]?.label)
   const [editing, setEditing] = useState(false)
+  const saving = useSession((s) => s.saving)
+  const saved = useEditor((s) => s.projectPath !== null)
 
   const rename = (value: string) => {
     const v = value.trim()
@@ -25,6 +28,7 @@ export function Toolbar() {
   return (
     <header className="toolbar">
       <div className="toolbar__left">
+        <IconButton icon={<Home size={16} />} label="All projects" shortcut={formatCombo('Mod+Shift+H')} onClick={() => void goHome()} />
         <div className="brand" aria-label="CreatorLand">
           <span className="brand__mark" />
           <span className="brand__name">CreatorLand</span>
@@ -53,7 +57,7 @@ export function Toolbar() {
         <IconButton icon={<Undo2 size={16} />} label={undoLabel ? `Undo ${undoLabel}` : 'Undo'} shortcut={formatCombo('Mod+Z')} onClick={() => runCommand('undo')} disabled={!canUndo} />
         <IconButton icon={<Redo2 size={16} />} label={redoLabel ? `Redo ${redoLabel}` : 'Redo'} shortcut={formatCombo('Mod+Shift+Z')} onClick={() => runCommand('redo')} disabled={!canRedo} />
         <span className="toolbar__divider" />
-        <IconButton icon={<Save size={16} />} label="Save project (phase 2)" shortcut={formatCombo('Mod+S')} onClick={() => runCommand('save')} />
+        <IconButton icon={<Save size={16} />} label={saving ? 'Saving…' : dirty ? 'Save project' : saved ? 'All changes saved' : 'Save project'} shortcut={formatCombo('Mod+S')} onClick={() => runCommand('save')} disabled={saving} />
         <IconButton icon={<Settings size={16} />} label="Settings (later phase)" onClick={() => runMenuCommand('settings')} />
         <ExportChip />
         <IconButton icon={<Download size={15} />} label="Export" shortcut={formatCombo('Mod+E')} variant="primary" onClick={() => runCommand('export')}>

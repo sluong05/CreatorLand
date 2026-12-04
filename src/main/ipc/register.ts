@@ -11,6 +11,7 @@ import { binaryPaths, ffmpegVersion } from '../services/ffmpeg'
 import { registerMediaLibraryIpc } from './media'
 import { registerAudioIpc } from './audio'
 import { registerExportIpc } from './export'
+import { registerProjectIpc } from './project'
 
 const NATIVE_EDIT: readonly NativeEditCommand[] = ['undo', 'redo', 'cut', 'copy', 'paste', 'selectAll', 'delete']
 
@@ -93,4 +94,5 @@ export function registerAllIpc(): void {
   registerMediaLibraryIpc()
   registerAudioIpc()
   registerExportIpc()
+  registerProjectIpc()
 }
