@@ -11,14 +11,19 @@
  *  2. implement the handler in src/main/ipc/<module>.ts and register it,
  *  3. expose it in src/preload/index.ts.
  */
-import type { MediaKind, Project } from '../core/model/types'
+import type { BeatAnalysis, MediaKind, Project, TrackSample } from '../core/model/types'
 import type { GraphicTemplate } from '../core/text/templates'
 import type { ExportCapabilities, ExportJob, ExportSettings, ExportWorkerInit } from './export'
+import type { AiApi } from './ai'
 
 export const IPC = {
   appGetInfo: 'app:getInfo',
   appNativeEdit: 'app:nativeEdit',
   appSetTitle: 'app:setDocumentEdited',
+  /** Project files macOS asked us to open (Finder double-click, Dock drop) waiting for the renderer. */
+  appTakeOpenFiles: 'app:takeOpenFiles',
+  /** main -> renderer: a project file is waiting; call takeOpenFiles. */
+  appOpenFilesPending: 'app:openFilesPending',
   dialogOpenMedia: 'dialog:openMedia',
   mediaRegister: 'media:register',
   mediaProbe: 'media:probe',
@@ -61,6 +66,9 @@ export const IPC = {
   mediaJob: 'media:job',
   audioPcmInfo: 'audio:pcmInfo',
   audioPcmRead: 'audio:pcmRead',
+  audioAnalyze: 'audio:analyze',
+  audioSaveRecording: 'audio:saveRecording',
+  audioMicAccess: 'audio:micAccess',
   exportCapabilities: 'export:capabilities',
   exportChooseOutput: 'export:chooseOutput',
   exportStart: 'export:start',
@@ -77,6 +85,20 @@ export const IPC = {
   exportWorkerFrame: 'export:workerFrame',
   exportWorkerFinish: 'export:workerFinish',
   exportWorkerFail: 'export:workerFail',
+  analysisBeats: 'analysis:beats',
+  analysisSyncAngles: 'analysis:syncAngles',
+  trackingFrame: 'tracking:frame',
+  trackingStart: 'tracking:start',
+  trackingCancel: 'tracking:cancel',
+  /** main -> renderer: motion tracking progress/result */
+  trackingProgress: 'tracking:progress',
+  librarySoundPath: 'library:soundPath',
+  libraryStickerPath: 'library:stickerPath',
+  libraryStoreSticker: 'library:storeSticker',
+  libraryListPacks: 'library:listPacks',
+  libraryImportPack: 'library:importPack',
+  libraryRemovePack: 'library:removePack',
+  libraryReadLut: 'library:readLut',
   /** main -> renderer: application menu command */
   menuCommand: 'menu:command'
 } as const
@@ -249,6 +271,49 @@ export interface PcmInfo {
   frames: number
 }
 
+/** Processing baked into decoded PCM (see main/media/audioPcm.ts). */
+export interface PcmProcessing {
+  /** Noise reduction strength 0..1; null/undefined = off. */
+  denoise?: number | null
+}
+
+export interface LoudnessResult {
+  /** Integrated loudness (LUFS), null for silence. */
+  lufs: number | null
+  /** True peak (dBTP). */
+  truePeakDb: number
+}
+
+export type MicAccess = 'granted' | 'denied' | 'restricted' | 'not-determined' | 'unknown'
+/** Audio-sync result for one camera angle relative to the first: A time = this time + offsetSec. */
+export interface AngleSyncResult {
+  offsetSec: number
+  /** > ~1.5 = confident; lower means the audio did not clearly match. */
+  confidence: number
+}
+
+export interface TrackingRequest {
+  /** Source time range to analyse (s) and the time the region was drawn at. */
+  fromSec: number
+  toSec: number
+  pickSec: number
+  /** Fractions of the displayed frame: centre x/y and size w/h. */
+  region: { x: number; y: number; w: number; h: number }
+  /** Displayed media size (rotation applied) and frame rate. */
+  width: number
+  height: number
+  fps: number
+}
+
+export interface TrackingEvent {
+  id: string
+  state: 'running' | 'done' | 'error' | 'cancelled'
+  progress: number
+  /** Latest sample while running; every sample when done. */
+  samples: TrackSample[]
+  error?: string
+}
+
 export interface CreatorLandApi {
   app: {
     getInfo(): Promise<AppInfo>
@@ -258,6 +323,10 @@ export interface CreatorLandApi {
     setDocumentEdited(edited: boolean): Promise<void>
     /** Close the window without asking again (after the renderer handled unsaved changes). */
     forceClose(): Promise<void>
+    /** Take (and clear) the project files the OS asked CreatorLand to open, oldest first. */
+    takeOpenFiles(): Promise<string[]>
+    /** Called when the OS hands over another project file (then call takeOpenFiles). */
+    onOpenFilesPending(cb: () => void): () => void
   }
   project: {
     /** Projects in ~/Movies/CreatorLand/Projects plus recent ones elsewhere, newest first. */
@@ -324,9 +393,15 @@ export interface CreatorLandApi {
   }
   audio: {
     /** Decode a media file's audio to the PCM cache (once) and describe it. */
-    pcmInfo(path: string): Promise<Result<PcmInfo>>
+    pcmInfo(path: string, proc?: PcmProcessing | null): Promise<Result<PcmInfo>>
     /** Interleaved s16le frames [start, start+count) (fewer at end of file). */
-    pcmRead(path: string, start: number, count: number): Promise<Uint8Array>
+    pcmRead(path: string, start: number, count: number, proc?: PcmProcessing | null): Promise<Uint8Array>
+    /** EBU R128 loudness of the source span [fromUs, toUs), as the mix hears it (denoise, upmix). */
+    analyze(path: string, fromUs: number, toUs: number, proc?: PcmProcessing | null): Promise<Result<LoudnessResult>>
+    /** Save a microphone recording (MediaRecorder output) as WAV in <projects root>/Recordings. Returns the registered path. */
+    saveRecording(bytes: Uint8Array, mimeType: string): Promise<Result<string>>
+    /** Ask macOS for microphone access (prompts the first time). Other platforms: 'granted'. */
+    micAccess(): Promise<MicAccess>
   }
   export: {
     capabilities(): Promise<ExportCapabilities>
@@ -354,6 +429,35 @@ export interface CreatorLandApi {
       fail(jobId: string, message: string): Promise<void>
     }
   }
+  analysis: {
+    /** Detect tempo and beats of a file's audio (cached). Beat times are source µs. */
+    beats(path: string): Promise<Result<BeatAnalysis>>
+    /** Offsets of each file relative to the first, from their audio (multi-camera sync). */
+    syncAngles(paths: string[]): Promise<Result<AngleSyncResult[]>>
+  }
+  tracking: {
+    /** JPEG data URL of the frame at `sec`, for drawing the region to track. */
+    frame(path: string, sec: number): Promise<Result<string>>
+    /** Start tracking; progress and the result arrive through onEvent. */
+    start(path: string, req: TrackingRequest): Promise<Result<{ id: string }>>
+    cancel(id: string): Promise<void>
+    onEvent(cb: (e: TrackingEvent) => void): () => void
+  }
+  library: {
+    /** Path of a built-in synthesized sound (rendered to WAV in the cache on first use; registered). */
+    soundPath(id: string): Promise<Result<string>>
+    /** Cached PNG of a built-in sticker (registered), or null if not rendered yet. */
+    stickerPath(id: string): Promise<string | null>
+    /** Save the renderer-rasterized PNG of a built-in sticker; returns its registered path. */
+    storeSticker(id: string, png: Uint8Array): Promise<Result<string>>
+    /** User packs (copied into ~/Movies/CreatorLand/Library/<Kind>/<pack>/). File paths are registered. */
+    listPacks(kind: LibraryPackKind): Promise<PackInfo[]>
+    /** Let the user pick a folder (or files) and copy them in as a pack. Null when cancelled. */
+    importPack(kind: LibraryPackKind): Promise<Result<PackInfo> | null>
+    removePack(kind: LibraryPackKind, name: string): Promise<boolean>
+    /** Text of an imported .cube LUT, by FilterRef id `user:<pack>/<file>`. */
+    readLut(id: string): Promise<Result<string>>
+  }
   menu: {
     onCommand(cb: (cmd: MenuCommand) => void): () => void
   }
@@ -369,4 +473,14 @@ export interface CreatorLandApi {
     /** Save dialog + write an .srt. value = written path, null = cancelled. */
     saveSubtitleFile(content: string, suggestedName: string): Promise<Result<string | null>>
   }
+  /** Offline AI tools (captions, text-to-speech, voice changer, cutout, reframe). */
+  ai: AiApi
+}
+
+/** Kinds of user content packs. */
+export type LibraryPackKind = 'stickers' | 'sounds' | 'luts'
+
+export interface PackInfo {
+  name: string
+  files: { name: string; path: string }[]
 }

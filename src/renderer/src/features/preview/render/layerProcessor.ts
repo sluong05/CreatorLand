@@ -14,6 +14,8 @@
  * (export renders through this same class).
  */
 import type { ChromaKey, ColorAdjustments, Crop, Mask } from '@core/model/types'
+import { lookIsEmpty, type Look } from '@core/effects/look'
+import { EffectChain } from './effectChain'
 
 const VERT = `#version 300 es
 in vec2 a_pos;
@@ -50,6 +52,7 @@ uniform float u_maskFeather; // px
 uniform float u_maskRound;   // 0..1
 uniform int u_maskInvert;
 uniform float u_radius;    // corner radius px
+uniform int u_straight;    // 1: output straight alpha (an effect chain follows)
 
 vec2 rgbToCbCr(vec3 c) {
   return vec2(-0.168736 * c.r - 0.331264 * c.g + 0.5 * c.b, 0.5 * c.r - 0.418688 * c.g - 0.081312 * c.b);
@@ -121,7 +124,7 @@ void main() {
   if (u_radius > 0.0) {
     a *= coverage(sdRoundBox(px - u_size * 0.5, u_size * 0.5, min(u_radius, min(u_size.x, u_size.y) * 0.5)), 1.0);
   }
-  outColor = vec4(c * a, a); // premultiplied for the canvas
+  outColor = u_straight == 1 ? vec4(c, a) : vec4(c * a, a); // premultiplied for the canvas
 }`
 
 export interface ProcessParams {
@@ -131,6 +134,8 @@ export interface ProcessParams {
   mask: Mask
   /** Corner radius in output px. */
   radiusPx: number
+  /** Filter LUT + effect chain run after the base pass (null/empty = none). */
+  look?: Look | null
 }
 
 export interface ProcessResult {
@@ -152,6 +157,7 @@ const ADJ_KEYS = ['exposure', 'brightness', 'contrast', 'saturation', 'temperatu
 /** Whether a layer needs the GPU pass (otherwise the compositor draws the source directly). */
 export function needsProcessing(p: ProcessParams): boolean {
   if (p.chromaKey.enabled || p.mask.shape !== 'none' || p.radiusPx > 0.5) return true
+  if (!lookIsEmpty(p.look)) return true
   return ADJ_KEYS.some((k) => Math.abs(p.adjustments[k] ?? 0) > 1e-4)
 }
 
@@ -170,6 +176,7 @@ export class LayerProcessor implements PixelProcessor {
   private tex: WebGLTexture
   private loc = new Map<string, WebGLUniformLocation | null>()
   private lastStatic: unknown = null
+  private chain: EffectChain
   /** Set when the WebGL context is lost; the compositor then creates a new processor. */
   lost = false
 
@@ -206,6 +213,7 @@ export class LayerProcessor implements PixelProcessor {
     const prog = gl.createProgram()!
     gl.attachShader(prog, compile(gl.VERTEX_SHADER, VERT))
     gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, FRAG))
+    gl.bindAttribLocation(prog, 0, 'a_pos')
     gl.linkProgram(prog)
     if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog) ?? 'link error')
     this.prog = prog
@@ -213,9 +221,8 @@ export class LayerProcessor implements PixelProcessor {
     const buf = gl.createBuffer()
     gl.bindBuffer(gl.ARRAY_BUFFER, buf)
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW)
-    const aPos = gl.getAttribLocation(prog, 'a_pos')
-    gl.enableVertexAttribArray(aPos)
-    gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0)
+    gl.enableVertexAttribArray(0)
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0)
     this.tex = gl.createTexture()!
     gl.bindTexture(gl.TEXTURE_2D, this.tex)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
@@ -224,6 +231,7 @@ export class LayerProcessor implements PixelProcessor {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
     gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE)
+    this.chain = new EffectChain(gl, VERT)
   }
 
   private u(name: string): WebGLUniformLocation | null {
@@ -251,13 +259,26 @@ export class LayerProcessor implements PixelProcessor {
       this.canvas.width = Math.max(this.canvas.width, w)
       this.canvas.height = Math.max(this.canvas.height, h)
     }
+    gl.useProgram(this.prog)
+    gl.activeTexture(gl.TEXTURE0)
     gl.bindTexture(gl.TEXTURE_2D, this.tex)
     if (!isStatic || this.lastStatic !== source) {
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source)
       this.lastStatic = isStatic ? source : null
     }
-    // Draw into the TOP-left w×h of the canvas (GL viewport origin is bottom-left).
-    gl.viewport(0, this.canvas.height - h, w, h)
+    const withLook = !lookIsEmpty(p.look)
+    if (withLook) {
+      // Base pass into the chain's first buffer; the chain draws the final result.
+      this.chain.beginBase(w, h)
+      // beginBase may (re)create its textures, which rebinds TEXTURE_2D on unit 0:
+      // bind the source again or the first frame would sample an empty buffer.
+      gl.activeTexture(gl.TEXTURE0)
+      gl.bindTexture(gl.TEXTURE_2D, this.tex)
+    } else {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+      // Draw into the TOP-left w×h of the canvas (GL viewport origin is bottom-left).
+      gl.viewport(0, this.canvas.height - h, w, h)
+    }
     gl.disable(gl.BLEND)
     gl.clearColor(0, 0, 0, 0)
     gl.clear(gl.COLOR_BUFFER_BIT)
@@ -284,7 +305,9 @@ export class LayerProcessor implements PixelProcessor {
     gl.uniform1f(this.u('u_maskRound'), m.roundness)
     gl.uniform1i(this.u('u_maskInvert'), m.invert ? 1 : 0)
     gl.uniform1f(this.u('u_radius'), p.radiusPx)
+    gl.uniform1i(this.u('u_straight'), withLook ? 1 : 0)
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
+    if (withLook) this.chain.run(p.look!, w, h, this.canvas.height)
     return { canvas: this.canvas, sx: 0, sy: 0, sw: w, sh: h }
   }
 }

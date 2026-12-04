@@ -1,0 +1,147 @@
+import { useEffect, useRef, useState } from 'react'
+import { transitionStyle } from '@core/composition/resolve'
+import { TRANSITIONS, TRANSITION_CATEGORIES, type TransitionCategory } from '@core/effects/transitions'
+import type { TransitionType } from '@core/model/types'
+import { useEditor } from '../../state/editor'
+import { shapeRevealPath } from '../preview/render/compositor'
+import { applyTransitionHere } from './apply'
+import { CategoryChips, useCategory } from './LibraryGrid'
+
+const TW = 112
+const TH = 63
+
+function tile(label: string, c1: string, c2: string): HTMLCanvasElement {
+  const c = document.createElement('canvas')
+  c.width = TW
+  c.height = TH
+  const g = c.getContext('2d')!
+  const gr = g.createLinearGradient(0, 0, TW, TH)
+  gr.addColorStop(0, c1)
+  gr.addColorStop(1, c2)
+  g.fillStyle = gr
+  g.fillRect(0, 0, TW, TH)
+  g.fillStyle = 'rgba(255,255,255,.92)'
+  g.font = 'bold 30px -apple-system, Helvetica, sans-serif'
+  g.textAlign = 'center'
+  g.textBaseline = 'middle'
+  g.fillText(label, TW / 2, TH / 2 + 1)
+  return c
+}
+
+let tiles: [HTMLCanvasElement, HTMLCanvasElement] | null = null
+
+/** Draws a transition preview with the same style values the real compositor uses (pixel effects approximated). */
+function drawPreview(g: CanvasRenderingContext2D, type: TransitionType, p: number) {
+  tiles ??= [tile('A', '#1e3c72', '#2a5298'), tile('B', '#f7971e', '#ffd200')]
+  g.setTransform(1, 0, 0, 1, 0, 0)
+  g.clearRect(0, 0, TW, TH)
+  g.fillStyle = '#000'
+  g.fillRect(0, 0, TW, TH)
+  ;(['from', 'to'] as const).forEach((role, i) => {
+    const s = transitionStyle(type, p, role)
+    if (s.opacityMul <= 0) {
+      if (s.tintColor && s.tintAmount > 0) {
+        g.globalAlpha = Math.min(1, s.tintAmount)
+        g.fillStyle = s.tintColor
+        g.fillRect(0, 0, TW, TH)
+        g.globalAlpha = 1
+      }
+      return
+    }
+    g.save()
+    const r = s.reveal
+    g.beginPath()
+    g.rect(r.left * TW, r.top * TH, (r.right - r.left) * TW, (r.bottom - r.top) * TH)
+    g.clip()
+    if (s.shape) {
+      shapeRevealPath(g, s.shape.kind, s.shape.progress, TW, TH)
+      g.clip()
+    }
+    g.globalAlpha = s.opacityMul
+    if (s.blur > 0) g.filter = `blur(${(s.blur * TH).toFixed(1)}px)`
+    const pix = s.effects.find((e) => e.type === 'pixelate')
+    g.translate(TW / 2 + s.offsetX * TW, TH / 2 + s.offsetY * TH)
+    g.rotate((s.rotation * Math.PI) / 180)
+    g.scale(s.scaleMul, s.scaleMul)
+    if (pix && pix.params.size > 0.004) {
+      g.imageSmoothingEnabled = false
+      const k = Math.max(2, Math.round(1 / pix.params.size / 1.2))
+      const tmp = document.createElement('canvas')
+      tmp.width = k
+      tmp.height = Math.max(1, Math.round((k * TH) / TW))
+      tmp.getContext('2d')!.drawImage(tiles![i], 0, 0, tmp.width, tmp.height)
+      g.drawImage(tmp, -TW / 2, -TH / 2, TW, TH)
+    } else g.drawImage(tiles![i], -TW / 2, -TH / 2)
+    g.restore()
+    if (s.tintColor && s.tintAmount > 0) {
+      g.globalAlpha = Math.min(1, s.tintAmount)
+      g.fillStyle = s.tintColor
+      g.fillRect(0, 0, TW, TH)
+      g.globalAlpha = 1
+    }
+  })
+}
+
+function TransitionCard({ type, name, onPick, active }: { type: TransitionType; name: string; onPick(): void; active: boolean }) {
+  const ref = useRef<HTMLCanvasElement>(null)
+  const [hover, setHover] = useState(false)
+  useEffect(() => {
+    const g = ref.current?.getContext('2d')
+    if (!g) return
+    if (!hover) {
+      drawPreview(g, type, 0.5)
+      return
+    }
+    let raf = 0
+    const t0 = performance.now()
+    const loop = () => {
+      const t = ((performance.now() - t0) / 1600) % 1.25
+      drawPreview(g, type, Math.min(1, t))
+      raf = requestAnimationFrame(loop)
+    }
+    raf = requestAnimationFrame(loop)
+    return () => cancelAnimationFrame(raf)
+  }, [hover, type])
+  return (
+    <button
+      type="button"
+      className={`fx-card${active ? ' is-active' : ''}`}
+      onClick={onPick}
+      onMouseEnter={() => setHover(true)}
+      onMouseLeave={() => setHover(false)}
+      data-testid={`transition-${type}`}
+      title={name}
+    >
+      <span className="fx-card__thumb">
+        <canvas ref={ref} width={TW} height={TH} />
+      </span>
+      <span className="fx-card__name">{name}</span>
+    </button>
+  )
+}
+
+export function TransitionsTab() {
+  const [cat, setCat] = useCategory<TransitionCategory>()
+  const [dur, setDur] = useState(0.8)
+  const used = useEditor((s) => {
+    const id = s.selection.clipIds[0]
+    if (!id) return null
+    return Object.values(s.project.transitions).find((t) => t.fromClipId === id || t.toClipId === id)?.type ?? null
+  })
+  return (
+    <div className="fx-tab">
+      <CategoryChips items={TRANSITION_CATEGORIES} value={cat} onChange={setCat} />
+      <label className="fx-duration">
+        Duration
+        <input type="range" min={0.2} max={3} step={0.1} value={dur} onChange={(e) => setDur(Number(e.target.value))} aria-label="Transition duration" />
+        <span>{dur.toFixed(1)}s</span>
+      </label>
+      <p className="fx-hint">Put two clips back to back, move the playhead near the cut (or select one of the clips), then click a transition. Hover to preview.</p>
+      <div className="fx-grid">
+        {TRANSITIONS.filter((t) => cat === 'all' || t.category === cat).map((t) => (
+          <TransitionCard key={t.type} type={t.type} name={t.name} active={used === t.type} onPick={() => applyTransitionHere(t.type, Math.round(dur * 1e6))} />
+        ))}
+      </div>
+    </div>
+  )
+}

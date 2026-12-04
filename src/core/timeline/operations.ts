@@ -16,6 +16,7 @@
 import { cloneModel, createId } from '../model/ids'
 import { sliceKeyframes } from '../model/keyframes'
 import { createTrack } from '../model/factories'
+import { retimeCurvedClip } from '../speed/speedOps'
 import {
   clipEnd,
   clipsOnTrack,
@@ -203,10 +204,14 @@ export function trimClipStart(p: Project, id: Id, newStart: Micros, opts: TrimOp
     // delta > 0 shortens (in-point moves later), delta < 0 extends.
     let delta = Math.min(newStart - c.start, c.duration - MIN_CLIP_DURATION)
     if (media) delta = Math.max(delta, -Math.floor(c.sourceIn / c.speed))
+    if (isMediaClip(c) && c.speedCurve) delta = Math.max(delta, 0) // a ramp can't be extended past its start
     if (delta === 0) return
-    if (media) c.sourceIn = Math.max(0, c.sourceIn + Math.round(delta * c.speed))
     c.keyframes = sliceKeyframes(c.keyframes, delta, c.duration)
-    c.duration -= delta
+    if (isMediaClip(c) && c.speedCurve) retimeCurvedClip(c, delta, c.duration)
+    else {
+      if (media) c.sourceIn = Math.max(0, c.sourceIn + Math.round(delta * c.speed))
+      c.duration -= delta
+    }
     shiftLaterClips(p, c.trackId, end, -delta, c.id)
     pruneTransitions(p)
     return
@@ -221,9 +226,11 @@ export function trimClipStart(p: Project, id: Id, newStart: Micros, opts: TrimOp
   // Don't run into the previous clip.
   const prev = clipsOnTrack(p, c.trackId).filter((o) => o.id !== c.id && clipEnd(o) <= c.start).pop()
   if (prev) start = Math.max(start, clipEnd(prev))
+  if (isMediaClip(c) && c.speedCurve) start = Math.max(start, c.start) // a ramp can't be extended past its start
   const delta = start - c.start
   if (delta === 0) return
-  if (isMediaClip(c)) c.sourceIn = Math.max(0, c.sourceIn + Math.round(delta * c.speed))
+  if (isMediaClip(c) && c.speedCurve) retimeCurvedClip(c, delta, c.duration)
+  else if (isMediaClip(c)) c.sourceIn = Math.max(0, c.sourceIn + Math.round(delta * c.speed))
   c.keyframes = sliceKeyframes(c.keyframes, delta, c.duration)
   c.start = start
   c.duration = end - start
@@ -245,9 +252,16 @@ export function trimClipEnd(p: Project, id: Id, newEnd: Micros, opts: TrimOption
     const next = clipsOnTrack(p, c.trackId).find((o) => o.id !== c.id && o.start >= oldEnd)
     if (next) duration = Math.min(duration, next.start - c.start)
   }
+  if (isMediaClip(c) && c.speedCurve) duration = Math.min(duration, c.duration) // a ramp can't be extended past its end
   if (duration === c.duration) return
   if (Object.keys(c.keyframes).length) c.keyframes = sliceKeyframes(c.keyframes, 0, duration)
   const delta = duration - c.duration
+  if (isMediaClip(c) && c.speedCurve) {
+    retimeCurvedClip(c, 0, duration)
+    if (opts.ripple) shiftLaterClips(p, c.trackId, oldEnd, delta, c.id)
+    pruneTransitions(p)
+    return
+  }
   c.duration = duration
   if (opts.ripple) shiftLaterClips(p, c.trackId, oldEnd, delta, c.id)
   pruneTransitions(p)
@@ -267,7 +281,12 @@ export function splitClip(p: Project, id: Id, t: Micros): [Id, Id] | null {
   right.start = t
   right.duration = c.duration - offset
   right.keyframes = sliceKeyframes(c.keyframes, offset, c.duration)
-  if (isMediaClip(right) && isMediaClip(c) && !(c.type === 'video' && c.freezeFrame)) {
+  if (isMediaClip(right) && isMediaClip(c) && c.speedCurve) {
+    // Each half keeps its part of the ramp (retime works from the unsplit clip's extent).
+    right.duration = c.duration
+    retimeCurvedClip(right, offset, c.duration)
+    retimeCurvedClip(c, 0, offset)
+  } else if (isMediaClip(right) && isMediaClip(c) && !(c.type === 'video' && c.freezeFrame)) {
     right.sourceIn = c.sourceIn + Math.round(offset * c.speed)
   }
   // Fade-in belongs to the left half, fade-out to the right half.
@@ -407,6 +426,7 @@ export function setClipSpeed(p: Project, id: Id, speed: number): void {
   if (!(speed > 0)) throw new TimelineError('Speed must be positive')
   const span = sourceSpan(c)
   c.speed = speed
+  c.speedCurve = null // a constant speed replaces any ramp
   const wanted = Math.max(MIN_CLIP_DURATION, Math.round(span / speed))
   const next = clipsOnTrack(p, c.trackId).find((o) => o.id !== c.id && o.start >= c.start)
   const room = next ? next.start - c.start : Number.MAX_SAFE_INTEGER

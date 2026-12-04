@@ -14,7 +14,9 @@ const browserStub: CreatorLandApi = {
     getInfo: unavailable,
     nativeEdit: async () => undefined,
     setDocumentEdited: async () => undefined,
-    forceClose: async () => window.close()
+    forceClose: async () => window.close(),
+    takeOpenFiles: async () => [],
+    onOpenFilesPending: () => () => undefined
   },
   project: {
     list: async () => ({ ok: true, value: [] }),
@@ -53,7 +55,13 @@ const browserStub: CreatorLandApi = {
     relinkSearch: async () => [],
     reveal: async () => undefined
   },
-  audio: { pcmInfo: async () => ({ ok: false, error: 'This feature needs the desktop app' }), pcmRead: unavailable },
+  audio: {
+    pcmInfo: async () => ({ ok: false, error: 'This feature needs the desktop app' }),
+    pcmRead: unavailable,
+    analyze: async () => ({ ok: false, error: 'This feature needs the desktop app' }),
+    saveRecording: async () => ({ ok: false, error: 'This feature needs the desktop app' }),
+    micAccess: async () => 'unknown' as const
+  },
   export: {
     capabilities: async () => ({ platform: 'browser', arch: '', encoders: [], hardware: [] }),
     chooseOutput: unavailable,
@@ -66,6 +74,8 @@ const browserStub: CreatorLandApi = {
     onUpdate: () => () => undefined,
     worker: { init: unavailable, audio: unavailable, begin: unavailable, frame: unavailable, finish: unavailable, fail: unavailable }
   },
+  analysis: { beats: async () => NEEDS_DESKTOP, syncAngles: async () => NEEDS_DESKTOP },
+  tracking: { frame: async () => NEEDS_DESKTOP, start: async () => NEEDS_DESKTOP, cancel: async () => undefined, onEvent: () => () => undefined },
   menu: { onCommand: () => () => undefined },
   text: {
     listFonts: async () => [],
@@ -74,6 +84,25 @@ const browserStub: CreatorLandApi = {
     deleteTemplate: async () => false,
     openSubtitleFile: async () => ({ ok: false, error: 'This feature needs the desktop app' }),
     saveSubtitleFile: async () => ({ ok: false, error: 'This feature needs the desktop app' })
+  },
+  ai: {
+    status: unavailable,
+    voices: async () => [],
+    deleteModel: async () => ({ ok: false, error: 'This feature needs the desktop app' }),
+    startJob: async () => ({ ok: false, error: 'This feature needs the desktop app' }),
+    cancelJob: async () => false,
+    listJobs: async () => [],
+    onJob: () => () => undefined,
+    revealModels: async () => undefined
+  },
+  library: {
+    soundPath: async () => ({ ok: false, error: 'This feature needs the desktop app' }),
+    stickerPath: async () => null,
+    storeSticker: async () => ({ ok: false, error: 'This feature needs the desktop app' }),
+    listPacks: async () => [],
+    importPack: async () => null,
+    removePack: async () => false,
+    readLut: async () => ({ ok: false, error: 'This feature needs the desktop app' })
   }
 }
 

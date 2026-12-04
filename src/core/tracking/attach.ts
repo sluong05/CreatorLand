@@ -1,0 +1,302 @@
+/**
+ * Attaching clips to a motion track.
+ *
+ * A tracked video clip stores samples in SOURCE time and SOURCE-frame
+ * coordinates. To make text/stickers/overlays follow it, we sample the
+ * tracked clip on every timeline frame where the follower is visible, map
+ * the tracked point through the clip's resolved layer box (fit, crop,
+ * transform, rotation, flips, speed/ramps/reverse) into canvas space, and
+ * write ordinary position keyframes. Preview and export just evaluate those
+ * keyframes, so they always agree; re-tracking regenerates them.
+ */
+import { evaluateProperty } from '../model/keyframes'
+import { clamp, type Micros } from '../model/time'
+import type { Clip, Id, Keyframe, Project, TrackingData, TrackSample, VideoClip, VisualClip } from '../model/types'
+import { resolveFrame, sourceTimeAt, type VisualLayer } from '../composition/resolve'
+import { createId } from '../model/ids'
+
+export const TRACKED_PATHS = ['visual.transform.x', 'visual.transform.y'] as const
+export const TRACKED_SCALE_PATHS = ['visual.transform.scaleX', 'visual.transform.scaleY'] as const
+
+/** Interpolated tracking sample at a source time (clamped to the analysed range). */
+export function sampleAt(data: TrackingData, t: Micros): TrackSample | null {
+  const s = data.samples
+  if (s.length === 0) return null
+  if (t <= s[0].t) return s[0]
+  if (t >= s[s.length - 1].t) return s[s.length - 1]
+  let lo = 0
+  let hi = s.length - 1
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1
+    if (s[mid].t <= t) lo = mid
+    else hi = mid
+  }
+  const a = s[lo]
+  const b = s[hi]
+  const k = b.t > a.t ? (t - a.t) / (b.t - a.t) : 0
+  const L = (x: number, y: number) => x + (y - x) * k
+  return { t, x: L(a.x, b.x), y: L(a.y, b.y), w: L(a.w, b.w), h: L(a.h, b.h), confidence: Math.min(a.confidence, b.confidence) }
+}
+
+/** Map a point given as fractions of the source frame to canvas fractions, using a resolved layer. */
+export function sourcePointToCanvas(layer: VisualLayer, px: number, py: number, canvasW: number, canvasH: number): { x: number; y: number } {
+  const c = layer.crop
+  const u = (px - c.left) / Math.max(1e-6, 1 - c.left - c.right)
+  const v = (py - c.top) / Math.max(1e-6, 1 - c.top - c.bottom)
+  let lx = (u - 0.5) * layer.box.width
+  let ly = (v - 0.5) * layer.box.height
+  if (layer.box.flipH) lx = -lx
+  if (layer.box.flipV) ly = -ly
+  const r = (layer.box.rotation * Math.PI) / 180
+  const x = layer.box.cx + lx * Math.cos(r) - ly * Math.sin(r)
+  const y = layer.box.cy + lx * Math.sin(r) + ly * Math.cos(r)
+  return { x: x / canvasW, y: y / canvasH }
+}
+
+/** Scale of the layer box relative to the source frame (px of canvas per source fraction), for size following. */
+function layerFor(p: Project, clipId: Id, t: Micros): VisualLayer | undefined {
+  return resolveFrame(p, t).layers.find((l) => l.clipId === clipId)
+}
+
+export interface TrackPoint {
+  /** Timeline time. */
+  t: Micros
+  /** Canvas fractions. */
+  x: number
+  y: number
+  /** Tracked region width relative to the frame (for size following). */
+  size: number
+  confidence: number
+}
+
+/** The tracked point on the canvas at timeline time t, or null outside the tracked clip / data. */
+export function trackedPointAt(p: Project, source: VideoClip, t: Micros): TrackPoint | null {
+  if (!source.tracking || t < source.start || t >= source.start + source.duration) return null
+  const st = sourceTimeAt(source, t, p.media[source.mediaId])
+  const s = sampleAt(source.tracking, st)
+  const layer = layerFor(p, source.id, t)
+  if (!s || !layer) return null
+  const pt = sourcePointToCanvas(layer, s.x, s.y, p.settings.width, p.settings.height)
+  return { t, x: pt.x, y: pt.y, size: Math.hypot(s.w * layer.box.width, s.h * layer.box.height), confidence: s.confidence }
+}
+
+/** Ramer–Douglas–Peucker on time-parameterised points (error = distance to the linear interpolation at the same time). */
+export function simplifyTrack<T extends { t: number; x: number; y: number }>(pts: readonly T[], tolerance: number): T[] {
+  if (pts.length <= 2) return pts.slice()
+  const keep = new Uint8Array(pts.length)
+  keep[0] = 1
+  keep[pts.length - 1] = 1
+  const stack: [number, number][] = [[0, pts.length - 1]]
+  while (stack.length) {
+    const [a, b] = stack.pop()!
+    let worst = -1
+    let idx = -1
+    const A = pts[a]
+    const B = pts[b]
+    for (let i = a + 1; i < b; i++) {
+      const k = B.t > A.t ? (pts[i].t - A.t) / (B.t - A.t) : 0
+      const ex = A.x + (B.x - A.x) * k - pts[i].x
+      const ey = A.y + (B.y - A.y) * k - pts[i].y
+      const e = Math.hypot(ex, ey)
+      if (e > worst) {
+        worst = e
+        idx = i
+      }
+    }
+    if (worst > tolerance && idx > 0) {
+      keep[idx] = 1
+      stack.push([a, idx], [idx, b])
+    }
+  }
+  return pts.filter((_, i) => keep[i])
+}
+
+function requireVisual(p: Project, id: Id): VisualClip {
+  const c = p.clips[id]
+  if (!c || c.type === 'audio') throw new Error('Pick a text, sticker, image or video clip to attach')
+  return c
+}
+
+function requireTracked(p: Project, id: Id): VideoClip {
+  const c = p.clips[id]
+  if (!c || c.type !== 'video' || !c.tracking || c.tracking.samples.length === 0) throw new Error('That clip has no motion track yet')
+  return c
+}
+
+/** Timeline frames where both clips are present. */
+function overlap(a: Clip, b: Clip): [Micros, Micros] | null {
+  const s = Math.max(a.start, b.start)
+  const e = Math.min(a.start + a.duration, b.start + b.duration)
+  return e > s ? [s, e] : null
+}
+
+/**
+ * Generate the follower's keyframes from the link stored on it. Called by
+ * attach and again whenever the tracked clip is re-tracked or edited.
+ */
+export function regenerateTrackingKeyframes(p: Project, followerId: Id, tolerance = 0.0012): number {
+  const f = requireVisual(p, followerId)
+  const link = f.trackingLink
+  if (!link) return 0
+  const src = requireTracked(p, link.sourceClipId)
+  const span = overlap(f, src)
+  for (const path of [...TRACKED_PATHS, ...TRACKED_SCALE_PATHS]) delete f.keyframes[path]
+  if (!span) return 0
+  const fps = p.settings.fps || 30
+  const frame = 1e6 / fps
+  const pts: TrackPoint[] = []
+  for (let t = span[0]; t < span[1]; t += frame) {
+    const pt = trackedPointAt(p, src, Math.round(t))
+    if (pt) pts.push(pt)
+  }
+  const last = trackedPointAt(p, src, span[1] - 1)
+  if (last) pts.push(last)
+  if (pts.length === 0) return 0
+  // Light centred smoothing removes sub-pixel tracker jitter (exact for straight-line motion).
+  const smooth = pts.map((q, i) => {
+    if (i < 2 || i >= pts.length - 2) return q
+    const w = [1, 2, 3, 2, 1]
+    let x = 0
+    let y = 0
+    for (let k = -2; k <= 2; k++) {
+      x += pts[i + k].x * w[k + 2]
+      y += pts[i + k].y * w[k + 2]
+    }
+    return { ...q, x: x / 9, y: y / 9 }
+  })
+  const simple = simplifyTrack(smooth, tolerance)
+  const mk = (t: Micros, value: number): Keyframe => ({ id: createId('kf'), time: clamp(t - f.start, 0, f.duration), value, easing: 'linear' })
+  f.keyframes['visual.transform.x'] = simple.map((q) => mk(q.t, q.x + link.offsetX))
+  f.keyframes['visual.transform.y'] = simple.map((q) => mk(q.t, q.y + link.offsetY))
+  if (link.followScale && link.refSize && link.refSize > 0) {
+    const sizes = simplifyTrack(
+      smooth.map((q) => ({ ...q, x: q.size / link.refSize!, y: 0 })),
+      0.004
+    )
+    f.keyframes['visual.transform.scaleX'] = sizes.map((q) => mk(q.t, (link.baseScaleX ?? 1) * q.x))
+    f.keyframes['visual.transform.scaleY'] = sizes.map((q) => mk(q.t, (link.baseScaleY ?? 1) * q.x))
+  }
+  return simple.length
+}
+
+/**
+ * Make clip `followerId` follow the motion track of video clip `sourceId`.
+ * The follower keeps its current offset from the tracked point at time `at`
+ * (defaults to the start of the overlap), like pinning it in place.
+ */
+export function attachToTrack(p: Project, followerId: Id, sourceId: Id, opts: { at?: Micros; followScale?: boolean } = {}): void {
+  if (followerId === sourceId) throw new Error('A clip cannot follow its own track')
+  const f = requireVisual(p, followerId)
+  const src = requireTracked(p, sourceId)
+  const span = overlap(f, src)
+  if (!span) throw new Error('The clip must overlap the tracked clip in time')
+  const at = opts.at != null && opts.at >= span[0] && opts.at < span[1] ? opts.at : span[0]
+  // Detach first so we read the follower's own (untracked) position.
+  if (f.trackingLink) detachFromTrack(p, followerId)
+  const pt = trackedPointAt(p, src, at)
+  if (!pt) throw new Error('No tracking data at that time')
+  const local = at - f.start
+  const fx = evaluateProperty(f, 'visual.transform.x', local) ?? f.visual.transform.x
+  const fy = evaluateProperty(f, 'visual.transform.y', local) ?? f.visual.transform.y
+  f.trackingLink = {
+    sourceClipId: sourceId,
+    offsetX: fx - pt.x,
+    offsetY: fy - pt.y,
+    followScale: !!opts.followScale,
+    refSize: pt.size,
+    baseScaleX: evaluateProperty(f, 'visual.transform.scaleX', local) ?? f.visual.transform.scaleX,
+    baseScaleY: evaluateProperty(f, 'visual.transform.scaleY', local) ?? f.visual.transform.scaleY
+  }
+  regenerateTrackingKeyframes(p, followerId)
+}
+
+/** Stop following: removes the link and the generated keyframes, leaving the clip where it is at its start. */
+export function detachFromTrack(p: Project, followerId: Id): void {
+  const f = p.clips[followerId]
+  if (!f || f.type === 'audio' || !f.trackingLink) return
+  for (const path of [...TRACKED_PATHS, ...TRACKED_SCALE_PATHS]) {
+    const keys = f.keyframes[path]
+    if (keys?.length) {
+      // Keep the position the clip had at its first frame as its static value.
+      const v = keys[0].value
+      if (path.endsWith('.x')) f.visual.transform.x = v
+      else if (path.endsWith('.y')) f.visual.transform.y = v
+    }
+    delete f.keyframes[path]
+  }
+  f.trackingLink = null
+}
+
+/** Store tracking data on a video clip and refresh every clip following it. */
+export function setClipTracking(p: Project, clipId: Id, data: TrackingData | null): void {
+  const c = p.clips[clipId]
+  if (!c || c.type !== 'video') throw new Error('Only video clips can be tracked')
+  c.tracking = data
+  for (const other of Object.values(p.clips)) {
+    if (other.type === 'audio' || other.trackingLink?.sourceClipId !== clipId) continue
+    if (data) regenerateTrackingKeyframes(p, other.id)
+    else detachFromTrack(p, other.id)
+  }
+}
+
+/** Clips following a given tracked clip. */
+export function followersOf(p: Project, clipId: Id): Id[] {
+  return Object.values(p.clips)
+    .filter((c) => c.type !== 'audio' && c.trackingLink?.sourceClipId === clipId)
+    .map((c) => c.id)
+}
+
+/** Refresh all followers (e.g. after the tracked clip was moved, trimmed or re-timed). */
+export function refreshAllTrackingLinks(p: Project): void {
+  for (const c of Object.values(p.clips)) {
+    if (c.type === 'audio' || !c.trackingLink) continue
+    const src = p.clips[c.trackingLink.sourceClipId]
+    if (!src || src.type !== 'video' || !src.tracking) detachFromTrack(p, c.id)
+    else regenerateTrackingKeyframes(p, c.id)
+  }
+}
+
+
+/**
+ * Called by the editor store after every edit: regenerate a follower's keyframes
+ * when its tracked clip changed (moved, trimmed, re-timed, re-tracked,
+ * transformed) or the follower itself moved or was trimmed.
+ */
+export function syncTrackingAfterEdit(prev: Project, draft: Project): void {
+  for (const c of Object.values(draft.clips)) {
+    if (c.type === 'audio' || !c.trackingLink) continue
+    const src = draft.clips[c.trackingLink.sourceClipId]
+    if (!src || src.type !== 'video' || !src.tracking) {
+      detachFromTrack(draft, c.id)
+      continue
+    }
+    const before = prev.clips[c.id]
+    const srcBefore = prev.clips[src.id]
+    const changed =
+      !before ||
+      !srcBefore ||
+      before.start !== c.start ||
+      before.duration !== c.duration ||
+      !sameSource(srcBefore, src) ||
+      prev.settings !== draft.settings ||
+      before.trackingLink !== c.trackingLink
+    if (changed) regenerateTrackingKeyframes(draft, c.id)
+  }
+}
+
+function sameSource(a: Clip, b: Clip): boolean {
+  if (a === b) return true
+  if (a.type !== 'video' || b.type !== 'video') return false
+  return (
+    a.start === b.start &&
+    a.duration === b.duration &&
+    a.sourceIn === b.sourceIn &&
+    a.speed === b.speed &&
+    a.speedCurve === b.speedCurve &&
+    a.reverse === b.reverse &&
+    a.tracking === b.tracking &&
+    a.visual === b.visual &&
+    a.keyframes === b.keyframes &&
+    a.trackId === b.trackId
+  )
+}

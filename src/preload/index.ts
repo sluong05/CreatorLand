@@ -5,15 +5,22 @@
  */
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type { ExportJob } from '../shared/export'
-import { IPC, type CreatorLandApi, type MediaJob, type MenuCommand, type PackageProgress } from '../shared/ipc'
+import { IPC, type CreatorLandApi, type MediaJob, type MenuCommand, type PackageProgress, type TrackingEvent } from '../shared/ipc'
 import { mediaUrl } from '../shared/mediaFormats'
+import { AI_IPC, type AiJob } from '../shared/ai'
 
 const api: CreatorLandApi = {
   app: {
     getInfo: () => ipcRenderer.invoke(IPC.appGetInfo),
     nativeEdit: (cmd) => ipcRenderer.invoke(IPC.appNativeEdit, cmd),
     setDocumentEdited: (edited) => ipcRenderer.invoke(IPC.appSetTitle, edited),
-    forceClose: () => ipcRenderer.invoke(IPC.appForceClose)
+    forceClose: () => ipcRenderer.invoke(IPC.appForceClose),
+    takeOpenFiles: () => ipcRenderer.invoke(IPC.appTakeOpenFiles),
+    onOpenFilesPending: (cb) => {
+      const listener = () => cb()
+      ipcRenderer.on(IPC.appOpenFilesPending, listener)
+      return () => ipcRenderer.removeListener(IPC.appOpenFilesPending, listener)
+    }
   },
   project: {
     list: () => ipcRenderer.invoke(IPC.projectList),
@@ -63,8 +70,11 @@ const api: CreatorLandApi = {
     reveal: (path) => ipcRenderer.invoke(IPC.mediaReveal, path)
   },
   audio: {
-    pcmInfo: (path) => ipcRenderer.invoke(IPC.audioPcmInfo, path),
-    pcmRead: (path, start, count) => ipcRenderer.invoke(IPC.audioPcmRead, path, start, count)
+    pcmInfo: (path, proc) => ipcRenderer.invoke(IPC.audioPcmInfo, path, proc ?? null),
+    pcmRead: (path, start, count, proc) => ipcRenderer.invoke(IPC.audioPcmRead, path, start, count, proc ?? null),
+    analyze: (path, fromUs, toUs, proc) => ipcRenderer.invoke(IPC.audioAnalyze, path, fromUs, toUs, proc ?? null),
+    saveRecording: (bytes, mimeType) => ipcRenderer.invoke(IPC.audioSaveRecording, bytes, mimeType),
+    micAccess: () => ipcRenderer.invoke(IPC.audioMicAccess)
   },
   export: {
     capabilities: () => ipcRenderer.invoke(IPC.exportCapabilities),
@@ -89,6 +99,29 @@ const api: CreatorLandApi = {
       fail: (id, msg) => ipcRenderer.invoke(IPC.exportWorkerFail, id, msg)
     }
   },
+  analysis: {
+    beats: (path) => ipcRenderer.invoke(IPC.analysisBeats, path),
+    syncAngles: (paths) => ipcRenderer.invoke(IPC.analysisSyncAngles, paths)
+  },
+  tracking: {
+    frame: (path, sec) => ipcRenderer.invoke(IPC.trackingFrame, path, sec),
+    start: (path, req) => ipcRenderer.invoke(IPC.trackingStart, path, req),
+    cancel: (id) => ipcRenderer.invoke(IPC.trackingCancel, id),
+    onEvent: (cb) => {
+      const listener = (_e: unknown, ev: TrackingEvent) => cb(ev)
+      ipcRenderer.on(IPC.trackingProgress, listener)
+      return () => ipcRenderer.removeListener(IPC.trackingProgress, listener)
+    }
+  },
+  library: {
+    soundPath: (id) => ipcRenderer.invoke(IPC.librarySoundPath, id),
+    stickerPath: (id) => ipcRenderer.invoke(IPC.libraryStickerPath, id),
+    storeSticker: (id, png) => ipcRenderer.invoke(IPC.libraryStoreSticker, id, png),
+    listPacks: (kind) => ipcRenderer.invoke(IPC.libraryListPacks, kind),
+    importPack: (kind) => ipcRenderer.invoke(IPC.libraryImportPack, kind),
+    removePack: (kind, name) => ipcRenderer.invoke(IPC.libraryRemovePack, kind, name),
+    readLut: (id) => ipcRenderer.invoke(IPC.libraryReadLut, id)
+  },
   menu: {
     onCommand: (cb) => {
       const listener = (_e: unknown, cmd: MenuCommand) => cb(cmd)
@@ -103,6 +136,20 @@ const api: CreatorLandApi = {
     deleteTemplate: (id) => ipcRenderer.invoke(IPC.textTemplatesDelete, id),
     openSubtitleFile: () => ipcRenderer.invoke(IPC.subtitlesOpen),
     saveSubtitleFile: (content, name) => ipcRenderer.invoke(IPC.subtitlesSave, content, name)
+  },
+  ai: {
+    status: () => ipcRenderer.invoke(AI_IPC.status),
+    voices: () => ipcRenderer.invoke(AI_IPC.voices),
+    deleteModel: (id) => ipcRenderer.invoke(AI_IPC.deleteModel, id),
+    startJob: (spec, label) => ipcRenderer.invoke(AI_IPC.startJob, spec, label),
+    cancelJob: (id) => ipcRenderer.invoke(AI_IPC.cancelJob, id),
+    listJobs: () => ipcRenderer.invoke(AI_IPC.listJobs),
+    onJob: (cb) => {
+      const listener = (_e: unknown, job: AiJob) => cb(job)
+      ipcRenderer.on(AI_IPC.job, listener)
+      return () => ipcRenderer.removeListener(AI_IPC.job, listener)
+    },
+    revealModels: () => ipcRenderer.invoke(AI_IPC.revealModels)
   }
 }
 

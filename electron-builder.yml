@@ -1,28 +1,78 @@
-# macOS packaging (phase 9 finalizes signing, icon and DMG polish).
-# Build on the Mac you will run on: ffmpeg-static downloads the binary for the
-# host architecture at `npm install` time (Apple Silicon -> arm64, Intel -> x64).
+# macOS packaging (phase 9): `npm run dist:mac` on an Apple Silicon Mac produces
+#   release/CreatorLand-<version>-arm64.dmg   and   release/mac-arm64/CreatorLand.app
+# Build on the Mac you will run on: ffmpeg-static downloads the FFmpeg binary for the
+# host architecture at `npm install` time (Apple Silicon -> arm64). scripts/after-pack.cjs
+# refuses to finish a build whose bundled ffmpeg/ffprobe are not arm64 Mach-O binaries.
 appId: com.creatorland.app
 productName: CreatorLand
+copyright: Personal build
 directories:
   output: release
   buildResources: resources
+artifactName: ${productName}-${version}-${arch}.${ext}
 files:
   - out/**
   - package.json
-  - '!node_modules/ffprobe-static/bin/win32/**'
-  - '!node_modules/ffprobe-static/bin/linux/**'
+  # Models are NOT bundled; the user downloads them from the AI panel.
+  - '!node_modules/onnxruntime-web/**'
 asarUnpack:
   - node_modules/ffmpeg-static/**
-  - node_modules/ffprobe-static/**
+  - node_modules/@ffprobe-installer/**
+  # Native addons must live outside the asar archive to load.
+  - node_modules/onnxruntime-node/**
+  - node_modules/sharp/**
+  - node_modules/@img/**
+afterPack: scripts/after-pack.cjs
+# Double-clicking a .cland project in Finder opens it in CreatorLand (src/main/openFiles.ts).
+fileAssociations:
+  - ext: cland
+    name: CreatorLand Project
+    description: CreatorLand video project
+    role: Editor
+    rank: Owner
+    icon: resources/icon.icns
 mac:
   category: public.app-category.video
+  # Keep only the macOS native binaries (offline AI runtime, ffprobe, sharp). npm normally installs
+  # just the host's platform packages; these keep a build from a mixed node_modules lean.
+  files:
+    - '!node_modules/onnxruntime-node/bin/napi-v*/linux/**'
+    - '!node_modules/onnxruntime-node/bin/napi-v*/win32/**'
+    - '!node_modules/@ffprobe-installer/{linux,win32}-*/**'
+    - '!node_modules/@img/*-{linux,linuxmusl,win32}-*/**'
+  # Generated from resources/icon.svg by `npm run icons`.
+  icon: resources/icon.icns
   target:
     - target: dmg
-    - target: dir
-  # Personal, unsigned build. First launch: right-click the app > Open.
-  identity: null
+      arch: [arm64]
+  minimumSystemVersion: '12.0'
+  # Personal build, no Apple Developer certificate. "-" = ad-hoc signature: Apple Silicon
+  # refuses to launch completely unsigned code ("CreatorLand is damaged"), and the bundled
+  # ffmpeg/ffprobe/native modules get signed too. First launch: Privacy & Security > Open Anyway
+  # (or xattr -dr com.apple.quarantine). See README.
+  identity: '-'
   hardenedRuntime: false
+  gatekeeperAssess: false
+  darkModeSupport: true
   extendInfo:
     NSMicrophoneUsageDescription: CreatorLand uses the microphone to record voice-overs.
+    # Exported type so Finder shows .cland files as CreatorLand projects.
+    UTExportedTypeDeclarations:
+      - UTTypeIdentifier: com.creatorland.project
+        UTTypeDescription: CreatorLand Project
+        UTTypeConformsTo: [public.data, public.content]
+        UTTypeTagSpecification:
+          public.filename-extension: [cland]
 dmg:
-  title: CreatorLand
+  title: ${productName} ${version}
+  icon: resources/icon.icns
+  window:
+    width: 540
+    height: 380
+  contents:
+    - x: 140
+      y: 180
+    - x: 400
+      y: 180
+      type: link
+      path: /Applications

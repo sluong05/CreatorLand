@@ -108,10 +108,17 @@ class PlaybackController {
     return this.playing && !this.perfAnchor && this.audio ? this.audio.levels() : null
   }
 
+  /** Level of one track's bus while playing (mixer meters). */
+  trackLevel(trackId: string): { peak: number; rms: number } | null {
+    return this.playing && !this.perfAnchor && this.audio ? this.audio.trackLevel(trackId) : null
+  }
+
   /** Diagnostics for tests: which clock drives playback and how many audio sources are live. */
-  debug(): { clock: 'audio' | 'performance' | 'stopped'; activeSources: number; contextState: string | null } {
+  debug(): { clock: 'audio' | 'performance' | 'stopped'; time: number | null; activeSources: number; contextState: string | null } {
     return {
       clock: !this.playing ? 'stopped' : this.perfAnchor ? 'performance' : 'audio',
+      /** The live clock (µs) right now, independent of the last rendered frame. */
+      time: this.playing ? this.now() : null,
       activeSources: this.audio?.activeSources ?? 0,
       contextState: this.audio?.ctx.state ?? null
     }

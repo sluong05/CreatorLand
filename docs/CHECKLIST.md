@@ -6,7 +6,11 @@ Legend: ✅ done **and tested** · 🟡 partially implemented (details say what 
 drives the real Electron app) unless noted as a manual check. Tests run on Linux in CI-like
 conditions; items that need a real Mac to verify are marked 🟡 until checked on macOS.
 
-Last updated: phase 3 (timeline, §4 and §16), merged with the keyframe animation system.
+Last updated: timeline completion (phase 3, §4 and §16) merged after packaging, plus drop-to-timeline and click-to-seek.
+
+**Needs a real Mac:** everything marked 🟡 only because it can't run on Linux (HEIC, macOS
+fonts, microphone prompt, VideoToolbox, Trash, real AI models, macOS voices, Finder
+integration) is gathered into one ~20 minute script: [MAC-TEST.md](MAC-TEST.md).
 
 ## 1. Local desktop application
 
@@ -15,9 +19,12 @@ Last updated: phase 3 (timeline, §4 and §16), merged with the keyframe animati
 | Electron + React + TypeScript + Vite app | ✅ | `npm run build`, `npm run dev`, e2e launches the built app |
 | Secure renderer (context isolation, sandbox, no Node/fs/shell) | ✅ | e2e asserts no `require`/`process` in renderer; only `window.creatorland` exposed |
 | Media served only for user-chosen files | ✅ | e2e: `/etc/passwd` via clmedia:// → 403; Range requests → 206 |
-| FFmpeg/ffprobe bundled, run without a shell | ✅ | unit test probes real generated video/image/audio with bundled binaries |
+| FFmpeg/ffprobe bundled, run without a shell | ✅ | unit test probes real generated video/image/audio with bundled binaries; packaged-app e2e (`tests/e2e/packaged.e2e.cjs`) finds and runs them inside `app.asar.unpacked` |
+| Bundled binaries are native arm64 | ✅ | `scripts/after-pack.cjs` fails any Mac build whose ffmpeg/ffprobe aren't arm64 Mach-O (unit-tested). It caught `ffprobe-static`'s "arm64" ffprobe being an Intel binary, now replaced by `@ffprobe-installer/ffprobe`. The arm64 FFmpeg includes the VideoToolbox H.264/HEVC/ProRes encoders (checked in the binary) |
 | Works offline, no telemetry/accounts | ✅ | No network code; CSP forbids remote origins |
-| Launch like a normal Mac app (.app / DMG) | 🟡 | `electron-builder.yml` written; packaging not yet run on a Mac (phase 9) |
+| Launch like a normal Mac app (.app / DMG) | 🟡 | `npm run dist:mac` → ad-hoc signed arm64 DMG (unsigned arm64 apps won't start); icon, mic usage string, macOS 12+. Bundle layout verified by packaging for darwin-arm64 from Linux; the DMG itself is built and launch-tested by the *macOS build* GitHub workflow. First launch on Steven's Mac: [MAC-TEST.md](MAC-TEST.md) steps 1–2 |
+| Open `.cland` projects from Finder / Dock / command line | 🟡 | document type + exported UTI in Info.plist (verified in the packaged plist); `open-file` and argv handling e2e-tested (`tests/e2e/openfile.e2e.cjs`); Finder double-click needs MAC-TEST step 3 |
+| CI on every PR and on main | ✅ | `.github/workflows/ci.yml` (typecheck, unit, build, e2e under xvfb). It always ran; it was red because of the tracker test and real-time playback timing on the 2-core runner (fixed in PR 14) and a video seek race in export reference renders (fixed in PR 16) |
 | Never modifies original media | 🟡 | Nothing writes to media paths (by design); export refuses an imported file as output (e2e) |
 
 ## 2. User interface
@@ -27,7 +34,7 @@ Last updated: phase 3 (timeline, §4 and §16), merged with the keyframe animati
 | Dark CapCut-inspired workspace, original branding | ✅ | Screenshot review in e2e run |
 | Top toolbar: project name (rename), undo, redo | ✅ | e2e: undo/redo buttons and labels |
 | Toolbar: save, settings, export buttons | 🟡 | Save and Export work (e2e); settings still shows a phase notice |
-| Left panel tabs: media, audio, text, transitions, effects, filters | 🟡 | Media/Audio/Text work (Text: presets, templates, shapes, subtitles); Transitions/Effects/Filters are placeholders (phase 7) |
+| Left panel tabs: media, audio, text, stickers, sounds, transitions, effects, filters, AI | ✅ | all tabs functional; e2e drives each (`tests/e2e/effects.e2e.cjs` for the content-library tabs) |
 | Center preview canvas | ✅ | Real video frames, images, text, shapes; e2e checks exact decoded frames on the canvas |
 | Right properties panel | 🟡 | Transform, opacity, fit, flip, text content/size/color, volume, enable, project settings |
 | Bottom multitrack timeline | ✅ | See section 4 for details |
@@ -110,7 +117,7 @@ Last updated: phase 3 (timeline, §4 and §16), merged with the keyframe animati
 | Photo/video animation presets: In/Out (fade, slide ×4, zoom in/out) with length, Ken Burns loop | 🟡 | Animation section UI; Out-fade set via UI in e2e; procedural presets rendered by the resolver but only the keyframe versions below are pixel-tested |
 | Keyframe presets (fade in/out, slide in/out, zoom, pan ×4, Ken Burns push in / pull out / drift left / right) | ✅ | unit (every preset on video, relative to layer size, re-apply replaces) + e2e (fade-in and Ken Burns pixels in export and live preview) |
 | Color adjustments (exposure, brightness, contrast, saturation, temperature, tint, highlights, shadows), blur, sharpen, vignette | 🟡 | Adjust section, every slider keyframable; e2e pixel-checks keyframed brightness (GPU = CPU = live preview); the other sliders render through the same pixel pass but are not individually pixel-tested |
-| Background removal | ⬜ | Phase 7 (optional local model download) |
+| Background removal | 🟡 | People only, video and photos, via the optional MODNet model (AI tab). Pipeline e2e-tested with a stand-in model; real model untested here, see §18 |
 
 ## 7. Keyframes
 
@@ -125,20 +132,36 @@ Last updated: phase 3 (timeline, §4 and §16), merged with the keyframe animati
 | Keyframe list per clip: jump, edit value, interpolation (linear / ease in / ease out / ease in-out / hold), delete, clear property | ✅ | e2e (hold and ease-in verified by pixels; clear keeps the value at the playhead) |
 | Timeline diamonds on the selected clip: click selects + seeks, drag moves (frame-snapped, one undo), right-click interpolation/delete, Delete key | ✅ | e2e |
 | Move selected keys to playhead | 🟡 | implemented; not e2e-tested |
-| Effect-parameter keyframe UI | 🟡 | core + `AnimatedField` ready; effects panel controls belong to the effects work |
-| Motion tracking writes keyframes | 🟡 | format agreed (`replaceKeyframeRange`); tracking itself is the motion-tracking work |
+| Effect-parameter keyframe UI | ✅ | every effect parameter in Properties is an `AnimatedField`; e2e keys pixelate size and checks the frame changes over time |
+| Motion tracking writes keyframes | ✅ | unit + e2e: followers get sorted, simplified linear `visual.transform.x/y` (and scale) keys; see §19 |
 
 ## 8. Audio
 
+"Mix" checks below measure the offline mix (`mixAudioOffline`, the export path), which uses the same
+node graph and gain curves as live playback (`features/audio/mixGraph.ts`). e2e = `tests/e2e/audio.e2e.cjs`.
+
 | Feature | Status | Notes / evidence |
 | --- | --- | --- |
-| Audio model: volume, fades, pitch, EQ, denoise, normalize, duck | 🟡 | types only; volume + fades + keyframes evaluated (unit) |
-| Mute/solo resolution, detached video audio | ✅ | unit (`resolveAudio`) |
-| Clip volume in properties (keyframable) | ✅ | e2e: volume keys shape the offline mix |
+| Import audio, multiple independent audio tracks, overlay music/SFX/voice/video audio | ✅ | e2e: several files mixed at the expected combined level |
+| Mute/solo resolution, detached video audio | ✅ | unit (`resolveAudio`) + e2e mixer mute |
+| Separate audio from video (and restore) | ✅ | unit (timing, speed, reverse, audio keyframes carried over) + e2e: mix unchanged after separate and restore |
+| Move / trim / split / duplicate / delete audio clips | ✅ | shared timeline operations (unit + timeline e2e) |
+| Clip volume in dB, slider, keyframable (◇) | ✅ | e2e: -6 dB field edit; keyframes 0 dB→-∞ give 0.5× at the midpoint in the mix |
+| Fade in / fade out | ✅ | e2e: 1 s linear fade RMS shape at both ends |
+| Track volume, mute, solo (mixer) | ✅ | e2e: track -6 dB + master -6 dB = -12 dB in the mix; mixer mute silences |
+| Master volume | ✅ | e2e: master -6 dB; live fader moves don't reschedule audio (sources kept while playing) |
+| Level meters: master L/R + per-track meters in the mixer | ✅ | e2e: master and track meters read signal during live playback |
+| Equalizer: 5 bands + presets (voice, podcast, bass, treble, music, telephone) | ✅ | unit (presets) + e2e: 1 kHz band -12 dB → -12 dB in the mix; chunked export mix seamless with EQ (diff < 1e-6) |
+| Loudness normalization (-14 / -16 / -23 LUFS, true-peak capped) | ✅ | unit (gain math, cache keys) + main unit (EBU R128 on real audio) + e2e: measured gain applied in the mix |
+| Noise reduction (local FFT denoiser, strength slider) | ✅ | main unit: white noise down > 6 dB, clean tone kept within 1.5 dB; e2e: noise -31 dB at full strength |
+| Auto-ducking under voice-over tracks (depth setting) | ✅ | unit (envelope: attack/release, gap bridging, mute disables) + e2e: music -12 dB under voice, full level elsewhere |
+| Record voice-over with the microphone | ✅ | main unit (WebM → WAV, Recordings folder) + e2e with Chromium's fake microphone: clip on a voice-over track at the playhead, ~2 s, has signal. macOS permission prompt needs a check on a Mac |
+| Reverse audio | ✅ | e2e: silence-then-tone file reversed puts the tone first |
+| Display waveforms on clips | ⬜ | waveform data exists (phase 2); drawing on clips is the timeline's work |
+| Recording sync with playback | 🟡 | clip starts where the playhead was when capture began; input latency (~tens of ms) isn't compensated |
 | Multitrack audio playback (Web Audio, sample-accurate, any length via PCM cache) | ✅ | e2e: audio clock runs, sources scheduled; offline mix RMS matches source, clip volume, track mute |
-| Speed / reverse in audio playback | 🟡 | unit-tested plan; speed changes pitch (pitch-preserving stretch is phase 8) |
-| Master level meters (L/R peak + RMS) | 🟡 | in transport bar; not tested |
-| Master volume UI, recording, EQ, denoise, ducking | ⬜ | Phase 8 |
+| Speed / reverse in audio playback | ✅ | unit (plan + WSOLA stretch: 440 Hz stays 440 Hz at 0.5×/2×) + e2e (export mix of a ramped clip keeps 1 kHz) |
+| Keep pitch on speed change (on by default) / pitch shift in semitones | ✅ | unit (2× keeps pitch, +12 st doubles it, durations exact); e2e (keep pitch off → pitch follows speed, 1 kHz → ~250 Hz at 0.25×) |
 
 ## 9–11. Video controls, text, transitions, effects
 
@@ -159,8 +182,16 @@ Last updated: phase 3 (timeline, §4 and §16), merged with the keyframe animati
 | Manual subtitles (add at playhead, edit text in a list, jump to cue, style whole track) | ✅ | unit (`addSubtitleCue`, style copy); e2e adds/edits cues and applies style to all |
 | SRT import (BOM, CRLF, tags, missing blank lines, overlaps, UTF-16/Windows-1252) and export | ✅ | unit (parser, serializer round trip, decoding); e2e imports a file and exports an edited one |
 | Text in export matches preview | ✅ | export renders with the preview compositor, which calls `features/text/drawText.ts`; export e2e compares exported frames containing a title with the preview render (PSNR ≥ 33 dB). Styled text (outline/box/typewriter) shares that path but is not separately compared in an export |
-| Transitions model + resolver styles (dissolve, fade, slide, push, wipe, zoom, blur) | 🟡 | model + dissolve unit-tested; no UI, other styles untested |
-| Effects/filters UI | ⬜ | Phase 7 |
+| Transitions: 30 (dissolve, dips, flash, blur, slide/push/wipe ×4, zoom in/out, soft zoom, spin, whip ×2, circle, clock, diagonal, blinds, glitch, pixelate) with animated previews, duration slider, applied at the nearest cut | ✅ | unit (every type: endpoints show only the outgoing/incoming clip) + e2e (each applied through the Transitions tab at a cut; GPU and CPU renders agree and differ from a hard cut) |
+| Video effects: 32 (color, retro/VHS/film, light leak, glow, distort, blur, stylize, camera shake, zoom pulse), stackable, reorder/enable/remove, keyframable params | ✅ | unit (CPU kernels, deterministic noise) + e2e (each added through the Effects tab; WebGL2 and CPU fallback agree: worst mean diff 0.13/255, p99 2) |
+| Filters: 48 built-in looks in 9 categories with intensity | ✅ | unit (all distinct, valid LUTs) + e2e (5 applied via UI, GPU = CPU) |
+| Import your own .cube LUTs (3D, DOMAIN_MIN/MAX) | ✅ | unit (parser, errors) + e2e (imported inverting LUT inverts the preview, CPU path and an exported PNG) |
+| Stickers: 60 built-in animated vector stickers (8 categories) + import your own sticker packs (PNG/JPG/GIF/WebP/SVG) | ✅ | unit (SVG sanity, PNG cache) + e2e (heart lands on an overlay track with its heartbeat loop and draws red; pack import copies into ~/Movies/CreatorLand/Library) |
+| Loop animations (pulse, bounce, spin, wiggle, float, swing, heartbeat, flicker) on any visual clip | ✅ | unit (motion math) + e2e (sticker moves between frames) |
+| Sound effects (30) and music loops (6), synthesized locally, license-free; preview + add at playhead | 🟡 | unit (all render, loudness-normalized, valid WAV) + e2e (sound lands on an audio track and is audible in the mix). Sound quality is only judged by numbers: nobody has listened to them yet |
+| Import your own sound packs (WAV/MP3/M4A/AIFF/FLAC/OGG) | ✅ | unit + e2e (pack listed after import) |
+| Effects, filters and LUTs render identically in export | ✅ | e2e: exported PNG with an effect + imported LUT equals the preview render |
+| Effects/transitions checked on a real Mac GPU (Metal via ANGLE) | 🟡 | all tests ran on Linux with SwiftShader |
 
 ## 12. Preview
 
@@ -170,7 +201,7 @@ Last updated: phase 3 (timeline, §4 and §16), merged with the keyframe animati
 | Aspect ratios 16:9, 9:16, 1:1, 4:3, 21:9 | ✅ | e2e switches to 9:16 and back |
 | Fullscreen preview | 🟡 | button implemented; not tested |
 | Frame-accurate video decoding (paused / scrubbing / frame step) | ✅ | e2e: frame-numbered fixture, exact frames at 6 times + live canvas after seeks and → step |
-| Audio/video sync during playback (audio clock master) | ✅ | e2e: shown frame within 2 frames of the clock in software-decoded CI (limit 3) |
+| Audio/video sync during playback (audio clock master) | ✅ | e2e: shown frame within 3 frames of the clock (one sample may reach 5 on the slow 2-core CI runner); clock rate within 0.2 s of wall time. Real-hardware sync: MAC-TEST step 7 |
 | Export render API (same compositor, exact frames, offline audio mix) | ✅ | e2e uses it for all pixel and RMS checks |
 | Preview quality (Full, 1/2, 1/4), canvas zoom, proxies toggle | 🟡 | implemented; not tested |
 | Reverse / freeze-frame video, speed changes in preview | 🟡 | seek-driven / rate-driven; unit-tested decisions, no e2e |
@@ -245,3 +276,54 @@ Last updated: phase 3 (timeline, §4 and §16), merged with the keyframe animati
 | One timeline model shared by preview and export | ✅ | `core/composition/resolve.ts` |
 | Path validation, no unrestricted fs/shell in renderer | ✅ | e2e + code review |
 | Error handling and user feedback | 🟡 | operations return errors → toasts; broader coverage per phase |
+
+## 18. Offline AI tools (AI tab)
+
+Real model inference could not run in CI: the cloud test machine can't reach huggingface.co.
+Every pipeline is tested end to end in the real app with deterministic stand-in models
+(`tests/e2e/ai.e2e.cjs`, `CREATORLAND_AI_FAKE_ENGINES=1`); what is untested is the models'
+own output quality and the download itself. transformers.js + onnxruntime-node were checked to
+load inside Electron. Mark ✅ once checked on a Mac.
+
+| Feature | Status | Notes / evidence |
+| --- | --- | --- |
+| Optional model downloads (size, license, delete, cancel), never at install | 🟡 | UI, marker files, cancel and "not downloaded" errors e2e/unit-tested; real download from huggingface.co untested |
+| Jobs run offline in a background worker with progress and cancel | ✅ | utility-process worker e2e-tested; queue order/cancel unit-tested; remote loading disabled except for downloads |
+| Auto captions from speech → editable caption track | 🟡 | block splitting, timing, cue splitting, clip speed/reverse mapping unit-tested; UI → caption clips e2e-tested; Whisper accuracy untested |
+| Caption language choice and translate-to-English | 🟡 | passed to Whisper; untested without the model |
+| Text to speech with macOS voices (at playhead, or read selected text/captions) | 🟡 | e2e with a fake `say`; real macOS voices untested |
+| Voice changer: 11 presets (chipmunk, deep, monster, robot, alien, echo, hall, telephone, megaphone, whisper, shaky) | ✅ | each preset rendered with real FFmpeg; pitch shift measured; e2e applies robot to a video, hears it in the mix, undo restores |
+| Background removal for videos (VP9 alpha WebM) and photos (PNG) | 🟡 | encode/decode with alpha and transparency in the real preview renderer e2e-tested; MODNet quality untested |
+| Auto reframe to 9:16 / 1:1 / 4:3 / 16:9 with editable camera keyframes | 🟡 | motion tracking (no model) unit-tested on real video; keyframe math checked through the resolver; e2e keeps a moving subject centred in 9:16; person tracking with MODNet untested |
+| Packaged app includes the AI runtime (arm64) without models | 🟡 | electron-builder unpacks onnxruntime-node/sharp, drops non-Mac binaries (checked in a darwin-arm64 package built from Linux); loading them on a Mac is MAC-TEST steps 14–16 |
+| Motion tracking, speed curves, beat sync | ⬜ | Handled by another work stream |
+| Beauty retouch, body effects, script-to-video, cloud libraries | ⬜ | Out of scope (need large generative models or online content) |
+
+## 19. Speed curves, motion tracking, beat sync, multi-camera
+
+All of these run offline. Data lives in the shared model (`speedCurve` on media clips,
+`tracking`/`trackingLink` on clips, `beats` on media, `project.multicams`), so preview and
+export read the same thing. E2E: `tests/e2e/motion.e2e.cjs` drives each feature in the real app.
+
+| Feature | Status | Notes / evidence |
+| --- | --- | --- |
+| Speed curves: 8 presets (Hero, Montage, Bullet time, Flash in/out, Ramp up/down, Pulse) | ✅ | unit (monotone mapping, exact ends) + e2e (Hero via UI; export renderer shows 1× and 0.25× sections at the right source frames) |
+| Custom curve editor (drag points, double-click to add, Alt-click to remove, Reset) | 🟡 | implemented; preset path e2e-tested, point dragging not e2e-tested |
+| Split / trim / constant speed on a ramped clip | ✅ | unit: frames under the playhead are unchanged by split and trim; ramps can't be extended past their ends |
+| Video decoder follows the instantaneous ramp speed during playback | 🟡 | implemented (`videoRequests` uses `instantSpeed`); drift correction covers it; live playback of ramps not e2e-measured |
+| Ramped audio, pitch kept or tape-style | ✅ | unit + e2e (see §8) |
+| Motion tracking: draw a box on the frame, track forward and backward through the clip | ✅ | unit (synthetic) + main test on a real H.264 file (≤4.5 px error at 640 px) + e2e via the dialog (≤6 px). Weak matches on the predicted path are followed rather than dropped (PR 14) |
+| Lost-target detection | 🟡 | confidence drops when the target vanishes (unit); no re-acquire after long occlusions |
+| Attach text/sticker/clip to a track, keeps its offset, optional follow size | ✅ | unit (transform, flip, scale of the tracked clip honoured) + e2e (sticker drawn at ball + offset by the export renderer) |
+| Followers refresh when the tracked clip is moved, trimmed, re-timed or re-tracked | ✅ | unit (store) |
+| Beat detection (tempo + beats + bars) | ✅ | unit (synthetic 120 BPM) + main test (real decode, 100 BPM) + e2e (UI shows 100.1 BPM) |
+| Beat / bar markers | ✅ | e2e (markers land on the clicks) |
+| Snapping to beats while dragging | 🟡 | snap points include beats (unit); not e2e-tested |
+| Cut clips to the beat (n beats each, keeps in-points) | ✅ | unit + e2e |
+| Beat ticks drawn on audio clips in the timeline | ⬜ | markers show them on the ruler for now |
+| Multi-camera: sync angles by audio | ✅ | unit (synthetic) + main test (AAC vs WAV, 2.5 s offset within 30 ms) + e2e |
+| Program track + continuous audio from one angle | ✅ | unit + e2e |
+| Switch angle at the playhead (click tile or keys 1–9), change a clip's angle | ✅ | unit + e2e (key "2" cuts to camera B; export renderer shows red before, blue after) |
+| Live angle viewer tiles | 🟡 | implemented (muted videos follow the playhead); visuals checked in a screenshot only |
+| Change the audio angle after creating the group / adjust sync by hand | ⬜ | not built yet |
+| Beat-sync / multicam / tracking checked on a real Mac | 🟡 | all tests ran on Linux (Electron + bundled FFmpeg) |

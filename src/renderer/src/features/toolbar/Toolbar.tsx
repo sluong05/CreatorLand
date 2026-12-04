@@ -31,7 +31,9 @@ export function Toolbar() {
         <IconButton icon={<Home size={16} />} label="All projects" shortcut={formatCombo('Mod+Shift+H')} onClick={() => void goHome()} />
         <div className="brand" aria-label="CreatorLand">
           <span className="brand__mark" />
-          <span className="brand__name">CreatorLand</span>
+          <span className="brand__name">
+            Creator<span className="brand__accent">Land</span>
+          </span>
         </div>
       </div>
       <div className="toolbar__center">

@@ -6,11 +6,14 @@ import { NumberField } from '../../ui/NumberField'
 import { IconButton } from '../../ui/IconButton'
 import { TextProperties } from '../text/TextProperties'
 import { VisualStyleSections } from './VisualStyleSections'
+import { AudioProperties } from '../audio/AudioProperties'
 import { getAnimatable, setAnimatable } from '@core/composition/canvasEdit'
 import { AnimatedField } from '../keyframes/AnimatedField'
 import { AdjustSection } from '../keyframes/AdjustSection'
 import { AnimationSection } from '../keyframes/AnimationSection'
 import { KeyframeSection } from '../keyframes/KeyframeSection'
+import { MotionSections, MultiSelectionTools } from '../motion/MotionSections'
+import { EffectsProperties } from '../effects/EffectsProperties'
 
 
 function updateClip(id: Id, label: string, key: string, fn: (c: Clip) => void) {
@@ -107,14 +110,9 @@ function ClipProperties({ clip, project }: { clip: Clip; project: Project }) {
       {clip.type !== 'audio' && <VisualStyleSections clip={clip} />}
       {(clip.type === 'video' || clip.type === 'image') && <AdjustSection clip={clip} />}
       {(clip.type === 'video' || clip.type === 'image' || clip.type === 'shape') && <AnimationSection clip={clip} />}
-      {(clip.type === 'audio' || clip.type === 'video') && (
-        <div className="prop-section">
-          <div className="prop-section__title">Audio</div>
-          <div className="prop-grid">
-            <AnimatedField clip={clip} path="audio.volume" label="Volume" displayScale={100} suffix="%" min={0} max={4} />
-          </div>
-        </div>
-      )}
+      <MotionSections clip={clip} project={project} />
+      {clip.type !== 'audio' && <EffectsProperties clip={clip} />}
+      {(clip.type === 'audio' || clip.type === 'video') && <AudioProperties clip={clip} project={project} />}
       <KeyframeSection clip={clip} />
     </>
   )
@@ -195,7 +193,12 @@ export function PropertiesPanel() {
         <span className="panel__title">{clip ? 'Properties' : selection.length > 1 ? `${selection.length} clips selected` : 'Project'}</span>
       </div>
       <div className="properties__body">
-        {clip ? <ClipProperties clip={clip} project={project} /> : selection.length > 1 ? <p className="library-note">Multi-clip editing arrives with the timeline phase.</p> : <ProjectProperties project={project} />}
+        {clip ? <ClipProperties clip={clip} project={project} /> : selection.length > 1 ? (
+          <>
+            <MultiSelectionTools project={project} ids={selection} />
+            <p className="library-note">Multi-clip editing arrives with the timeline phase.</p>
+          </>
+        ) : <ProjectProperties project={project} />}
       </div>
     </section>
   )

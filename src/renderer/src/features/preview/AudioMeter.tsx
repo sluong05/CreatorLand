@@ -25,7 +25,7 @@ export function AudioMeter() {
       c.clearRect(0, 0, W, H)
       for (let ch = 0; ch < 2; ch++) {
         const y = ch * 7 + 1
-        c.fillStyle = '#24262b'
+        c.fillStyle = '#252631'
         c.fillRect(0, y, W, 5)
         if (!lv) {
           held[ch] = 0
@@ -35,13 +35,13 @@ export function AudioMeter() {
         const peak = toMeter(lv.peak[ch])
         held[ch] = Math.max(peak, held[ch] - 0.01)
         const grad = c.createLinearGradient(0, 0, W, 0)
-        grad.addColorStop(0, '#22d3c5')
+        grad.addColorStop(0, '#34d399')
         grad.addColorStop(0.75, '#a3e635')
         grad.addColorStop(0.9, '#f5a524')
         grad.addColorStop(1, '#f05252')
         c.fillStyle = grad
         c.fillRect(0, y, W * rms, 5)
-        c.fillStyle = held[ch] > 0.99 ? '#f05252' : '#f2f3f5'
+        c.fillStyle = held[ch] > 0.99 ? '#f05252' : '#f5f7fa'
         c.fillRect(Math.min(W - 1, W * held[ch]), y, 1.5, 5)
       }
       raf = requestAnimationFrame(draw)

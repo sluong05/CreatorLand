@@ -26,6 +26,14 @@ function inside(dir: string, p: string): boolean {
   return normalize(p).startsWith(normalize(dir) + '/')
 }
 
+/** Let the renderer open a project file the OS handed us (Finder double-click, Dock drop). */
+export function allowOpenedProjectFile(p: unknown): string | null {
+  if (!isProjectPath(p)) return null
+  const n = normalize(p)
+  known.add(n)
+  return n
+}
+
 function requireProjectPath(p: unknown): string {
   if (!isProjectPath(p)) throw new Error('Not a CreatorLand project file')
   const n = normalize(p)

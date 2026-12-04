@@ -10,9 +10,12 @@ import { probeMedia } from '../media/probe'
 import { binaryPaths, ffmpegVersion } from '../services/ffmpeg'
 import { registerTextIpc } from '../text/ipc'
 import { registerMediaLibraryIpc } from './media'
+import { registerAnalysisIpc } from '../analysis/ipc'
 import { registerAudioIpc } from './audio'
 import { registerProjectIpc } from './project'
 import { registerExportIpc } from './export'
+import { registerAiIpc } from '../ai/ipc'
+import { registerLibraryIpc } from '../library/ipc'
 
 const NATIVE_EDIT: readonly NativeEditCommand[] = ['undo', 'redo', 'cut', 'copy', 'paste', 'selectAll', 'delete']
 
@@ -94,7 +97,10 @@ export function registerAllIpc(): void {
   registerMediaIpc()
   registerTextIpc()
   registerMediaLibraryIpc()
+  registerAnalysisIpc()
   registerAudioIpc()
   registerProjectIpc()
   registerExportIpc()
+  registerAiIpc()
+  registerLibraryIpc()
 }

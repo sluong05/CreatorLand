@@ -12,12 +12,17 @@ import { handleMediaProtocol, registerMediaSchemePrivileges } from './media/prot
 import { buildMenu } from './menu'
 import { installSessionPolicies } from './security'
 import { bindElectronApp } from './services/appPaths'
+import { installOpenFileHandling, openFilesFromArgv, registerOpenFilesIpc } from './openFiles'
 
 app.setName('CreatorLand')
 bindElectronApp(app)
 registerMediaSchemePrivileges()
 
 let mainWindow: BrowserWindow | null = null
+
+// Packaged builds take the icon from the bundle (resources/icon.icns via electron-builder).
+// In development, point the window and the macOS Dock at the source PNG instead.
+const devIcon = app.isPackaged ? undefined : join(__dirname, '../../resources/icon.png')
 
 function createWindow(): void {
   nativeTheme.themeSource = 'dark'
@@ -27,7 +32,8 @@ function createWindow(): void {
     minWidth: 1100,
     minHeight: 700,
     show: false,
-    backgroundColor: '#0f1012',
+    backgroundColor: '#0b0b0f',
+    ...(devIcon ? { icon: devIcon } : {}),
     title: 'CreatorLand',
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
     trafficLightPosition: { x: 14, y: 14 },
@@ -52,7 +58,14 @@ const gotLock = app.requestSingleInstanceLock()
 if (!gotLock) {
   app.quit()
 } else {
-  app.on('second-instance', () => {
+  installOpenFileHandling({
+    getWindow: () => mainWindow,
+    ensureWindow: () => {
+      if (app.isReady() && !mainWindow) createWindow()
+    }
+  })
+  app.on('second-instance', (_e, argv) => {
+    openFilesFromArgv(argv)
     if (mainWindow) {
       if (mainWindow.isMinimized()) mainWindow.restore()
       mainWindow.focus()
@@ -63,8 +76,12 @@ if (!gotLock) {
     installSessionPolicies()
     handleMediaProtocol()
     registerAllIpc()
+    registerOpenFilesIpc()
     buildMenu(() => mainWindow)
+    if (devIcon && process.platform === 'darwin') app.dock?.setIcon(devIcon)
     createWindow()
+    // Windows/Linux and `CreatorLand path/to/project.cland` from a terminal (macOS uses open-file).
+    openFilesFromArgv(process.argv)
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow()
     })

@@ -1,0 +1,58 @@
+name: macOS build
+# Builds the Apple Silicon .dmg on a GitHub-hosted M-series runner and uploads it as a
+# workflow artifact (Actions tab > "macOS build" > run > Artifacts > CreatorLand-mac-arm64).
+# macOS minutes count 10x against a private repo's Actions quota, so this does NOT run on
+# every PR: start it by hand (Run workflow), push a v* tag, or change the packaging files.
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+  pull_request:
+    paths:
+      - electron-builder.yml
+      - scripts/after-pack.cjs
+      - tests/e2e/packaged.e2e.cjs
+      - .github/workflows/mac-build.yml
+permissions:
+  contents: read
+concurrency:
+  group: mac-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  dmg:
+    runs-on: macos-15 # Apple Silicon (arm64)
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      # Ad-hoc signed (no Apple certificate), arm64 only. after-pack.cjs fails the build if the
+      # bundled ffmpeg/ffprobe are not arm64 Mach-O binaries.
+      - run: npm run dist:mac
+        env:
+          # electron-builder skips signing on pull-request builds by default. Ours is only an ad-hoc
+          # signature (no certificate or secret involved), and without it the app won't launch.
+          CSC_FOR_PULL_REQUEST: 'true'
+      - name: Inspect the app bundle
+        run: |
+          APP="release/mac-arm64/CreatorLand.app"
+          NM="$APP/Contents/Resources/app.asar.unpacked/node_modules"
+          file "$NM/ffmpeg-static/ffmpeg" "$NM/@ffprobe-installer/darwin-arm64/ffprobe"
+          "$NM/ffmpeg-static/ffmpeg" -hide_banner -encoders | grep -i videotoolbox
+          "$NM/@ffprobe-installer/darwin-arm64/ffprobe" -hide_banner -version | head -1
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          plutil -p "$APP/Contents/Info.plist" | grep -E "NSMicrophoneUsageDescription|cland|LSMinimumSystemVersion"
+          du -sh "$APP" release/*.dmg
+      - name: Launch the packaged app
+        run: node tests/e2e/packaged.e2e.cjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CreatorLand-mac-arm64
+          path: release/*.dmg
+          retention-days: 14
+          if-no-files-found: error

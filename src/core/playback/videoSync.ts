@@ -15,6 +15,7 @@
 import type { ResolvedFrame } from '../composition/resolve'
 import { sourceTimeAt } from '../composition/resolve'
 import { isVisualTrackKind } from '../model/queries'
+import { instantSpeed } from '../speed/speedCurve'
 import type { Micros } from '../model/time'
 import type { Project } from '../model/types'
 
@@ -114,7 +115,8 @@ export function videoRequests(project: Project, frame: ResolvedFrame, t: Micros,
     const c = project.clips[l.clipId]
     if (!c || c.type !== 'video') continue
     seen.add(c.id)
-    out.push({ clipId: c.id, mediaId: c.mediaId, sourceTime: l.sourceTime, speed: c.speed, canPlay: !c.reverse && !c.freezeFrame, upcoming: false })
+    // Ramped clips: the decoder follows the instantaneous rate; drift correction absorbs the rest.
+    out.push({ clipId: c.id, mediaId: c.mediaId, sourceTime: l.sourceTime, speed: instantSpeed(c, t - c.start), canPlay: !c.reverse && !c.freezeFrame, upcoming: false })
   }
   if (lookahead > 0) {
     const visible = new Set(project.tracks.filter((tr) => isVisualTrackKind(tr.kind) && !tr.hidden).map((tr) => tr.id))
@@ -125,7 +127,7 @@ export function videoRequests(project: Project, frame: ResolvedFrame, t: Micros,
           clipId: c.id,
           mediaId: c.mediaId,
           sourceTime: sourceTimeAt(c, c.start, project.media[c.mediaId]),
-          speed: c.speed,
+          speed: instantSpeed(c, 0),
           canPlay: !c.reverse && !c.freezeFrame,
           upcoming: true
         })

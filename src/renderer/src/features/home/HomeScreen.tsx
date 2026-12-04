@@ -153,7 +153,9 @@ export function HomeScreen() {
       <header className="home__header">
         <div className="brand" aria-label="CreatorLand">
           <span className="brand__mark" />
-          <span className="brand__name">CreatorLand</span>
+          <span className="brand__name">
+            Creator<span className="brand__accent">Land</span>
+          </span>
         </div>
         <div className="home__header-right">
           <label className="home__toggle" data-tooltip="Save projects automatically while you edit">

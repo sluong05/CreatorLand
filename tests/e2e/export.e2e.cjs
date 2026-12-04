@@ -18,7 +18,7 @@ const SP = fs.mkdtempSync(path.join(os.tmpdir(), 'creatorland-export-e2e-'))
 const OUT = path.join(SP, 'out')
 fs.mkdirSync(OUT)
 const ff = require('ffmpeg-static')
-const fp = require('ffprobe-static').path
+const fp = require('@ffprobe-installer/ffprobe').path
 const run = (args) => execFileSync(ff, ['-v', 'error', '-y', ...args])
 run(['-f', 'lavfi', '-i', "color=c=black:s=640x360:r=30:d=4,format=rgb24,geq=r='mod(N*2,256)':g='128':b='0'",
   '-f', 'lavfi', '-i', 'sine=frequency=1000:sample_rate=48000:duration=4',
@@ -171,9 +171,10 @@ const px = (buf, w, x, y) => Array.from(buf.subarray((y * w + x) * 4, (y * w + x
   // Frame-for-frame: every exported frame shows the right source frame (sample a spot no overlay covers).
   const frames = decodeFrames(outName, W, H)
   assert.equal(frames.length, 120)
-  let worstRed = 0
-  for (let n = 0; n < 120; n++) worstRed = Math.max(worstRed, Math.abs(px(frames[n], W, 40, 330)[0] - ((n * 2) % 256)))
-  assert.ok(worstRed <= 4, `every exported frame is the right source frame (worst red error ${worstRed})`)
+  const redErr = frames.map((f, n) => px(f, W, 40, 330)[0] - ((n * 2) % 256))
+  const worstRed = Math.max(...redErr.map(Math.abs))
+  const bad = redErr.map((e, n) => [n, e]).filter(([, e]) => Math.abs(e) > 4)
+  assert.ok(worstRed <= 4, `every exported frame is the right source frame (worst red error ${worstRed}; frame:error ${bad.map(([n, e]) => n + ':' + e).join(' ')})`)
   // Whole-frame parity with the editor's renderer (video, rotated keyframed logo, title text).
   const psnrs = []
   for (const n of [0, 15, 30, 59, 90, 119]) {
@@ -182,6 +183,30 @@ const px = (buf, w, x, y) => Array.from(buf.subarray((y * w + x) * 4, (y * w + x
     assert.equal(ref.width, W)
     const db = psnr(frames[n], buf)
     psnrs.push(db.toFixed(1))
+    if (db < 33) {
+      // Diagnostics: where the frames differ (4×4 grid of mean |diff|) and the mean colour of the worst cell.
+      const cells = []
+      let worst = { d: -1 }
+      for (let gy = 0; gy < 4; gy++)
+        for (let gx = 0; gx < 4; gx++) {
+          let d = 0, k = 0, ea = [0, 0, 0], ra = [0, 0, 0]
+          for (let y = (gy * H) / 4; y < ((gy + 1) * H) / 4; y += 2)
+            for (let x = (gx * W) / 4; x < ((gx + 1) * W) / 4; x += 2) {
+              const i = (y * W + x) * 4
+              for (let c = 0; c < 3; c++) { d += Math.abs(frames[n][i + c] - buf[i + c]); ea[c] += frames[n][i + c]; ra[c] += buf[i + c] }
+              k++
+            }
+          cells.push((d / k / 3).toFixed(0))
+          if (d / k > worst.d) worst = { d: d / k, gx, gy, exp: ea.map((v) => Math.round(v / k)), ref: ra.map((v) => Math.round(v / k)) }
+        }
+      console.log(`frame ${n} diff grid:`, cells.join(' '), 'worst cell', JSON.stringify(worst))
+      for (const dn of [-1, 1]) {
+        const alt = await P(([t]) => window.__clExport.renderFrame(t, 1), [frameTime(n + dn)])
+        console.log(`frame ${n} vs render of frame ${n + dn}: PSNR ${psnr(frames[n], Buffer.from(alt.rgba, 'base64')).toFixed(1)}`)
+      }
+      const again = await P(([t]) => window.__clExport.renderFrame(t, 1), [frameTime(n)])
+      console.log(`frame ${n} vs a second render: PSNR ${psnr(frames[n], Buffer.from(again.rgba, 'base64')).toFixed(1)}; render vs render ${psnr(buf, Buffer.from(again.rgba, 'base64')).toFixed(1)}`)
+    }
     assert.ok(db >= 33, `frame ${n} matches the preview render (PSNR ${db.toFixed(1)} dB)`)
   }
   log('mp4 matches preview renders, PSNR dB:', psnrs.join(' '), 'worst red', worstRed)

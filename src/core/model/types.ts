@@ -47,6 +47,8 @@ export interface Project {
   clips: Record<Id, Clip>
   transitions: Record<Id, Transition>
   markers: Marker[]
+  /** Multi-camera groups (core/multicam). Optional; absent in older projects. */
+  multicams?: Record<Id, MulticamGroup>
 }
 
 export type AspectPreset = '16:9' | '9:16' | '1:1' | '4:3' | '21:9' | 'custom'
@@ -63,6 +65,17 @@ export interface ProjectSettings {
   background: CanvasBackground
   /** Master output gain, linear (1 = unity). */
   masterVolume: number
+  /** Auto-ducking of clips marked `duckUnderVoice` while voice-over tracks play (defaults in core/audio/ducking.ts). */
+  ducking?: DuckingSettings
+}
+
+export interface DuckingSettings {
+  /** How far ducked clips are lowered, in dB (negative, e.g. -12). */
+  amountDb: number
+  /** Ramp down before the voice starts (µs). */
+  attack: Micros
+  /** Ramp back up after the voice ends (µs). */
+  release: Micros
 }
 
 export type CanvasBackground =
@@ -111,6 +124,8 @@ export interface MediaAsset {
   convertedPath?: string
   /** Why a conversion is needed (shown in the library while it runs). */
   conversionNote?: string
+  /** Loudness measurements of source spans, for normalization (key: core/audio/loudness.ts `loudnessKey`). Derived data. */
+  loudness?: Record<string, LoudnessMeasurement>
   /**
    * Path of the original relative to the project file's folder, written on
    * save. Lets moved or packaged projects find their media automatically.
@@ -118,6 +133,19 @@ export interface MediaAsset {
   relativePath?: string
   /** Set when the original can no longer be found; UI offers relink. */
   missing?: boolean
+  /** Detected beats of the audio (core/audio/beats.ts), source times. */
+  beats?: BeatAnalysis | null
+}
+
+export interface BeatAnalysis {
+  /** Estimated tempo, beats per minute. */
+  bpm: number
+  /** Beat times in SOURCE µs. */
+  beats: Micros[]
+  /** Every n-th beat that starts a bar (downbeat), indexes into `beats`. */
+  downbeats: number[]
+  /** Analysis algorithm version, so old results can be recomputed. */
+  version: number
 }
 
 export interface MediaFolder {
@@ -149,6 +177,8 @@ export interface Track {
   solo: boolean
   /** Track gain, linear (1 = unity). */
   volume: number
+  /** Audio tracks: voice-over track. Its clips trigger auto-ducking of clips marked `duckUnderVoice`. */
+  voiceover?: boolean
   /** Text track that holds subtitles (SRT import/export, subtitle editor). */
   subtitles?: boolean
 }
@@ -158,6 +188,21 @@ export interface Track {
 // ---------------------------------------------------------------------------
 
 export type ClipType = 'video' | 'image' | 'audio' | 'text' | 'shape'
+
+/** Present on a visual clip whose position follows a motion track (keyframes are generated from it). */
+export interface TrackingLink {
+  /** The video clip that owns the tracking data. */
+  sourceClipId: Id
+  /** Offset from the tracked point to this layer's center, fraction of canvas. */
+  offsetX: number
+  offsetY: number
+  /** Also follow the tracked region's size changes. */
+  followScale: boolean
+  /** Tracked size and the follower's scale when it was attached (for followScale). */
+  refSize?: number
+  baseScaleX?: number
+  baseScaleY?: number
+}
 
 interface ClipBase {
   id: Id
@@ -174,6 +219,8 @@ interface ClipBase {
   groupId: Id | null
   /** Per-property keyframe tracks. Keys are `AnimatableProperty` paths. */
   keyframes: KeyframeMap
+  /** Follows a motion track (visual clips); the generated keyframes are the source of truth for rendering. */
+  trackingLink?: TrackingLink | null
 }
 
 /** Fields shared by clips that play a slice of a media file. */
@@ -185,6 +232,25 @@ interface MediaClipFields {
   speed: number
   /** Play the source slice backwards. */
   reverse: boolean
+  /**
+   * Smooth speed ramp (see core/speed/speedCurve.ts). When set, `speed` is the
+   * AVERAGE rate (so `duration × speed` is still the source span) and the
+   * instantaneous rate at clip position u is `speed × v(u) / mean(v)`.
+   */
+  speedCurve?: SpeedCurve | null
+}
+
+/** A point of a speed curve: clip position u (0..1 of the timeline duration) → speed multiplier. */
+export interface SpeedPoint {
+  u: number
+  speed: number
+}
+
+export interface SpeedCurve {
+  /** Preset the curve came from ('custom' once edited). */
+  preset: string
+  /** Sorted by u; first u = 0, last u = 1. Speeds within [0.1, 10]. Smoothly interpolated. */
+  points: SpeedPoint[]
 }
 
 export interface VideoClip extends ClipBase, MediaClipFields {
@@ -196,6 +262,10 @@ export interface VideoClip extends ClipBase, MediaClipFields {
   audioDetached: boolean
   /** Freeze on a single source frame (freeze-frame clip). */
   freezeFrame: boolean
+  /** Motion-tracking result for this clip's footage (core/tracking). */
+  tracking?: TrackingData | null
+  /** Set on program clips of a multi-camera edit: which multicam group and angle this clip shows. */
+  multicam?: { groupId: Id; angle: number } | null
 }
 
 export interface ImageClip extends ClipBase {
@@ -341,7 +411,42 @@ export interface ColorAdjustments {
   vignette: number
 }
 
-export type EffectType = 'grayscale' | 'sepia' | 'invert' | 'pixelate' | 'vignette' | 'motion-blur' | 'film-grain' | 'lut'
+/** Built-in effects. Definitions (names, params, ranges): `core/effects/catalog.ts`. */
+export type EffectType =
+  | 'grayscale'
+  | 'sepia'
+  | 'invert'
+  | 'posterize'
+  | 'threshold'
+  | 'duotone'
+  | 'solarize'
+  | 'hue-cycle'
+  | 'vignette'
+  | 'film-grain'
+  | 'scanlines'
+  | 'vhs'
+  | 'old-film'
+  | 'light-leak'
+  | 'strobe'
+  | 'glow'
+  | 'pixelate'
+  | 'mirror'
+  | 'kaleidoscope'
+  | 'swirl'
+  | 'bulge'
+  | 'wave'
+  | 'rgb-split'
+  | 'glitch'
+  | 'zoom-blur'
+  | 'motion-blur'
+  | 'edge-detect'
+  | 'emboss'
+  | 'halftone'
+  | 'tv-static'
+  | 'shake'
+  | 'zoom-pulse'
+  /** Legacy placeholder from the first schema; renders nothing. Use `VisualProps.filter` for LUTs. */
+  | 'lut'
 
 export interface Effect {
   id: Id
@@ -351,7 +456,10 @@ export interface Effect {
   params: Record<string, number>
 }
 
-/** A named reusable filter look (preset of color adjustments + effects). */
+/**
+ * A color look applied as a 3D LUT. `presetId` is a built-in preset id
+ * (`core/effects/filters.ts`) or `user:<id>` for an imported .cube LUT.
+ */
 export interface FilterRef {
   presetId: string
   /** 0..1 mix of the filter. */
@@ -374,6 +482,15 @@ export type AnimationPreset =
   | 'pop'
   /** Short upward slide (6% of canvas height) with a fade. */
   | 'rise'
+  // Continuous loop presets (for animationLoop; see core/effects/animations.ts)
+  | 'pulse'
+  | 'bounce'
+  | 'spin'
+  | 'wiggle'
+  | 'float'
+  | 'swing'
+  | 'heartbeat'
+  | 'flicker'
 
 export interface ClipAnimation {
   preset: AnimationPreset
@@ -408,12 +525,27 @@ export interface VisualProps {
 // Audio properties
 // ---------------------------------------------------------------------------
 
+export type EqBandType = 'peaking' | 'lowshelf' | 'highshelf' | 'highpass' | 'lowpass'
+
 export interface EqBand {
+  /** Filter shape; default 'peaking'. Same meaning as Web Audio BiquadFilterNode types. */
+  type?: EqBandType
   /** Center frequency in Hz. */
   frequency: number
   /** Gain in dB. */
   gain: number
   q: number
+}
+
+/**
+ * Result of a loudness analysis of a source span (see audio:analyze), cached
+ * on the media asset under `loudnessKey(...)` (core/audio/loudness.ts).
+ */
+export interface LoudnessMeasurement {
+  /** Integrated loudness (LUFS), or null if the span is silent. */
+  lufs: number | null
+  /** True peak (dBTP). */
+  truePeakDb: number
 }
 
 export interface AudioProps {
@@ -430,6 +562,8 @@ export interface AudioProps {
   denoise: { enabled: boolean; strength: number }
   /** Loudness normalization target (LUFS) or null when off. */
   normalizeLufs: number | null
+  /** Name of the EQ preset the bands came from ('custom' after manual edits). UI only. */
+  eqPreset?: string
   /** Duck (lower) this clip when voice-over clips play. */
   duckUnderVoice: boolean
 }
@@ -522,6 +656,26 @@ export type TransitionType =
   | 'wipe-right'
   | 'zoom'
   | 'blur'
+  // Extended set (core/effects/transitions.ts)
+  | 'slide-up'
+  | 'slide-down'
+  | 'push-up'
+  | 'push-down'
+  | 'wipe-up'
+  | 'wipe-down'
+  | 'zoom-in'
+  | 'zoom-out'
+  | 'spin'
+  | 'iris'
+  | 'clock'
+  | 'diagonal'
+  | 'blinds'
+  | 'flash'
+  | 'glitch'
+  | 'whip-left'
+  | 'whip-right'
+  | 'pixelate'
+  | 'dissolve-zoom'
 
 /**
  * A transition between two ADJACENT clips on the same visual track
@@ -544,4 +698,51 @@ export interface Marker {
   time: Micros
   label: string
   color: string
+}
+
+// ---------------------------------------------------------------------------
+// Motion tracking
+// ---------------------------------------------------------------------------
+
+/** One tracked position, in the SOURCE frame (fractions of the media's displayed width/height). */
+export interface TrackSample {
+  /** Source time (µs). */
+  t: Micros
+  /** Region center. */
+  x: number
+  y: number
+  /** Region size. */
+  w: number
+  h: number
+  /** 0..1 match quality; low values mean the target was probably lost. */
+  confidence: number
+}
+
+export interface TrackingData {
+  /** The region the user picked, at source time `startTime`. */
+  region: { x: number; y: number; w: number; h: number }
+  startTime: Micros
+  /** Sorted by t. Covers the clip's source span that was analysed. */
+  samples: TrackSample[]
+}
+
+// ---------------------------------------------------------------------------
+// Multi-camera
+// ---------------------------------------------------------------------------
+
+export interface MulticamAngle {
+  mediaId: Id
+  name: string
+  /** Source time of this angle at multicam time 0 (from audio sync, editable). */
+  offset: Micros
+}
+
+export interface MulticamGroup {
+  id: Id
+  name: string
+  angles: MulticamAngle[]
+  /** Angle whose sound is used for the whole edit. */
+  audioAngle: number
+  /** Multicam time range covered by every angle, µs (0 = earliest angle start). */
+  duration: Micros
 }
