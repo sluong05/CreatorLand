@@ -1,0 +1,312 @@
+/**
+ * Left-panel "Text" tab: quick text, templates (built-in + saved), shapes and
+ * the subtitle editor with SRT import/export.
+ */
+import { Circle, Download, Minus, MoveRight, Plus, Square, Star, Trash2, Triangle, Upload } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { createShapeClip, createTextClip } from '@core/model/factories'
+import { formatTimecode } from '@core/model/time'
+import { clipEnd, clipsOnTrack } from '@core/model/queries'
+import { addClip, findOrCreateTrackFor } from '@core/timeline/operations'
+import { parseSrt, serializeSrt } from '@core/text/srt'
+import { addSubtitleCue, importSubtitleCues, subtitleCuesFromTrack, subtitleTracks } from '@core/text/subtitles'
+import { BUILT_IN_TEMPLATES, insertTemplate, templateFromClips, type GraphicTemplate } from '@core/text/templates'
+import type { Id, ShapeKind, TextClip, TextProps } from '@core/model/types'
+import { editorStore, useEditor } from '../../state/editor'
+import { toast } from '../../state/ui'
+import { api } from '../../platform/api'
+import { openContextMenu, type MenuEntry } from '../../ui/ContextMenu'
+import { TemplateThumb } from './TemplateThumb'
+import { useUserTemplates } from './userTemplates'
+import './text.css'
+
+const st = () => editorStore.getState()
+
+export function addTextAtPlayhead(text: Partial<TextProps>, label = 'Add text'): void {
+  const s = st()
+  const r = s.apply(label, (p) => {
+    const draft = createTextClip({ trackId: '', start: s.playhead }, text)
+    const track = findOrCreateTrackFor(p, 'text', draft.start, draft.duration)
+    return addClip(p, { ...draft, trackId: track.id }).id
+  })
+  if (r.ok) s.select([r.value])
+  else toast(r.error, 'error')
+}
+
+function addShapeAtPlayhead(kind: ShapeKind, rounded = false): void {
+  const s = st()
+  const r = s.apply(`Add ${kind}`, (p) => {
+    const draft = createShapeClip({ trackId: '', start: s.playhead }, kind)
+    if (rounded) {
+      draft.shape.cornerRadius = 0.2
+      draft.name = 'Rounded rectangle'
+    }
+    if (kind === 'line') {
+      draft.visual.transform.scaleY = 0.006
+      draft.visual.transform.scaleX = 0.4
+      draft.shape.fill = '#ffffff'
+    }
+    if (kind === 'ellipse' || kind === 'star') {
+      // Square-ish on a 16:9 canvas.
+      const ar = p.settings.width / p.settings.height
+      draft.visual.transform.scaleY = draft.visual.transform.scaleX * ar
+    }
+    if (kind === 'arrow') draft.visual.transform.scaleY = 0.15
+    const track = findOrCreateTrackFor(p, 'shape', draft.start, draft.duration)
+    return addClip(p, { ...draft, trackId: track.id }).id
+  })
+  if (r.ok) s.select([r.value])
+  else toast(r.error, 'error')
+}
+
+function useInsertTemplate() {
+  return (tpl: GraphicTemplate) => {
+    const s = st()
+    const r = s.apply(`Add ${tpl.name}`, (p) => insertTemplate(p, tpl, s.playhead))
+    if (r.ok) s.select(r.value)
+    else toast(r.error, 'error')
+  }
+}
+
+function Section({ title, children, actions }: { title: string; children: React.ReactNode; actions?: React.ReactNode }) {
+  return (
+    <section className="text-lib__section">
+      <header className="text-lib__header">
+        <span>{title}</span>
+        {actions}
+      </header>
+      {children}
+    </section>
+  )
+}
+
+function TemplatesSection() {
+  const user = useUserTemplates((s) => s.templates)
+  const load = useUserTemplates((s) => s.load)
+  const save = useUserTemplates((s) => s.save)
+  const remove = useUserTemplates((s) => s.remove)
+  const selection = useEditor((s) => s.selection.clipIds)
+  const project = useEditor((s) => s.project)
+  const insert = useInsertTemplate()
+  const [name, setName] = useState('')
+  useEffect(() => void load(), [load])
+
+  const savable = selection.filter((id) => {
+    const c = project.clips[id]
+    return c && (c.type === 'text' || c.type === 'shape')
+  })
+
+  const saveSelection = async () => {
+    try {
+      const tpl = templateFromClips(project, savable, name || 'My template')
+      const r = await save(tpl)
+      if (r.ok) {
+        toast(`Saved template “${tpl.name}”`, 'success')
+        setName('')
+      } else toast(r.error, 'error')
+    } catch (err) {
+      toast(err instanceof Error ? err.message : String(err), 'error')
+    }
+  }
+
+  const card = (tpl: GraphicTemplate) => (
+    <button
+      key={tpl.id}
+      type="button"
+      className="template-card"
+      data-testid={`template-${tpl.id}`}
+      onClick={() => insert(tpl)}
+      data-tooltip={`Add “${tpl.name}” at the playhead`}
+      onContextMenu={(e) => {
+        const items: MenuEntry[] = [{ label: 'Add at playhead', onSelect: () => insert(tpl) }]
+        if (!tpl.builtIn) items.push('separator', { label: 'Delete template', danger: true, onSelect: () => void remove(tpl.id) })
+        openContextMenu(e, items)
+      }}
+    >
+      <TemplateThumb template={tpl} />
+      <span className="template-card__name">{tpl.name}</span>
+    </button>
+  )
+
+  return (
+    <Section title="Templates">
+      <div className="template-grid">{BUILT_IN_TEMPLATES.map(card)}</div>
+      {user.length > 0 && (
+        <>
+          <div className="text-lib__sub">My templates</div>
+          <div className="template-grid">{user.map(card)}</div>
+        </>
+      )}
+      <div className="text-lib__save">
+        <input
+          value={name}
+          placeholder={savable.length ? 'Template name' : 'Select text/shapes to save'}
+          onChange={(e) => setName(e.target.value)}
+          disabled={!savable.length}
+          aria-label="Template name"
+          onKeyDown={(e) => e.key === 'Enter' && savable.length && void saveSelection()}
+        />
+        <button type="button" className="btn" disabled={!savable.length} onClick={() => void saveSelection()} data-tooltip="Save the selected text and shape clips as a reusable template">
+          Save
+        </button>
+      </div>
+    </Section>
+  )
+}
+
+const SHAPES: { kind: ShapeKind; label: string; icon: React.ReactNode; rounded?: boolean }[] = [
+  { kind: 'rectangle', label: 'Rectangle', icon: <Square size={18} /> },
+  { kind: 'rectangle', label: 'Rounded', icon: <Square size={18} style={{ borderRadius: 5 }} />, rounded: true },
+  { kind: 'ellipse', label: 'Ellipse', icon: <Circle size={18} /> },
+  { kind: 'triangle', label: 'Triangle', icon: <Triangle size={18} /> },
+  { kind: 'star', label: 'Star', icon: <Star size={18} /> },
+  { kind: 'arrow', label: 'Arrow', icon: <MoveRight size={18} /> },
+  { kind: 'line', label: 'Line', icon: <Minus size={18} /> }
+]
+
+function SubtitlesSection() {
+  const project = useEditor((s) => s.project)
+  const playhead = useEditor((s) => s.playhead)
+  const selection = useEditor((s) => s.selection.clipIds)
+  const tracks = subtitleTracks(project)
+  const [trackId, setTrackId] = useState<Id | null>(null)
+  const track = tracks.find((t) => t.id === trackId) ?? tracks[0]
+  const cues = useMemo(() => (track ? clipsOnTrack(project, track.id).filter((c): c is TextClip => c.type === 'text') : []), [project, track])
+  const fps = project.settings.fps
+
+  const importSrt = async () => {
+    const r = await api.text.openSubtitleFile()
+    if (!r.ok) return toast(r.error, 'error')
+    if (!r.value) return
+    const file = r.value
+    const cuesIn = parseSrt(file.content)
+    const res = st().apply(`Import ${file.name}.srt`, (p) => importSubtitleCues(p, cuesIn, { name: file.name }))
+    if (!res.ok) return toast(res.error, 'error')
+    setTrackId(res.value.trackId)
+    toast(`Imported ${res.value.clipIds.length} subtitles${res.value.adjusted ? ` (${res.value.adjusted} retimed to avoid overlaps)` : ''}`, 'success')
+  }
+
+  const exportSrt = async () => {
+    if (!track) return
+    const cuesOut = subtitleCuesFromTrack(project, track.id)
+    if (!cuesOut.length) return toast('This subtitle track is empty', 'error')
+    const r = await api.text.saveSubtitleFile(serializeSrt(cuesOut), `${project.name} - ${track.name}`)
+    if (!r.ok) toast(r.error, 'error')
+    else if (r.value) toast(`Exported ${cuesOut.length} subtitles`, 'success')
+  }
+
+  const addCue = () => {
+    const s = st()
+    const r = s.apply('Add subtitle', (p) => addSubtitleCue(p, s.playhead, { trackId: track?.id }).id)
+    if (r.ok) s.select([r.value])
+    else toast(r.error, 'error')
+  }
+
+  const editCue = (id: Id, content: string) =>
+    st().apply(
+      'Edit subtitle',
+      (p) => {
+        const c = p.clips[id]
+        if (c?.type === 'text') {
+          c.text.content = content
+          c.name = content.slice(0, 40) || 'Subtitle'
+        }
+      },
+      { mergeKey: `sub-${id}` }
+    )
+
+  const deleteCue = (id: Id) => st().apply('Delete subtitle', (p) => void delete p.clips[id])
+
+  return (
+    <Section
+      title="Subtitles"
+      actions={
+        <div className="text-lib__actions">
+          <button type="button" className="icon-btn" onClick={() => void importSrt()} data-tooltip="Import .srt" aria-label="Import SRT">
+            <Upload size={14} />
+          </button>
+          <button type="button" className="icon-btn" onClick={() => void exportSrt()} disabled={!track || !cues.length} data-tooltip="Export .srt" aria-label="Export SRT">
+            <Download size={14} />
+          </button>
+        </div>
+      }
+    >
+      {tracks.length > 1 && (
+        <select value={track?.id} onChange={(e) => setTrackId(e.target.value)} aria-label="Subtitle track">
+          {tracks.map((t) => (
+            <option key={t.id} value={t.id}>
+              {t.name}
+            </option>
+          ))}
+        </select>
+      )}
+      <button type="button" className="btn" onClick={addCue} data-testid="add-subtitle">
+        <Plus size={14} /> Add subtitle at playhead
+      </button>
+      {cues.length === 0 ? (
+        <p className="library-note">Add subtitles one by one at the playhead, or import an .srt file. They go on a Subtitles track and export with the video.</p>
+      ) : (
+        <ol className="cue-list" aria-label="Subtitle list">
+          {cues.map((c) => {
+            const active = c.start <= playhead && playhead < clipEnd(c)
+            return (
+              <li key={c.id} className={`cue${active ? ' is-active' : ''}${selection.includes(c.id) ? ' is-selected' : ''}`}>
+                <button
+                  type="button"
+                  className="cue__time mono"
+                  onClick={() => {
+                    st().setPlayhead(c.start)
+                    st().select([c.id])
+                  }}
+                  data-tooltip="Jump to this subtitle"
+                >
+                  {formatTimecode(c.start, fps)}
+                  <span>{formatTimecode(clipEnd(c), fps)}</span>
+                </button>
+                <textarea className="cue__text" rows={Math.min(3, c.text.content.split('\n').length)} value={c.text.content} onChange={(e) => editCue(c.id, e.target.value)} aria-label="Subtitle text" />
+                <button type="button" className="icon-btn cue__del" onClick={() => deleteCue(c.id)} aria-label="Delete subtitle" data-tooltip="Delete subtitle">
+                  <Trash2 size={13} />
+                </button>
+              </li>
+            )
+          })}
+        </ol>
+      )}
+    </Section>
+  )
+}
+
+export function TextLibrary() {
+  return (
+    <div className="text-lib">
+      <Section title="Text">
+        <div className="library-presets library-presets--flush">
+          <button type="button" className="preset-card" onClick={() => addTextAtPlayhead({ content: 'Default text', fontSize: 0.07 })}>
+            <span className="preset-card__preview" style={{ fontSize: 18, fontWeight: 700 }}>
+              Default text
+            </span>
+            <span>Add text</span>
+          </button>
+          <button type="button" className="preset-card" onClick={() => addTextAtPlayhead({ content: 'Title', fontSize: 0.12, fontWeight: 800 }, 'Add title')}>
+            <span className="preset-card__preview" style={{ fontSize: 24, fontWeight: 800 }}>
+              Title
+            </span>
+            <span>Title</span>
+          </button>
+        </div>
+      </Section>
+      <TemplatesSection />
+      <Section title="Shapes">
+        <div className="shape-grid">
+          {SHAPES.map((s) => (
+            <button key={s.label} type="button" className="shape-btn" onClick={() => addShapeAtPlayhead(s.kind, s.rounded)} data-tooltip={`Add ${s.label.toLowerCase()}`} aria-label={`Add ${s.label}`}>
+              {s.icon}
+              <span>{s.label}</span>
+            </button>
+          ))}
+        </div>
+      </Section>
+      <SubtitlesSection />
+    </div>
+  )
+}

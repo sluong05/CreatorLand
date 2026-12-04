@@ -182,10 +182,31 @@ worker window (#export-worker=<id>, same renderer bundle) ◄──┘
 
 Hardware encoders for export: `h264_videotoolbox`/`hevc_videotoolbox` (Apple Silicon).
 
+## 5b. Text, subtitles and templates
+
+- `src/core/text/layout.ts`: `layoutText(text, W, H, measureLine)` does line breaking (explicit
+  breaks, `wrapWidth` word wrap, all caps). The resolver sizes text boxes with it and the drawing
+  code draws the same lines, so pass the same measurer everywhere (`features/preview/textLayout.ts`).
+- Text/shape drawing: `features/text/drawText.ts` exports `drawTextLayer(c, L, H)` and
+  `drawShapeLayer(c, L, H)`. The compositor sets position, rotation, flips, opacity, blend and
+  transition offsets and calls them with the origin at the layer centre; they draw only the
+  layer's own content (fill, outline, background box, text shadow, typewriter reveal via
+  `L.textReveal`).
+- `src/core/text/srt.ts` parse/serialize SRT; `subtitles.ts`: a subtitle track is a text track with
+  `subtitles: true`, one text clip per cue (`importSubtitleCues`, `addSubtitleCue`,
+  `subtitleCuesFromTrack`, `applySubtitleStyleToTrack`).
+- `src/core/text/templates.ts`: `GraphicTemplate` = text/shape clips with a `row` (0 = top) and an
+  `offset`. `insertTemplate` places rows on text tracks above whatever is visible then, in order,
+  and groups the clips; `templateFromClips` saves a selection; built-ins in `BUILT_IN_TEMPLATES`.
+
 ## 6. IPC contract (`src/shared/ipc.ts`)
 
 Current channels include `audio:pcmInfo`, `audio:pcmRead`, `app:getInfo`, `app:nativeEdit`, `app:setDocumentEdited`,
-`dialog:openMedia`, `media:register`, `media:probe`, and the main→renderer `menu:command`.
+`dialog:openMedia`, `media:register`, `media:probe`, the main→renderer `menu:command`, and for
+text & graphics (`src/main/text`): `text:listFonts` (installed families, scanned from the font
+folders and cached), `textTemplates:list|save|delete` (user templates in
+`<userData>/text-templates.json`, validated with `parseTemplate`), `subtitles:open|save` (.srt via
+native dialogs; decoded as UTF-8/UTF-16/Windows-1252).
 To add one: (1) add the channel and the method on `CreatorLandApi`, (2) implement and validate
 in `src/main/ipc/` (or the module's own file, registered from `register.ts`), (3) expose in
 `src/preload/index.ts`. Long jobs (proxies, export) should report progress with

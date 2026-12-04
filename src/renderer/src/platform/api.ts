@@ -66,7 +66,15 @@ const browserStub: CreatorLandApi = {
     onUpdate: () => () => undefined,
     worker: { init: unavailable, audio: unavailable, begin: unavailable, frame: unavailable, finish: unavailable, fail: unavailable }
   },
-  menu: { onCommand: () => () => undefined }
+  menu: { onCommand: () => () => undefined },
+  text: {
+    listFonts: async () => [],
+    listTemplates: async () => [],
+    saveTemplate: async () => ({ ok: false, error: 'This feature needs the desktop app' }),
+    deleteTemplate: async () => false,
+    openSubtitleFile: async () => ({ ok: false, error: 'This feature needs the desktop app' }),
+    saveSubtitleFile: async () => ({ ok: false, error: 'This feature needs the desktop app' })
+  }
 }
 
 export const api: CreatorLandApi = window.creatorland ?? browserStub

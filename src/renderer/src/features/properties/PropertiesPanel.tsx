@@ -4,6 +4,7 @@ import type { Clip, Id, Project, VisualClip } from '@core/model/types'
 import { editorStore, useEditor } from '../../state/editor'
 import { NumberField } from '../../ui/NumberField'
 import { IconButton } from '../../ui/IconButton'
+import { TextProperties } from '../text/TextProperties'
 import { VisualStyleSections } from './VisualStyleSections'
 
 
@@ -15,6 +16,7 @@ function updateClip(id: Id, label: string, key: string, fn: (c: Clip) => void) {
 }
 
 function VisualSection({ clip }: { clip: VisualClip }) {
+  const project = useEditor((s) => s.project)
   const t = clip.visual.transform
   const set = (label: string, fn: (c: VisualClip) => void) => (_v: number, key: string) => updateClip(clip.id, label, key, (c) => fn(c as VisualClip))
   return (
@@ -77,31 +79,7 @@ function VisualSection({ clip }: { clip: VisualClip }) {
           </select>
         </div>
       </div>
-      {clip.type === 'text' && (
-        <div className="prop-section">
-          <div className="prop-section__title">Text</div>
-          <textarea
-            className="prop-textarea"
-            value={clip.text.content}
-            rows={3}
-            onChange={(e) =>
-              updateClip(clip.id, 'Edit text', `text-${clip.id}`, (c) => {
-                if (c.type === 'text') {
-                  c.text.content = e.target.value
-                  c.name = e.target.value.slice(0, 40) || 'Text'
-                }
-              })
-            }
-          />
-          <div className="prop-grid">
-            <NumberField label="Size" value={clip.text.fontSize} displayScale={1000} precision={0} min={0.005} onChange={(v, k) => updateClip(clip.id, 'Font size', k, (c) => void (c.type === 'text' && (c.text.fontSize = v)))} />
-            <label className="num-field">
-              <span className="num-field__label">Color</span>
-              <input type="color" value={clip.text.color} onChange={(e) => updateClip(clip.id, 'Text color', `color-${clip.id}`, (c) => void (c.type === 'text' && (c.text.color = e.target.value)))} />
-            </label>
-          </div>
-        </div>
-      )}
+      <TextProperties clip={clip} project={project} />
     </>
   )
 }

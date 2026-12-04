@@ -12,6 +12,7 @@
  *  3. expose it in src/preload/index.ts.
  */
 import type { MediaKind, Project } from '../core/model/types'
+import type { GraphicTemplate } from '../core/text/templates'
 import type { ExportCapabilities, ExportJob, ExportSettings, ExportWorkerInit } from './export'
 
 export const IPC = {
@@ -21,6 +22,12 @@ export const IPC = {
   dialogOpenMedia: 'dialog:openMedia',
   mediaRegister: 'media:register',
   mediaProbe: 'media:probe',
+  textListFonts: 'text:listFonts',
+  textTemplatesList: 'textTemplates:list',
+  textTemplatesSave: 'textTemplates:save',
+  textTemplatesDelete: 'textTemplates:delete',
+  subtitlesOpen: 'subtitles:open',
+  subtitlesSave: 'subtitles:save',
   mediaPoster: 'media:poster',
   mediaThumbnails: 'media:thumbnails',
   mediaWaveform: 'media:waveform',
@@ -229,6 +236,12 @@ export interface RelinkMatch {
   path: string
 }
 
+/** A subtitle file the user picked: base name (no extension) and decoded text. */
+export interface SubtitleFile {
+  name: string
+  content: string
+}
+
 /** Decoded audio available for a media file (48 kHz stereo s16le). */
 export interface PcmInfo {
   sampleRate: number
@@ -343,5 +356,17 @@ export interface CreatorLandApi {
   }
   menu: {
     onCommand(cb: (cmd: MenuCommand) => void): () => void
+  }
+  text: {
+    /** Installed font family names (scanned locally, cached). */
+    listFonts(): Promise<string[]>
+    /** The user's saved text/graphic templates (stored in the app data folder). */
+    listTemplates(): Promise<GraphicTemplate[]>
+    saveTemplate(template: GraphicTemplate): Promise<Result<GraphicTemplate>>
+    deleteTemplate(id: string): Promise<boolean>
+    /** Pick and read an .srt file. value null = cancelled. */
+    openSubtitleFile(): Promise<Result<SubtitleFile | null>>
+    /** Save dialog + write an .srt. value = written path, null = cancelled. */
+    saveSubtitleFile(content: string, suggestedName: string): Promise<Result<string | null>>
   }
 }
