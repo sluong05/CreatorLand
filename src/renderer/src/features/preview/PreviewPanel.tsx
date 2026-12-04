@@ -1,6 +1,6 @@
 import { ChevronLeft, ChevronRight, Maximize, Pause, Play, SkipBack } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { resolveFrame } from '@core/composition/resolve'
+import type { ResolvedFrame } from '@core/composition/resolve'
 import { ASPECT_PRESETS } from '@core/model/factories'
 import { projectDuration } from '@core/model/queries'
 import { formatTimecode } from '@core/model/time'
@@ -8,9 +8,13 @@ import type { AspectPreset } from '@core/model/types'
 import { editorStore, useEditor } from '../../state/editor'
 import { runCommand } from '../../app/commands'
 import { IconButton } from '../../ui/IconButton'
-import { drawFrame } from './drawFrame'
-import { measureText } from './textLayout'
-import { usePlaybackClock } from './usePlaybackClock'
+import { FrameRenderer } from './render/frameRenderer'
+import { getSharedProcessor } from './render/compositor'
+import { LayerProcessor } from './render/layerProcessor'
+import { mixAudioOffline } from '../audio/audioEngine'
+import { playback } from './playback'
+import { usePreviewSettings, type PreviewQuality, type PreviewZoom } from './previewSettings'
+import { AudioMeter } from './AudioMeter'
 
 const ASPECTS: AspectPreset[] = ['16:9', '9:16', '1:1', '4:3', '21:9']
 
@@ -26,35 +30,110 @@ function useElementSize(ref: React.RefObject<HTMLElement | null>) {
   return size
 }
 
+/** Shared between the render loop and overlays (canvas editing). */
+export interface PreviewView {
+  /** Canvas CSS px per project px. */
+  viewScale: number
+  frame: ResolvedFrame | null
+}
+
 export function PreviewPanel() {
-  usePlaybackClock()
   const stageRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const stage = useElementSize(stageRef)
   const project = useEditor((s) => s.project)
   const playhead = useEditor((s) => s.playhead)
   const playing = useEditor((s) => s.playing)
-  const [redraw, setRedraw] = useState(0)
+  const { quality, useProxies, zoom, set: setPreview } = usePreviewSettings()
   const { width: W, height: H, fps, aspectPreset } = project.settings
   const duration = projectDuration(project)
 
-  // Fit the canvas into the stage, keeping the project aspect ratio.
+  // Canvas display size: fit into the stage, or a fixed zoom (stage scrolls).
   const pad = 16
-  const scale = Math.max(0.01, Math.min((stage.width - pad * 2) / W, (stage.height - pad * 2) / H))
-  const cssW = Math.floor(W * scale)
-  const cssH = Math.floor(H * scale)
+  const fitScale = Math.max(0.01, Math.min((stage.width - pad * 2) / W, (stage.height - pad * 2) / H))
+  const viewScale = zoom === 'fit' ? fitScale : zoom
+  const cssW = Math.max(1, Math.floor(W * viewScale))
+  const cssH = Math.max(1, Math.floor(H * viewScale))
   const dpr = window.devicePixelRatio || 1
+  // Backing store: never more than the project resolution × DPR.
+  const renderScale = Math.min(viewScale * dpr, dpr) * quality
+  const backW = Math.max(1, Math.round(W * renderScale))
+  const backH = Math.max(1, Math.round(H * renderScale))
 
+  const rendererRef = useRef<FrameRenderer | null>(null)
+  const dirtyRef = useRef(true)
+  const scaleRef = useRef(renderScale)
+  scaleRef.current = renderScale
+
+  // Render loop: one rAF loop drives the clock, decoder sync and drawing.
   useEffect(() => {
     const canvas = canvasRef.current
-    const ctx = canvas?.getContext('2d')
-    if (!canvas || !ctx || cssW <= 0) return
-    const frame = resolveFrame(project, playhead, { measureText })
-    drawFrame(ctx, frame, scale * dpr, {
-      pathFor: (id) => project.media[id]?.path,
-      invalidate: () => setRedraw((n) => n + 1)
+    const ctx = canvas?.getContext('2d', { alpha: false })
+    if (!canvas || !ctx) return
+    const renderer = new FrameRenderer({
+      purpose: 'preview',
+      useProxies: usePreviewSettings.getState().useProxies,
+      onInvalidate: () => (dirtyRef.current = true)
     })
-  }, [project, playhead, scale, dpr, cssW, redraw])
+    rendererRef.current = renderer
+    const unsub = editorStore.subscribe((s, p) => {
+      if (s.project !== p.project || s.playhead !== p.playhead) dirtyRef.current = true
+      if (s.project.media !== p.project.media || s.project.clips !== p.project.clips) playback.prefetch(s.project)
+    })
+    playback.prefetch(editorStore.getState().project)
+    let raf = 0
+    const loop = () => {
+      const t = playback.tick()
+      if (dirtyRef.current || playback.playing) {
+        dirtyRef.current = false
+        renderer.drawLive(ctx, editorStore.getState().project, t, scaleRef.current, playback.playing)
+      }
+      raf = requestAnimationFrame(loop)
+    }
+    raf = requestAnimationFrame(loop)
+    // Test/diagnostic hooks (renderer-only; no privileged access).
+    const hooks = {
+      debug: () => ({ ...playback.debug(), videoElements: renderer.pool.size, processor: getSharedProcessor().kind, gpuError: LayerProcessor.lastError }),
+      /** Frame-accurate render of time t (µs) at project resolution; returns RGBA of pixel (x, y). */
+      async pixelAt(t: number, x: number, y: number, processor: 'auto' | 'cpu' = 'auto') {
+        const p = editorStore.getState().project
+        const c = document.createElement('canvas')
+        c.width = p.settings.width
+        c.height = p.settings.height
+        const cx = c.getContext('2d', { willReadFrequently: true })!
+        const exact = new FrameRenderer({ purpose: 'export' })
+        try {
+          await exact.renderExact(cx, p, t, 1, processor)
+          return Array.from(cx.getImageData(x, y, 1, 1).data)
+        } finally {
+          exact.dispose()
+        }
+      },
+      /** RMS of the offline mix over [from, to) µs, per channel. */
+      async mixRms(from: number, to: number) {
+        const buf = await mixAudioOffline(editorStore.getState().project, from, to)
+        return [0, 1].map((c) => {
+          const d = buf.getChannelData(c)
+          let s = 0
+          for (const v of d) s += v * v
+          return Math.sqrt(s / Math.max(1, d.length))
+        })
+      },
+      editor: editorStore
+    }
+    ;(window as unknown as { __clPreview: typeof hooks }).__clPreview = hooks
+    return () => {
+      cancelAnimationFrame(raf)
+      unsub()
+      renderer.dispose()
+      rendererRef.current = null
+    }
+  }, [])
+
+  useEffect(() => {
+    rendererRef.current?.setUseProxies(useProxies)
+    dirtyRef.current = true
+  }, [useProxies, backW, backH])
 
   const setAspect = (preset: AspectPreset) => {
     if (preset === 'custom') return
@@ -78,19 +157,41 @@ export function PreviewPanel() {
             ))}
             {aspectPreset === 'custom' && <option value="custom">Custom</option>}
           </select>
+          <select
+            value={String(quality)}
+            onChange={(e) => setPreview({ quality: Number(e.target.value) as PreviewQuality })}
+            aria-label="Preview quality"
+            data-tooltip="Preview quality (export is always full quality)"
+          >
+            <option value="1">Full</option>
+            <option value="0.5">1/2</option>
+            <option value="0.25">1/4</option>
+          </select>
+          <select
+            value={String(zoom)}
+            onChange={(e) => setPreview({ zoom: (e.target.value === 'fit' ? 'fit' : Number(e.target.value)) as PreviewZoom })}
+            aria-label="Canvas zoom"
+            data-tooltip="Canvas zoom"
+          >
+            <option value="fit">Fit</option>
+            <option value="0.25">25%</option>
+            <option value="0.5">50%</option>
+            <option value="1">100%</option>
+            <option value="2">200%</option>
+          </select>
+          <label className="preview__toggle" data-tooltip="Play low-resolution proxies when available">
+            <input type="checkbox" checked={useProxies} onChange={(e) => setPreview({ useProxies: e.target.checked })} />
+            Proxies
+          </label>
           <span className="preview__res mono">
             {W}×{H} · {fps}fps
           </span>
         </div>
       </div>
-      <div className="preview__stage" ref={stageRef} onMouseDown={() => editorStore.getState().clearSelection()}>
-        <canvas
-          ref={canvasRef}
-          className="preview__canvas"
-          width={Math.max(1, Math.round(cssW * dpr))}
-          height={Math.max(1, Math.round(cssH * dpr))}
-          style={{ width: cssW, height: cssH }}
-        />
+      <div className={`preview__stage${zoom === 'fit' ? '' : ' preview__stage--scroll'}`} ref={stageRef} onMouseDown={(e) => e.target === e.currentTarget && editorStore.getState().clearSelection()}>
+        <div className="preview__canvas-wrap" style={{ width: cssW, height: cssH }}>
+          <canvas ref={canvasRef} className="preview__canvas" width={backW} height={backH} style={{ width: cssW, height: cssH }} data-testid="preview-canvas" />
+        </div>
       </div>
       <div className="transport">
         <span className="transport__time mono">
@@ -111,11 +212,8 @@ export function PreviewPanel() {
           <IconButton icon={<ChevronRight size={16} />} label="Next frame" shortcut="→" onClick={() => runCommand('frameForward')} />
         </div>
         <div className="transport__right">
-          <IconButton
-            icon={<Maximize size={14} />}
-            label="Fullscreen preview"
-            onClick={() => void stageRef.current?.requestFullscreen?.()}
-          />
+          <AudioMeter />
+          <IconButton icon={<Maximize size={14} />} label="Fullscreen preview" onClick={() => void stageRef.current?.requestFullscreen?.()} />
         </div>
       </div>
     </section>
