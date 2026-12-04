@@ -1,0 +1,79 @@
+/**
+ * Catalog of keyframable clip properties: labels, groups and display units for
+ * the keyframe UI. The resolver does not need this (it evaluates any path in
+ * `clip.keyframes`); it exists so every panel names and formats a property the
+ * same way. Effect parameters (`visual.effects.<id>.<param>`) are described by
+ * `describeProperty` generically.
+ */
+import type { Clip } from '../model/types'
+
+export interface AnimatablePropertyDef {
+  path: string
+  label: string
+  group: 'Transform' | 'Opacity' | 'Crop' | 'Mask' | 'Adjust' | 'Audio' | 'Effects'
+  /** Displayed value = value × displayScale. */
+  displayScale: number
+  suffix: string
+  precision: number
+  min?: number
+  max?: number
+}
+
+const pct = { displayScale: 100, suffix: '%', precision: 0 }
+
+/** Color adjustment keys in panel order, with labels and ranges. */
+export const ADJUSTMENTS: { key: string; label: string; min: number; max: number }[] = [
+  { key: 'exposure', label: 'Exposure', min: -1, max: 1 },
+  { key: 'brightness', label: 'Brightness', min: -1, max: 1 },
+  { key: 'contrast', label: 'Contrast', min: -1, max: 1 },
+  { key: 'saturation', label: 'Saturation', min: -1, max: 1 },
+  { key: 'temperature', label: 'Temperature', min: -1, max: 1 },
+  { key: 'tint', label: 'Tint', min: -1, max: 1 },
+  { key: 'highlights', label: 'Highlights', min: -1, max: 1 },
+  { key: 'shadows', label: 'Shadows', min: -1, max: 1 },
+  { key: 'blur', label: 'Blur', min: 0, max: 1 },
+  { key: 'sharpen', label: 'Sharpen', min: 0, max: 1 },
+  { key: 'vignette', label: 'Vignette', min: 0, max: 1 }
+]
+
+export const ANIMATABLE_PROPERTIES: AnimatablePropertyDef[] = [
+  { path: 'visual.transform.x', label: 'Position X', group: 'Transform', ...pct, precision: 1 },
+  { path: 'visual.transform.y', label: 'Position Y', group: 'Transform', ...pct, precision: 1 },
+  { path: 'visual.transform.scaleX', label: 'Scale W', group: 'Transform', ...pct, min: 0.01 },
+  { path: 'visual.transform.scaleY', label: 'Scale H', group: 'Transform', ...pct, min: 0.01 },
+  { path: 'visual.transform.rotation', label: 'Rotation', group: 'Transform', displayScale: 1, suffix: '°', precision: 1 },
+  { path: 'visual.opacity', label: 'Opacity', group: 'Opacity', ...pct, min: 0, max: 1 },
+  ...(['left', 'top', 'right', 'bottom'] as const).map((s) => ({
+    path: `visual.crop.${s}`,
+    label: `Crop ${s}`,
+    group: 'Crop' as const,
+    ...pct,
+    precision: 1,
+    min: 0,
+    max: 0.98
+  })),
+  { path: 'visual.mask.centerX', label: 'Mask X', group: 'Mask', ...pct, precision: 1 },
+  { path: 'visual.mask.centerY', label: 'Mask Y', group: 'Mask', ...pct, precision: 1 },
+  { path: 'visual.mask.width', label: 'Mask W', group: 'Mask', ...pct, min: 0 },
+  { path: 'visual.mask.height', label: 'Mask H', group: 'Mask', ...pct, min: 0 },
+  { path: 'visual.mask.rotation', label: 'Mask rotation', group: 'Mask', displayScale: 1, suffix: '°', precision: 1 },
+  { path: 'visual.mask.feather', label: 'Mask feather', group: 'Mask', ...pct, min: 0, max: 1 },
+  ...ADJUSTMENTS.map((a) => ({ path: `visual.adjustments.${a.key}`, label: a.label, group: 'Adjust' as const, ...pct, min: a.min, max: a.max })),
+  { path: 'audio.volume', label: 'Volume', group: 'Audio', ...pct, min: 0, max: 4 }
+]
+
+const BY_PATH = new Map(ANIMATABLE_PROPERTIES.map((d) => [d.path, d]))
+
+/** Definition for any keyframable path, including effect parameters. */
+export function describeProperty(path: string, clip?: Clip): AnimatablePropertyDef {
+  const known = BY_PATH.get(path)
+  if (known) return known
+  const m = /^visual\.effects\.([^.]+)\.(.+)$/.exec(path)
+  if (m) {
+    const effect = clip && 'visual' in clip ? clip.visual.effects.find((e) => e.id === m[1]) : undefined
+    const name = effect ? effect.type.replace(/-/g, ' ') : 'Effect'
+    return { path, label: `${name[0].toUpperCase()}${name.slice(1)} ${m[2]}`, group: 'Effects', displayScale: 1, suffix: '', precision: 2 }
+  }
+  const last = path.split('.').pop() ?? path
+  return { path, label: last, group: 'Effects', displayScale: 1, suffix: '', precision: 2 }
+}
