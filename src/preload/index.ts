@@ -115,6 +115,8 @@ const api: CreatorLandApi = {
   },
   library: {
     soundPath: (id) => ipcRenderer.invoke(IPC.librarySoundPath, id),
+    sfxCatalog: () => ipcRenderer.invoke(IPC.librarySfxCatalog),
+    sfxPath: (id, purpose) => ipcRenderer.invoke(IPC.librarySfxPath, id, purpose),
     stickerPath: (id) => ipcRenderer.invoke(IPC.libraryStickerPath, id),
     storeSticker: (id, png) => ipcRenderer.invoke(IPC.libraryStoreSticker, id, png),
     listPacks: (kind) => ipcRenderer.invoke(IPC.libraryListPacks, kind),

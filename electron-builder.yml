@@ -15,6 +15,11 @@ files:
   - package.json
   # Models are NOT bundled; the user downloads them from the AI panel.
   - '!node_modules/onnxruntime-web/**'
+# Bundled CC0 sound-effects library (resources/sfx, ~27 MB of Opus files) -> Contents/Resources/sfx.
+extraResources:
+  - from: resources/sfx
+    to: sfx
+    filter: ['**/*']
 asarUnpack:
   - node_modules/ffmpeg-static/**
   - node_modules/@ffprobe-installer/**

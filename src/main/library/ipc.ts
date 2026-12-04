@@ -14,6 +14,7 @@ import {
   removePack,
   storeSticker
 } from './library'
+import { loadSfxCatalog, sfxPreviewPath, sfxProjectPath } from './sfx'
 
 const KINDS: readonly LibraryPackKind[] = ['stickers', 'sounds', 'luts']
 const isKind = (k: unknown): k is LibraryPackKind => KINDS.includes(k as LibraryPackKind)
@@ -32,6 +33,17 @@ export function registerLibraryIpc(): void {
     if (typeof id !== 'string') return { ok: false, error: 'Invalid sound id' }
     try {
       return { ok: true, value: await registered(await builtinSoundPath(id)) }
+    } catch (e) {
+      return err(e)
+    }
+  })
+
+  ipcMain.handle(IPC.librarySfxCatalog, () => loadSfxCatalog())
+
+  ipcMain.handle(IPC.librarySfxPath, async (_e, id: unknown, purpose: unknown): Promise<Result<string>> => {
+    if (typeof id !== 'string' || id.length > 200) return { ok: false, error: 'Invalid sound id' }
+    try {
+      return { ok: true, value: await registered(purpose === 'project' ? await sfxProjectPath(id) : await sfxPreviewPath(id)) }
     } catch (e) {
       return err(e)
     }

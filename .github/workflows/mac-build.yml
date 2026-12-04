@@ -47,6 +47,7 @@ jobs:
           "$NM/@ffprobe-installer/darwin-arm64/ffprobe" -hide_banner -version | head -1
           codesign --verify --deep --strict --verbose=2 "$APP"
           plutil -p "$APP/Contents/Info.plist" | grep -E "NSMicrophoneUsageDescription|cland|LSMinimumSystemVersion"
+          test -f "$APP/Contents/Resources/sfx/catalog.json" && ls "$APP/Contents/Resources/sfx" && find "$APP/Contents/Resources/sfx" -name "*.ogg" | wc -l
           du -sh "$APP" release/*.dmg
       - name: Launch the packaged app
         run: node tests/e2e/packaged.e2e.cjs
