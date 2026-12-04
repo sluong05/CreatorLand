@@ -1,0 +1,515 @@
+/**
+ * CreatorLand project / timeline data model.
+ *
+ * This is THE shared contract between every subsystem: the timeline UI edits it,
+ * the preview compositor and the FFmpeg exporter both read it through
+ * `core/composition` (never by re-interpreting raw fields themselves), and
+ * persistence serializes it verbatim as JSON.
+ *
+ * Rules for changing this file (see docs/ARCHITECTURE.md):
+ *  - Everything must be JSON-serializable (no Maps, Dates, class instances).
+ *  - Adding an optional field is fine. Renaming/removing a field, or changing
+ *    its meaning, requires bumping PROJECT_SCHEMA_VERSION and adding a migration
+ *    in core/model/migrations.ts.
+ *  - Times are integer microseconds (`Micros`). Clip-local times (keyframes,
+ *    fades) are relative to the clip's timeline start.
+ *  - Spatial values are normalized to the canvas so a project can change
+ *    resolution/aspect ratio without breaking layouts (see Transform).
+ */
+import type { Micros } from './time'
+
+export type Id = string
+
+export const PROJECT_SCHEMA_VERSION = 1
+
+// ---------------------------------------------------------------------------
+// Project
+// ---------------------------------------------------------------------------
+
+export interface Project {
+  schemaVersion: number
+  id: Id
+  name: string
+  /** ISO-8601 timestamps. */
+  createdAt: string
+  updatedAt: string
+  settings: ProjectSettings
+  /** Imported media, keyed by id. Clips reference media by id. */
+  media: Record<Id, MediaAsset>
+  mediaFolders: Record<Id, MediaFolder>
+  /**
+   * Tracks in timeline display order, TOP FIRST. For visual tracks, a track
+   * that appears earlier in this array is composited ABOVE later tracks
+   * (CapCut convention: higher track = on top).
+   */
+  tracks: Track[]
+  /** All clips keyed by id; each clip names its `trackId`. */
+  clips: Record<Id, Clip>
+  transitions: Record<Id, Transition>
+  markers: Marker[]
+}
+
+export type AspectPreset = '16:9' | '9:16' | '1:1' | '4:3' | '21:9' | 'custom'
+
+export interface ProjectSettings {
+  /** Output/canvas resolution in pixels. */
+  width: number
+  height: number
+  aspectPreset: AspectPreset
+  /** Timeline frame rate, e.g. 30, 29.97, 60. */
+  fps: number
+  /** Audio sample rate used by preview mixing and export, e.g. 48000. */
+  sampleRate: number
+  background: CanvasBackground
+  /** Master output gain, linear (1 = unity). */
+  masterVolume: number
+}
+
+export type CanvasBackground =
+  | { type: 'color'; color: string }
+  /** Blurred, scaled copy of the bottom-most visible video layer. */
+  | { type: 'blur'; amount: number }
+
+// ---------------------------------------------------------------------------
+// Media
+// ---------------------------------------------------------------------------
+
+export type MediaKind = 'video' | 'image' | 'audio'
+
+export interface MediaAsset {
+  id: Id
+  kind: MediaKind
+  /** Absolute path of the ORIGINAL file. Never written to. */
+  path: string
+  /** Display name inside the project (renamable; does not rename the file). */
+  name: string
+  folderId: Id | null
+  importedAt: string
+  /** File size and mtime at import, used to detect changed/moved files. */
+  fileSize: number
+  fileMtimeMs: number
+  /** Duration in µs (0 for still images). */
+  duration: Micros
+  width?: number
+  height?: number
+  /** Native frame rate of a video stream. */
+  fps?: number
+  hasVideo: boolean
+  hasAudio: boolean
+  videoCodec?: string
+  audioCodec?: string
+  sampleRate?: number
+  channels?: number
+  /** Display rotation from container metadata (0/90/180/270). */
+  rotation?: number
+  /** Optional low-res proxy generated locally (absolute path in app cache). */
+  proxyPath?: string
+  /** Set when the original can no longer be found; UI offers relink. */
+  missing?: boolean
+}
+
+export interface MediaFolder {
+  id: Id
+  name: string
+  parentId: Id | null
+}
+
+// ---------------------------------------------------------------------------
+// Tracks
+// ---------------------------------------------------------------------------
+
+/**
+ * `video` tracks hold video/image clips, `text` tracks hold text/shape clips,
+ * `audio` tracks hold audio clips. Visual clips may be moved between any two
+ * visual tracks (video <-> text); the kind is mainly a default/label.
+ */
+export type TrackKind = 'video' | 'text' | 'audio'
+
+export interface Track {
+  id: Id
+  kind: TrackKind
+  name: string
+  locked: boolean
+  /** Visual tracks: not composited. */
+  hidden: boolean
+  /** Audio contribution muted (applies to video tracks' embedded audio too). */
+  muted: boolean
+  solo: boolean
+  /** Track gain, linear (1 = unity). */
+  volume: number
+}
+
+// ---------------------------------------------------------------------------
+// Clips
+// ---------------------------------------------------------------------------
+
+export type ClipType = 'video' | 'image' | 'audio' | 'text' | 'shape'
+
+interface ClipBase {
+  id: Id
+  type: ClipType
+  trackId: Id
+  name: string
+  /** Position on the timeline (µs). */
+  start: Micros
+  /** Length on the timeline (µs), i.e. after speed is applied. */
+  duration: Micros
+  /** Disabled clips stay on the timeline but are not rendered/heard. */
+  enabled: boolean
+  /** Clips sharing a groupId move/select together. */
+  groupId: Id | null
+  /** Per-property keyframe tracks. Keys are `AnimatableProperty` paths. */
+  keyframes: KeyframeMap
+}
+
+/** Fields shared by clips that play a slice of a media file. */
+interface MediaClipFields {
+  mediaId: Id
+  /** Source time (µs) that plays at the clip's start. */
+  sourceIn: Micros
+  /** Playback rate; 2 = twice as fast. Timeline duration = source span / speed. */
+  speed: number
+  /** Play the source slice backwards. */
+  reverse: boolean
+}
+
+export interface VideoClip extends ClipBase, MediaClipFields {
+  type: 'video'
+  visual: VisualProps
+  /** Embedded audio of the video. Ignored if `audioDetached`. */
+  audio: AudioProps
+  /** True once "separate audio" created a linked audio clip. */
+  audioDetached: boolean
+  /** Freeze on a single source frame (freeze-frame clip). */
+  freezeFrame: boolean
+}
+
+export interface ImageClip extends ClipBase {
+  type: 'image'
+  mediaId: Id
+  visual: VisualProps
+}
+
+export interface AudioClip extends ClipBase, MediaClipFields {
+  type: 'audio'
+  audio: AudioProps
+  /** If this audio was separated from a video clip, that clip's id. */
+  linkedClipId: Id | null
+}
+
+export interface TextClip extends ClipBase {
+  type: 'text'
+  visual: VisualProps
+  text: TextProps
+}
+
+export interface ShapeClip extends ClipBase {
+  type: 'shape'
+  visual: VisualProps
+  shape: ShapeProps
+}
+
+export type Clip = VideoClip | ImageClip | AudioClip | TextClip | ShapeClip
+export type VisualClip = VideoClip | ImageClip | TextClip | ShapeClip
+export type MediaClip = VideoClip | AudioClip
+export type AudibleClip = VideoClip | AudioClip
+
+// ---------------------------------------------------------------------------
+// Visual properties
+// ---------------------------------------------------------------------------
+
+/**
+ * How the layer's source is sized into the canvas BEFORE `scale` applies.
+ * fit: whole source visible (letterbox) · fill: covers canvas (crops) ·
+ * stretch: exactly canvas size (distorts) · none: 1 source px = 1 canvas px.
+ */
+export type FitMode = 'fit' | 'fill' | 'stretch' | 'none'
+
+export interface Transform {
+  /** Layer center, as a fraction of canvas width/height. 0.5,0.5 = centered. */
+  x: number
+  y: number
+  /** Multipliers on the fitted size. Negative values are NOT used; use flip*. */
+  scaleX: number
+  scaleY: number
+  /** When true, UI keeps scaleX === scaleY. */
+  lockAspect: boolean
+  /** Clockwise, degrees. */
+  rotation: number
+  flipH: boolean
+  flipV: boolean
+}
+
+/** Fractions (0..1) of the source removed from each side. */
+export interface Crop {
+  left: number
+  top: number
+  right: number
+  bottom: number
+}
+
+export type BlendMode =
+  | 'normal'
+  | 'multiply'
+  | 'screen'
+  | 'overlay'
+  | 'darken'
+  | 'lighten'
+  | 'color-dodge'
+  | 'color-burn'
+  | 'hard-light'
+  | 'soft-light'
+  | 'difference'
+  | 'exclusion'
+  | 'add'
+
+export interface Border {
+  enabled: boolean
+  color: string
+  /** Width as a fraction of canvas height. */
+  width: number
+}
+
+export interface Shadow {
+  enabled: boolean
+  color: string
+  opacity: number
+  /** Blur radius / offsets as fractions of canvas height. */
+  blur: number
+  offsetX: number
+  offsetY: number
+}
+
+export type MaskShape = 'none' | 'rectangle' | 'ellipse' | 'linear' | 'mirror'
+
+/** Mask geometry is in the LAYER's local space (0..1 of layer box). */
+export interface Mask {
+  shape: MaskShape
+  centerX: number
+  centerY: number
+  width: number
+  height: number
+  rotation: number
+  /** Edge softness, fraction of the layer's smaller dimension. */
+  feather: number
+  /** Rectangle corner roundness 0..1. */
+  roundness: number
+  invert: boolean
+}
+
+export interface ChromaKey {
+  enabled: boolean
+  /** Key color, CSS hex. */
+  color: string
+  /** 0..1 how far from the key color still counts as key. */
+  similarity: number
+  /** 0..1 edge softness. */
+  smoothness: number
+  /** 0..1 spill suppression. */
+  spill: number
+}
+
+/** All values are neutral at 0 unless noted. Ranges are -1..1 unless noted. */
+export interface ColorAdjustments {
+  exposure: number
+  brightness: number
+  contrast: number
+  saturation: number
+  temperature: number
+  tint: number
+  highlights: number
+  shadows: number
+  /** 0..1 */
+  blur: number
+  /** 0..1 */
+  sharpen: number
+  /** 0..1 */
+  vignette: number
+}
+
+export type EffectType = 'grayscale' | 'sepia' | 'invert' | 'pixelate' | 'vignette' | 'motion-blur' | 'film-grain' | 'lut'
+
+export interface Effect {
+  id: Id
+  type: EffectType
+  enabled: boolean
+  /** Effect-specific numeric params; keyframable as `effects.<id>.<param>`. */
+  params: Record<string, number>
+}
+
+/** A named reusable filter look (preset of color adjustments + effects). */
+export interface FilterRef {
+  presetId: string
+  /** 0..1 mix of the filter. */
+  intensity: number
+}
+
+export type AnimationPreset =
+  | 'none'
+  | 'fade'
+  | 'slide-left'
+  | 'slide-right'
+  | 'slide-up'
+  | 'slide-down'
+  | 'zoom-in'
+  | 'zoom-out'
+  | 'ken-burns'
+  | 'typewriter'
+
+export interface ClipAnimation {
+  preset: AnimationPreset
+  duration: Micros
+}
+
+export interface VisualProps {
+  fit: FitMode
+  transform: Transform
+  crop: Crop
+  /** 0..1 */
+  opacity: number
+  blendMode: BlendMode
+  /** Corner radius, fraction of the layer's smaller side (0..0.5). */
+  cornerRadius: number
+  border: Border
+  shadow: Shadow
+  /** Fill drawn behind the layer box (e.g. for letterboxed images); null = none. */
+  backgroundColor: string | null
+  mask: Mask
+  chromaKey: ChromaKey
+  adjustments: ColorAdjustments
+  filter: FilterRef | null
+  effects: Effect[]
+  animationIn: ClipAnimation | null
+  animationOut: ClipAnimation | null
+  /** Continuous animation over the whole clip (e.g. Ken Burns). */
+  animationLoop: ClipAnimation | null
+}
+
+// ---------------------------------------------------------------------------
+// Audio properties
+// ---------------------------------------------------------------------------
+
+export interface EqBand {
+  /** Center frequency in Hz. */
+  frequency: number
+  /** Gain in dB. */
+  gain: number
+  q: number
+}
+
+export interface AudioProps {
+  /** Linear gain (1 = unity, 0 = silent, up to 4). Keyframable as `audio.volume`. */
+  volume: number
+  muted: boolean
+  fadeIn: Micros
+  fadeOut: Micros
+  /** Pitch shift in semitones independent of speed. */
+  pitchSemitones: number
+  /** When true, speed changes keep original pitch. */
+  preservePitch: boolean
+  eq: EqBand[]
+  denoise: { enabled: boolean; strength: number }
+  /** Loudness normalization target (LUFS) or null when off. */
+  normalizeLufs: number | null
+  /** Duck (lower) this clip when voice-over clips play. */
+  duckUnderVoice: boolean
+}
+
+// ---------------------------------------------------------------------------
+// Text & shapes
+// ---------------------------------------------------------------------------
+
+export interface TextProps {
+  content: string
+  /** A locally installed font family name. */
+  fontFamily: string
+  /** Font size as a fraction of canvas height (0.05 ≈ 54px at 1080p). */
+  fontSize: number
+  fontWeight: number
+  italic: boolean
+  underline: boolean
+  color: string
+  align: 'left' | 'center' | 'right'
+  /** Extra spacing between letters, em units. */
+  letterSpacing: number
+  /** Line height multiplier. */
+  lineHeight: number
+  stroke: { enabled: boolean; color: string; width: number }
+  background: { enabled: boolean; color: string; opacity: number; padding: number; radius: number }
+  shadow: Shadow
+}
+
+export type ShapeKind = 'rectangle' | 'ellipse' | 'line' | 'triangle'
+
+export interface ShapeProps {
+  kind: ShapeKind
+  fill: string | null
+  stroke: { enabled: boolean; color: string; width: number }
+  /** Rectangle corner radius as fraction of smaller side. */
+  cornerRadius: number
+}
+
+// ---------------------------------------------------------------------------
+// Keyframes
+// ---------------------------------------------------------------------------
+
+export type Easing = 'linear' | 'ease-in' | 'ease-out' | 'ease-in-out' | 'hold'
+
+export interface Keyframe {
+  id: Id
+  /** Clip-local time (µs from clip start). */
+  time: Micros
+  value: number
+  /** Interpolation used from THIS keyframe to the next one. */
+  easing: Easing
+}
+
+/**
+ * Dot paths of numeric properties that can be keyframed, e.g.
+ * 'visual.transform.x', 'visual.opacity', 'audio.volume',
+ * 'visual.adjustments.brightness', 'visual.crop.left', 'visual.mask.feather',
+ * 'visual.effects.<effectId>.<param>'.
+ */
+export type AnimatableProperty = string
+
+export type KeyframeMap = Record<AnimatableProperty, Keyframe[]>
+
+// ---------------------------------------------------------------------------
+// Transitions & markers
+// ---------------------------------------------------------------------------
+
+export type TransitionType =
+  | 'cross-dissolve'
+  | 'fade-black'
+  | 'fade-white'
+  | 'slide-left'
+  | 'slide-right'
+  | 'push-left'
+  | 'push-right'
+  | 'wipe-left'
+  | 'wipe-right'
+  | 'zoom'
+  | 'blur'
+
+/**
+ * A transition between two ADJACENT clips on the same visual track
+ * (`fromClipId` ends exactly where `toClipId` starts). It is centered on the
+ * cut and spans `duration` (half before, half after), CapCut-style: no media
+ * handles are consumed; the outgoing clip's last frame / incoming clip's first
+ * frame are held if needed.
+ */
+export interface Transition {
+  id: Id
+  type: TransitionType
+  trackId: Id
+  fromClipId: Id
+  toClipId: Id
+  duration: Micros
+}
+
+export interface Marker {
+  id: Id
+  time: Micros
+  label: string
+  color: string
+}

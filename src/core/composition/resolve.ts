@@ -1,0 +1,490 @@
+/**
+ * Composition resolver: turns (project, time) into a flat, fully-evaluated
+ * description of what is visible and audible.
+ *
+ * THIS IS THE PREVIEW/EXPORT PARITY CONTRACT. The preview compositor and the
+ * exporter must both draw from `resolveFrame` / `resolveAudio` rather than
+ * reading clip fields directly, so keyframes, animations, transitions, fit
+ * modes, solo/mute and speed mapping are interpreted in exactly one place.
+ *
+ * Everything returned is in canvas pixels of the project resolution; a
+ * renderer working at a different preview resolution scales uniformly.
+ */
+import { applyEasing, evaluateProperty } from '../model/keyframes'
+import { clipEnd, isVisualTrackKind } from '../model/queries'
+import { clamp, type Micros } from '../model/time'
+import type {
+  AnimationPreset,
+  AudibleClip,
+  BlendMode,
+  Border,
+  CanvasBackground,
+  ChromaKey,
+  Clip,
+  ColorAdjustments,
+  Crop,
+  Effect,
+  FilterRef,
+  Id,
+  Mask,
+  MediaAsset,
+  Project,
+  Shadow,
+  ShapeProps,
+  TextProps,
+  Transition,
+  TransitionType,
+  VisualClip
+} from '../model/types'
+
+// ---------------------------------------------------------------------------
+// Types
+// ---------------------------------------------------------------------------
+
+export interface LayerBox {
+  /** Center of the layer in canvas px. */
+  cx: number
+  cy: number
+  /** Size of the layer box in canvas px (after fit, crop and scale; before rotation). */
+  width: number
+  height: number
+  /** Degrees clockwise. */
+  rotation: number
+  flipH: boolean
+  flipV: boolean
+}
+
+/** Effect of an in-progress transition on one of its two layers. */
+export interface TransitionStyle {
+  type: TransitionType
+  /** 0..1 through the transition. */
+  progress: number
+  role: 'from' | 'to'
+  /** Multiplies layer opacity. */
+  opacityMul: number
+  /** Offset as a fraction of canvas size. */
+  offsetX: number
+  offsetY: number
+  scaleMul: number
+  /** Gaussian blur radius as fraction of canvas height. */
+  blur: number
+  /** Visible region of the layer (fractions of the CANVAS) for wipes. */
+  reveal: { left: number; top: number; right: number; bottom: number }
+  /** Solid color overlay (fade to black/white) drawn on top of the layer with `tintAmount` alpha. */
+  tintColor: string | null
+  tintAmount: number
+}
+
+export interface VisualLayer {
+  clipId: Id
+  trackId: Id
+  type: VisualClip['type']
+  /** Draw order: layers are returned sorted bottom-to-top. */
+  z: number
+  mediaId?: Id
+  /** For video: the source time (µs) to display. */
+  sourceTime?: Micros
+  /** Intrinsic source size in px (media size, or measured text/shape size). */
+  sourceWidth: number
+  sourceHeight: number
+  box: LayerBox
+  crop: Crop
+  opacity: number
+  blendMode: BlendMode
+  cornerRadius: number
+  border: Border
+  shadow: Shadow
+  backgroundColor: string | null
+  mask: Mask
+  chromaKey: ChromaKey
+  adjustments: ColorAdjustments
+  filter: FilterRef | null
+  effects: Effect[]
+  text?: TextProps
+  shape?: ShapeProps
+  transition?: TransitionStyle
+}
+
+export interface ResolvedFrame {
+  time: Micros
+  width: number
+  height: number
+  background: CanvasBackground
+  layers: VisualLayer[]
+}
+
+export interface ResolveOptions {
+  /**
+   * Measures a text block in canvas px. Preview and export must pass the SAME
+   * implementation (the canvas-based one in the renderer) so text boxes match.
+   * Defaults to a rough estimate, adequate for tests.
+   */
+  measureText?: (text: TextProps, canvasHeight: number) => { width: number; height: number }
+}
+
+// ---------------------------------------------------------------------------
+// Source time mapping
+// ---------------------------------------------------------------------------
+
+/**
+ * Source-media time shown/heard at timeline time `t` for a media clip.
+ * Accounts for speed, reverse and freeze frames, clamped to the media.
+ */
+export function sourceTimeAt(clip: AudibleClip, t: Micros, media?: MediaAsset): Micros {
+  const local = clamp(t - clip.start, 0, clip.duration)
+  let st: number
+  if (clip.type === 'video' && clip.freezeFrame) st = clip.sourceIn
+  else if (clip.reverse) st = clip.sourceIn + (clip.duration - local) * clip.speed
+  else st = clip.sourceIn + local * clip.speed
+  const max = media ? Math.max(0, media.duration - 1) : Number.MAX_SAFE_INTEGER
+  return Math.round(clamp(st, 0, max))
+}
+
+// ---------------------------------------------------------------------------
+// Visual
+// ---------------------------------------------------------------------------
+
+export function estimateTextSize(text: TextProps, canvasHeight: number): { width: number; height: number } {
+  const px = text.fontSize * canvasHeight
+  const lines = text.content.split('\n')
+  const longest = Math.max(1, ...lines.map((l) => l.length))
+  return { width: longest * px * (0.55 + text.letterSpacing), height: lines.length * px * text.lineHeight }
+}
+
+function intrinsicSize(p: Project, clip: VisualClip, opts: ResolveOptions): { w: number; h: number } {
+  const W = p.settings.width
+  const H = p.settings.height
+  if (clip.type === 'video' || clip.type === 'image') {
+    const m = p.media[clip.mediaId]
+    let w = m?.width ?? W
+    let h = m?.height ?? H
+    if (m?.rotation === 90 || m?.rotation === 270) [w, h] = [h, w]
+    return { w, h }
+  }
+  if (clip.type === 'text') {
+    const s = (opts.measureText ?? estimateTextSize)(clip.text, H)
+    return { w: s.width, h: s.height }
+  }
+  return { w: W, h: H }
+}
+
+/** Evaluate a numeric property honoring keyframes (clip-local time). */
+function ev(clip: Clip, path: string, local: Micros): number {
+  return evaluateProperty(clip, path, local) ?? 0
+}
+
+interface AnimState {
+  opacity: number
+  dx: number
+  dy: number
+  scale: number
+}
+
+function presetAt(preset: AnimationPreset, p: number, entering: boolean): AnimState {
+  // p goes 0 -> 1 as the animation runs. For "in" the layer arrives; for "out" it leaves.
+  const k = entering ? 1 - p : p // amount "away" from rest
+  switch (preset) {
+    case 'fade':
+      return { opacity: 1 - k, dx: 0, dy: 0, scale: 1 }
+    case 'slide-left':
+      return { opacity: 1, dx: entering ? k : -k, dy: 0, scale: 1 }
+    case 'slide-right':
+      return { opacity: 1, dx: entering ? -k : k, dy: 0, scale: 1 }
+    case 'slide-up':
+      return { opacity: 1, dx: 0, dy: entering ? k : -k, scale: 1 }
+    case 'slide-down':
+      return { opacity: 1, dx: 0, dy: entering ? -k : k, scale: 1 }
+    case 'zoom-in':
+      return { opacity: 1 - k, dx: 0, dy: 0, scale: 1 - 0.5 * k }
+    case 'zoom-out':
+      return { opacity: 1 - k, dx: 0, dy: 0, scale: 1 + 0.5 * k }
+    default:
+      return { opacity: 1, dx: 0, dy: 0, scale: 1 }
+  }
+}
+
+function animationAt(clip: VisualClip, local: Micros): AnimState {
+  const out: AnimState = { opacity: 1, dx: 0, dy: 0, scale: 1 }
+  const combine = (a: AnimState) => {
+    out.opacity *= a.opacity
+    out.dx += a.dx
+    out.dy += a.dy
+    out.scale *= a.scale
+  }
+  const v = clip.visual
+  if (v.animationIn && v.animationIn.preset !== 'none' && v.animationIn.duration > 0 && local < v.animationIn.duration) {
+    combine(presetAt(v.animationIn.preset, applyEasing('ease-out', local / v.animationIn.duration), true))
+  }
+  const outStart = clip.duration - (v.animationOut?.duration ?? 0)
+  if (v.animationOut && v.animationOut.preset !== 'none' && v.animationOut.duration > 0 && local >= outStart) {
+    combine(presetAt(v.animationOut.preset, applyEasing('ease-in', (local - outStart) / v.animationOut.duration), false))
+  }
+  if (v.animationLoop && v.animationLoop.preset === 'ken-burns') {
+    const p = clip.duration > 0 ? local / clip.duration : 0
+    out.scale *= 1 + 0.15 * p
+    out.dx += 0.03 * p
+    out.dy += 0.02 * p
+  }
+  return out
+}
+
+const FULL_REVEAL = { left: 0, top: 0, right: 1, bottom: 1 }
+
+export function transitionStyle(type: TransitionType, progress: number, role: 'from' | 'to'): TransitionStyle {
+  const p = clamp(progress, 0, 1)
+  const base: TransitionStyle = {
+    type,
+    progress: p,
+    role,
+    opacityMul: 1,
+    offsetX: 0,
+    offsetY: 0,
+    scaleMul: 1,
+    blur: 0,
+    reveal: FULL_REVEAL,
+    tintColor: null,
+    tintAmount: 0
+  }
+  const from = role === 'from'
+  switch (type) {
+    case 'cross-dissolve':
+      // "to" is drawn over "from" with rising alpha.
+      return { ...base, opacityMul: from ? 1 : p }
+    case 'fade-black':
+    case 'fade-white': {
+      const color = type === 'fade-black' ? '#000000' : '#ffffff'
+      // First half: from fades to color. Second half: to fades in from color.
+      if (from) return { ...base, opacityMul: p < 0.5 ? 1 : 0, tintColor: color, tintAmount: p < 0.5 ? p * 2 : 1 }
+      return { ...base, opacityMul: p < 0.5 ? 0 : 1, tintColor: color, tintAmount: p < 0.5 ? 1 : 2 - p * 2 }
+    }
+    case 'slide-left':
+      return from ? base : { ...base, offsetX: 1 - p }
+    case 'slide-right':
+      return from ? base : { ...base, offsetX: -(1 - p) }
+    case 'push-left':
+      return { ...base, offsetX: from ? -p : 1 - p }
+    case 'push-right':
+      return { ...base, offsetX: from ? p : -(1 - p) }
+    case 'wipe-left':
+      return from ? base : { ...base, reveal: { left: 1 - p, top: 0, right: 1, bottom: 1 } }
+    case 'wipe-right':
+      return from ? base : { ...base, reveal: { left: 0, top: 0, right: p, bottom: 1 } }
+    case 'zoom':
+      return from ? { ...base, scaleMul: 1 + p, opacityMul: 1 - p } : { ...base, scaleMul: 0.5 + 0.5 * p, opacityMul: p }
+    case 'blur': {
+      const b = 0.03 * (from ? p : 1 - p)
+      return { ...base, blur: b, opacityMul: from ? 1 : p }
+    }
+  }
+}
+
+function transitionWindow(tr: Transition, p: Project): { start: Micros; end: Micros; cut: Micros } | null {
+  const b = p.clips[tr.toClipId]
+  if (!b) return null
+  const cut = b.start
+  return { start: cut - Math.floor(tr.duration / 2), end: cut + Math.ceil(tr.duration / 2), cut }
+}
+
+function buildLayer(p: Project, clip: VisualClip, t: Micros, z: number, opts: ResolveOptions, transition?: TransitionStyle): VisualLayer {
+  const W = p.settings.width
+  const H = p.settings.height
+  // Clip-local time, clamped so transitions extending past the clip hold the edge frame.
+  const local = clamp(t - clip.start, 0, Math.max(0, clip.duration - 1))
+  const v = clip.visual
+  const crop: Crop = {
+    left: clamp(ev(clip, 'visual.crop.left', local), 0, 1),
+    top: clamp(ev(clip, 'visual.crop.top', local), 0, 1),
+    right: clamp(ev(clip, 'visual.crop.right', local), 0, 1),
+    bottom: clamp(ev(clip, 'visual.crop.bottom', local), 0, 1)
+  }
+  const src = intrinsicSize(p, clip, opts)
+  const visW = Math.max(1, src.w * Math.max(0.001, 1 - crop.left - crop.right))
+  const visH = Math.max(1, src.h * Math.max(0.001, 1 - crop.top - crop.bottom))
+  let bw: number
+  let bh: number
+  switch (v.fit) {
+    case 'fit': {
+      const s = Math.min(W / visW, H / visH)
+      bw = visW * s
+      bh = visH * s
+      break
+    }
+    case 'fill': {
+      const s = Math.max(W / visW, H / visH)
+      bw = visW * s
+      bh = visH * s
+      break
+    }
+    case 'stretch':
+      bw = W
+      bh = H
+      break
+    case 'none':
+      bw = visW
+      bh = visH
+      break
+  }
+  const anim = animationAt(clip, local)
+  const tScale = transition?.scaleMul ?? 1
+  const sx = ev(clip, 'visual.transform.scaleX', local) * anim.scale * tScale
+  const sy = ev(clip, 'visual.transform.scaleY', local) * anim.scale * tScale
+  const x = ev(clip, 'visual.transform.x', local) + anim.dx + (transition?.offsetX ?? 0)
+  const y = ev(clip, 'visual.transform.y', local) + anim.dy + (transition?.offsetY ?? 0)
+
+  const layer: VisualLayer = {
+    clipId: clip.id,
+    trackId: clip.trackId,
+    type: clip.type,
+    z,
+    sourceWidth: src.w,
+    sourceHeight: src.h,
+    box: {
+      cx: x * W,
+      cy: y * H,
+      width: bw * sx,
+      height: bh * sy,
+      rotation: ev(clip, 'visual.transform.rotation', local),
+      flipH: v.transform.flipH,
+      flipV: v.transform.flipV
+    },
+    crop,
+    opacity: clamp(ev(clip, 'visual.opacity', local) * anim.opacity * (transition?.opacityMul ?? 1), 0, 1),
+    blendMode: v.blendMode,
+    cornerRadius: v.cornerRadius,
+    border: v.border,
+    shadow: v.shadow,
+    backgroundColor: v.backgroundColor,
+    mask: {
+      ...v.mask,
+      centerX: ev(clip, 'visual.mask.centerX', local),
+      centerY: ev(clip, 'visual.mask.centerY', local),
+      width: ev(clip, 'visual.mask.width', local),
+      height: ev(clip, 'visual.mask.height', local),
+      rotation: ev(clip, 'visual.mask.rotation', local),
+      feather: ev(clip, 'visual.mask.feather', local)
+    },
+    chromaKey: v.chromaKey,
+    adjustments: Object.fromEntries(
+      Object.keys(v.adjustments).map((k) => [k, ev(clip, `visual.adjustments.${k}`, local)])
+    ) as unknown as ColorAdjustments,
+    filter: v.filter,
+    effects: v.effects
+      .filter((e) => e.enabled)
+      .map((e) => ({
+        ...e,
+        params: Object.fromEntries(Object.keys(e.params).map((k) => [k, ev(clip, `visual.effects.${e.id}.${k}`, local)]))
+      })),
+    transition
+  }
+  if (clip.type === 'video') {
+    layer.mediaId = clip.mediaId
+    layer.sourceTime = sourceTimeAt(clip, t, p.media[clip.mediaId])
+  } else if (clip.type === 'image') {
+    layer.mediaId = clip.mediaId
+  } else if (clip.type === 'text') {
+    layer.text = clip.text
+  } else if (clip.type === 'shape') {
+    layer.shape = clip.shape
+  }
+  return layer
+}
+
+/** Everything visible at timeline time `t`, bottom-most layer first. */
+export function resolveFrame(p: Project, t: Micros, opts: ResolveOptions = {}): ResolvedFrame {
+  const layers: VisualLayer[] = []
+  // Index transitions by clip for this frame.
+  const active = new Map<Id, TransitionStyle>()
+  for (const tr of Object.values(p.transitions)) {
+    const w = transitionWindow(tr, p)
+    if (!w || t < w.start || t >= w.end) continue
+    const progress = (t - w.start) / Math.max(1, w.end - w.start)
+    active.set(tr.fromClipId, transitionStyle(tr.type, progress, 'from'))
+    active.set(tr.toClipId, transitionStyle(tr.type, progress, 'to'))
+  }
+  let z = 0
+  // Bottom track first (tracks[] is top-first).
+  for (let ti = p.tracks.length - 1; ti >= 0; ti--) {
+    const track = p.tracks[ti]
+    if (!isVisualTrackKind(track.kind) || track.hidden) continue
+    const onTrack: { clip: VisualClip; tr?: TransitionStyle }[] = []
+    for (const c of Object.values(p.clips)) {
+      if (c.trackId !== track.id || !c.enabled || c.type === 'audio') continue
+      const tr = active.get(c.id)
+      const inside = c.start <= t && t < clipEnd(c)
+      if (inside || tr) onTrack.push({ clip: c, tr })
+    }
+    // "from" below "to" during a transition; otherwise by start time.
+    onTrack.sort((a, b) => a.clip.start - b.clip.start)
+    for (const { clip, tr } of onTrack) layers.push(buildLayer(p, clip, t, z++, opts, tr))
+  }
+  return { time: t, width: p.settings.width, height: p.settings.height, background: p.settings.background, layers }
+}
+
+// ---------------------------------------------------------------------------
+// Audio
+// ---------------------------------------------------------------------------
+
+export interface AudioSegment {
+  clipId: Id
+  trackId: Id
+  mediaId: Id
+  /** Timeline placement. */
+  start: Micros
+  duration: Micros
+  sourceIn: Micros
+  speed: number
+  reverse: boolean
+  pitchSemitones: number
+  preservePitch: boolean
+  /** Static gain = track volume × master volume. Clip volume (+ keyframes) and fades are applied by gainAt. */
+  staticGain: number
+  fadeIn: Micros
+  fadeOut: Micros
+  clip: AudibleClip
+}
+
+/**
+ * All audio that should be heard, with mute/solo/disabled applied. Video clips
+ * contribute their embedded audio unless detached or the media has no audio.
+ */
+export function resolveAudio(p: Project): AudioSegment[] {
+  const anySolo = p.tracks.some((t) => t.solo)
+  const out: AudioSegment[] = []
+  for (const track of p.tracks) {
+    if (track.muted || (anySolo && !track.solo)) continue
+    for (const c of Object.values(p.clips)) {
+      if (c.trackId !== track.id || !c.enabled) continue
+      if (c.type !== 'audio' && c.type !== 'video') continue
+      if (c.type === 'video' && (c.audioDetached || c.freezeFrame || !p.media[c.mediaId]?.hasAudio)) continue
+      if (c.audio.muted) continue
+      out.push({
+        clipId: c.id,
+        trackId: track.id,
+        mediaId: c.mediaId,
+        start: c.start,
+        duration: c.duration,
+        sourceIn: c.sourceIn,
+        speed: c.speed,
+        reverse: c.reverse,
+        pitchSemitones: c.audio.pitchSemitones,
+        preservePitch: c.audio.preservePitch,
+        staticGain: track.volume * p.settings.masterVolume,
+        fadeIn: c.audio.fadeIn,
+        fadeOut: c.audio.fadeOut,
+        clip: c
+      })
+    }
+  }
+  return out.sort((a, b) => a.start - b.start)
+}
+
+/** Linear gain of a segment at timeline time `t` (volume keyframes × fades × static gain). */
+export function gainAt(seg: AudioSegment, t: Micros): number {
+  const local = t - seg.start
+  if (local < 0 || local >= seg.duration) return 0
+  let g = (evaluateProperty(seg.clip, 'audio.volume', local) ?? 1) * seg.staticGain
+  if (seg.fadeIn > 0 && local < seg.fadeIn) g *= local / seg.fadeIn
+  const remaining = seg.duration - local
+  if (seg.fadeOut > 0 && remaining < seg.fadeOut) g *= remaining / seg.fadeOut
+  return Math.max(0, g)
+}
