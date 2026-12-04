@@ -169,23 +169,26 @@ export class VideoPool {
   async seekExact(key: string, url: string, time: number, timeoutMs = 10_000): Promise<void> {
     const e = this.ensure(key, url)
     if (!e.el.paused) e.el.pause()
+    const deadline = performance.now() + timeoutMs
+    // Resolves on the next element event (seeked / loadeddata / error) or at the deadline.
     const wait = () =>
       new Promise<void>((resolve) => {
-        const t = setTimeout(resolve, timeoutMs)
+        const t = setTimeout(resolve, Math.max(0, deadline - performance.now()))
         e.waiters.push(() => {
           clearTimeout(t)
           resolve()
         })
       })
-    while (e.el.readyState < 1 && !e.error) await wait()
-    if (e.error) return
+    const timedOut = () => performance.now() >= deadline
+    while (e.el.readyState < 1 && !e.error && !timedOut()) await wait()
+    if (e.error || e.el.readyState < 1) return
     const dur = Number.isFinite(e.el.duration) ? e.el.duration : Infinity
     const target = Math.min(seekTargetFor(time), Math.max(0, dur - 0.001))
-    if (Math.abs(e.el.currentTime - target) < 1e-4 && !e.el.seeking && e.el.readyState >= 2) return
-    const done = wait()
+    if (Math.abs(e.el.currentTime - target) < 1e-4 && !e.el.seeking && e.seekTarget == null && e.el.readyState >= 2) return
     this.seek(e, target)
-    await done
-    while (e.el.readyState < 2 && !e.error) await wait()
+    // Wait for THIS seek to land. A fresh element fires 'loadeddata' for its first frame
+    // after metadata, which can arrive mid-seek: returning then would draw frame 0.
+    while ((e.el.seeking || e.seekTarget != null || e.el.readyState < 2) && !e.error && !timedOut()) await wait()
   }
 
   /** Drawable frame for a clip, or null (not loaded / error). */
