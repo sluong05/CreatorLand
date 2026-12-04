@@ -18,7 +18,7 @@ console.log('screenshots in', SP)
 const log = (...a) => console.log('STEP', ...a)
 
 ;(async () => {
-  const app = await _electron.launch({ executablePath: require('electron'), args: ['--no-sandbox', '.', `--user-data-dir=${USER_DATA}`] })
+  const app = await _electron.launch({ env: { ...process.env, CREATORLAND_CACHE: path.join(SP, 'cache'), CREATORLAND_HOME: path.join(SP, 'home') }, executablePath: require('electron'), args: ['--no-sandbox', '.', `--user-data-dir=${USER_DATA}`] })
   const win = await app.firstWindow()
   const errors = []
   win.on('pageerror', (e) => errors.push('pageerror: ' + e.message))

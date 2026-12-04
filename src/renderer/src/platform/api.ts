@@ -6,13 +6,35 @@
 import type { CreatorLandApi } from '@shared/ipc'
 import { mediaUrl } from '@shared/mediaFormats'
 
+const NEEDS_DESKTOP = { ok: false as const, error: 'This feature needs the desktop app' }
 const unavailable = () => Promise.reject(new Error('This feature needs the desktop app'))
 
 const browserStub: CreatorLandApi = {
   app: {
     getInfo: unavailable,
     nativeEdit: async () => undefined,
-    setDocumentEdited: async () => undefined
+    setDocumentEdited: async () => undefined,
+    forceClose: async () => window.close()
+  },
+  project: {
+    list: async () => ({ ok: true, value: [] }),
+    listTemplates: async () => ({ ok: true, value: [] }),
+    folders: async () => NEEDS_DESKTOP,
+    open: async () => NEEDS_DESKTOP,
+    save: async () => NEEDS_DESKTOP,
+    saveAs: async () => NEEDS_DESKTOP,
+    rename: async () => NEEDS_DESKTOP,
+    duplicate: async () => NEEDS_DESKTOP,
+    delete: async () => NEEDS_DESKTOP,
+    reveal: async () => NEEDS_DESKTOP,
+    saveTemplate: async () => NEEDS_DESKTOP,
+    fromTemplate: async () => NEEDS_DESKTOP,
+    package: async () => NEEDS_DESKTOP,
+    onPackageProgress: () => () => undefined,
+    autosave: async () => ({ ok: true, value: undefined }),
+    clearAutosave: async () => ({ ok: true, value: undefined }),
+    recoverable: async () => ({ ok: true, value: [] }),
+    recover: async () => NEEDS_DESKTOP
   },
   dialog: { openMediaFiles: unavailable },
   media: {

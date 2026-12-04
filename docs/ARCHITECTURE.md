@@ -158,9 +158,22 @@ main→renderer events and support cancellation by job id.
 
 Planned additions per work stream (names are suggestions; keep them in this file):
 
-- Persistence: `project:new|open|save|saveAs|list|rename|duplicate|delete|recent`,
-  autosave + crash-recovery files, `project:package` (copy project + media to a folder).
-  On open, call `migrateProject` → `validateProject`, register media paths, flag `missing`.
+- Persistence (implemented, `src/main/ipc/project.ts`, logic in `src/main/persistence/{projectFiles,autosave}.ts`,
+  renderer flow in `src/renderer/src/state/session.ts`):
+  - A project is one JSON file `<Name>.cland` in `~/Movies/CreatorLand/Projects` (env `CREATORLAND_HOME`
+    overrides the root); templates are `.cland` files in `~/Movies/CreatorLand/Templates`.
+  - Saves are atomic (temp + rename, verified) and keep `<file>.bak`; a damaged file opens from the .bak.
+    Each media asset gets `relativePath` (relative to the project file) on save, so moved/packaged
+    projects find media again. On open: `migrateProject` → `validateProject` → resolve media
+    (relative path, else `missing: true`) → drop vanished proxy/converted paths → register paths.
+  - Channels: `project:list|listTemplates|folders|open|save|saveAs|rename|duplicate|delete(→Trash)|reveal|
+    saveTemplate|fromTemplate|package|autosave|clearAutosave|recoverable|recover`, `app:forceClose`,
+    main→renderer `project:packageProgress`.
+  - Auto-save (default on, toggle on the Home screen): the file is saved every 30 s while dirty and
+    before leaving the editor/closing. Crash recovery: a snapshot goes to `<userData>/Autosave/<id>.json`
+    every 5 s while dirty and is deleted on every save; leftovers at startup are offered on Home.
+  - The app opens on the **Home dashboard** (`useSession().view`). E2E tests must click
+    `[data-testid="home-new-project"]` first. Editor commands are ignored while Home is showing.
 - Media (implemented, `src/main/ipc/media.ts`, generators in `src/main/media/{derived,jobs,relink}.ts`):
   - `media:poster(path, {height?})` → clmedia:// URL of a library cover (video frame at min(1s,10%) as JPG,
     images as PNG so transparency survives).
@@ -202,7 +215,9 @@ Planned additions per work stream (names are suggestions; keep them in this file
 
 - Unit tests (`npm test`, Vitest, Node): `tests/core` (model, ops, store, resolver),
   `tests/main` (probe against real bundled FFmpeg, range parsing), `tests/renderer` (shortcuts).
-- E2E (`npm run build && npm run test:e2e`): `tests/e2e/smoke.e2e.cjs` launches the real
-  Electron app with Playwright, generates media with FFmpeg, and drives the UI.
+- E2E (`npm run build && npm run test:e2e`): `tests/e2e/*.e2e.cjs` launch the real Electron app
+  with Playwright, generate media with FFmpeg, and drive the UI (smoke, library, projects).
+  Launch with `env: { CREATORLAND_CACHE, CREATORLAND_HOME }` pointing at a temp dir so tests never
+  touch the real ~/Movies or caches.
 - Every new operation should keep `validateProject` clean and have a test. Only mark a
   checklist item done once it has a test or a recorded manual check.

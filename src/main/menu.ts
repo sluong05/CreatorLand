@@ -36,9 +36,12 @@ export function buildMenu(getWindow: () => BrowserWindow | null): void {
       submenu: [
         { label: 'New Project', accelerator: 'CmdOrCtrl+N', click: send('newProject') },
         { label: 'Open Project…', accelerator: 'CmdOrCtrl+O', click: send('openProject') },
+        { label: 'All Projects', accelerator: 'CmdOrCtrl+Shift+H', click: send('home') },
         { type: 'separator' },
         { label: 'Save', accelerator: 'CmdOrCtrl+S', click: send('save') },
         { label: 'Save As…', accelerator: 'CmdOrCtrl+Shift+S', click: send('saveAs') },
+        { label: 'Save as Template', click: send('saveTemplate') },
+        { label: 'Package Project with Media…', click: send('packageProject') },
         { type: 'separator' },
         { label: 'Import Media…', accelerator: 'CmdOrCtrl+I', click: send('import') },
         { label: 'Export…', accelerator: 'CmdOrCtrl+E', click: send('export') },
