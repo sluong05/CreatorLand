@@ -152,25 +152,39 @@ export async function runExportWorker(jobId: string): Promise<void> {
     }
     const r = createExportRenderer(project, init.plan.renderScale, { sequentialVideo: sequentialEnabled() })
     try {
-      if (!(await w.begin(jobId, { width: r.canvas.width, height: r.canvas.height }))) return
-      // IPC messages arrive in order, so frames reach FFmpeg in order even with several in flight.
-      const inFlight: Promise<boolean>[] = []
-      for (let i = 0; i < init.plan.frames; i++) {
-        const t = init.plan.start + frameOffsetUs(i, init.plan.fps)
-        const px = await r.renderAt(project, t)
-        const sent = w.frame(jobId, new Uint8Array(px.data.buffer, px.data.byteOffset, px.data.byteLength))
-        sent.catch(() => undefined) // awaited below; avoid an unhandled rejection if we stop early
-        inFlight.push(sent)
-        if (inFlight.length >= FRAMES_IN_FLIGHT && !(await inFlight.shift()!)) return
+      // Normally one pass. If the hardware encoder fails, main switches to the software
+      // encoder and answers 'restart': begin again and send every frame from the first.
+      for (let pass = 0; pass < 3; pass++) {
+        if (!(await w.begin(jobId, { width: r.canvas.width, height: r.canvas.height }))) return
+        // IPC messages arrive in order, so frames reach FFmpeg in order even with several in flight.
+        const inFlight: Promise<boolean | 'restart'>[] = []
+        let restart = false
+        for (let i = 0; i < init.plan.frames && !restart; i++) {
+          const t = init.plan.start + frameOffsetUs(i, init.plan.fps)
+          const px = await r.renderAt(project, t)
+          const sent = w.frame(jobId, new Uint8Array(px.data.buffer, px.data.byteOffset, px.data.byteLength))
+          sent.catch(() => undefined) // awaited below; avoid an unhandled rejection if we stop early
+          inFlight.push(sent)
+          if (inFlight.length >= FRAMES_IN_FLIGHT) {
+            const ok = await inFlight.shift()!
+            if (!ok) return
+            if (ok === 'restart') restart = true
+          }
+        }
+        for (const p of inFlight) {
+          const ok = await p
+          if (!ok) return
+          if (ok === 'restart') restart = true
+        }
+        if (restart) continue
+        const st = r.renderer.stats
+        console.info(`[export] video frames: ${st.sequential} decoded sequentially, ${st.seeked} by seeking`)
+        if (st.seeked > 0) await w.note(jobId, `${st.seeked} of ${st.sequential + st.seeked} video frames needed slow seeking${r.renderer.seqProblems.length ? ` (${r.renderer.seqProblems.join('; ')})` : ''}.`)
+        if ((await w.finish(jobId)) !== 'restart') break
       }
-      for (const p of inFlight) if (!(await p)) return
-      const st = r.renderer.stats
-      console.info(`[export] video frames: ${st.sequential} decoded sequentially, ${st.seeked} by seeking`)
-      if (st.seeked > 0) await w.note(jobId, `${st.seeked} of ${st.sequential + st.seeked} video frames needed slow seeking${r.renderer.seqProblems.length ? ` (${r.renderer.seqProblems.join('; ')})` : ''}.`)
     } finally {
       r.dispose()
     }
-    await w.finish(jobId)
   } catch (err) {
     await w.fail(jobId, err instanceof Error ? err.message : String(err)).catch(() => undefined)
   }

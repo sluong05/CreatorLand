@@ -287,6 +287,11 @@ worker window (#export-worker=<id>, same renderer bundle) ◄──┘
   the stream BT.709. PNG frames are lossless copies of the render (tested bit-exact).
 - Audio: the preview's `mixAudioOffline`, 48 kHz stereo float, exactly as long as the video;
   FFmpeg resamples to the chosen rate. Mono = (L+R)/2.
+- Hardware encoder failure mid-export: both paths retry with the software encoder instead of
+  failing (`ExportManager.encodePlan`, `softwareOnly`). Direct render: FFmpeg is run again with
+  libx264/libx265. Frame renderer: `workerFrame`/`workerFinish` answer `'restart'` and the worker
+  begins again from the first frame. The job notes say so. `CREATORLAND_DEBUG_EXPORT=fail-hw`
+  simulates it (e2e), since CI has no VideoToolbox.
 - Encoders (`encoders.ts`): parsed from `ffmpeg -encoders`; VideoToolbox (`h264_/hevc_/
   prores_videotoolbox`) is offered only after a test encode succeeds (macOS), else software
   (libx264/libx265/prores_ks/libvpx-vp9) with a note on the job. Quality presets map to CRF /

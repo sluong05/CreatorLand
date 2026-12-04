@@ -376,6 +376,25 @@ run(['-display_rotation', '90', '-i', F('untagged.mp4'), '-c', 'copy', '-t', '3'
     assert.ok(job.notes.some((n) => /FFmpeg could not render this timeline directly/.test(n)) && !job.notes.some((n) => /^Fast export/.test(n)), `handed back: ${JSON.stringify(job.notes)}`)
     await checkFrames('export after a failed direct render', out, 30, [0, 29, 30, 31, 45, 59])
   }
+  // If the hardware encoder fails (simulated: the first FFmpeg run of each job is rejected as if
+  // VideoToolbox had failed), the same path runs again with the software encoder.
+  await app.evaluate(() => { process.env.CREATORLAND_DEBUG_EXPORT = 'fail-hw' })
+  const hwNote = /hardware encoder failed/
+  {
+    const { job, out } = await exportNamed('hw-direct.mp4', 30, 2_000_000, { includeAudio: true })
+    assert.ok(job.notes.some((n) => /^Fast export/.test(n)) && job.notes.some((n) => hwNote.test(n)), `direct render retried with software: ${JSON.stringify(job.notes)}`)
+    assert.equal(job.notes.filter((n) => /^Fast export/.test(n)).length, 1)
+    assert.equal(job.videoEncoder, 'libx264')
+    assert.equal(await checkFrames('direct export after a hardware encoder failure', out, 30, [0, 29, 30, 31, 45, 59]), 60)
+  }
+  await P(() => window.__clPreview.editor.getState().apply('speed', (p) => { p.clips.c1.speed = 2 }))
+  {
+    const { job, out } = await exportNamed('hw-frames.mp4', 30, 2_000_000, { includeAudio: true })
+    assert.ok(job.notes.some((n) => /^Frame-by-frame export/.test(n)) && job.notes.some((n) => hwNote.test(n)), `frame renderer restarted with software: ${JSON.stringify(job.notes)}`)
+    assert.equal(await checkFrames('frame-by-frame export after a hardware encoder failure', out, 30, [0, 29, 30, 31, 45, 59]), 60, 'restarted export has every frame once')
+    const pr = JSON.parse(execFileSync(fp, ['-v', 'error', '-print_format', 'json', '-show_streams', out]).toString())
+    assert.ok(pr.streams.some((x) => x.codec_type === 'audio'), 'audio kept after the restart')
+  }
   await app.evaluate(() => { delete process.env.CREATORLAND_DEBUG_EXPORT })
   // Portrait phone video (90° display matrix) filling a portrait project: FFmpeg rotates it like the preview.
   await layout([spec('rotated.mov', 1_500_000, { sourceIn: 500_000 })])
