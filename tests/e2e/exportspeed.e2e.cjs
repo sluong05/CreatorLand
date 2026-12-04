@@ -48,6 +48,9 @@ run(['-f', 'lavfi', '-i', `color=c=black:s=${W}x${H}:r=60:d=4,format=rgb24,geq=r
   '-vf', "select='not(eq(mod(n,17),9))',settb=1/90000,setpts='(N/59.6+0.003*sin(N*1.7))/TB'", '-fps_mode', 'passthrough', '-video_track_timescale', '90000', ...x264, F('vfr.mp4')])
 const vfrPts = execFileSync(fp, ['-v', 'error', '-select_streams', 'v', '-show_entries', 'frame=pts_time', '-of', 'csv=p=0', F('vfr.mp4')]).toString().trim().split('\n').map((l) => parseFloat(l)).filter((x) => Number.isFinite(x))
 run(['-f', 'lavfi', '-i', pattern(30, 3), '-c:v', 'libvpx-vp9', '-b:v', '0', '-crf', '20', '-deadline', 'realtime', '-cpu-used', '8', F('vp9.webm')])
+// A file name full of characters that mean something in an FFmpeg filter graph.
+const ODD = "it's, a [clip]; 100% #1.mov"
+fs.copyFileSync(F('phone.mov'), F(ODD))
 // Portrait phone video: landscape pixels + a 90° display matrix.
 run(['-display_rotation', '90', '-i', F('untagged.mp4'), '-c', 'copy', '-t', '3', F('rotated.mov')])
 
@@ -61,7 +64,7 @@ run(['-display_rotation', '90', '-i', F('untagged.mp4'), '-c', 'copy', '-t', '3'
   if ((await home.getAttribute('data-testid')) === 'home-new-project') await home.click()
   await win.waitForSelector('.toolbar')
   const P = (fn, arg) => win.evaluate(fn, arg)
-  const names = ['phone.mov', 'untagged.mp4', 'bt709.mov', 'vui601.mp4', 'fullrange.mp4', 'vfr.mp4', 'vp9.webm', 'rotated.mov']
+  const names = ['phone.mov', 'untagged.mp4', 'bt709.mov', 'vui601.mp4', 'fullrange.mp4', 'vfr.mp4', 'vp9.webm', 'rotated.mov', ODD]
   await app.evaluate(({ dialog }, files) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: files }) }, names.map(F))
   await win.click('text=Import')
   await win.waitForSelector(`.media-card >> nth=${names.length - 1}`)
@@ -82,6 +85,7 @@ run(['-display_rotation', '90', '-i', F('untagged.mp4'), '-c', 'copy', '-t', '3'
       for (const t of p.tracks) t.clipIds = []
       let at = 0
       specs.forEach((s, i) => {
+        at += s.gapBefore ?? 0
         const m = media.find((x) => x.name === s.file)
         const id = 'c' + i
         p.clips[id] = {
@@ -184,6 +188,32 @@ run(['-display_rotation', '90', '-i', F('untagged.mp4'), '-c', 'copy', '-t', '3'
     assert.ok(st.seeked > 0 && st.sequential === 0, `${f} falls back to seeking: ${JSON.stringify(st)}`)
   }
 
+  const exactFps = (f) => (Math.abs(f - 59.94) < 0.01 ? 60000 / 1001 : Math.abs(f - 29.97) < 0.01 ? 30000 / 1001 : f)
+  const checkFrames = async (label, out, fps, idxs, minPsnr = 30, W = 640, H = 360) => {
+    const raw = execFileSync(ff, ['-v', 'error', '-i', out, '-f', 'rawvideo', '-pix_fmt', 'rgba', '-'], { maxBuffer: 1 << 30 })
+    const n = raw.length / (W * H * 4)
+    let worst = 99
+    const bad = []
+    for (const i of idxs) {
+      const t = Math.round((i * 1e6) / exactFps(fps))
+      const got = raw.subarray(i * W * H * 4, (i + 1) * W * H * 4)
+      let psnr = 0
+      // The reference (a fresh <video> seek) occasionally hands back a stale frame on
+      // software-rendered CI; ask it once more for a frame that differs.
+      for (let attempt = 0; attempt < 2 && psnr < minPsnr; attempt++) {
+        const ref = Buffer.from((await P(([t]) => window.__clExport.renderFrame(t, 1), [t])).rgba, 'base64')
+        let se = 0
+        for (let k = 0; k < got.length; k += 4) for (let c = 0; c < 3; c++) se += (got[k + c] - ref[k + c]) ** 2
+        psnr = 10 * Math.log10((255 * 255) / Math.max(1e-9, se / ((got.length / 4) * 3)))
+      }
+      worst = Math.min(worst, psnr)
+      if (psnr < minPsnr) bad.push(`${i}:${psnr.toFixed(1)}`)
+    }
+    assert.ok(worst >= minPsnr, `${label}: exported frames differ from the preview (frame:dB ${bad.slice(0, 20).join(' ')})`)
+    log(label, `${idxs.length} frames checked, worst PSNR ${worst.toFixed(1)} dB`)
+    return n
+  }
+  await P(() => localStorage.removeItem('creatorland.export.directOff'))
   // ---- 5. A real export with the editor window hidden runs at the same speed and is frame-exact.
   await layout([spec('phone.mov', 6_000_000)])
   const setSaveTarget = (p) => app.evaluate(({ dialog }, p) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: p }) }, p)
@@ -230,17 +260,7 @@ run(['-display_rotation', '90', '-i', F('untagged.mp4'), '-c', 'copy', '-t', '3'
   const pr = JSON.parse(execFileSync(fp, ['-v', 'error', '-print_format', 'json', '-show_streams', '-count_frames', path.join(OUT, 'hidden.mp4')]).toString())
   assert.equal(Number(pr.streams[0].nb_read_frames), 180)
   // Exported frames equal the paused-preview render of the same time (a wrong frame scores < 25 dB).
-  const raw = execFileSync(ff, ['-v', 'error', '-i', path.join(OUT, 'hidden.mp4'), '-f', 'rawvideo', '-pix_fmt', 'rgba', '-'], { maxBuffer: 1 << 30 })
-  let worst = 99
-  for (const i of [0, 1, 29, 30, 31, 90, 150, 179]) {
-    const ref = Buffer.from((await P(([t]) => window.__clExport.renderFrame(t, 1), [Math.round((i * 1e6) / 30)])).rgba, 'base64')
-    const got = raw.subarray(i * W * H * 4, (i + 1) * W * H * 4)
-    let se = 0
-    for (let k = 0; k < got.length; k += 4) for (let c = 0; c < 3; c++) se += (got[k + c] - ref[k + c]) ** 2
-    worst = Math.min(worst, 10 * Math.log10((255 * 255) / (se / ((got.length / 4) * 3))))
-  }
-  assert.ok(worst >= 30, `exported frames match the preview (worst PSNR ${worst.toFixed(1)} dB)`)
-  log('hidden-window export matches the preview, worst PSNR dB', worst.toFixed(1))
+  await checkFrames('hidden-window export', path.join(OUT, 'hidden.mp4'), 30, [0, 1, 29, 30, 31, 90, 150, 179])
 
   // ---- 6. Frame rate: export defaults to the project's rate (not the last export's);
   // "Match source" uses the footage rate snapped to 59.94 and is remembered.
@@ -278,6 +298,89 @@ run(['-display_rotation', '90', '-i', F('untagged.mp4'), '-c', 'copy', '-t', '3'
   assert.equal(await P(() => window.__clPreview.editor.getState().project.settings.fps), 59.94)
   await win.screenshot({ path: path.join(SP, 'project-fps.png') })
   log('frame rate: project default, match source 59.94 remembered, project "Match footage" ok')
+
+  // ---- 7. Fast (direct) export: FFmpeg cuts the footage itself and overlays titles drawn once.
+  // Every checked frame equals the paused-preview render; timelines it can't express fall back.
+  const exportNamed = async (file, fps, end, extra = {}) => {
+    const out = path.join(OUT, file)
+    await setSaveTarget(out)
+    const r = await P(async ([file, fps, end, extra]) => {
+      const p = window.__clExport.project()
+      const s = { ...window.__clExport.defaults(0, end), fps, encoderSpeed: 'fast', quality: 'high', ...extra }
+      const outPath = await window.creatorland.export.chooseOutput(file.replace(/\.[^.]+$/, ''), s.format)
+      return window.creatorland.export.start(p, { ...s, outputPath: outPath })
+    }, [file, fps, end, extra])
+    assert.ok(r.ok, r.error)
+    const job = await waitJob(file)
+    assert.equal(job.state, 'done', job.error)
+    return { job, out }
+  }
+  await layout([
+    spec('phone.mov', 1_000_000, { sourceIn: 1_234_567 }),
+    spec(ODD, 700_000, { sourceIn: 400_000 }),
+    spec('bt709.mov', 600_000, { sourceIn: 333_333, gapBefore: 300_000 }),
+    spec('untagged.mp4', 500_000, { sourceIn: 2_000_000 }),
+    spec('fullrange.mp4', 400_000),
+    spec('vui601.mp4', 500_000, { sourceIn: 1_000_000 }),
+    spec('phone.mov', 800_000, { sourceIn: 5_500_000 }) // runs past the end of the file: last frame holds
+  ])
+  await P(() => window.__clPreview.editor.getState().apply('bg', (p) => { p.settings.background = { type: 'color', color: '#2050a0' } }))
+  await win.click('.library__tab:has-text("Text")')
+  await win.click('.preset-card:has-text("Title")')
+  await P(() => window.__clPreview.editor.getState().apply('title', (p) => {
+    const t = Object.values(p.clips).find((c) => c.type === 'text')
+    t.start = 500_000
+    t.duration = 2_000_000
+    Object.assign(t.visual.transform, { x: 0.2, y: 0.15, scaleX: 0.6, scaleY: 0.6 })
+  }))
+  const END = 5_100_000
+  for (const fps of [59.94, 30]) {
+    const { job, out } = await exportNamed(`direct-${fps}.mp4`, fps, END, { includeAudio: true })
+    assert.ok(job.notes.some((n) => /^Fast export/.test(n)), `direct render used: ${JSON.stringify(job.notes)}`)
+    const total = Math.ceil((END * exactFps(fps)) / 1e6 - 1e-6)
+    const idxs = []
+    for (let i = 0; i < total; i += fps > 40 ? 3 : 2) idxs.push(i)
+    // Every cut boundary (and its neighbours), the gap, title in/out.
+    for (const t of [0, 1e6, 1.7e6, 2e6, 2.6e6, 3.1e6, 3.5e6, 4e6, 0.5e6, 2.5e6, END - 1]) {
+      const i = Math.floor((t * exactFps(fps)) / 1e6)
+      for (const k of [i - 1, i, i + 1]) if (k >= 0 && k < total && !idxs.includes(k)) idxs.push(k)
+    }
+    const n = await checkFrames(`direct export at ${fps} fps`, out, fps, idxs.sort((a, b) => a - b))
+    assert.equal(n, total, `frame count at ${fps} fps`)
+    const pr = JSON.parse(execFileSync(fp, ['-v', 'error', '-print_format', 'json', '-show_streams', out]).toString())
+    assert.ok(pr.streams.some((x) => x.codec_type === 'audio'), 'audio kept')
+  }
+  // A 2× speed clip can't be cut by FFmpeg alone → frame-by-frame, still correct.
+  await P(() => window.__clPreview.editor.getState().apply('speed', (p) => { p.clips.c1.speed = 2 }))
+  {
+    const { job, out } = await exportNamed('fallback.mp4', 30, 2_000_000, { includeAudio: false })
+    assert.ok(job.notes.some((n) => /^Frame-by-frame export/.test(n)), `fell back: ${JSON.stringify(job.notes)}`)
+    await checkFrames('fallback export', out, 30, [0, 29, 30, 31, 45, 59])
+  }
+
+  // If FFmpeg rejects the direct render, the export still completes with the frame renderer.
+  await P(() => window.__clPreview.editor.getState().apply('speed', (p) => { p.clips.c1.speed = 1 }))
+  await app.evaluate(() => { process.env.CREATORLAND_DEBUG_EXPORT = 'fail-direct' })
+  {
+    const { job, out } = await exportNamed('handback.mp4', 30, 2_000_000, { includeAudio: true })
+    assert.ok(job.notes.some((n) => /FFmpeg could not render this timeline directly/.test(n)) && !job.notes.some((n) => /^Fast export/.test(n)), `handed back: ${JSON.stringify(job.notes)}`)
+    await checkFrames('export after a failed direct render', out, 30, [0, 29, 30, 31, 45, 59])
+  }
+  await app.evaluate(() => { delete process.env.CREATORLAND_DEBUG_EXPORT })
+  // Portrait phone video (90° display matrix) filling a portrait project: FFmpeg rotates it like the preview.
+  await layout([spec('rotated.mov', 1_500_000, { sourceIn: 500_000 })])
+  await P(() => window.__clPreview.editor.getState().apply('portrait', (p) => {
+    p.settings.width = 360
+    p.settings.height = 640
+    p.settings.aspectPreset = '9:16'
+    for (const c of Object.values(p.clips)) if (c.type === 'text') delete p.clips[c.id]
+    for (const t of p.tracks) t.clipIds = t.clipIds.filter((id) => p.clips[id])
+  }))
+  {
+    const { job, out } = await exportNamed('portrait.mp4', 30, 1_500_000, { includeAudio: false, width: 360, height: 640 })
+    assert.ok(job.notes.some((n) => /^Fast export/.test(n)), `direct render used for portrait video: ${JSON.stringify(job.notes)}`)
+    await checkFrames('portrait (rotated) direct export', out, 30, [0, 1, 15, 30, 44], 30, 360, 640)
+  }
 
   assert.deepEqual(errors, [], 'no renderer errors')
   log('ALL PASSED; screenshots in', SP)

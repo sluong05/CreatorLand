@@ -257,7 +257,22 @@ worker window (#export-worker=<id>, same renderer bundle) ◄──┘
        → finish ────────────────────────────────────────────► close stdin, wait, record history
 ```
 
-- Speed: sequential WebCodecs decode (§5.1), up to 3 frames in flight over IPC while the next
+- Fast path ("direct render", `core/export/directPlan.ts` + `main/export/direct.ts`): after the
+  audio mix the worker resolves every output frame and asks `planDirect` whether the timeline is
+  "plain full-frame footage cuts (speed 1, or a held/frozen frame) or background gaps, with only
+  non-video layers on top that stay the same for stretches of frames". If so it draws each
+  distinct state of the layers above ONCE with the app compositor on a transparent canvas
+  (`FrameRenderer.drawOverlay`) and sends them as PNGs (`export:workerOverlay`), then
+  `export:workerDirect(spec)`: main probes the sources (frame timestamps, colour), builds one
+  FFmpeg graph (one input per cut → `trim`/`fps`/`scale` → `concat` → `overlay` of the PNG
+  timeline) and encodes; no frame crosses IPC. Frame choice reproduces the preview's seek rule
+  exactly (`refineSegments` splits a cut where a source frame sits exactly on a seek target);
+  colour follows Chromium (untagged = BT.601 → BT.709). Anything else (PiP, transforms, effects,
+  transitions, speed/reverse, animated titles, HDR, > 200 cuts) returns a reason, which is shown
+  as a note on the job, and the frame renderer below is used. Switch off for A/B:
+  `localStorage['creatorland.export.directOff']='1'`; `CREATORLAND_DEBUG_EXPORT=1` logs the
+  FFmpeg command. Measured (4-core container, libx264, 1080p 59.94, 20 cuts + title): 27 → ~70 fps.
+- Frame renderer speed: sequential WebCodecs decode (§5.1), up to 3 frames in flight over IPC while the next
   renders. 1080p60 H.264 → 1080p60 libx264 in the 4-core cloud container: 4.9 → ~30 fps.
 - Background: the worker window has `backgroundThrottling: false`; while any job is queued or
   running main holds `powerSaveBlocker('prevent-app-suspension')` (no system sleep / App Nap).

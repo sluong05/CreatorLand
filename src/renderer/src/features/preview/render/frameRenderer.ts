@@ -57,6 +57,8 @@ export class FrameRenderer {
   private seqTick = 0
   /** How many video frames came from sequential decoding vs. exact seeks (for tests/diagnostics). */
   readonly stats = { sequential: 0, seeked: 0 }
+  /** Why files could not be decoded sequentially (deduplicated, for export notes). */
+  readonly seqProblems: string[] = []
   /** True when the last `prepare` used an exact <video> seek for any layer. */
   lastPrepareSeeked = false
   private preparedProject: Project | null = null
@@ -167,7 +169,9 @@ export class FrameRenderer {
       e = undefined
     }
     if (!e) {
-      e = { url, source: SequentialVideoSource.open(url), frame: null, lastUsed: this.seqTick }
+      e = { url, source: SequentialVideoSource.open(url, (why) => {
+          if (!this.seqProblems.includes(why) && this.seqProblems.length < 4) this.seqProblems.push(why)
+        }), frame: null, lastUsed: this.seqTick }
       this.seq.set(clipId, e)
     }
     e.lastUsed = this.seqTick
@@ -178,7 +182,9 @@ export class FrameRenderer {
         this.stats.sequential++
         return
       } catch (err) {
-        console.warn('[export] sequential decode failed, using seeks:', err instanceof Error ? err.message : String(err))
+        const msg = err instanceof Error ? err.message : String(err)
+        console.warn('[export] sequential decode failed, using seeks:', msg)
+        if (this.seqProblems.length < 4) this.seqProblems.push(`decode error: ${msg}`)
         src.close()
         e.source = Promise.resolve(null)
       }
@@ -207,6 +213,22 @@ export class FrameRenderer {
     const frame = await this.prepare(project, t)
     this.draw(c, frame, scale, processor)
     return frame
+  }
+
+  /**
+   * Direct export overlays: draw only `layers` (no video, no background) of a
+   * resolved frame on a transparent canvas, after loading their images / LUTs.
+   */
+  async drawOverlay(c: CanvasRenderingContext2D, project: Project, frame: ResolvedFrame, layers: VisualLayer[], scale = 1): Promise<void> {
+    this.preparedProject = project
+    const jobs: Promise<unknown>[] = [ensureLuts(project)]
+    for (const l of layers) {
+      if (l.type !== 'image' || !l.mediaId) continue
+      const url = this.urlFor(project, l.mediaId)
+      if (url) jobs.push(loadImage(url).ready)
+    }
+    await Promise.all(jobs)
+    renderFrame(c, { ...frame, layers }, { scale, sources: this.sources(project), processor: getSharedProcessor(), placeholders: false, transparent: true })
   }
 
   /** Draw a frame returned by `prepare` (sources must still hold it). */

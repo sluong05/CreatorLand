@@ -64,13 +64,18 @@ export class SequentialVideoSource {
   }
 
   /** Null when this file can't be decoded sequentially (caller falls back to seeking). */
-  static async open(url: string): Promise<SequentialVideoSource | null> {
-    if (typeof VideoDecoder === 'undefined') return null
+  static async open(url: string, onOff?: (reason: string) => void): Promise<SequentialVideoSource | null> {
+    const name = decodeURIComponent(url.split('/').pop() ?? '')
+    if (typeof VideoDecoder === 'undefined') {
+      onOff?.('WebCodecs unavailable')
+      return null
+    }
     try {
       const size = await fileSize(url)
       const r = await readMp4VideoIndex((o, l) => readRange(url, o, l), size)
       if (!r.ok) {
-        console.info(`[export] sequential decode off for ${decodeURIComponent(url.split('/').pop() ?? '')}: ${r.reason}`)
+        console.info(`[export] sequential decode off for ${name}: ${r.reason}`)
+        onOff?.(`${name}: ${r.reason}`)
         return null
       }
       const config: VideoDecoderConfig = {
@@ -84,11 +89,14 @@ export class SequentialVideoSource {
       const sup = await VideoDecoder.isConfigSupported(config)
       if (!sup.supported) {
         console.info(`[export] sequential decode off: ${r.index.codec} not supported by WebCodecs`)
+        onOff?.(`${name}: ${r.index.codec} not supported by the decoder`)
         return null
       }
       return new SequentialVideoSource(url, size, r.index, config)
     } catch (err) {
-      console.info('[export] sequential decode off:', err instanceof Error ? err.message : String(err))
+      const msg = err instanceof Error ? err.message : String(err)
+      console.info('[export] sequential decode off:', msg)
+      onOff?.(`${name}: ${msg}`)
       return null
     }
   }

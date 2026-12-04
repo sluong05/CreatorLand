@@ -17,7 +17,7 @@
  */
 import type { ChildProcess } from 'node:child_process'
 import { once } from 'node:events'
-import { closeSync, existsSync, openSync, readdirSync, statSync, unlinkSync, writeSync } from 'node:fs'
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, rmSync, statSync, unlinkSync, writeFileSync, writeSync } from 'node:fs'
 import { basename, dirname, extname, join, normalize } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { app, BrowserWindow, powerSaveBlocker, type WebContents } from 'electron'
@@ -35,6 +35,7 @@ import { isAllowed } from '../media/pathPolicy'
 import { cacheSubdir } from '../services/appPaths'
 import { spawnFfmpeg } from '../services/ffmpeg'
 import { buildEncodeArgs } from './ffmpegArgs'
+import { buildDirectGraph, overlayConcatList, probeSource, refineSegments, type DirectSpec, type SourceProbe } from './direct'
 import { exportCapabilities } from './encoders'
 import { EtaEstimator } from './eta'
 import { addToHistory, loadHistory, saveHistory } from './history'
@@ -44,6 +45,11 @@ interface ProjectLike {
   settings: { width: number; height: number }
   media?: Record<string, { path?: string; convertedPath?: string; proxyPath?: string }>
 }
+
+const MAX_OVERLAY_FILES = 2000
+/** Each cut is its own FFmpeg input (demuxer + decoder). */
+const MAX_DIRECT_INPUTS = 250
+const PNG_SIG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
 
 interface Runtime {
   job: ExportJob
@@ -62,6 +68,9 @@ interface Runtime {
   lastEmit: number
   /** Output file or printf pattern. */
   target: string
+  /** Direct render: folder of overlay PNGs (index → file). */
+  overlayDir: string | null
+  overlayFiles: string[]
 }
 
 /** Paths a user picked in the export save dialog (only these may be written). */
@@ -211,6 +220,8 @@ export class ExportManager {
       audioPath: null,
       audioFd: null,
       audioFramesWritten: 0,
+      overlayDir: null,
+      overlayFiles: [],
       cancelled: false,
       eta: new EtaEstimator(),
       lastEmit: 0,
@@ -318,18 +329,7 @@ export class ExportManager {
   async workerBegin(sender: WebContents, jobId: unknown, size: unknown): Promise<boolean> {
     const rt = this.workerJob(sender, jobId)
     if (!rt) return false
-    if (rt.audioFd != null) {
-      // Pad with silence if the worker sent fewer samples than planned.
-      writeSilence(rt.audioFd, rt.plan.audioFrames - rt.audioFramesWritten)
-      closeSync(rt.audioFd)
-      rt.audioFd = null
-    }
-    if (rt.plan.hasAudio && !rt.audioPath) {
-      rt.audioPath = join(cacheSubdir('export'), `${rt.job.id}.f32`)
-      const fd = openSync(rt.audioPath, 'w')
-      writeSilence(fd, rt.plan.audioFrames)
-      closeSync(fd)
-    }
+    this.closeAudio(rt)
     let renderWidth: number | undefined
     let renderHeight: number | undefined
     if (rt.plan.hasVideo) {
@@ -344,7 +344,7 @@ export class ExportManager {
     const plan = buildEncodeArgs(rt.job.settings, caps, { renderWidth, renderHeight, audioRawPath: rt.audioPath ?? undefined }, rt.target)
     rt.job.videoEncoder = plan.videoEncoder
     rt.job.audioEncoder = plan.audioEncoder
-    rt.job.notes = plan.notes
+    rt.job.notes = [...rt.job.notes, ...plan.notes]
     rt.job.summary = plan.summary
     const proc = spawnFfmpeg(plan.args)
     rt.ffmpeg = proc
@@ -369,6 +369,177 @@ export class ExportManager {
     rt.eta.reset()
     this.emit(rt, true)
     return true
+  }
+
+  /** Finish the temp audio file (pad with silence if the worker sent fewer samples than planned). */
+  private closeAudio(rt: Runtime): void {
+    if (rt.audioFd != null) {
+      writeSilence(rt.audioFd, rt.plan.audioFrames - rt.audioFramesWritten)
+      closeSync(rt.audioFd)
+      rt.audioFd = null
+    }
+    if (rt.plan.hasAudio && !rt.audioPath) {
+      rt.audioPath = join(cacheSubdir('export'), `${rt.job.id}.f32`)
+      const fd = openSync(rt.audioPath, 'w')
+      writeSilence(fd, rt.plan.audioFrames)
+      closeSync(fd)
+    }
+  }
+
+  workerNote(sender: WebContents, jobId: unknown, note: unknown): void {
+    const rt = this.workerJob(sender, jobId)
+    if (!rt || typeof note !== 'string' || rt.job.notes.length >= 12) return
+    rt.job.notes.push(note.slice(0, 300))
+    this.emit(rt, true)
+  }
+
+  /** Direct render: store overlay PNG `index`. */
+  workerOverlay(sender: WebContents, jobId: unknown, index: unknown, png: unknown): boolean {
+    const rt = this.workerJob(sender, jobId)
+    if (!rt) return false
+    if (!Number.isInteger(index) || (index as number) < 0 || (index as number) >= MAX_OVERLAY_FILES) throw new Error('Invalid overlay index')
+    if (!(png instanceof Uint8Array) || png.byteLength > 64 * 1024 * 1024 || !PNG_SIG.every((b, i) => png[i] === b)) throw new Error('Invalid overlay image')
+    if (!rt.overlayDir) {
+      rt.overlayDir = join(cacheSubdir('export'), `${rt.job.id}-overlays`)
+      mkdirSync(rt.overlayDir, { recursive: true })
+    }
+    const file = join(rt.overlayDir, `ov_${String(index).padStart(5, '0')}.png`)
+    writeFileSync(file, png)
+    rt.overlayFiles[index as number] = file
+    return true
+  }
+
+  /** Check a direct-render spec against the job (the worker is a renderer: don't trust it blindly). */
+  private validateDirect(rt: Runtime, specIn: unknown): DirectSpec {
+    const spec = specIn as DirectSpec
+    const bad = (m: string) => new Error(`Invalid direct render: ${m}`)
+    if (!spec || typeof spec !== 'object' || !Array.isArray(spec.segments) || !Array.isArray(spec.overlays)) throw bad('shape')
+    if (!Number.isInteger(spec.width) || !Number.isInteger(spec.height) || spec.width < 2 || spec.height < 2 || spec.width > rt.job.settings.width || spec.height > rt.job.settings.height) throw bad('size')
+    if (spec.fps !== rt.plan.fps) throw bad('fps')
+    if (spec.segments.length < 1 || spec.segments.length > 1000 || spec.overlays.length > 100_000) throw bad('too many parts')
+    let n = 0
+    for (const sg of spec.segments) {
+      if (!Number.isInteger(sg.frames) || sg.frames < 1) throw bad('segment frames')
+      n += sg.frames
+      if (sg.kind === 'video') {
+        if (typeof sg.mediaId !== 'string' || !rt.project.media?.[sg.mediaId]) throw bad('media')
+        if (!Number.isFinite(sg.sourceTimeUs) || sg.sourceTimeUs < 0) throw bad('source time')
+      } else if (sg.kind === 'color') {
+        if (typeof sg.color !== 'string' || !/^#[0-9a-f]{6}$/i.test(sg.color)) sg.color = '#000000'
+      } else throw bad('segment kind')
+    }
+    if (n !== rt.plan.frames) throw bad('segment frame count')
+    n = 0
+    for (const o of spec.overlays) {
+      if (!Number.isInteger(o.frames) || o.frames < 1 || !Number.isInteger(o.image) || !rt.overlayFiles[o.image]) throw bad('overlay')
+      n += o.frames
+    }
+    if (spec.overlays.length && n !== rt.plan.frames) throw bad('overlay frame count')
+    return spec
+  }
+
+  /**
+   * Direct render (main/export/direct.ts): FFmpeg decodes the sources and
+   * composites the overlay PNGs; no frames cross IPC. Finishes the job.
+   */
+  async workerDirect(sender: WebContents, jobId: unknown, specIn: unknown): Promise<'done' | 'cancelled' | { fallback: string }> {
+    const rt = this.workerJob(sender, jobId)
+    if (!rt) return 'cancelled'
+    const spec = this.validateDirect(rt, specIn)
+    const sources: Record<string, { path: string; probe: SourceProbe }> = {}
+    for (const sg of spec.segments) {
+      if (sg.kind !== 'video' || sources[sg.mediaId]) continue
+      const m = rt.project.media![sg.mediaId]
+      // Same file the frame renderer decodes (core/model/mediaPaths.ts previewSourcePath).
+      const path = [m.convertedPath, m.path].find((p): p is string => !!p && existsSync(p))
+      if (!path) return { fallback: 'source file not found' }
+      try {
+        const probe = await probeSource(path)
+        if (probe.hdr) return { fallback: 'HDR footage' }
+        if (probe.matrix === 'bt2020') return { fallback: 'BT.2020 footage' }
+        if (probe.rotate == null) return { fallback: 'unusual video rotation' }
+        sources[sg.mediaId] = { path, probe }
+      } catch (err) {
+        return { fallback: `could not read ${basename(path)}: ${err instanceof Error ? err.message : String(err)}` }
+      }
+    }
+    if (rt.cancelled) return 'cancelled'
+    spec.segments = refineSegments(spec, sources)
+    if (spec.segments.length > MAX_DIRECT_INPUTS) return { fallback: 'too many cuts' }
+    if (process.env.CREATORLAND_DEBUG_EXPORT) console.log('[export] direct segments:', spec.segments.length)
+    let listPath: string | null = null
+    if (spec.overlays.some((o) => o.image >= 0) && rt.overlayDir) {
+      listPath = join(rt.overlayDir, 'overlays.ffconcat')
+      writeFileSync(listPath, overlayConcatList(spec, rt.overlayFiles))
+    }
+    this.closeAudio(rt)
+    const caps = await exportCapabilities()
+    let plan: ReturnType<typeof buildEncodeArgs>
+    try {
+      const graph = buildDirectGraph(spec, sources, listPath)
+      plan = buildEncodeArgs(rt.job.settings, caps, { renderWidth: spec.width, renderHeight: spec.height, audioRawPath: rt.audioPath ?? undefined, direct: graph }, rt.target)
+    } catch (err) {
+      return { fallback: err instanceof Error ? err.message : String(err) }
+    }
+    rt.job.videoEncoder = plan.videoEncoder
+    rt.job.audioEncoder = plan.audioEncoder
+    rt.job.notes = [...rt.job.notes, ...(typeof spec.note === 'string' ? [spec.note.slice(0, 300)] : []), ...plan.notes]
+    rt.job.summary = plan.summary
+    if (process.env.CREATORLAND_DEBUG_EXPORT) console.log('[export] direct render:', JSON.stringify(spec.segments), plan.args.join(' '))
+    // 'fail-direct' makes FFmpeg reject the command (tests the hand-back to the frame renderer).
+    const proc = spawnFfmpeg(['-progress', 'pipe:1', '-nostats', ...(process.env.CREATORLAND_DEBUG_EXPORT === 'fail-direct' ? ['-no_such_option'] : []), ...plan.args])
+    rt.ffmpeg = proc
+    proc.stderr?.on('data', (d: Buffer) => {
+      rt.stderr = (rt.stderr + d.toString()).slice(-4000)
+    })
+    proc.stdin?.on('error', () => undefined)
+    proc.stdin?.end()
+    let buf = ''
+    proc.stdout?.on('data', (d: Buffer) => {
+      buf += d.toString()
+      const lines = buf.split('\n')
+      buf = lines.pop() ?? ''
+      for (const l of lines) {
+        const m = /^frame=(\d+)/.exec(l)
+        if (!m) continue
+        rt.job.framesDone = Math.min(rt.plan.frames, Number(m[1]))
+        const now = Date.now()
+        rt.eta.update(rt.job.framesDone, now)
+        const base = rt.plan.hasAudio ? 0.05 : 0
+        rt.job.progress = base + (rt.job.framesDone / Math.max(1, rt.plan.frames)) * (0.99 - base)
+        rt.job.renderFps = rt.eta.rate()
+        rt.job.etaSec = rt.eta.eta(rt.plan.frames)
+        this.emit(rt)
+      }
+    })
+    rt.ffmpegExit = new Promise((resolve) => {
+      proc.on('error', (err) => {
+        rt.stderr += `\n${err.message}`
+        resolve({ code: -1, signal: null })
+      })
+      proc.on('close', (code, signal) => resolve({ code, signal }))
+    })
+    rt.eta.reset()
+    this.emit(rt, true)
+    const res = await rt.ffmpegExit
+    if (rt.cancelled || this.running !== rt) return 'cancelled'
+    if (res.code !== 0) {
+      // Never lose an export to the fast path: hand back to the frame renderer.
+      console.warn('[export] direct render failed, using the frame renderer:', this.ffmpegError(rt, res.code))
+      const files = rt.target === rt.job.outputPath ? [rt.job.outputPath] : sequenceFiles(rt.job.outputPath)
+      files.forEach(safeUnlink)
+      rt.ffmpeg = null
+      rt.ffmpegExit = null
+      rt.stderr = ''
+      rt.job.framesDone = 0
+      rt.job.notes = rt.job.notes.filter((n) => n !== spec.note && !plan.notes.includes(n))
+      rt.eta.reset()
+      this.emit(rt, true)
+      return { fallback: 'FFmpeg could not render this timeline directly' }
+    }
+    rt.job.state = 'finishing'
+    this.completeOutput(rt)
+    return 'done'
   }
 
   /** One RGBA frame. Resolves once FFmpeg accepted it (back-pressure). Returns false when cancelled. */
@@ -402,6 +573,11 @@ export class ExportManager {
     const res = (await rt.ffmpegExit) ?? { code: -1, signal: null }
     if (rt.cancelled || this.running !== rt) return
     if (res.code !== 0) return this.fail(rt, this.ffmpegError(rt, res.code))
+    this.completeOutput(rt)
+  }
+
+  /** FFmpeg finished OK: record the output and close the job. */
+  private completeOutput(rt: Runtime): void {
     const files = rt.target === rt.job.outputPath ? [rt.job.outputPath] : sequenceFiles(rt.job.outputPath)
     if (!files.length || !files.every((f) => existsSync(f))) return this.fail(rt, 'FFmpeg finished but wrote no output')
     rt.job.outputFiles = files
@@ -455,6 +631,14 @@ export class ExportManager {
       rt.audioFd = null
     }
     if (rt.audioPath) safeUnlink(rt.audioPath)
+    if (rt.overlayDir) {
+      try {
+        rmSync(rt.overlayDir, { recursive: true, force: true })
+      } catch {
+        /* ignore */
+      }
+      rt.overlayDir = null
+    }
     const w = rt.worker
     rt.worker = null
     if (w && !w.isDestroyed()) setImmediate(() => !w.isDestroyed() && w.destroy())
