@@ -1,7 +1,10 @@
 /**
  * Locates the bundled FFmpeg / ffprobe binaries and runs them safely.
  *
- * Binaries come from the `ffmpeg-static` and `ffprobe-static` npm packages and
+ * Binaries come from the `ffmpeg-static` and `@ffprobe-installer/ffprobe` npm
+ * packages (both install only the binary for the build machine's platform and
+ * CPU; `ffprobe-static` was dropped because its "darwin/arm64" ffprobe is
+ * really an Intel binary) and
  * are shipped inside the app (unpacked from the asar archive, see
  * electron-builder.yml). Processes are spawned with execFile/spawn and an
  * argument ARRAY — never through a shell — so file names cannot inject commands.
@@ -9,7 +12,16 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import ffmpegStatic from 'ffmpeg-static'
-import ffprobeStatic from 'ffprobe-static'
+import { createRequire } from 'node:module'
+
+/** @ffprobe-installer throws at load when its platform package is missing; treat that as "no ffprobe". */
+function ffprobeInstallerPath(): string | null {
+  try {
+    return (createRequire(__filename)('@ffprobe-installer/ffprobe') as { path: string }).path
+  } catch {
+    return null
+  }
+}
 
 function unpacked(p: string | null | undefined): string | null {
   if (!p) return null
@@ -22,7 +34,7 @@ let cached: { ffmpeg: string | null; ffprobe: string | null } | null = null
 
 export function binaryPaths(): { ffmpeg: string | null; ffprobe: string | null } {
   if (cached) return cached
-  cached = { ffmpeg: unpacked(ffmpegStatic), ffprobe: unpacked(ffprobeStatic?.path) }
+  cached = { ffmpeg: unpacked(ffmpegStatic), ffprobe: unpacked(ffprobeInstallerPath()) }
   return cached
 }
 

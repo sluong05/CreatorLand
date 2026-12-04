@@ -244,7 +244,18 @@ export class RegionTracker {
     // Lost when the match is weak in absolute terms or much worse than usual.
     const lost = confidence < 0.4 || confidence < 0.7 * this.avgConf
     if (!lost) this.avgConf = 0.9 * this.avgConf + 0.1 * confidence
-    if (lost) {
+    // A weak match that still sits where the motion model expects the target is most likely the
+    // target over a changing background (the template includes some background around it):
+    // follow the measurement instead of coasting, but keep treating the frame as uncertain.
+    const near = Math.max(3, 0.25 * Math.max(this.box.w, this.box.h))
+    const plausible = lost && this.lostFrames < 15 && confidence >= 0.15 && Math.hypot(cx - predX, cy - predY) <= near
+    if (plausible) {
+      this.lostFrames++
+      const nvx = cx - this.box.x
+      const nvy = cy - this.box.y
+      this.vx = 0.3 * nvx + 0.7 * this.vx
+      this.vy = 0.3 * nvy + 0.7 * this.vy
+    } else if (lost) {
       // Lost: hold the prediction (keep moving with the last velocity, damped).
       this.lostFrames++
       cx = predX

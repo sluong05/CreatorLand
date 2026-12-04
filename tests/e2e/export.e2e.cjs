@@ -18,7 +18,7 @@ const SP = fs.mkdtempSync(path.join(os.tmpdir(), 'creatorland-export-e2e-'))
 const OUT = path.join(SP, 'out')
 fs.mkdirSync(OUT)
 const ff = require('ffmpeg-static')
-const fp = require('ffprobe-static').path
+const fp = require('@ffprobe-installer/ffprobe').path
 const run = (args) => execFileSync(ff, ['-v', 'error', '-y', ...args])
 run(['-f', 'lavfi', '-i', "color=c=black:s=640x360:r=30:d=4,format=rgb24,geq=r='mod(N*2,256)':g='128':b='0'",
   '-f', 'lavfi', '-i', 'sine=frequency=1000:sample_rate=48000:duration=4',
