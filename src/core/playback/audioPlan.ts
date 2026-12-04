@@ -10,6 +10,7 @@
  */
 import type { AudioSegment } from '../composition/resolve'
 import type { Micros } from '../model/time'
+import { curvedLocalAt, curvedSourceOffset, speedSteps } from '../speed/speedCurve'
 
 /** Decoded audio format used for preview/export mixing (see main/media/audioPcm.ts). */
 export const PCM_SAMPLE_RATE = 48000
@@ -28,8 +29,41 @@ export interface AudioPiece {
   frameStart: number
   frameEnd: number
   reverse: boolean
-  /** Playback rate (source seconds per timeline second). */
+  /** Average playback rate over the piece (source seconds per timeline second). */
   speed: number
+  /**
+   * Rate to play the piece's buffer at. Equals `speed` unless the piece is
+   * time-stretched (pitch kept, or shifted by pitchSemitones): then the buffer
+   * is first stretched (core/playback/pieceRender.ts) and played at this rate.
+   */
+  playbackRate: number
+  /** The buffer must be time-stretched by pieceRender before playback. */
+  stretch: boolean
+}
+
+/** Pitch factor from semitones. */
+export function pitchRatio(semitones: number): number {
+  return Math.pow(2, (semitones || 0) / 12)
+}
+
+/** Clip view of a segment for the speed-curve helpers (duration/speed/curve of the segment). */
+function curveView(seg: AudioSegment) {
+  const curve = seg.clip.type === 'video' || seg.clip.type === 'audio' ? seg.clip.speedCurve ?? null : null
+  return { duration: seg.duration, speed: seg.speed, speedCurve: curve }
+}
+
+/** Source time (fractional µs) heard at timeline time t of a segment, honouring speed curves and reverse. */
+export function segmentSourceUs(seg: AudioSegment, t: number): number {
+  const v = curveView(seg)
+  const off = curvedSourceOffset(v, t - seg.start)
+  return seg.reverse ? seg.sourceIn + seg.duration * seg.speed - off : seg.sourceIn + off
+}
+
+/** Timeline time (fractional µs) at which source time `srcUs` is heard. */
+export function segmentTimeAtSource(seg: AudioSegment, srcUs: number): number {
+  const v = curveView(seg)
+  const off = seg.reverse ? seg.sourceIn + seg.duration * seg.speed - srcUs : srcUs - seg.sourceIn
+  return seg.start + curvedLocalAt(v, off)
 }
 
 export interface PlanOptions {
@@ -55,18 +89,12 @@ export function planAudio(segments: readonly AudioSegment[], from: Micros, to: M
     const b = Math.min(to, segEnd)
     if (b <= a || seg.speed <= 0) continue
     const total = opts.framesFor?.(seg.mediaId)
-    // Source frame at a timeline time.
-    const srcFrame = (t: number) => {
-      const local = t - seg.start
-      const srcUs = seg.reverse ? seg.sourceIn + (seg.duration - local) * seg.speed : seg.sourceIn + local * seg.speed
-      return usToFrames(srcUs)
-    }
+    // Source frame at a timeline time (speed curves and reverse included).
+    const srcFrame = (t: number) => usToFrames(segmentSourceUs(seg, t))
     // Inverse: timeline time at which a source frame is reached.
-    const timeAtFrame = (f: number) => {
-      const srcUs = (f * 1e6) / rate
-      const local = seg.reverse ? seg.duration - (srcUs - seg.sourceIn) / seg.speed : (srcUs - seg.sourceIn) / seg.speed
-      return seg.start + local
-    }
+    const timeAtFrame = (f: number) => segmentTimeAtSource(seg, (f * 1e6) / rate)
+    const curved = !!curveView(seg).speedCurve
+    const q = pitchRatio(seg.pitchSemitones)
     // The segment's whole source span, and the part needed for [a, b).
     const segLo = Math.max(0, Math.floor(usToFrames(seg.sourceIn)))
     let segHi = Math.ceil(usToFrames(seg.sourceIn + seg.duration * seg.speed))
@@ -80,10 +108,27 @@ export function planAudio(segments: readonly AudioSegment[], from: Micros, to: M
     // Pieces = PCM chunks ∩ segment span. Their edges don't depend on [from, to),
     // so a piece planned by two overlapping windows is identical (callers dedupe).
     const parts: [number, number][] = []
+    // Without kept pitch a ramp is played as short constant-rate steps (pitch follows speed, like tape).
+    const cuts: number[] = []
+    if (curved && !seg.preservePitch) {
+      for (const st of speedSteps(curveView(seg))) {
+        const f = usToFrames(seg.reverse ? seg.sourceIn + seg.duration * seg.speed - st.srcEnd : seg.sourceIn + st.srcEnd)
+        cuts.push(Math.round(f))
+      }
+      cuts.sort((x, y) => x - y)
+    }
     for (let ci = Math.floor(lo / chunk); ci * chunk < hi; ci++) {
       const s = Math.max(segLo, ci * chunk)
       const e = Math.min(segHi, (ci + 1) * chunk)
-      if (e > s) parts.push([s, e])
+      if (e <= s) continue
+      let a0 = s
+      for (const c of cuts) {
+        if (c > a0 && c < e) {
+          parts.push([a0, c])
+          a0 = c
+        }
+      }
+      parts.push([a0, e])
     }
     if (seg.reverse) parts.reverse()
     for (const [s, e] of parts) {
@@ -93,6 +138,11 @@ export function planAudio(segments: readonly AudioSegment[], from: Micros, to: M
       ts = Math.max(ts, seg.start)
       te = Math.min(te, segEnd)
       if (te <= ts) continue
+      const avg = curved ? (e - s) / rate / ((te - ts) / 1e6) : seg.speed
+      // Pitch heard = playbackRate. Kept pitch: playbackRate = q (pitch shift only) and the
+      // stretch absorbs the speed; tape mode: playbackRate = speed × q.
+      const playbackRate = seg.preservePitch ? q : avg * q
+      const stretch = seg.preservePitch ? Math.abs(seg.speed - 1) > 1e-4 || curved || q !== 1 : q !== 1
       out.push({
         clipId: seg.clipId,
         mediaId: seg.mediaId,
@@ -102,7 +152,9 @@ export function planAudio(segments: readonly AudioSegment[], from: Micros, to: M
         frameStart: s,
         frameEnd: e,
         reverse: seg.reverse,
-        speed: seg.speed
+        speed: avg,
+        playbackRate,
+        stretch
       })
     }
   }

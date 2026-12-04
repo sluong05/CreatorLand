@@ -11,8 +11,16 @@ import { gainAt, resolveAudio, type AudioSegment } from '@core/composition/resol
 import { gainCurve, planAudio, PCM_SAMPLE_RATE, type AudioPiece } from '@core/playback/audioPlan'
 import type { Micros } from '@core/model/time'
 import type { Project } from '@core/model/types'
+import { pieceFetchRange, renderPiece } from '@core/playback/pieceRender'
 import { exportAudioPath, previewPath } from '../preview/render/mediaSource'
-import { pcmStore, type PcmStore } from './pcmStore'
+import { pcmStore, rangeAcross, type PcmStore } from './pcmStore'
+
+/** Decoded PCM a piece needs (with margins for time-stretched pieces), rendered into its playback buffer. */
+async function loadPiece(store: PcmStore, path: string, piece: AudioPiece): Promise<{ channels: Float32Array[]; playbackRate: number }> {
+  const [a, b] = pieceFetchRange(piece)
+  const data = piece.stretch ? await rangeAcross(store, path, a, b) : await store.range(path, a, b)
+  return renderPiece(piece, { channels: data, firstFrame: a }, PCM_SAMPLE_RATE)
+}
 
 /** How far ahead of the playhead audio is scheduled (µs). */
 const LOOKAHEAD: Micros = 1_200_000
@@ -37,23 +45,25 @@ function pathsFor(project: Project, forExport: boolean): (mediaId: string) => st
  * Create the nodes for one piece. `minCtxTime` is the earliest context time
  * it may start (pieces that should already have started begin mid-buffer).
  */
-function schedulePiece(ctx: Ctx, dest: AudioNode, piece: AudioPiece, data: Float32Array<ArrayBuffer>[], anchor: Anchor, minCtxTime: number): AudioBufferSourceNode | null {
+function schedulePiece(
+  ctx: Ctx,
+  dest: AudioNode,
+  piece: AudioPiece,
+  rendered: { channels: Float32Array[]; playbackRate: number },
+  anchor: Anchor,
+  minCtxTime: number
+): AudioBufferSourceNode | null {
+  // `rendered` comes from core renderPiece: already reversed / time-stretched as the piece needs.
+  const data = rendered.channels
   const frames = data[0]?.length ?? 0
   if (frames === 0) return null
   const buf = ctx.createBuffer(2, frames, PCM_SAMPLE_RATE)
-  for (let c = 0; c < 2; c++) {
-    const ch = data[Math.min(c, data.length - 1)]
-    if (piece.reverse) {
-      const rev = new Float32Array(frames)
-      for (let i = 0; i < frames; i++) rev[i] = ch[frames - 1 - i]
-      buf.copyToChannel(rev, c)
-    } else buf.copyToChannel(ch, c)
-  }
+  for (let c = 0; c < 2; c++) buf.copyToChannel(data[Math.min(c, data.length - 1)] as Float32Array<ArrayBuffer>, c)
   const ctxAt = (tUs: number) => anchor.ctxTime + (tUs - anchor.timelineUs) / 1e6
   let when = ctxAt(piece.timelineStart)
   let offset = 0 // buffer seconds
   if (when < minCtxTime) {
-    offset = (minCtxTime - when) * piece.speed
+    offset = (minCtxTime - when) * rendered.playbackRate
     when = minCtxTime
   }
   const end = ctxAt(piece.timelineEnd)
@@ -61,7 +71,7 @@ function schedulePiece(ctx: Ctx, dest: AudioNode, piece: AudioPiece, data: Float
   const fromUs = anchor.timelineUs + (when - anchor.ctxTime) * 1e6
   const src = ctx.createBufferSource()
   src.buffer = buf
-  src.playbackRate.value = piece.speed
+  src.playbackRate.value = rendered.playbackRate
   const g = ctx.createGain()
   const curve = gainCurve(piece, fromUs, gainAt)
   let constant = true
@@ -211,7 +221,7 @@ export class AudioEngine {
         continue
       }
       this.scheduled.add(key)
-      void this.store.range(path, piece.frameStart, piece.frameEnd).then(
+      void loadPiece(this.store, path, piece).then(
         (data) => {
           if (gen !== this.gen || this.anchor !== anchor) return
           const src = schedulePiece(this.ctx, this.out, piece, data, anchor, this.ctx.currentTime + 0.005)
@@ -277,8 +287,7 @@ export async function mixAudioOffline(project: Project, from: Micros, to: Micros
     pieces.map(async (piece) => {
       const p = paths(piece.mediaId)
       if (!p || !store.infoNow(p)) return
-      const data = await store.range(p, piece.frameStart, piece.frameEnd)
-      schedulePiece(ctx, ctx.destination, piece, data, anchor, 0)
+      schedulePiece(ctx, ctx.destination, piece, await loadPiece(store, p, piece), anchor, 0)
     })
   )
   return ctx.startRendering()
