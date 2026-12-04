@@ -119,12 +119,42 @@ Both the preview and the exporter must get "what is on screen/heard at time t" f
   gives clip volume × keyframes × fades × track × master.
 - `sourceTimeAt(clip, t, media)` maps timeline time to source time (speed, reverse, freeze).
 
-Recommended export strategy (phase 6 decides, but must keep parity): render each output frame
-with the **same canvas/WebGL compositor** the preview uses (offscreen, in a hidden renderer
-window), decoding source frames at exact `sourceTime`s, and pipe raw frames into FFmpeg for
-encoding; mix audio from `resolveAudio`/`gainAt` (OfflineAudioContext or an FFmpeg filter
-graph generated from the same segments). Text must be measured with the same `measureText`
-(`features/preview/textLayout.ts`). Hardware encoders: `h264_videotoolbox`/`hevc_videotoolbox`.
+### 5.1 The reusable render API (preview and export share it)
+
+```
+resolveFrame (core) ──► FrameRenderer (features/preview/render/frameRenderer.ts)
+                           ├─ sources: VideoPool (<video> per clip) + still images
+                           └─ renderFrame (compositor.ts, Canvas2D)
+                                └─ PixelProcessor per layer: LayerProcessor (WebGL2)
+                                   or CpuProcessor (same math in JS, no-GPU fallback)
+```
+
+- `renderFrame(ctx2d, frame, { scale, sources, processor })` draws one `ResolvedFrame`.
+  Per layer: crop, chroma key, colour adjustments, sharpen, vignette, mask (rectangle/ellipse/
+  linear/mirror, feather, invert) and rounded corners run in the pixel pass at on-screen
+  resolution; then Canvas2D applies transition reveal/blur, transform, flips, opacity, blend
+  mode, shadow, background fill, border and fade tints. Text/shapes call
+  `drawTextLayer`/`drawShapeLayer` (text module) with the context at the layer centre.
+- `FrameRenderer.drawLive(ctx, project, t, scale, playing)`: preview. Syncs decoders to `t`
+  (`core/playback/videoSync.ts`: rate nudges while playing, exact seeks while paused) and draws.
+- `FrameRenderer.renderExact(ctx, project, t, scale)`: **export / frame grabs.** Awaits exact
+  seeks of every video layer and image decodes, then draws. Output equals the paused preview.
+  `createExportRenderer(project)` wraps it: `await r.renderAt(project, t)` → `ImageData`.
+  Video frames are decoded by Chromium from `exportPath(asset)` (conversion if any, never a
+  proxy). The exporter should run this in a (hidden) renderer window, pipe frames to FFmpeg.
+- Audio: `mixAudioOffline(project, from, to)` (features/audio/audioEngine.ts) renders the mix
+  with an OfflineAudioContext using exactly the live engine's scheduling (`core/playback/
+  audioPlan.ts` pieces + `gainAt` curves). Source audio comes from the PCM cache
+  (`audio:pcmInfo` / `audio:pcmRead`, main/media/audioPcm.ts: FFmpeg → 48 kHz stereo s16le in
+  `<cache>/pcm`, mono upmixed at full level), read via `exportAudioPath(asset)`.
+- Live playback clock: the AudioContext (`features/preview/playback.ts`). The playhead is what
+  is being heard; video follows it using the frame actually presented
+  (`requestVideoFrameCallback`). Falls back to `performance.now()` if audio can't start.
+- Preview settings (quality 1, 1/2, 1/4; zoom; proxies) live in `features/preview/previewSettings.ts`.
+- Not yet: pitch-preserving speed change (speed currently shifts pitch), effects/filters/LUTs
+  in the pixel pass (extension point documented in layerProcessor.ts).
+
+Hardware encoders for export: `h264_videotoolbox`/`hevc_videotoolbox` (Apple Silicon).
 
 ## 5b. Text, subtitles and templates
 
@@ -145,7 +175,7 @@ graph generated from the same segments). Text must be measured with the same `me
 
 ## 6. IPC contract (`src/shared/ipc.ts`)
 
-Current channels: `app:getInfo`, `app:nativeEdit`, `app:setDocumentEdited`,
+Current channels include `audio:pcmInfo`, `audio:pcmRead`, `app:getInfo`, `app:nativeEdit`, `app:setDocumentEdited`,
 `dialog:openMedia`, `media:register`, `media:probe`, the main→renderer `menu:command`, and for
 text & graphics (`src/main/text`): `text:listFonts` (installed families, scanned from the font
 folders and cached), `textTemplates:list|save|delete` (user templates in

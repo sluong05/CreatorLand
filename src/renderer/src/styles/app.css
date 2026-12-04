@@ -446,9 +446,75 @@
 .preview__stage:fullscreen {
   background: #000;
 }
+.preview__stage--scroll {
+  overflow: auto;
+  align-items: safe center;
+  justify-content: safe center;
+}
+.preview__canvas-wrap {
+  position: relative;
+  flex: none;
+  margin: 16px;
+}
 .preview__canvas {
   display: block;
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.06);
+}
+.canvas-overlay {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  touch-action: none;
+  user-select: none;
+}
+.canvas-overlay__box {
+  fill: none;
+  stroke: var(--accent);
+  pointer-events: none;
+}
+.canvas-overlay__handle {
+  fill: #fff;
+  stroke: var(--accent-strong);
+}
+.canvas-overlay__handle--crop {
+  fill: var(--accent);
+  stroke: #fff;
+}
+.canvas-overlay__crop-ghost {
+  fill: rgba(0, 0, 0, 0.25);
+  stroke: rgba(255, 255, 255, 0.6);
+  pointer-events: none;
+}
+.canvas-overlay__rot {
+  fill: #fff;
+  stroke: var(--accent-strong);
+  cursor: grab;
+}
+.canvas-overlay__rot-line {
+  stroke: var(--accent);
+  pointer-events: none;
+}
+.canvas-overlay__guide {
+  stroke: #ff4dd2;
+  pointer-events: none;
+}
+.canvas-overlay__grid line,
+.canvas-overlay__safe rect {
+  stroke: rgba(255, 255, 255, 0.35);
+  fill: none;
+  pointer-events: none;
+}
+.preview__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-2);
+  font-size: 11px;
+  cursor: pointer;
+}
+.audio-meter {
+  margin-right: 8px;
+  border-radius: 2px;
 }
 .transport {
   display: grid;
@@ -481,6 +547,7 @@
 }
 .transport__right {
   display: flex;
+  align-items: center;
   justify-content: flex-end;
 }
 
@@ -907,4 +974,14 @@
 }
 .toast--success {
   border-color: var(--accent);
+}
+
+.prop-inline {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.prop-inline input[type='range'] {
+  flex: 1;
+  min-width: 0;
 }

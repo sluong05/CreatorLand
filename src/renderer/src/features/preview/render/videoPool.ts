@@ -1,0 +1,230 @@
+/**
+ * A pool of muted <video> elements used as frame sources, one per clip (the
+ * same media used twice at different times needs two decoders).
+ *
+ * Two ways to drive it:
+ *  - `sync()` (live preview): called every animation frame with the desired
+ *    source time of each visible/upcoming clip; applies `decideVideoSync`
+ *    (rate nudges while playing, exact seeks while paused/scrubbing).
+ *  - `seekExact()` (export, frame-accurate tools): seeks and resolves once the
+ *    requested frame is decoded and drawable.
+ *
+ * Audio never comes from these elements: the Web Audio engine plays decoded PCM.
+ */
+import { decideVideoSync, seekTargetFor } from '@core/playback/videoSync'
+
+export interface VideoItem {
+  /** Pool key, normally the clip id. */
+  key: string
+  url: string
+  /** Desired source time (s). */
+  desired: number
+  speed: number
+  /** False for reversed / freeze-frame clips (seek-driven). */
+  canPlay: boolean
+  /** Source frame duration (s). */
+  frameDur: number
+}
+
+interface Entry {
+  el: HTMLVideoElement
+  url: string
+  seekTarget: number | null
+  lastUsed: number
+  error: string | null
+  waiters: (() => void)[]
+  /** Media time of the last frame actually presented (requestVideoFrameCallback), and when (performance.now ms). */
+  presented: { mediaTime: number; at: number } | null
+}
+
+const MAX_IDLE_MS = 15_000
+const MAX_ELEMENTS = 24
+
+export class VideoPool {
+  private entries = new Map<string, Entry>()
+  private host: HTMLElement
+
+  /** `onFrame` is called when an element has a new frame worth redrawing (seek done, data loaded). */
+  constructor(private onFrame: () => void) {
+    // Elements live in the DOM (tiny, nearly invisible) so Chromium keeps decoding them normally.
+    this.host = document.createElement('div')
+    this.host.setAttribute('aria-hidden', 'true')
+    Object.assign(this.host.style, {
+      position: 'fixed',
+      left: '0',
+      bottom: '0',
+      width: '2px',
+      height: '2px',
+      overflow: 'hidden',
+      opacity: '0.01',
+      pointerEvents: 'none',
+      zIndex: '-1'
+    })
+    document.body.appendChild(this.host)
+  }
+
+  private ensure(key: string, url: string): Entry {
+    let e = this.entries.get(key)
+    if (e && e.url !== url) {
+      this.remove(key)
+      e = undefined
+    }
+    if (!e) {
+      const el = document.createElement('video')
+      el.muted = true
+      el.playsInline = true
+      el.preload = 'auto'
+      el.crossOrigin = 'anonymous' // keep canvases untainted
+      el.disableRemotePlayback = true
+      el.width = 2
+      el.height = 2
+      const entry: Entry = { el, url, seekTarget: null, lastUsed: performance.now(), error: null, waiters: [], presented: null }
+      const settle = () => {
+        const ws = entry.waiters
+        entry.waiters = []
+        ws.forEach((w) => w())
+      }
+      el.addEventListener('seeked', () => {
+        entry.seekTarget = null
+        settle()
+        this.onFrame()
+      })
+      el.addEventListener('loadeddata', () => {
+        settle()
+        this.onFrame()
+      })
+      el.addEventListener('error', () => {
+        entry.error = el.error?.message || 'This video could not be decoded'
+        settle()
+        this.onFrame()
+      })
+      // Track what is really on screen: currentTime runs ahead of the presented frame
+      // by the decode/compositor pipeline, which would otherwise show up as a constant lag.
+      const onVideoFrame = (now: number, meta: VideoFrameCallbackMetadata) => {
+        entry.presented = { mediaTime: meta.mediaTime, at: now }
+        if (this.entries.get(key) === entry) el.requestVideoFrameCallback(onVideoFrame)
+      }
+      if ('requestVideoFrameCallback' in el) el.requestVideoFrameCallback(onVideoFrame)
+      el.src = url
+      this.host.appendChild(el)
+      this.entries.set(key, entry)
+      e = entry
+      this.evict()
+    }
+    e.lastUsed = performance.now()
+    return e
+  }
+
+  private seek(e: Entry, to: number) {
+    e.seekTarget = to
+    // fastSeek snaps to keyframes; we need exact frames, so always set currentTime.
+    e.el.currentTime = to
+  }
+
+  /** Live preview sync; call once per animation frame. */
+  sync(items: readonly VideoItem[], playing: boolean): void {
+    for (const it of items) {
+      const e = this.ensure(it.key, it.url)
+      if (e.error || e.el.readyState < 1) continue // wait for metadata
+      const dur = Number.isFinite(e.el.duration) ? e.el.duration : Infinity
+      const desired = Math.min(it.desired, Math.max(0, dur - it.frameDur / 2))
+      // While playing, compare the presented frame (extrapolated to now) rather than currentTime.
+      let current = e.el.currentTime
+      const pr = e.presented
+      if (playing && !e.el.paused && pr && performance.now() - pr.at < 250) {
+        current = pr.mediaTime + ((performance.now() - pr.at) / 1000) * e.el.playbackRate
+      }
+      const a = decideVideoSync({
+        playing,
+        desired,
+        current,
+        paused: e.el.paused,
+        seeking: e.seekTarget != null || e.el.seeking,
+        seekTarget: e.seekTarget,
+        speed: it.speed,
+        canPlay: it.canPlay,
+        frameDur: it.frameDur
+      })
+      switch (a.kind) {
+        case 'seek':
+          if (a.pause && !e.el.paused) e.el.pause()
+          this.seek(e, a.to)
+          break
+        case 'play':
+          e.el.playbackRate = a.rate
+          if (Math.abs(e.el.currentTime - a.from) > it.frameDur) this.seek(e, a.from)
+          void e.el.play().catch(() => undefined)
+          break
+        case 'rate':
+          if (Math.abs(e.el.playbackRate - a.rate) > 1e-3) e.el.playbackRate = a.rate
+          break
+      }
+    }
+    // Pause elements that are no longer in use.
+    const live = new Set(items.map((i) => i.key))
+    for (const [k, e] of this.entries) if (!live.has(k) && !e.el.paused) e.el.pause()
+  }
+
+  /** Seek a clip's element to exactly `time` (s) and resolve when that frame is drawable. */
+  async seekExact(key: string, url: string, time: number, timeoutMs = 10_000): Promise<void> {
+    const e = this.ensure(key, url)
+    if (!e.el.paused) e.el.pause()
+    const wait = () =>
+      new Promise<void>((resolve) => {
+        const t = setTimeout(resolve, timeoutMs)
+        e.waiters.push(() => {
+          clearTimeout(t)
+          resolve()
+        })
+      })
+    while (e.el.readyState < 1 && !e.error) await wait()
+    if (e.error) return
+    const dur = Number.isFinite(e.el.duration) ? e.el.duration : Infinity
+    const target = Math.min(seekTargetFor(time), Math.max(0, dur - 0.001))
+    if (Math.abs(e.el.currentTime - target) < 1e-4 && !e.el.seeking && e.el.readyState >= 2) return
+    const done = wait()
+    this.seek(e, target)
+    await done
+    while (e.el.readyState < 2 && !e.error) await wait()
+  }
+
+  /** Drawable frame for a clip, or null (not loaded / error). */
+  frame(key: string): { image: HTMLVideoElement; width: number; height: number } | null {
+    const e = this.entries.get(key)
+    if (!e || e.error || e.el.readyState < 2 || e.el.videoWidth === 0) return null
+    return { image: e.el, width: e.el.videoWidth, height: e.el.videoHeight }
+  }
+
+  errorFor(key: string): string | null {
+    return this.entries.get(key)?.error ?? null
+  }
+
+  /** Drop elements idle for a while, and the oldest beyond the cap. */
+  private evict(): void {
+    const now = performance.now()
+    for (const [k, e] of this.entries) if (e.el.paused && now - e.lastUsed > MAX_IDLE_MS) this.remove(k)
+    if (this.entries.size > MAX_ELEMENTS) {
+      const byAge = [...this.entries].sort((a, b) => a[1].lastUsed - b[1].lastUsed)
+      for (const [k] of byAge.slice(0, this.entries.size - MAX_ELEMENTS)) this.remove(k)
+    }
+  }
+
+  private remove(key: string): void {
+    const e = this.entries.get(key)
+    if (!e) return
+    e.el.pause()
+    e.el.removeAttribute('src')
+    e.el.load() // release the decoder
+    e.el.remove()
+    this.entries.delete(key)
+  }
+
+  get size(): number {
+    return this.entries.size
+  }
+
+  dispose(): void {
+    for (const k of [...this.entries.keys()]) this.remove(k)
+    this.host.remove()
+  }
+}

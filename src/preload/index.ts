@@ -61,6 +61,10 @@ const api: CreatorLandApi = {
     relinkSearch: (files) => ipcRenderer.invoke(IPC.mediaRelinkSearch, files),
     reveal: (path) => ipcRenderer.invoke(IPC.mediaReveal, path)
   },
+  audio: {
+    pcmInfo: (path) => ipcRenderer.invoke(IPC.audioPcmInfo, path),
+    pcmRead: (path, start, count) => ipcRenderer.invoke(IPC.audioPcmRead, path, start, count)
+  },
   menu: {
     onCommand: (cb) => {
       const listener = (_e: unknown, cmd: MenuCommand) => cb(cmd)
