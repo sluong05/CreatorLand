@@ -17,6 +17,17 @@ import type { BlendMode, Shadow } from '@core/model/types'
 import { LayerProcessor, needsProcessing, type PixelProcessor, type ProcessParams } from './layerProcessor'
 import { CpuProcessor } from './cpuProcessor'
 import { drawShapeLayer, drawTextLayer } from './drawText'
+import { pixelEffects, type Look } from '@core/effects/look'
+import { getLut } from '../../effects/lutStore'
+
+/** The layer's filter + pixel effects (+ transition effects) at its current time. */
+export function layerLook(L: VisualLayer): Look | null {
+  const lut = L.filter && L.filter.intensity > 0 ? getLut(L.filter.presetId) : null
+  const fx = L.transition?.effects.length ? [...L.effects, ...L.transition.effects] : L.effects
+  const effects = fx.length ? pixelEffects(fx) : []
+  if (!lut && !effects.length) return null
+  return { lut, lutMix: L.filter?.intensity ?? 0, effects, time: L.time }
+}
 
 export const BLEND_OPS: Record<BlendMode, GlobalCompositeOperation> = {
   normal: 'source-over',
@@ -126,7 +137,8 @@ function drawMediaLayer(c: CanvasRenderingContext2D, L: VisualLayer, H: number, 
     chromaKey: L.chromaKey,
     adjustments: L.adjustments,
     mask: L.mask,
-    radiusPx: radius * o.scale
+    radiusPx: radius * o.scale,
+    look: layerLook(L)
   }
   if (o.processor && needsProcessing(params)) {
     // Process at on-screen resolution (box size in device px).
@@ -154,6 +166,44 @@ function drawMediaLayer(c: CanvasRenderingContext2D, L: VisualLayer, H: number, 
   c.drawImage(src.image, sx, sy, sw, sh, x, y, w, h)
 }
 
+/** Canvas-space path of a shaped transition reveal (iris, clock, diagonal, blinds) at progress p. */
+export function shapeRevealPath(c: CanvasRenderingContext2D, kind: 'circle' | 'clock' | 'diagonal' | 'blinds', p: number, W: number, H: number) {
+  c.beginPath()
+  const cx = W / 2
+  const cy = H / 2
+  const diag = Math.hypot(W, H) / 2
+  switch (kind) {
+    case 'circle':
+      c.arc(cx, cy, Math.max(0.01, p * diag), 0, Math.PI * 2)
+      break
+    case 'clock': {
+      if (p >= 1) {
+        c.rect(0, 0, W, H)
+        break
+      }
+      c.moveTo(cx, cy)
+      c.arc(cx, cy, diag * 1.5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.max(0.0001, p))
+      c.closePath()
+      break
+    }
+    case 'diagonal': {
+      // Half-plane x/W + y/H <= 2p, sweeping from the top-left corner (big triangle, clipped by the canvas).
+      const k = 2 * p
+      c.moveTo(-W, -H)
+      c.lineTo((k + 1) * W, -H)
+      c.lineTo(-W, (k + 1) * H)
+      c.closePath()
+      break
+    }
+    case 'blinds': {
+      const n = 10
+      const bh = H / n
+      for (let i = 0; i < n; i++) c.rect(0, i * bh, W, bh * Math.min(1, p))
+      break
+    }
+  }
+}
+
 function drawLayer(c: CanvasRenderingContext2D, L: VisualLayer, frame: ResolvedFrame, o: RenderOptions) {
   const H = frame.height
   const { box } = L
@@ -166,6 +216,10 @@ function drawLayer(c: CanvasRenderingContext2D, L: VisualLayer, frame: ResolvedF
   if (tr && (tr.reveal.left > 0 || tr.reveal.top > 0 || tr.reveal.right < 1 || tr.reveal.bottom < 1)) {
     c.beginPath()
     c.rect(tr.reveal.left * frame.width, tr.reveal.top * H, (tr.reveal.right - tr.reveal.left) * frame.width, (tr.reveal.bottom - tr.reveal.top) * H)
+    c.clip()
+  }
+  if (tr?.shape) {
+    shapeRevealPath(c, tr.shape.kind, tr.shape.progress, frame.width, H)
     c.clip()
   }
   const blurPx = ((tr?.blur ?? 0) * H + (L.adjustments.blur ?? 0) * 0.02 * H) * o.scale

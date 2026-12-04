@@ -92,6 +92,13 @@ export const IPC = {
   trackingCancel: 'tracking:cancel',
   /** main -> renderer: motion tracking progress/result */
   trackingProgress: 'tracking:progress',
+  librarySoundPath: 'library:soundPath',
+  libraryStickerPath: 'library:stickerPath',
+  libraryStoreSticker: 'library:storeSticker',
+  libraryListPacks: 'library:listPacks',
+  libraryImportPack: 'library:importPack',
+  libraryRemovePack: 'library:removePack',
+  libraryReadLut: 'library:readLut',
   /** main -> renderer: application menu command */
   menuCommand: 'menu:command'
 } as const
@@ -436,6 +443,21 @@ export interface CreatorLandApi {
     cancel(id: string): Promise<void>
     onEvent(cb: (e: TrackingEvent) => void): () => void
   }
+  library: {
+    /** Path of a built-in synthesized sound (rendered to WAV in the cache on first use; registered). */
+    soundPath(id: string): Promise<Result<string>>
+    /** Cached PNG of a built-in sticker (registered), or null if not rendered yet. */
+    stickerPath(id: string): Promise<string | null>
+    /** Save the renderer-rasterized PNG of a built-in sticker; returns its registered path. */
+    storeSticker(id: string, png: Uint8Array): Promise<Result<string>>
+    /** User packs (copied into ~/Movies/CreatorLand/Library/<Kind>/<pack>/). File paths are registered. */
+    listPacks(kind: LibraryPackKind): Promise<PackInfo[]>
+    /** Let the user pick a folder (or files) and copy them in as a pack. Null when cancelled. */
+    importPack(kind: LibraryPackKind): Promise<Result<PackInfo> | null>
+    removePack(kind: LibraryPackKind, name: string): Promise<boolean>
+    /** Text of an imported .cube LUT, by FilterRef id `user:<pack>/<file>`. */
+    readLut(id: string): Promise<Result<string>>
+  }
   menu: {
     onCommand(cb: (cmd: MenuCommand) => void): () => void
   }
@@ -453,4 +475,12 @@ export interface CreatorLandApi {
   }
   /** Offline AI tools (captions, text-to-speech, voice changer, cutout, reframe). */
   ai: AiApi
+}
+
+/** Kinds of user content packs. */
+export type LibraryPackKind = 'stickers' | 'sounds' | 'luts'
+
+export interface PackInfo {
+  name: string
+  files: { name: string; path: string }[]
 }
