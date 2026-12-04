@@ -108,6 +108,29 @@ changing meaning requires bumping `PROJECT_SCHEMA_VERSION` and a step in `migrat
   Commands (`app/commands.ts`) are the single place shortcuts, the native menu and buttons
   call into; add new commands there.
 
+### 4.1 Keyframes (`core/model/keyframes.ts`, `core/timeline/keyframeOps.ts`, `core/animation/*`)
+
+- Data: `clip.keyframes[path] = Keyframe[]` (`{ id, time, value, easing }`), sorted, times clip-local µs in
+  `[0, clip.duration]`; `easing` is the curve from that key to the next (linear, ease-in, ease-out,
+  ease-in-out, hold). Any numeric dot path works (`getPath`/`setPath`), including
+  `visual.effects.<effectId>.<param>`. `core/animation/properties.ts` names/formats the known paths
+  (`ANIMATABLE_PROPERTIES`, `describeProperty`, `ADJUSTMENTS`).
+- Edits (all undoable, throw `TimelineError`): `addKeyframes(p, clipId, paths, local, {values?, easing?})`,
+  `toggleKeyframes` (the ◇ button; a group such as position = x+y toggles together), `removeKeyframes`,
+  `clearKeyframes`, `moveKeyframes` (clamped, replaces keys it lands on), `setKeyframeEasing`,
+  `updateKeyframe`. Removing the last key of a property writes the animated value into the static field,
+  so nothing jumps. New keys inherit the easing of the segment they split.
+- UI rule: never write an animated property's static field. Use `setAnimatable(clip, path, value, local)`
+  (canvas, properties) which keys at the playhead when the property is animated. Renderer helpers:
+  `features/keyframes/{AnimatedField,KeyframeButton}` (field + ◇ with prev/next), `KeyframeSection`
+  (key list: value, interpolation, delete), `timeline/ClipKeyframes` (diamonds on the selected clip:
+  click, drag, right-click interpolation/delete, Delete key via `deleteSelectedKeyframes`).
+- Bulk writers (motion tracking, beat sync): `replaceKeyframeRange(map, path, from, to, samples, easing)`
+  replaces keys inside a window and keeps the rest.
+- Presets: `visual.animationIn/Out/Loop` are procedural (resolver, follow trims); `applyKeyframePreset`
+  (`core/animation/presets.ts`: fade, slide, zoom, pan, Ken Burns variants) writes ordinary editable keys
+  relative to the layer's current value.
+
 ## 5. Preview / export parity (the most important rule)
 
 Both the preview and the exporter must get "what is on screen/heard at time t" from
@@ -122,17 +145,94 @@ Both the preview and the exporter must get "what is on screen/heard at time t" f
   gives clip volume × keyframes × fades × track × master.
 - `sourceTimeAt(clip, t, media)` maps timeline time to source time (speed, reverse, freeze).
 
-Recommended export strategy (phase 6 decides, but must keep parity): render each output frame
-with the **same canvas/WebGL compositor** the preview uses (offscreen, in a hidden renderer
-window), decoding source frames at exact `sourceTime`s, and pipe raw frames into FFmpeg for
-encoding; mix audio from `resolveAudio`/`gainAt` (OfflineAudioContext or an FFmpeg filter
-graph generated from the same segments). Text must be measured with the same `measureText`
-(`features/preview/textLayout.ts`). Hardware encoders: `h264_videotoolbox`/`hevc_videotoolbox`.
+### 5.1 The reusable render API (preview and export share it)
+
+```
+resolveFrame (core) ──► FrameRenderer (features/preview/render/frameRenderer.ts)
+                           ├─ sources: VideoPool (<video> per clip) + still images
+                           └─ renderFrame (compositor.ts, Canvas2D)
+                                └─ PixelProcessor per layer: LayerProcessor (WebGL2)
+                                   or CpuProcessor (same math in JS, no-GPU fallback)
+```
+
+- `renderFrame(ctx2d, frame, { scale, sources, processor })` draws one `ResolvedFrame`.
+  Per layer: crop, chroma key, colour adjustments, sharpen, vignette, mask (rectangle/ellipse/
+  linear/mirror, feather, invert) and rounded corners run in the pixel pass at on-screen
+  resolution; then Canvas2D applies transition reveal/blur, transform, flips, opacity, blend
+  mode, shadow, background fill, border and fade tints. Text/shapes call
+  `drawTextLayer`/`drawShapeLayer` (text module) with the context at the layer centre.
+- `FrameRenderer.drawLive(ctx, project, t, scale, playing)`: preview. Syncs decoders to `t`
+  (`core/playback/videoSync.ts`: rate nudges while playing, exact seeks while paused) and draws.
+- `FrameRenderer.renderExact(ctx, project, t, scale)`: **export / frame grabs.** Awaits exact
+  seeks of every video layer and image decodes, then draws. Output equals the paused preview.
+  `createExportRenderer(project)` wraps it: `await r.renderAt(project, t)` → `ImageData`.
+  Video frames are decoded by Chromium from `exportPath(asset)` (conversion if any, never a
+  proxy). The exporter should run this in a (hidden) renderer window, pipe frames to FFmpeg.
+- Audio: `mixAudioOffline(project, from, to)` (features/audio/audioEngine.ts) renders the mix
+  with an OfflineAudioContext using exactly the live engine's scheduling (`core/playback/
+  audioPlan.ts` pieces + `gainAt` curves). Source audio comes from the PCM cache
+  (`audio:pcmInfo` / `audio:pcmRead`, main/media/audioPcm.ts: FFmpeg → 48 kHz stereo s16le in
+  `<cache>/pcm`, mono upmixed at full level), read via `exportAudioPath(asset)`.
+- Live playback clock: the AudioContext (`features/preview/playback.ts`). The playhead is what
+  is being heard; video follows it using the frame actually presented
+  (`requestVideoFrameCallback`). Falls back to `performance.now()` if audio can't start.
+- Preview settings (quality 1, 1/2, 1/4; zoom; proxies) live in `features/preview/previewSettings.ts`.
+- Not yet: pitch-preserving speed change (speed currently shifts pitch), effects/filters/LUTs
+  in the pixel pass (extension point documented in layerProcessor.ts).
+
+### 5.2 Export pipeline (`src/main/export`, `features/export`)
+
+```
+editor window ──export:start(project snapshot, settings)──► ExportManager (main, one job at a time)
+                                                             │ opens hidden worker window
+worker window (#export-worker=<id>, same renderer bundle) ◄──┘
+  init → mixAudioOffline in 10 s chunks ──export:workerAudio──► temp f32le file (cache/export)
+       → begin {frame size} ─────────────────────────────────► spawn FFmpeg (args from ffmpegArgs.ts)
+       → createExportRenderer.renderAt(t_i) ──export:workerFrame──► RGBA → FFmpeg stdin (back-pressure)
+       → finish ────────────────────────────────────────────► close stdin, wait, record history
+```
+
+- Frames: `t_i = range.start + frameOffsetUs(i, fps)` (exact NTSC rationals), rendered at
+  `renderScale = min(outW/projW, outH/projH)` by the preview's `renderExact` path; FFmpeg pads
+  (letterbox) when the output aspect differs, converts RGB→YUV with the BT.709 matrix and tags
+  the stream BT.709. PNG frames are lossless copies of the render (tested bit-exact).
+- Audio: the preview's `mixAudioOffline`, 48 kHz stereo float, exactly as long as the video;
+  FFmpeg resamples to the chosen rate. Mono = (L+R)/2.
+- Encoders (`encoders.ts`): parsed from `ffmpeg -encoders`; VideoToolbox (`h264_/hevc_/
+  prores_videotoolbox`) is offered only after a test encode succeeds (macOS), else software
+  (libx264/libx265/prores_ks/libvpx-vp9) with a note on the job. Quality presets map to CRF /
+  VideoToolbox `-q:v`; bitrate mode sets `-b:v` (+VBV for x264/x265).
+- Safety: the worker IPC checks the sender is that job's worker window; output paths must come
+  from the export save dialog and may never be an imported media file; cancel/failure kills
+  FFmpeg and deletes partial output. History (100 entries) in `<state>/export/history.json`.
+
+Hardware encoders for export: `h264_videotoolbox`/`hevc_videotoolbox` (Apple Silicon).
+
+## 5b. Text, subtitles and templates
+
+- `src/core/text/layout.ts`: `layoutText(text, W, H, measureLine)` does line breaking (explicit
+  breaks, `wrapWidth` word wrap, all caps). The resolver sizes text boxes with it and the drawing
+  code draws the same lines, so pass the same measurer everywhere (`features/preview/textLayout.ts`).
+- Text/shape drawing: `features/text/drawText.ts` exports `drawTextLayer(c, L, H)` and
+  `drawShapeLayer(c, L, H)`. The compositor sets position, rotation, flips, opacity, blend and
+  transition offsets and calls them with the origin at the layer centre; they draw only the
+  layer's own content (fill, outline, background box, text shadow, typewriter reveal via
+  `L.textReveal`).
+- `src/core/text/srt.ts` parse/serialize SRT; `subtitles.ts`: a subtitle track is a text track with
+  `subtitles: true`, one text clip per cue (`importSubtitleCues`, `addSubtitleCue`,
+  `subtitleCuesFromTrack`, `applySubtitleStyleToTrack`).
+- `src/core/text/templates.ts`: `GraphicTemplate` = text/shape clips with a `row` (0 = top) and an
+  `offset`. `insertTemplate` places rows on text tracks above whatever is visible then, in order,
+  and groups the clips; `templateFromClips` saves a selection; built-ins in `BUILT_IN_TEMPLATES`.
 
 ## 6. IPC contract (`src/shared/ipc.ts`)
 
-Current channels: `app:getInfo`, `app:nativeEdit`, `app:setDocumentEdited`,
-`dialog:openMedia`, `media:register`, `media:probe`, and the main→renderer `menu:command`.
+Current channels include `audio:pcmInfo`, `audio:pcmRead`, `app:getInfo`, `app:nativeEdit`, `app:setDocumentEdited`,
+`dialog:openMedia`, `media:register`, `media:probe`, the main→renderer `menu:command`, and for
+text & graphics (`src/main/text`): `text:listFonts` (installed families, scanned from the font
+folders and cached), `textTemplates:list|save|delete` (user templates in
+`<userData>/text-templates.json`, validated with `parseTemplate`), `subtitles:open|save` (.srt via
+native dialogs; decoded as UTF-8/UTF-16/Windows-1252).
 To add one: (1) add the channel and the method on `CreatorLandApi`, (2) implement and validate
 in `src/main/ipc/` (or the module's own file, registered from `register.ts`), (3) expose in
 `src/preload/index.ts`. Long jobs (proxies, export) should report progress with
@@ -178,7 +278,12 @@ Planned additions per work stream (names are suggestions; keep them in this file
     serve anything under the cache dir, so other modules (e.g. PCM for preview audio) just write there.
   - **Which file to decode**: never read `asset.path` directly; use `core/model/mediaPaths.ts`
     `previewSourcePath(asset, {useProxies})` (proxy → converted → original) and `exportSourcePath(asset)`.
-- Export: `export:start|cancel|list`, progress events `{ jobId, progress, etaSec }`.
+- Export (implemented, `src/main/ipc/export.ts`, types in `src/shared/export.ts`):
+  `export:capabilities`, `export:chooseOutput(name, format)` (save dialog; only paths chosen here
+  are writable), `export:start(project, settings)` → queued `ExportJob`, `export:cancel(id)`,
+  `export:list` → `{ jobs, history }`, `export:clearHistory`, `export:reveal|open(path)` (history
+  files only), main→renderer `export:update` (job with progress, etaSec, renderFps, framesDone).
+  Worker-only: `export:workerInit|workerAudio|workerBegin|workerFrame|workerFinish|workerFail`.
 - Audio: `audio:analyze` (loudness for normalize), voice-over recording via `getUserMedia`
   in the renderer (microphone permission is already allowed), saved through an IPC call.
 

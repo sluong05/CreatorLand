@@ -6,7 +6,7 @@ Legend: ✅ done **and tested** · 🟡 partially implemented (details say what 
 drives the real Electron app) unless noted as a manual check. Tests run on Linux in CI-like
 conditions; items that need a real Mac to verify are marked 🟡 until checked on macOS.
 
-Last updated: phase 3 (timeline, §4 and §16) and phase 2 (media library and project persistence).
+Last updated: phase 3 (timeline, §4 and §16), merged with the keyframe animation system.
 
 ## 1. Local desktop application
 
@@ -18,7 +18,7 @@ Last updated: phase 3 (timeline, §4 and §16) and phase 2 (media library and pr
 | FFmpeg/ffprobe bundled, run without a shell | ✅ | unit test probes real generated video/image/audio with bundled binaries |
 | Works offline, no telemetry/accounts | ✅ | No network code; CSP forbids remote origins |
 | Launch like a normal Mac app (.app / DMG) | 🟡 | `electron-builder.yml` written; packaging not yet run on a Mac (phase 9) |
-| Never modifies original media | 🟡 | Nothing writes to media paths (by design); explicit test added when export/proxies exist |
+| Never modifies original media | 🟡 | Nothing writes to media paths (by design); export refuses an imported file as output (e2e) |
 
 ## 2. User interface
 
@@ -26,9 +26,9 @@ Last updated: phase 3 (timeline, §4 and §16) and phase 2 (media library and pr
 | --- | --- | --- |
 | Dark CapCut-inspired workspace, original branding | ✅ | Screenshot review in e2e run |
 | Top toolbar: project name (rename), undo, redo | ✅ | e2e: undo/redo buttons and labels |
-| Toolbar: save, settings, export buttons | 🟡 | Save works (e2e via menu ⌘S path); settings/export still show phase notices |
-| Left panel tabs: media, audio, text, transitions, effects, filters | 🟡 | Media/Audio/Text work; Transitions/Effects/Filters are placeholders (phase 7) |
-| Center preview canvas | 🟡 | Draws images, text, shapes with transforms; video frames are placeholders (phase 4) |
+| Toolbar: save, settings, export buttons | 🟡 | Save and Export work (e2e); settings still shows a phase notice |
+| Left panel tabs: media, audio, text, transitions, effects, filters | 🟡 | Media/Audio/Text work (Text: presets, templates, shapes, subtitles); Transitions/Effects/Filters are placeholders (phase 7) |
+| Center preview canvas | ✅ | Real video frames, images, text, shapes; e2e checks exact decoded frames on the canvas |
 | Right properties panel | 🟡 | Transform, opacity, fit, flip, text content/size/color, volume, enable, project settings |
 | Bottom multitrack timeline | ✅ | See section 4 for details |
 | Resizable panels (persisted) | ✅ | e2e drags the library resizer; keyboard resizing supported |
@@ -95,9 +95,22 @@ Last updated: phase 3 (timeline, §4 and §16) and phase 2 (media library and pr
 | Model for position/scale/rotation/flip/crop/opacity/blend/radius/border/shadow/background/mask/chroma key | ✅ | types + resolver unit tests (fit/fill/stretch/crop/transform) |
 | Numeric transform editing in properties | ✅ | e2e (X, W with aspect lock) |
 | Fit/fill/stretch | ✅ | unit |
-| On-canvas selection, handles, guides, crop UI, masks, chroma key, blend rendering | ⬜ | Phase 5 (WebGL compositor) |
-| In/out/Ken Burns animation presets | 🟡 | evaluated in resolver; no UI yet; dedicated tests pending |
-| Color adjustments, blur/sharpen, background removal | ⬜ | Phase 5/7 (model fields exist) |
+| Rendering of masks (rect/ellipse/linear/mirror, feather, invert), chroma key, blend modes, rounded corners | ✅ | e2e pixel checks, GPU (WebGL2) and CPU fallback must agree |
+| Rendering of crop, shadows, borders, background fill, blurred canvas background | 🟡 | implemented in compositor; not pixel-tested yet |
+| Select layers by clicking the preview (top-most first, Shift adds) | ✅ | e2e |
+| Drag-to-move with snapping guides (canvas centre/edges, other layers; Alt bypasses) | ✅ | unit (snapMove) + e2e (move, snap to centre, one undo step) |
+| Resize handles: corners proportional when aspect locked (Shift toggles), edges free, Alt from centre | ✅ | unit (resizeBox incl. rotated) + e2e (corner + edge) |
+| Rotate handle (Shift snaps to 15°, magnet at right angles) | ✅ | unit + e2e |
+| On-canvas crop mode (double-click / Crop button; pixels stay in place; flips handled) | ✅ | unit (cropDrag, fit compensation) + e2e (left side unchanged after cropping right) |
+| Align to canvas (left/centre/right/top/middle/bottom), reset transform | 🟡 | e2e covers Align left and Reset; others untested |
+| Properties: blend mode, mask (shape, position, size, rotation, feather, roundness, invert), chroma key, corners, fill, border, shadow | 🟡 | controls e2e-toggled; rendering e2e-checked for blend/mask/chroma/corners only |
+| Canvas edits on keyframed properties add a keyframe at the playhead | ✅ | unit (setAnimatable) |
+| Safe-area and rule-of-thirds overlays | 🟡 | implemented; not tested |
+| Canvas background: color or blurred video | 🟡 | implemented; not pixel-tested |
+| Photo/video animation presets: In/Out (fade, slide ×4, zoom in/out) with length, Ken Burns loop | 🟡 | Animation section UI; Out-fade set via UI in e2e; procedural presets rendered by the resolver but only the keyframe versions below are pixel-tested |
+| Keyframe presets (fade in/out, slide in/out, zoom, pan ×4, Ken Burns push in / pull out / drift left / right) | ✅ | unit (every preset on video, relative to layer size, re-apply replaces) + e2e (fade-in and Ken Burns pixels in export and live preview) |
+| Color adjustments (exposure, brightness, contrast, saturation, temperature, tint, highlights, shadows), blur, sharpen, vignette | 🟡 | Adjust section, every slider keyframable; e2e pixel-checks keyframed brightness (GPU = CPU = live preview); the other sliders render through the same pixel pass but are not individually pixel-tested |
+| Background removal | ⬜ | Phase 7 (optional local model download) |
 
 ## 7. Keyframes
 
@@ -105,8 +118,15 @@ Last updated: phase 3 (timeline, §4 and §16) and phase 2 (media library and pr
 | --- | --- | --- |
 | Keyframe model, interpolation (linear/ease-in/out/in-out/hold) | ✅ | unit |
 | Keyframes preserved through split/trim | ✅ | unit |
-| Evaluated identically for preview/export (resolver) | ✅ | unit (opacity, audio volume) |
-| Keyframe editing UI | ⬜ | Phase 7 |
+| Evaluated identically for preview/export (resolver) | ✅ | unit (every catalogued property incl. crop, mask, adjustments, effect params, volume) + e2e (position, opacity, scale, brightness: export render and live preview canvas agree) |
+| Keyframable: position, scale, rotation, opacity, crop, mask (position/size/rotation/feather), colour adjustments, blur/sharpen, effect parameters, volume | ✅ | unit; e2e for position, opacity, scale, brightness, volume (offline mix follows the keys) |
+| ◇ diamond per property (add/remove at playhead, position X+Y and scale W+H keyed together, prev/next key) | ✅ | e2e |
+| Editing an animated value adds/updates a key at the playhead (properties panel and canvas) | ✅ | unit + e2e |
+| Keyframe list per clip: jump, edit value, interpolation (linear / ease in / ease out / ease in-out / hold), delete, clear property | ✅ | e2e (hold and ease-in verified by pixels; clear keeps the value at the playhead) |
+| Timeline diamonds on the selected clip: click selects + seeks, drag moves (frame-snapped, one undo), right-click interpolation/delete, Delete key | ✅ | e2e |
+| Move selected keys to playhead | 🟡 | implemented; not e2e-tested |
+| Effect-parameter keyframe UI | 🟡 | core + `AnimatedField` ready; effects panel controls belong to the effects work |
+| Motion tracking writes keyframes | 🟡 | format agreed (`replaceKeyframeRange`); tracking itself is the motion-tracking work |
 
 ## 8. Audio
 
@@ -114,8 +134,11 @@ Last updated: phase 3 (timeline, §4 and §16) and phase 2 (media library and pr
 | --- | --- | --- |
 | Audio model: volume, fades, pitch, EQ, denoise, normalize, duck | 🟡 | types only; volume + fades + keyframes evaluated (unit) |
 | Mute/solo resolution, detached video audio | ✅ | unit (`resolveAudio`) |
-| Clip volume in properties | 🟡 | implemented, not tested; no playback yet |
-| Playback, meters, master volume UI, recording, EQ, denoise, ducking | ⬜ | Phases 4 and 8 |
+| Clip volume in properties (keyframable) | ✅ | e2e: volume keys shape the offline mix |
+| Multitrack audio playback (Web Audio, sample-accurate, any length via PCM cache) | ✅ | e2e: audio clock runs, sources scheduled; offline mix RMS matches source, clip volume, track mute |
+| Speed / reverse in audio playback | 🟡 | unit-tested plan; speed changes pitch (pitch-preserving stretch is phase 8) |
+| Master level meters (L/R peak + RMS) | 🟡 | in transport bar; not tested |
+| Master volume UI, recording, EQ, denoise, ducking | ⬜ | Phase 8 |
 
 ## 9–11. Video controls, text, transitions, effects
 
@@ -123,10 +146,21 @@ Last updated: phase 3 (timeline, §4 and §16) and phase 2 (media library and pr
 | --- | --- | --- |
 | Speed change (duration rescales), reverse, freeze-frame source mapping | ✅ | unit (ops + `sourceTimeAt`) |
 | Add text clips, edit content/size/color | ✅ | e2e adds a title and edits text |
-| Text rendering (fill, stroke, background box, shadow) | 🟡 | canvas renderer implemented; only fill verified visually |
+| Locally installed fonts (scans system font folders, reads font names) | ✅ | unit (`tests/main/text.test.ts` reads real font files); e2e font picker lists installed fonts. macOS folders (`/System/Library/Fonts`, `/Library/Fonts`, `~/Library/Fonts`) need a manual check on a Mac |
+| Font size, weight, italic, underline, all caps, color, alignment | 🟡 | properties UI for all; e2e changes font family and color; weight/italic/underline/caps not asserted |
+| Letter spacing, line spacing, word wrap width | ✅ | unit (`layoutText` wrap + resolver box); UI fields present |
+| Text outline, background box (color, opacity, padding, rounded corners), shadow | ✅ | e2e enables each and checks the red box and green outline pixels on the preview canvas |
+| Text opacity | ✅ | uses clip opacity (resolver unit-tested); field in text section |
+| Text animations: fade, pop, rise, typewriter, slide ×4, zoom in/out (in and out) | ✅ | unit (typewriter reveal, pop overshoot, rise offset); e2e picks typewriter and checks the text is hidden at the clip start |
+| Edge-anchored text (left/right aligned text grows away from its anchor) | ✅ | unit (resolver, incl. after editing the text) |
+| Editable shapes: rectangle, rounded, ellipse, triangle, star, arrow, line; fill, outline, corners, opacity | 🟡 | library buttons + shape properties; e2e adds a star; only star/rectangle/ellipse seen rendered (screenshots) |
+| Titles, YouTube title, lower third, player intro, tennis scoreboard, subtitle templates | ✅ | unit: every built-in inserts with valid layering above video; e2e inserts the scoreboard (6 grouped clips) |
+| Save selection as a reusable template (stored in the app data folder, reusable across projects) | ✅ | unit (store save/replace/delete, junk rejected); e2e saves the scoreboard and checks the file |
+| Manual subtitles (add at playhead, edit text in a list, jump to cue, style whole track) | ✅ | unit (`addSubtitleCue`, style copy); e2e adds/edits cues and applies style to all |
+| SRT import (BOM, CRLF, tags, missing blank lines, overlaps, UTF-16/Windows-1252) and export | ✅ | unit (parser, serializer round trip, decoding); e2e imports a file and exports an edited one |
+| Text in export matches preview | ✅ | export renders with the preview compositor, which calls `features/text/drawText.ts`; export e2e compares exported frames containing a title with the preview render (PSNR ≥ 33 dB). Styled text (outline/box/typewriter) shares that path but is not separately compared in an export |
 | Transitions model + resolver styles (dissolve, fade, slide, push, wipe, zoom, blur) | 🟡 | model + dissolve unit-tested; no UI, other styles untested |
-| Shapes | 🟡 | model + renderer; no UI to add yet |
-| Fonts, templates, SRT, effects/filters UI | ⬜ | Phase 7 |
+| Effects/filters UI | ⬜ | Phase 7 |
 
 ## 12. Preview
 
@@ -135,7 +169,11 @@ Last updated: phase 3 (timeline, §4 and §16) and phase 2 (media library and pr
 | Play/pause/restart, frame stepping, timecode + duration | ✅ | e2e (Space plays ~1s, arrow steps a frame) |
 | Aspect ratios 16:9, 9:16, 1:1, 4:3, 21:9 | ✅ | e2e switches to 9:16 and back |
 | Fullscreen preview | 🟡 | button implemented; not tested |
-| Video frames in preview, audio playback, sync | ⬜ | Phase 4 |
+| Frame-accurate video decoding (paused / scrubbing / frame step) | ✅ | e2e: frame-numbered fixture, exact frames at 6 times + live canvas after seeks and → step |
+| Audio/video sync during playback (audio clock master) | ✅ | e2e: shown frame within 2 frames of the clock in software-decoded CI (limit 3) |
+| Export render API (same compositor, exact frames, offline audio mix) | ✅ | e2e uses it for all pixel and RMS checks |
+| Preview quality (Full, 1/2, 1/4), canvas zoom, proxies toggle | 🟡 | implemented; not tested |
+| Reverse / freeze-frame video, speed changes in preview | 🟡 | seek-driven / rate-driven; unit-tested decisions, no e2e |
 | Custom resolution, preview quality, canvas zoom, guides, safe areas, blurred background | ⬜ | Phases 4–5 (blurred background in model) |
 
 ## 13. Project management
@@ -158,7 +196,22 @@ Last updated: phase 3 (timeline, §4 and §16) and phase 2 (media library and pr
 
 | Feature | Status | Notes / evidence |
 | --- | --- | --- |
-| All export features | ⬜ | Phase 6 (resolver API ready for it) |
+| Renders with the preview's own renderer (layers, transforms, keyframes, masks, text, blend) | ✅ | e2e: every one of 120 exported MP4 frames shows the right source frame (frame-numbered fixture); 6 full frames vs editor render PSNR 37–43 dB; PNG export bit-identical to the render |
+| Audio mix in export equals the preview mix | ✅ | e2e: MP4/WAV tone at source level, length = video length; mono keeps level |
+| MP4 (H.264/HEVC + AAC), MOV (H.264/HEVC/ProRes + AAC/PCM), WebM (VP9 + Opus) | ✅ | e2e probes codec/tag/fps of each; unit tests for every argument set |
+| MP3 and WAV (16/24-bit, mono/stereo) audio-only export | ✅ | e2e |
+| PNG/JPG frame export (playhead frame or numbered sequence) | ✅ | e2e |
+| VideoToolbox hardware encoding (H.264/HEVC/ProRes) on Apple Silicon | 🟡 | Encoder picked only after a test encode passes, else software + note (unit-tested). **Not yet run on a Mac**; the bundled macOS FFmpeg must include VideoToolbox |
+| Resolution presets 480p–4K, custom size (letterbox if aspect differs) | ✅ | unit (preset math) + e2e (720p, 360×360 letterbox, 4K job started) |
+| Frame-rate presets incl. exact 23.976/29.97/59.94, custom fps | ✅ | unit + e2e (25, 29.97 → 30000/1001) |
+| Quality presets, target bitrate, encoder speed, audio codec/bitrate/sample rate/channels | ✅ | unit (args) + e2e (bitrate, 44.1 kHz MP3, mono WAV) |
+| Range export: whole project, selected clips, custom in/out | 🟡 | custom range e2e-tested (frames 30–59 exactly); "selected clips" option implemented, untested |
+| Queue, progress, ETA, render fps, cancel, history (persisted) | ✅ | e2e: 7 jobs queued at once run in order; cancel deletes the partial file; history shown with Finder/Open buttons; ETA unit-tested |
+| Keep editing during export (snapshot + background worker window) | 🟡 | design guarantees it; no test edits during an export yet |
+| No watermark | ✅ | nothing is added; PNG export bit-identical to the render |
+| Never overwrite originals; only write user-chosen paths | ✅ | e2e: output = imported file refused; unchosen path refused |
+| ⌘E opens the export dialog | ✅ | e2e (menu command path) |
+| Export speed | 🟡 | ~4 s for 4 s of 640×360 with software WebGL in CI; 4K speed on a Mac not measured yet. Frames are copied over IPC (≈33 MB per 4K frame) |
 
 ## 15. Performance
 
@@ -167,14 +220,16 @@ Last updated: phase 3 (timeline, §4 and §16) and phase 2 (media library and pr
 | Large files streamed (Range), never fully loaded | ✅ | e2e Range request; protocol streams from disk |
 | Structural-sharing undo history (bounded at 300 steps) | ✅ | unit |
 | Thumbnail/waveform/poster caches keyed by file version, atomic, deduplicated | ✅ | unit |
-| Proxies for large media | ✅ | see §3 (preview must read them via `previewSourcePath`) |
-| HW decode/encode, workers, virtualization | ⬜ | Phases 4, 6, 8 |
+| Proxies for large media | ✅ | see §3; preview reads them via `previewSourcePath` when the library's proxy toggle is on (preview use not e2e-tested) |
+| Decoded-audio PCM cache (one FFmpeg decode per file, streamed in chunks) | ✅ | e2e (offline mix + live playback read it) |
+| HW video decode (Chromium), HW encode (VideoToolbox, see §14) | 🟡 | encode path unit-tested; not yet run on a Mac |
+| Workers, virtualization | ⬜ | Phase 8 |
 
 ## 16. Keyboard shortcuts
 
 | Feature | Status | Notes / evidence |
 | --- | --- | --- |
-| ⌘S save, ⌘E export | 🟡 | ⌘S saves (e2e via menu path); ⌘E shows the export phase notice |
+| ⌘S save, ⌘E export | ✅ | ⌘S saves (e2e via menu path); ⌘E opens the export dialog (e2e) |
 | Timeline navigation keys (↑/↓ edit points, ⇧↑/⇧↓ markers, ⇧←/⇧→ one second, ⇧Z fit, N snapping, ⌘⇧R ripple, Esc deselect) | ✅ | unit (mapping) + tl-e2e |
 | ⌘Z / ⌘⇧Z undo/redo | ✅ | unit (mapping) + e2e (via menu command path) |
 | ⌘C / ⌘V / ⌘D / ⌘B / ⌘A, Delete, Space, ←/→ | ✅ | unit (mapping) + store unit tests; e2e for ⌘B, Space, → |

@@ -1,0 +1,241 @@
+/**
+ * Pure translation of ExportSettings into an FFmpeg argument array.
+ *
+ * Inputs (when present, in this order):
+ *   video: raw RGBA frames on stdin  (-f rawvideo -pix_fmt rgba -s WxH -r FPS -i pipe:0)
+ *   audio: raw float32 stereo 48 kHz from a temp file (-f f32le -ar 48000 -ac 2 -i <file>)
+ *
+ * Encoder choice: VideoToolbox (Apple Silicon hardware) when requested and it
+ * passed a test encode, otherwise the software encoder. Unit-tested in
+ * tests/main/exportArgs.test.ts.
+ */
+import {
+  CODEC_LABELS,
+  fpsRational,
+  MIX_SAMPLE_RATE,
+  type ExportCapabilities,
+  type ExportSettings,
+  type QualityPreset
+} from '../../shared/export'
+
+export interface EncodeInputs {
+  /** Size of the rendered RGBA frames (may be smaller than the output when the aspect differs → letterbox). */
+  renderWidth?: number
+  renderHeight?: number
+  /** Raw f32le stereo 48 kHz audio file, if the export has audio. */
+  audioRawPath?: string
+}
+
+export interface EncodePlan {
+  args: string[]
+  videoEncoder?: string
+  audioEncoder?: string
+  notes: string[]
+  /** Short human description. */
+  summary: string
+}
+
+const X264_CRF: Record<QualityPreset, number> = { best: 15, high: 18, medium: 23, low: 28 }
+const X265_CRF: Record<QualityPreset, number> = { best: 18, high: 22, medium: 27, low: 32 }
+const VP9_CRF: Record<QualityPreset, number> = { best: 20, high: 28, medium: 34, low: 42 }
+/** VideoToolbox constant quality (-q:v 1..100, Apple Silicon). */
+const VT_Q: Record<QualityPreset, number> = { best: 85, high: 70, medium: 55, low: 40 }
+const X26X_PRESET = { fast: 'veryfast', balanced: 'medium', quality: 'slow' } as const
+const VP9_CPU = { fast: 6, balanced: 4, quality: 2 } as const
+const PRORES_PROFILE = { proxy: 0, lt: 1, standard: 2, hq: 3, '4444': 4 } as const
+
+function has(caps: ExportCapabilities, enc: string): boolean {
+  return caps.encoders.includes(enc)
+}
+
+/** Pick the video encoder for the settings; notes explain fallbacks. */
+export function chooseVideoEncoder(s: ExportSettings, caps: ExportCapabilities): { encoder: string; notes: string[] } {
+  const notes: string[] = []
+  const hw = (name: string) => s.hardware && caps.hardware.includes(name)
+  const software = (name: string, hwName: string): string => {
+    if (s.hardware && caps.platform === 'darwin') notes.push(`Hardware encoder ${hwName} unavailable, used ${name}`)
+    return name
+  }
+  switch (s.videoCodec) {
+    case 'h264':
+      if (hw('h264_videotoolbox')) return { encoder: 'h264_videotoolbox', notes }
+      return { encoder: software('libx264', 'h264_videotoolbox'), notes }
+    case 'hevc':
+      if (hw('hevc_videotoolbox')) return { encoder: 'hevc_videotoolbox', notes }
+      return { encoder: software('libx265', 'hevc_videotoolbox'), notes }
+    case 'prores':
+      if (hw('prores_videotoolbox')) return { encoder: 'prores_videotoolbox', notes }
+      return { encoder: has(caps, 'prores_ks') ? 'prores_ks' : 'prores', notes }
+    case 'vp9':
+      return { encoder: 'libvpx-vp9', notes }
+  }
+}
+
+function audioEncoderFor(s: ExportSettings): string {
+  switch (s.format) {
+    case 'mp3':
+      return 'libmp3lame'
+    case 'wav':
+      return s.bitDepth === 24 ? 'pcm_s24le' : 'pcm_s16le'
+    case 'webm':
+      return 'libopus'
+    default:
+      if (s.audioCodec === 'pcm') return s.bitDepth === 24 ? 'pcm_s24le' : 'pcm_s16le'
+      return 'aac'
+  }
+}
+
+function videoCodecArgs(s: ExportSettings, encoder: string): { args: string[]; pixFmt: string } {
+  const a: string[] = ['-c:v', encoder]
+  const bitrate = s.rateControl === 'bitrate'
+  const kb = s.videoBitrateKbps
+  const vbv = () => ['-b:v', `${kb}k`, '-maxrate', `${Math.round(kb * 1.5)}k`, '-bufsize', `${kb * 2}k`]
+  let pixFmt = 'yuv420p'
+  switch (encoder) {
+    case 'libx264':
+      a.push('-preset', X26X_PRESET[s.encoderSpeed], '-profile:v', 'high')
+      a.push(...(bitrate ? vbv() : ['-crf', String(X264_CRF[s.quality])]))
+      break
+    case 'libx265':
+      a.push('-preset', X26X_PRESET[s.encoderSpeed], '-x265-params', 'log-level=error')
+      a.push(...(bitrate ? vbv() : ['-crf', String(X265_CRF[s.quality])]))
+      if (s.format === 'mp4' || s.format === 'mov') a.push('-tag:v', 'hvc1')
+      break
+    case 'h264_videotoolbox':
+    case 'hevc_videotoolbox':
+      a.push(...(bitrate ? ['-b:v', `${kb}k`] : ['-q:v', String(VT_Q[s.quality])]))
+      if (encoder === 'h264_videotoolbox') a.push('-profile:v', 'high')
+      else a.push('-tag:v', 'hvc1')
+      // Never silently fall back to a slow software path inside VideoToolbox.
+      a.push('-allow_sw', '0')
+      break
+    case 'libvpx-vp9':
+      a.push('-row-mt', '1', '-deadline', 'good', '-cpu-used', String(VP9_CPU[s.encoderSpeed]))
+      a.push(...(bitrate ? ['-b:v', `${kb}k`] : ['-crf', String(VP9_CRF[s.quality]), '-b:v', '0']))
+      break
+    case 'prores_ks':
+    case 'prores':
+    case 'prores_videotoolbox': {
+      const p = PRORES_PROFILE[s.proresProfile]
+      a.push('-profile:v', String(p))
+      if (encoder !== 'prores_videotoolbox') a.push('-vendor', 'apl0')
+      pixFmt = p === 4 ? 'yuv444p10le' : 'yuv422p10le'
+      break
+    }
+  }
+  return { args: a, pixFmt }
+}
+
+function audioCodecArgs(s: ExportSettings, encoder: string): string[] {
+  const a = ['-c:a', encoder, '-ar', String(s.sampleRate), '-ac', String(s.channels)]
+  // Mono: average L and R (FFmpeg's default downmix lowers the level by 3 dB).
+  if (s.channels === 1) a.unshift('-af', 'pan=mono|c0=0.5*c0+0.5*c1')
+  if (encoder === 'aac' || encoder === 'libopus' || encoder === 'libmp3lame') {
+    let kb = s.audioBitrateKbps
+    if (encoder === 'libmp3lame') kb = Math.min(320, kb)
+    a.push('-b:a', `${kb}k`)
+  }
+  return a
+}
+
+const COLOR_TAGS = ['-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv']
+
+/**
+ * Build the complete argument list. `outputPath` is the final file (or the
+ * printf-style pattern for an image sequence).
+ */
+export function buildEncodeArgs(s: ExportSettings, caps: ExportCapabilities, inputs: EncodeInputs, outputPath: string): EncodePlan {
+  const args: string[] = ['-hide_banner', '-nostdin', '-loglevel', 'error', '-y']
+  const notes: string[] = []
+  const isImage = s.format === 'png' || s.format === 'jpg'
+  const isAudioOnly = s.format === 'mp3' || s.format === 'wav'
+  const fps = fpsRational(s.fps)
+  let videoEncoder: string | undefined
+  let audioEncoder: string | undefined
+  let inputIndex = 0
+  let videoIn = -1
+  let audioIn = -1
+
+  if (!isAudioOnly) {
+    if (!inputs.renderWidth || !inputs.renderHeight) throw new Error('render size required for video export')
+    args.push('-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${inputs.renderWidth}x${inputs.renderHeight}`, '-r', fps, '-i', 'pipe:0')
+    videoIn = inputIndex++
+  }
+  if (inputs.audioRawPath && !isImage) {
+    args.push('-f', 'f32le', '-ar', String(MIX_SAMPLE_RATE), '-ac', '2', '-i', inputs.audioRawPath)
+    audioIn = inputIndex++
+  }
+
+  if (videoIn >= 0) {
+    const filters: string[] = []
+    if (inputs.renderWidth !== s.width || inputs.renderHeight !== s.height) {
+      // Aspect differs from the project: letterbox / pillarbox in black, centered.
+      filters.push(`pad=${s.width}:${s.height}:(ow-iw)/2:(oh-ih)/2:color=black`)
+    }
+    args.push('-map', `${videoIn}:v`)
+    if (isImage) {
+      if (s.format === 'png') {
+        if (filters.length) args.push('-vf', filters.join(','))
+        args.push('-c:v', 'png', '-pix_fmt', 'rgb24')
+        videoEncoder = 'png'
+      } else {
+        filters.push('scale=out_range=pc:out_color_matrix=bt601', 'format=yuvj444p')
+        args.push('-vf', filters.join(','))
+        // mjpeg qscale 2 (best) .. 31 (worst) from quality 100..1
+        const q = Math.round(2 + ((100 - s.jpgQuality) / 99) * 29)
+        args.push('-c:v', 'mjpeg', '-q:v', String(q))
+        videoEncoder = 'mjpeg'
+      }
+      if (s.frameMode === 'single') args.push('-frames:v', '1', '-update', '1')
+      else args.push('-start_number', '1')
+    } else {
+      const choice = chooseVideoEncoder(s, caps)
+      notes.push(...choice.notes)
+      videoEncoder = choice.encoder
+      const { args: codecArgs, pixFmt } = videoCodecArgs(s, choice.encoder)
+      // RGB → YUV with the BT.709 matrix (what Chromium uses to show HD video in the preview).
+      filters.push(`scale=out_color_matrix=bt709:out_range=tv:flags=bicubic`, `format=${pixFmt}`)
+      args.push('-vf', filters.join(','))
+      args.push(...codecArgs, ...COLOR_TAGS)
+    }
+  }
+
+  if (audioIn >= 0) {
+    audioEncoder = audioEncoderFor(s)
+    args.push('-map', `${audioIn}:a`, ...audioCodecArgs(s, audioEncoder))
+  }
+
+  if (s.format === 'mp4' || s.format === 'mov') args.push('-movflags', '+faststart')
+  if (s.format === 'mp4') args.push('-f', 'mp4')
+  else if (s.format === 'mov') args.push('-f', 'mov')
+  else if (s.format === 'webm') args.push('-f', 'webm')
+  else if (s.format === 'mp3') args.push('-f', 'mp3', '-id3v2_version', '3')
+  else if (s.format === 'wav') args.push('-f', 'wav')
+  else args.push('-f', 'image2')
+  args.push(outputPath)
+
+  return { args, videoEncoder, audioEncoder, notes, summary: summarize(s, videoEncoder, audioEncoder) }
+}
+
+export function encoderLabel(enc: string | undefined): string {
+  if (!enc) return ''
+  if (enc.endsWith('_videotoolbox')) return 'VideoToolbox'
+  return enc
+}
+
+export function summarize(s: ExportSettings, videoEncoder?: string, audioEncoder?: string): string {
+  const parts = [s.format.toUpperCase()]
+  if (s.format === 'mp4' || s.format === 'mov' || s.format === 'webm') {
+    parts.push(`${CODEC_LABELS[s.videoCodec]}${videoEncoder ? ` (${encoderLabel(videoEncoder)})` : ''}`)
+    parts.push(`${s.width}×${s.height}`, `${Math.round(s.fps * 1000) / 1000} fps`)
+    if (s.includeAudio && audioEncoder) parts.push(`${CODEC_LABELS[s.audioCodec]} ${s.sampleRate / 1000} kHz`)
+    else parts.push('no audio')
+  } else if (s.format === 'png' || s.format === 'jpg') {
+    parts.push(`${s.width}×${s.height}`, s.frameMode === 'single' ? 'single frame' : 'image sequence')
+  } else {
+    parts.push(`${s.sampleRate / 1000} kHz`, s.channels === 2 ? 'stereo' : 'mono')
+    if (s.format === 'mp3') parts.push(`${Math.min(320, s.audioBitrateKbps)} kbps`)
+    else parts.push(`${s.bitDepth}-bit`)
+  }
+  return parts.join(' · ')
+}

@@ -12,6 +12,7 @@ import { api } from '../../platform/api'
 import { previewSourcePath } from '@core/model/mediaPaths'
 import { displayLevel, peaksForSpan, useThumbnails, useWaveform, type ThumbStrip } from './clipVisuals'
 import { toX } from './geometry'
+import { ClipKeyframes } from './ClipKeyframes'
 
 export type ClipDragKind = 'move' | 'trim-start' | 'trim-end'
 
@@ -106,6 +107,7 @@ function ClipViewImpl({ clip, media, pps, view0, view1, height, selected, onPoin
       {'speed' in clip && clip.speed !== 1 && <span className="clip__badge">{clip.speed}×</span>}
       {'reverse' in clip && clip.reverse && <span className="clip__badge">Reverse</span>}
       {media?.missing && <span className="clip__badge clip__badge--warn">Missing media</span>}
+      {selected && <ClipKeyframes clip={clip} pps={pps} />}
       <div className="clip__handle clip__handle--end" onPointerDown={(e) => onPointerDown(e, clip, 'trim-end')} />
     </div>
   )

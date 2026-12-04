@@ -13,6 +13,8 @@ import { toast } from '../state/ui'
 import { api } from '../platform/api'
 import { isEditableTarget, type CommandId } from '../platform/shortcuts'
 import { importMediaFromDialog } from '../features/library/importMedia'
+import { useExport } from '../features/export/exportStore'
+import { deleteSelectedKeyframes } from '../features/keyframes/keyframeState'
 import { goHome, newProject, openProject, packageProject, saveAsTemplate, saveProject, saveProjectAs, useSession } from '../state/session'
 
 const s = () => editorStore.getState()
@@ -62,7 +64,6 @@ export const SHORTCUTS_DIALOG_EVENT = 'creatorland:shortcuts-dialog'
 
 /** Commands not built yet in this phase; they report clearly instead of silently doing nothing. */
 const NOT_YET: Partial<Record<CommandId, string>> = {
-  export: 'Export is coming in phase 6.'
 }
 
 export function runCommand(cmd: CommandId): void {
@@ -106,6 +107,7 @@ export function runCommand(cmd: CommandId): void {
       return report(r)
     }
     case 'delete':
+      if (deleteSelectedKeyframes()) return
       // In ripple mode a plain delete closes the gap too.
       if (st.selection.clipIds.length) report(st.deleteSelection(st.rippleMode))
       return
@@ -135,6 +137,8 @@ export function runCommand(cmd: CommandId): void {
       return st.setZoom(st.pxPerSecond / 1.25)
     case 'import':
       return void importMediaFromDialog()
+    case 'export':
+      return useExport.getState().show('settings')
     case 'prevEdit':
     case 'nextEdit':
     case 'prevMarker':
