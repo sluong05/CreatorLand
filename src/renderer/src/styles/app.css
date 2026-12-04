@@ -118,14 +118,20 @@
   cursor: default;
 }
 .icon-btn--primary {
-  background: var(--accent);
-  color: #04201d;
+  background: var(--accent-gradient);
+  color: var(--on-accent);
   font-weight: 600;
-  padding: 0 12px;
+  padding: 0 14px;
+  box-shadow: 0 4px 14px -4px var(--accent-glow);
 }
 .icon-btn--primary:hover:not(:disabled) {
-  background: var(--accent-strong);
-  color: #04201d;
+  background: var(--accent-gradient);
+  color: var(--on-accent);
+  filter: brightness(1.08);
+}
+.icon-btn--primary:active:not(:disabled) {
+  background: var(--accent-gradient);
+  filter: brightness(0.94);
 }
 
 .btn {
@@ -134,9 +140,9 @@
   gap: 6px;
   height: 26px;
   padding: 0 10px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--line-strong);
   border-radius: var(--radius-sm);
-  background: var(--bg-2);
+  background: transparent;
   color: var(--text-1);
   cursor: pointer;
   white-space: nowrap;
@@ -146,14 +152,16 @@
   color: var(--text-0);
 }
 .btn--primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #04201d;
+  background: var(--accent-gradient);
+  border-color: transparent;
+  color: var(--on-accent);
   font-weight: 600;
+  box-shadow: 0 4px 14px -4px var(--accent-glow);
 }
 .btn--primary:hover {
-  background: var(--accent-strong);
-  color: #04201d;
+  background: var(--accent-gradient);
+  color: var(--on-accent);
+  filter: brightness(1.08);
 }
 
 /* ---------- Toolbar ---------- */
@@ -191,11 +199,21 @@
   letter-spacing: 0.02em;
 }
 .brand__mark {
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
   border-radius: 5px;
-  background: conic-gradient(from 210deg, var(--accent), #6366f1, #ec4899, var(--accent));
-  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08) inset;
+  /* The app icon, cropped to its plate (824 of 1024 units). */
+  background: url('../assets/icon.svg') center / 124% no-repeat;
+}
+.brand__name {
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+.brand__accent {
+  background: var(--accent-gradient);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
 }
 .project-name {
   display: inline-flex;
@@ -359,7 +377,7 @@
   border-radius: 50%;
   border: none;
   background: var(--accent);
-  color: #04201d;
+  color: var(--on-accent);
   display: none;
   align-items: center;
   justify-content: center;
@@ -811,8 +829,8 @@
   background: var(--clip-shape);
 }
 .clip.is-selected {
-  border: 2px solid var(--text-0);
-  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.4);
+  border: 2px solid var(--accent);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.4), 0 0 12px -2px var(--accent-glow);
 }
 .clip.is-disabled {
   filter: grayscale(1) brightness(0.6);
@@ -892,7 +910,7 @@
   transform: translateX(-50%);
   padding: 4px 8px;
   border-radius: 4px;
-  background: #2b2d33;
+  background: var(--bg-overlay);
   color: var(--text-0);
   font-size: 11px;
   white-space: pre;
@@ -908,7 +926,7 @@
   min-width: 200px;
   padding: 4px;
   border-radius: 6px;
-  background: #22242a;
+  background: var(--bg-overlay);
   border: 1px solid var(--line-strong);
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
 }
@@ -926,7 +944,7 @@
 }
 .context-menu__item:hover:not(:disabled) {
   background: var(--accent);
-  color: #04201d;
+  color: var(--on-accent);
 }
 .context-menu__item:disabled {
   opacity: 0.4;
@@ -963,7 +981,7 @@
   pointer-events: auto;
   padding: 8px 14px;
   border-radius: 6px;
-  background: #2b2d33;
+  background: var(--bg-overlay);
   border: 1px solid var(--line-strong);
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
   max-width: 520px;

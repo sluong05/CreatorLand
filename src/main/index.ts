@@ -19,6 +19,10 @@ registerMediaSchemePrivileges()
 
 let mainWindow: BrowserWindow | null = null
 
+// Packaged builds take the icon from the bundle (resources/icon.icns via electron-builder).
+// In development, point the window and the macOS Dock at the source PNG instead.
+const devIcon = app.isPackaged ? undefined : join(__dirname, '../../resources/icon.png')
+
 function createWindow(): void {
   nativeTheme.themeSource = 'dark'
   mainWindow = new BrowserWindow({
@@ -27,7 +31,8 @@ function createWindow(): void {
     minWidth: 1100,
     minHeight: 700,
     show: false,
-    backgroundColor: '#0f1012',
+    backgroundColor: '#0b0b0f',
+    ...(devIcon ? { icon: devIcon } : {}),
     title: 'CreatorLand',
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
     trafficLightPosition: { x: 14, y: 14 },
@@ -64,6 +69,7 @@ if (!gotLock) {
     handleMediaProtocol()
     registerAllIpc()
     buildMenu(() => mainWindow)
+    if (devIcon && process.platform === 'darwin') app.dock?.setIcon(devIcon)
     createWindow()
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow()

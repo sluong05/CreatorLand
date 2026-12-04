@@ -1,4 +1,4 @@
-# macOS packaging (phase 9 finalizes signing, icon and DMG polish).
+# macOS packaging (phase 9 finalizes signing and DMG polish).
 # Build on the Mac you will run on: ffmpeg-static downloads the binary for the
 # host architecture at `npm install` time (Apple Silicon -> arm64, Intel -> x64).
 appId: com.creatorland.app
@@ -25,6 +25,8 @@ asarUnpack:
   - node_modules/@img/**
 mac:
   category: public.app-category.video
+  # Generated from resources/icon.svg by `npm run icons`.
+  icon: resources/icon.icns
   target:
     - target: dmg
     - target: dir
@@ -35,3 +37,4 @@ mac:
     NSMicrophoneUsageDescription: CreatorLand uses the microphone to record voice-overs.
 dmg:
   title: CreatorLand
+  icon: resources/icon.icns

@@ -55,8 +55,8 @@
   min-width: 280px;
   padding: 18px 22px;
   border-radius: 12px;
-  border: 1px solid rgba(34, 211, 197, 0.4);
-  background: linear-gradient(135deg, rgba(34, 211, 197, 0.22), rgba(34, 211, 197, 0.05));
+  border: 1px solid var(--accent-glow);
+  background: linear-gradient(135deg, rgba(255, 106, 91, 0.2), rgba(217, 70, 239, 0.08));
   color: var(--text-0);
   text-align: left;
   cursor: pointer;
@@ -77,8 +77,9 @@
   border-radius: 12px;
   display: grid;
   place-items: center;
-  background: var(--accent);
-  color: #04201d;
+  background: var(--accent-gradient);
+  color: var(--on-accent);
+  box-shadow: 0 6px 18px -6px var(--accent-glow);
 }
 .home__presets {
   display: flex;

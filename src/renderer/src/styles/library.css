@@ -76,7 +76,7 @@
 }
 .media-card__thumb--image .media-card__poster {
   object-fit: contain;
-  background: repeating-conic-gradient(#2a2c31 0% 25%, #1f2125 0% 50%) 50% / 12px 12px;
+  background: repeating-conic-gradient(var(--checker-a) 0% 25%, var(--checker-b) 0% 50%) 50% / 12px 12px;
 }
 .media-card.is-missing .media-card__thumb {
   border-color: rgba(240, 82, 82, 0.6);
@@ -197,7 +197,7 @@
   display: block;
 }
 .media-preview__media--checker {
-  background: repeating-conic-gradient(#2a2c31 0% 25%, #1f2125 0% 50%) 50% / 16px 16px;
+  background: repeating-conic-gradient(var(--checker-a) 0% 25%, var(--checker-b) 0% 50%) 50% / 16px 16px;
 }
 .media-preview__audio {
   width: 80%;

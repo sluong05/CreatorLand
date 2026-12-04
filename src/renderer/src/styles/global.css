@@ -1,29 +1,39 @@
 /* CreatorLand dark theme. All colors come from these tokens. */
 :root {
-  --bg-0: #0b0c0e; /* app background / gutters */
-  --bg-1: #141518; /* panels */
-  --bg-2: #1b1c20; /* raised controls */
-  --bg-3: #24262b; /* hover */
-  --bg-4: #2e3036; /* active */
-  --line: #2a2c31;
-  --line-strong: #3a3d44;
-  --text-0: #f2f3f5;
-  --text-1: #b9bcc4;
-  --text-2: #80848e;
-  --text-3: #5b5f68;
-  --accent: #22d3c5; /* teal: CreatorLand brand */
-  --accent-strong: #14b8a6;
-  --accent-soft: rgba(34, 211, 197, 0.14);
+  /* Palette (Dec 2026 rebrand): Background #0B0B0F, Panel #15161C,
+     Accent #FF6A5B -> #D946EF, Text #F5F7FA. */
+  --bg-0: #0b0b0f; /* app background / gutters */
+  --bg-1: #15161c; /* panels */
+  --bg-2: #1c1d25; /* raised controls */
+  --bg-3: #252631; /* hover */
+  --bg-4: #30313e; /* active */
+  --bg-overlay: #22232d; /* tooltips, menus, toasts */
+  --line: #262731;
+  --line-strong: #383a48;
+  --text-0: #f5f7fa;
+  --text-1: #bcc0cc;
+  --text-2: #858a99;
+  --text-3: #5d6170;
+  --accent-from: #ff6a5b; /* coral */
+  --accent-to: #d946ef; /* magenta */
+  --accent-gradient: linear-gradient(135deg, var(--accent-from), var(--accent-to));
+  --accent: #ff5c7a; /* solid accent: text, borders, focus, playhead */
+  --accent-strong: #f0457f;
+  --accent-soft: rgba(255, 92, 122, 0.14);
+  --accent-glow: rgba(240, 69, 127, 0.35);
+  --on-accent: #ffffff; /* text/icons on accent fills */
   --danger: #f05252;
   --warn: #f5a524;
-  --playhead: #ff4d6d;
-  --clip-video: #2f5d8a;
-  --clip-image: #5a4a8a;
-  --clip-audio: #2f7a5a;
-  --clip-text: #8a5a2f;
-  --clip-shape: #7a2f5f;
-  --radius: 6px;
-  --radius-sm: 4px;
+  --playhead: var(--accent);
+  --clip-video: #2d5888;
+  --clip-image: #4f4896;
+  --clip-audio: #1f7a5c;
+  --clip-text: #7a3fb8;
+  --clip-shape: #a03a7c;
+  --checker-a: #262731;
+  --checker-b: #1c1d25;
+  --radius: 8px;
+  --radius-sm: 6px;
   --font: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', 'Segoe UI', Roboto, sans-serif;
   --mono: 'SF Mono', ui-monospace, Menlo, Consolas, monospace;
   color-scheme: dark;
@@ -68,6 +78,14 @@ input:focus,
 select:focus,
 textarea:focus {
   border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+::selection {
+  background: var(--accent-soft);
+}
+input[type='checkbox'],
+input[type='radio'] {
+  accent-color: var(--accent);
 }
 input[type='range'] {
   padding: 0;
