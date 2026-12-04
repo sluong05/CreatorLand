@@ -9,6 +9,7 @@ import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { projectsRoot } from '../services/appPaths'
 import { spawnFfmpeg } from '../services/ffmpeg'
+import { timedAudioFilter } from '../media/audioTiming'
 
 export class CancelledError extends Error {
   constructor() {
@@ -57,7 +58,7 @@ function failIf(r: { code: number; stderr: string }, signal?: AbortSignal): void
 /** Decode a span of a file's first audio stream to 16 kHz mono float PCM (what Whisper expects). */
 export async function readPcm16k(path: string, startUs: number, durUs: number, signal?: AbortSignal): Promise<Float32Array> {
   if (signal?.aborted) throw new CancelledError()
-  const proc = spawnFfmpeg(['-v', 'error', '-nostdin', ...seekArgs(startUs, durUs), '-i', path, '-map', '0:a:0', '-vn', '-ac', '1', '-ar', '16000', '-f', 'f32le', 'pipe:1'])
+  const proc = spawnFfmpeg(['-v', 'error', '-nostdin', ...seekArgs(startUs, durUs), '-i', path, '-map', '0:a:0', '-vn', ...timedAudioFilter(), '-ac', '1', '-ar', '16000', '-f', 'f32le', 'pipe:1'])
   const chunks: Buffer[] = []
   proc.stdout!.on('data', (c: Buffer) => chunks.push(c))
   const r = await track(proc, signal)

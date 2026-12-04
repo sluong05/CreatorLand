@@ -179,7 +179,10 @@ resolveFrame (core) ──► FrameRenderer (features/preview/render/frameRender
   with an OfflineAudioContext using exactly the live engine's scheduling (`core/playback/
   audioPlan.ts` pieces) and the same node graph (`features/audio/mixGraph.ts`, §5.3). Source
   audio comes from the PCM cache (`audio:pcmInfo` / `audio:pcmRead`, main/media/audioPcm.ts:
-  FFmpeg → 48 kHz stereo s16le in `<cache>/pcm`, mono upmixed at full level), read via
+  FFmpeg → 48 kHz stereo s16le in `<cache>/pcm`, mono upmixed at full level, laid out by
+  timestamps with `aresample=async` (main/media/audioTiming.ts: holes padded, late-starting audio
+  offset, so sample N is source time N/48000 like the video frames; otherwise audio drifts ahead
+  the longer a clip plays)), read via
   `exportAudioPath(asset)`. It renders 250 ms of pre-roll before `from` so EQ filter state is
   settled: chunked export mixes equal one long mix (e2e-checked). It also measures any missing
   loudness for normalized clips first.

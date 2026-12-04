@@ -13,6 +13,7 @@ import { extensionOf, mediaKindForPath } from '../../shared/mediaFormats'
 import { cacheSubdir } from '../services/appPaths'
 import { binaryPaths, runTool, spawnFfmpeg } from '../services/ffmpeg'
 import { InFlight, cacheKey, exists, produceAtomically } from './cache'
+import { timedAudioFilter } from './audioTiming'
 
 const inflight = new InFlight<unknown>()
 
@@ -237,11 +238,11 @@ export function peaksFromPcm(pcm: Buffer, samplesPerPeak = SAMPLES_PER_PEAK): Ui
 /** Decode the audio once at a low rate and store 100 peaks/second (1 byte each). */
 export async function waveform(path: string, opts: { decodePath?: string } = {}): Promise<Waveform> {
   const src = opts.decodePath ?? path
-  const out = join(cacheSubdir('waveforms'), `${await keyOf(path)}.peaks`)
+  const out = join(cacheSubdir('waveforms'), `${await keyOf(path)}.v2.peaks`)
   const bytes = (await inflight.run(`wave:${out}`, async () => {
     if (await exists(out)) return new Uint8Array(await readFile(out))
     if (!binaryPaths().ffmpeg) throw new Error('ffmpeg binary not found')
-    const proc = spawnFfmpeg(['-v', 'error', '-i', src, '-vn', '-sn', '-ac', '1', '-ar', String(WAVE_RATE), '-f', 's16le', 'pipe:1'])
+    const proc = spawnFfmpeg(['-v', 'error', '-i', src, '-vn', '-sn', ...timedAudioFilter(), '-ac', '1', '-ar', String(WAVE_RATE), '-f', 's16le', 'pipe:1'])
     const acc = new PeakAccumulator()
     let stderr = ''
     proc.stdout!.on('data', (c: Buffer) => acc.push(c))

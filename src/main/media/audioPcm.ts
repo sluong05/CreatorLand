@@ -15,6 +15,7 @@ import { open, rename, rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { cacheSubdir } from '../services/appPaths'
 import { runTool, spawnFfmpeg } from '../services/ffmpeg'
+import { timedAudioFilter } from './audioTiming'
 import { cacheKey } from './cache'
 
 export const PCM_SAMPLE_RATE = 48000
@@ -49,9 +50,16 @@ function processingKey(proc: Required<PcmProcessing>): string {
   return proc.denoise != null ? `.dn${Math.round(proc.denoise * 100)}` : ''
 }
 
+/**
+ * Bump when the decoded layout changes so stale cache files are not reused.
+ * v2: samples follow timestamps (holes padded, late-starting audio offset).
+ */
+export const PCM_LAYOUT_VERSION = 2
+
 /** Mono plays at full level on both sides (FFmpeg's default upmix would attenuate it by 3 dB). */
 export function decodeFilterChain(channels: number): string[] {
-  return channels === 1 ? ['-af', 'pan=stereo|c0=c0|c1=c0'] : []
+  // Timestamp-faithful layout first (see audioTiming.ts), then the mono upmix.
+  return timedAudioFilter(channels === 1 ? 'pan=stereo|c0=c0|c1=c0' : null)
 }
 
 /**
@@ -151,7 +159,7 @@ async function processPcm(raw: { file: string; info: PcmInfo }, out: string, pro
 export async function ensurePcm(src: string, procIn?: PcmProcessing | null): Promise<{ file: string; info: PcmInfo }> {
   const proc = normalizeProcessing(procIn)
   const st = await stat(src)
-  const file = join(cacheSubdir('pcm'), `${cacheKey(src, st.size, st.mtimeMs)}${processingKey(proc)}.s16le`)
+  const file = join(cacheSubdir('pcm'), `${cacheKey(src, st.size, st.mtimeMs)}.v${PCM_LAYOUT_VERSION}${processingKey(proc)}.s16le`)
   let job = jobs.get(file)
   if (!job) {
     job = (async () => {
