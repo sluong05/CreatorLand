@@ -18,7 +18,7 @@ execFileSync(ff, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=220:
 console.log('fixtures + screenshots in', SP)
 const log = (...a) => console.log('STEP', ...a)
 ;(async () => {
-  const app = await _electron.launch({ executablePath: path.resolve('node_modules/electron/dist/electron'), args: ['--no-sandbox', '.'] })
+  const app = await _electron.launch({ executablePath: require('electron') /* resolves the binary, downloading it on first use (Electron 45+) */, args: ['--no-sandbox', '.'] })
   const win = await app.firstWindow()
   const errors = []
   win.on('pageerror', (e) => errors.push('pageerror: ' + e.message))
