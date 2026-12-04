@@ -97,6 +97,10 @@ changing meaning requires bumping `PROJECT_SCHEMA_VERSION` and a step in `migrat
   Includes add/move/trim/split/delete (+ripple)/duplicate/paste/speed/group/enable,
   track add/remove/move/update, transitions, markers. `snapping.ts` for snap points.
   Trims take `{ ripple }`: ripple trims keep the clip's start and shift later clips on that track.
+- `src/core/timeline/placement.ts`: `placeMediaSequence` puts dropped/imported media on the
+  timeline back to back (visual media on the lowest video track not covered by a busy one, else
+  a new top track; audio on an audio track; or the drop row / a new track above/below).
+  Renderer entry: `importDroppedFiles(files, place)` in `features/library/importMedia.ts`.
 - `src/core/timeline/navigation.ts`: edit points, prev/next lookup, marquee hit-testing
   (`clipsInBox`) and `visibleRange` (binary search used to virtualize long tracks).
 - `src/core/store/editorStore.ts` (zustand/vanilla + immer). **All project changes go through**

@@ -16,11 +16,11 @@
 import { Magnet, Maximize2, MapPin, Scissors, Trash2, Film, Type, Music, ZoomIn, ZoomOut, WrapText } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { clipEnd, projectDuration, trackIndex } from '@core/model/queries'
-import { createClipForMedia } from '@core/model/factories'
 import { formatTimecode, snapToFrame, type Micros } from '@core/model/time'
-import type { Clip, Id, Marker, Project, Track } from '@core/model/types'
-import { addClip, addTrack, findOrCreateTrackFor, groupClips, moveClips, moveTrack, removeMarker, setClipsEnabled, trimClipEnd, trimClipStart, ungroupClips, updateMarker } from '@core/timeline/operations'
+import type { Clip, Id, Marker, Track } from '@core/model/types'
+import { addTrack, groupClips, moveClips, moveTrack, removeMarker, setClipsEnabled, trimClipEnd, trimClipStart, ungroupClips, updateMarker } from '@core/timeline/operations'
 import { clipsInBox, visibleRange } from '@core/timeline/navigation'
+import { newTrackIndex, placeMediaSequence, trackKindForClipType } from '@core/timeline/placement'
 import { collectSnapPoints, snapEdges } from '@core/timeline/snapping'
 import { MAX_ZOOM, MIN_ZOOM } from '@core/store/editorStore'
 import { editorStore, useEditor } from '../../state/editor'
@@ -28,6 +28,7 @@ import { TIMELINE_ZOOM_FIT_EVENT, runCommand } from '../../app/commands'
 import { IconButton } from '../../ui/IconButton'
 import { openContextMenu } from '../../ui/ContextMenu'
 import { formatCombo, getShortcuts } from '../../platform/shortcuts'
+import { importDroppedFiles } from '../library/importMedia'
 import { ClipView, type ClipDragKind } from './ClipView'
 import { TrackHeader, applyOrToast } from './TrackHeader'
 import { HEADER_W, RULER_H, SNAP_PX, TRACK_H, fitZoom, maxZoomFor, toT, toX, visibleTicks } from './geometry'
@@ -79,18 +80,7 @@ interface Marquee {
   base: Id[]
 }
 
-/** Index of the new track to create for a drop above/below, by clip kind. */
-function newTrackIndex(p: Project, kind: Track['kind'], where: 'above' | 'below'): number {
-  if (where === 'above') return kind === 'audio' ? p.tracks.findIndex((t) => t.kind === 'audio') : 0
-  if (kind === 'audio') return p.tracks.length
-  let last = -1
-  p.tracks.forEach((t, i) => t.kind !== 'audio' && (last = i))
-  return last + 1
-}
-
-function trackKindFor(c: Clip): Track['kind'] {
-  return c.type === 'audio' ? 'audio' : c.type === 'text' || c.type === 'shape' ? 'text' : 'video'
-}
+const trackKindFor = (c: Clip) => trackKindForClipType(c.type)
 
 export function TimelinePanel() {
   const project = useEditor((s) => s.project)
@@ -226,6 +216,15 @@ export function TimelinePanel() {
     },
     [pps]
   )
+  /** Click-to-seek: stop playback and move the playhead (frame-snapped) to the time under clientX. */
+  const seekToClientX = useCallback((clientX: number) => {
+    const el = scrollRef.current
+    if (!el) return
+    const st = editorStore.getState()
+    const x = clientX - el.getBoundingClientRect().left - HEADER_W + el.scrollLeft
+    st.setPlaying(false)
+    st.setPlayhead(snapToFrame(Math.max(0, toT(x, st.pxPerSecond)), st.project.settings.fps))
+  }, [])
   /** Track index under clientY; -1 above the first track, tracks.length below the last. */
   const rawTrackIndexAt = useCallback(
     (clientY: number) => {
@@ -381,6 +380,8 @@ export function TimelinePanel() {
         target.removeEventListener('pointermove', move)
         target.removeEventListener('pointerup', up)
         target.removeEventListener('pointercancel', up)
+        // A plain click on a clip (no drag) also seeks to the clicked time.
+        if (d && !d.moved && d.kind === 'move') seekToClientX(d.originX)
         if (d?.kind === 'move' && d.newTrack) {
           const where = d.newTrack
           applyOrToast(
@@ -400,7 +401,7 @@ export function TimelinePanel() {
       target.addEventListener('pointerup', up)
       target.addEventListener('pointercancel', up)
     },
-    [rawTrackIndexAt]
+    [rawTrackIndexAt, seekToClientX]
   )
 
   const onClipContextMenu = useCallback((e: React.MouseEvent, clip: Clip) => {
@@ -460,7 +461,11 @@ export function TimelinePanel() {
       lanes.removeEventListener('pointerup', up)
       lanes.removeEventListener('pointercancel', up)
       setMarquee(null)
-      if (!moved && !additive) editorStore.getState().clearSelection()
+      if (!moved) {
+        // A click (not a box-select drag) on empty track space seeks there.
+        if (!additive) editorStore.getState().clearSelection()
+        seekToClientX(e.clientX)
+      }
     }
     lanes.addEventListener('pointermove', move)
     lanes.addEventListener('pointerup', up)
@@ -496,25 +501,28 @@ export function TimelinePanel() {
     [trackTops]
   )
 
-  // --- drop media from the library ---
+  // --- drop media from the library, or files from Finder (imported first) ---
   const onDrop = (e: React.DragEvent) => {
     const mediaId = e.dataTransfer.getData(MEDIA_DRAG_TYPE)
-    if (!mediaId) return
+    const files = e.dataTransfer.files
+    if (!mediaId && !files.length) return
     e.preventDefault()
     e.stopPropagation()
-    const media = project.media[mediaId]
-    if (!media) return
     const start = snapToFrame(timeAt(e.clientX), fps)
     const raw = rawTrackIndexAt(e.clientY)
-    const preferred = project.tracks[raw]?.id
-    const r = applyOrToast(`Add ${media.name}`, (p) => {
-      const c = createClipForMedia(media, { trackId: '', start })
-      const kind = trackKindFor(c as Clip)
-      const track =
-        raw < 0 || raw >= p.tracks.length ? addTrack(p, kind, newTrackIndex(p, kind, raw < 0 ? 'above' : 'below')) : findOrCreateTrackFor(p, c.type, start, c.duration, preferred)
-      return addClip(p, { ...c, trackId: track.id } as Clip).id
-    })
-    if (r.ok) editorStore.getState().select([r.value as Id])
+    const place = {
+      at: start,
+      preferTrackId: project.tracks[raw]?.id,
+      newTrack: raw < 0 ? ('above' as const) : raw >= project.tracks.length ? ('below' as const) : undefined
+    }
+    if (!mediaId) {
+      void importDroppedFiles(files, place)
+      return
+    }
+    const media = project.media[mediaId]
+    if (!media) return
+    const r = applyOrToast(`Add ${media.name}`, (p) => placeMediaSequence(p, [media], start, place))
+    if (r.ok) editorStore.getState().select(r.value as Id[])
   }
 
   const ticks = useMemo(() => visibleTicks(pps, fps, Math.max(0, view.left - 100), view.left + view.width + 100), [pps, fps, view.left, view.width])
@@ -569,7 +577,7 @@ export function TimelinePanel() {
         className="timeline__scroll"
         ref={scrollRef}
         onDragOver={(e) => {
-          if (e.dataTransfer.types.includes(MEDIA_DRAG_TYPE)) {
+          if (e.dataTransfer.types.includes(MEDIA_DRAG_TYPE) || e.dataTransfer.types.includes('Files')) {
             e.preventDefault()
             e.dataTransfer.dropEffect = 'copy'
           }

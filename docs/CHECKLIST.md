@@ -47,7 +47,7 @@ integration) is gathered into one ~20 minute script: [MAC-TEST.md](MAC-TEST.md).
 | Feature | Status | Notes / evidence |
 | --- | --- | --- |
 | Multi-file import via file picker | ✅ | e2e (native dialog mocked in main) imports 3–4 files at once |
-| Drag & drop import | 🟡 | Implemented (library + window drop); not covered by e2e (needs real OS drag) |
+| Drag & drop import | ✅ | dropseek-e2e (real file-backed drops): on the library = import only; on the preview or any other panel = import + add at the playhead (lowest visible video track, new top track if the top one is busy; audio to an audio track); on the timeline = at the drop time/row; several files go back to back; already-imported files aren't duplicated. A real Finder drag is MAC-TEST |
 | Format support MP4/MOV/M4V/WebM/MKV, PNG/JPG/WebP, MP3/WAV/AAC/M4A/FLAC | ✅ | unit (probe) + e2e imports mp4/mkv/png/wav |
 | HEIC import | 🟡 | Converted to PNG during import with macOS `sips`; cannot run on Linux CI, needs a check on a Mac |
 | Video and image thumbnails (library posters) | ✅ | unit (real FFmpeg, cache invalidation) + e2e posters appear; PNG keeps transparency |
@@ -92,6 +92,7 @@ integration) is gathered into one ~20 minute script: [MAC-TEST.md](MAC-TEST.md).
 | Photo clips show their image tiled along the clip | 🟡 | implemented; not tested |
 | Frame-by-frame navigation, edit-point jumps (↑/↓), ±1 s (⇧←/⇧→), timestamps | ✅ | unit (time, navigation) + e2e |
 | Playhead + ruler scrubbing, ruler labels down to single frames | ✅ | e2e ruler click; tick generation unit-tested |
+| Click anywhere on the timeline to seek (ruler, empty track space, clips), frame-snapped; preview follows | ✅ | dropseek-e2e: empty-lane click seeks + deselects, clip click selects + seeks and the preview canvas changes, clip drag and box select don't seek |
 | Higher tracks render above lower | ✅ | unit (resolver layer order) |
 | Performance with long timelines | ✅ | tl-e2e: 3,072 clips over 1 h 59 m; only clips near the viewport are in the DOM (<200), scrolling ~17 ms/frame median, ~17 ms per drag step (Linux CI VM). Zoom is capped so the timeline stays within Chromium's layout limits for very long projects |
 
@@ -199,7 +200,7 @@ node graph and gain curves as live playback (`features/audio/mixGraph.ts`). e2e 
 | --- | --- | --- |
 | Play/pause/restart, frame stepping, timecode + duration | ✅ | e2e (Space plays ~1s, arrow steps a frame) |
 | Aspect ratios 16:9, 9:16, 1:1, 4:3, 21:9 | ✅ | e2e switches to 9:16 and back |
-| Fullscreen preview | 🟡 | button implemented; not tested |
+| Fullscreen preview | ✅ | dropseek-e2e: the button puts the preview stage fullscreen and the canvas grows; Esc or the button exits. It never worked before: the session permission handler denied the `fullscreen` permission |
 | Frame-accurate video decoding (paused / scrubbing / frame step) | ✅ | e2e: frame-numbered fixture, exact frames at 6 times + live canvas after seeks and → step |
 | Audio/video sync during playback (audio clock master) | ✅ | e2e: shown frame within 3 frames of the clock (one sample may reach 5 on the slow 2-core CI runner); clock rate within 0.2 s of wall time. Real-hardware sync: MAC-TEST step 7 |
 | Export render API (same compositor, exact frames, offline audio mix) | ✅ | e2e uses it for all pixel and RMS checks |

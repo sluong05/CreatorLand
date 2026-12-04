@@ -78,7 +78,12 @@ run(['-f', 'lavfi', '-i', "aevalsrc='0.8*sin(2*PI*1000*t)*exp(-mod(t-0.3+0.6,0.6
     }
   }
   const clearTimeline = () => P(() => window.__clPreview.editor.getState().apply('clear', (p) => { p.clips = {}; p.transitions = {}; p.markers = []; p.multicams = {} }))
-  const selectClip = (id) => win.click(`.clip[data-clip-id="${id}"]`)
+  // Clicking a clip also seeks to the clicked time; these steps depend on the playhead, so keep it.
+  const selectClip = async (id) => {
+    const ph = await P(() => window.__clPreview.editor.getState().playhead)
+    await win.click(`.clip[data-clip-id="${id}"]`)
+    await P((t) => window.__clPreview.editor.getState().setPlayhead(t), ph)
+  }
 
   // ---- 1. Speed curve via the UI, checked on the export frame renderer and the export mix.
   await win.dblclick('.media-card:has-text("frames.mp4")')
