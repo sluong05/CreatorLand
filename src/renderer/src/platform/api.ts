@@ -54,6 +54,18 @@ const browserStub: CreatorLandApi = {
     reveal: async () => undefined
   },
   audio: { pcmInfo: async () => ({ ok: false, error: 'This feature needs the desktop app' }), pcmRead: unavailable },
+  export: {
+    capabilities: async () => ({ platform: 'browser', arch: '', encoders: [], hardware: [] }),
+    chooseOutput: unavailable,
+    start: async () => ({ ok: false, error: 'This feature needs the desktop app' }),
+    cancel: async () => false,
+    list: async () => ({ jobs: [], history: [] }),
+    clearHistory: async () => undefined,
+    reveal: async () => undefined,
+    open: async () => undefined,
+    onUpdate: () => () => undefined,
+    worker: { init: unavailable, audio: unavailable, begin: unavailable, frame: unavailable, finish: unavailable, fail: unavailable }
+  },
   menu: { onCommand: () => () => undefined },
   text: {
     listFonts: async () => [],

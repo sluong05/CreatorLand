@@ -4,6 +4,7 @@
  * fs, shell or raw ipcRenderer access leaks to the page.
  */
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
+import type { ExportJob } from '../shared/export'
 import { IPC, type CreatorLandApi, type MediaJob, type MenuCommand, type PackageProgress } from '../shared/ipc'
 import { mediaUrl } from '../shared/mediaFormats'
 
@@ -64,6 +65,29 @@ const api: CreatorLandApi = {
   audio: {
     pcmInfo: (path) => ipcRenderer.invoke(IPC.audioPcmInfo, path),
     pcmRead: (path, start, count) => ipcRenderer.invoke(IPC.audioPcmRead, path, start, count)
+  },
+  export: {
+    capabilities: () => ipcRenderer.invoke(IPC.exportCapabilities),
+    chooseOutput: (name, format) => ipcRenderer.invoke(IPC.exportChooseOutput, name, format),
+    start: (project, settings) => ipcRenderer.invoke(IPC.exportStart, project, settings),
+    cancel: (id) => ipcRenderer.invoke(IPC.exportCancel, id),
+    list: () => ipcRenderer.invoke(IPC.exportList),
+    clearHistory: () => ipcRenderer.invoke(IPC.exportClearHistory),
+    reveal: (path) => ipcRenderer.invoke(IPC.exportReveal, path),
+    open: (path) => ipcRenderer.invoke(IPC.exportOpen, path),
+    onUpdate: (cb) => {
+      const listener = (_e: unknown, job: ExportJob) => cb(job)
+      ipcRenderer.on(IPC.exportUpdate, listener)
+      return () => ipcRenderer.removeListener(IPC.exportUpdate, listener)
+    },
+    worker: {
+      init: (id) => ipcRenderer.invoke(IPC.exportWorkerInit, id),
+      audio: (id, data) => ipcRenderer.invoke(IPC.exportWorkerAudio, id, data),
+      begin: (id, size) => ipcRenderer.invoke(IPC.exportWorkerBegin, id, size),
+      frame: (id, data) => ipcRenderer.invoke(IPC.exportWorkerFrame, id, data),
+      finish: (id) => ipcRenderer.invoke(IPC.exportWorkerFinish, id),
+      fail: (id, msg) => ipcRenderer.invoke(IPC.exportWorkerFail, id, msg)
+    }
   },
   menu: {
     onCommand: (cb) => {

@@ -13,6 +13,7 @@
  */
 import type { MediaKind, Project } from '../core/model/types'
 import type { GraphicTemplate } from '../core/text/templates'
+import type { ExportCapabilities, ExportJob, ExportSettings, ExportWorkerInit } from './export'
 
 export const IPC = {
   appGetInfo: 'app:getInfo',
@@ -60,6 +61,22 @@ export const IPC = {
   mediaJob: 'media:job',
   audioPcmInfo: 'audio:pcmInfo',
   audioPcmRead: 'audio:pcmRead',
+  exportCapabilities: 'export:capabilities',
+  exportChooseOutput: 'export:chooseOutput',
+  exportStart: 'export:start',
+  exportCancel: 'export:cancel',
+  exportList: 'export:list',
+  exportClearHistory: 'export:clearHistory',
+  exportReveal: 'export:reveal',
+  exportOpen: 'export:open',
+  /** main -> renderer: export job state/progress */
+  exportUpdate: 'export:update',
+  exportWorkerInit: 'export:workerInit',
+  exportWorkerAudio: 'export:workerAudio',
+  exportWorkerBegin: 'export:workerBegin',
+  exportWorkerFrame: 'export:workerFrame',
+  exportWorkerFinish: 'export:workerFinish',
+  exportWorkerFail: 'export:workerFail',
   /** main -> renderer: application menu command */
   menuCommand: 'menu:command'
 } as const
@@ -310,6 +327,32 @@ export interface CreatorLandApi {
     pcmInfo(path: string): Promise<Result<PcmInfo>>
     /** Interleaved s16le frames [start, start+count) (fewer at end of file). */
     pcmRead(path: string, start: number, count: number): Promise<Uint8Array>
+  }
+  export: {
+    capabilities(): Promise<ExportCapabilities>
+    /** Native save dialog; the returned path is the only kind `start` accepts. Null if cancelled. */
+    chooseOutput(suggestedName: string, format: ExportSettings['format']): Promise<string | null>
+    /** Queue an export of a project snapshot. */
+    start(project: unknown, settings: ExportSettings): Promise<Result<ExportJob>>
+    cancel(jobId: string): Promise<boolean>
+    /** Active/queued jobs and the persisted history (newest first). */
+    list(): Promise<{ jobs: ExportJob[]; history: ExportJob[] }>
+    clearHistory(): Promise<void>
+    /** Show / open an exported file (only files listed in the history). */
+    reveal(path: string): Promise<void>
+    open(path: string): Promise<void>
+    onUpdate(cb: (job: ExportJob) => void): () => void
+    /** Used only by the hidden export worker window; main checks the sender. */
+    worker: {
+      init(jobId: string): Promise<ExportWorkerInit | null>
+      /** Interleaved float32 stereo 48 kHz. False = cancelled. */
+      audio(jobId: string, data: Uint8Array): Promise<boolean>
+      begin(jobId: string, size: { width: number; height: number } | null): Promise<boolean>
+      /** One RGBA frame of the size passed to begin. False = cancelled. */
+      frame(jobId: string, data: Uint8Array): Promise<boolean>
+      finish(jobId: string): Promise<void>
+      fail(jobId: string, message: string): Promise<void>
+    }
   }
   menu: {
     onCommand(cb: (cmd: MenuCommand) => void): () => void
