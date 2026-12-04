@@ -11,6 +11,7 @@
  * renderer working at a different preview resolution scales uniformly.
  */
 import { applyEasing, evaluateProperty } from '../model/keyframes'
+import { curvedSourceOffset } from '../speed/speedCurve'
 import { clipEnd, isVisualTrackKind } from '../model/queries'
 import { clamp, type Micros } from '../model/time'
 import { estimateMeasure, layoutText } from '../text/layout'
@@ -139,7 +140,11 @@ export function sourceTimeAt(clip: AudibleClip, t: Micros, media?: MediaAsset): 
   const local = clamp(t - clip.start, 0, clip.duration)
   let st: number
   if (clip.type === 'video' && clip.freezeFrame) st = clip.sourceIn
-  else if (clip.reverse) st = clip.sourceIn + (clip.duration - local) * clip.speed
+  else if (clip.speedCurve) {
+    // Smooth speed ramp: see core/speed/speedCurve.ts.
+    const off = curvedSourceOffset(clip, local)
+    st = clip.reverse ? clip.sourceIn + clip.duration * clip.speed - off : clip.sourceIn + off
+  } else if (clip.reverse) st = clip.sourceIn + (clip.duration - local) * clip.speed
   else st = clip.sourceIn + local * clip.speed
   const max = media ? Math.max(0, media.duration - 1) : Number.MAX_SAFE_INTEGER
   return Math.round(clamp(st, 0, max))

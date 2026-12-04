@@ -19,6 +19,7 @@ import type { Clip, Id, MediaAsset, Project } from '../model/types'
 import { pasteClips, deleteClips, duplicateClips, splitAt } from '../timeline/operations'
 import { emptyHistory, pushHistory, redoHistory, undoHistory, type HistoryState } from './history'
 import { groupMembers, projectDuration } from '../model/queries'
+import { syncTrackingAfterEdit } from '../tracking/attach'
 
 setAutoFreeze(true)
 
@@ -126,6 +127,8 @@ export function createEditorStore(initial?: Project): EditorStore {
       if (next === prev) return { ok: true, value: value as never }
       next = produce(next, (d) => {
         d.updatedAt = new Date().toISOString()
+        // Clips following a motion track get fresh keyframes when the tracked clip changes.
+        syncTrackingAfterEdit(prev, d as Project)
       })
       set((s) => ({
         project: next,
