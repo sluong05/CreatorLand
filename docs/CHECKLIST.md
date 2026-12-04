@@ -27,7 +27,7 @@ Last updated: phase 1 (foundation and workspace).
 | Dark CapCut-inspired workspace, original branding | ✅ | Screenshot review in e2e run |
 | Top toolbar: project name (rename), undo, redo | ✅ | e2e: undo/redo buttons and labels |
 | Toolbar: save, settings, export buttons | 🟡 | Present; show "coming in phase N" notices until persistence/export exist |
-| Left panel tabs: media, audio, text, transitions, effects, filters | 🟡 | Media/Audio/Text work; Transitions/Effects/Filters are placeholders (phase 7) |
+| Left panel tabs: media, audio, text, transitions, effects, filters | 🟡 | Media/Audio/Text work (Text: presets, templates, shapes, subtitles); Transitions/Effects/Filters are placeholders (phase 7) |
 | Center preview canvas | 🟡 | Draws images, text, shapes with transforms; video frames are placeholders (phase 4) |
 | Right properties panel | 🟡 | Transform, opacity, fit, flip, text content/size/color, volume, enable, project settings |
 | Bottom multitrack timeline | ✅ | See section 4 for details |
@@ -107,10 +107,21 @@ Last updated: phase 1 (foundation and workspace).
 | --- | --- | --- |
 | Speed change (duration rescales), reverse, freeze-frame source mapping | ✅ | unit (ops + `sourceTimeAt`) |
 | Add text clips, edit content/size/color | ✅ | e2e adds a title and edits text |
-| Text rendering (fill, stroke, background box, shadow) | 🟡 | canvas renderer implemented; only fill verified visually |
+| Locally installed fonts (scans system font folders, reads font names) | ✅ | unit (`tests/main/text.test.ts` reads real font files); e2e font picker lists installed fonts. macOS folders (`/System/Library/Fonts`, `/Library/Fonts`, `~/Library/Fonts`) need a manual check on a Mac |
+| Font size, weight, italic, underline, all caps, color, alignment | 🟡 | properties UI for all; e2e changes font family and color; weight/italic/underline/caps not asserted |
+| Letter spacing, line spacing, word wrap width | ✅ | unit (`layoutText` wrap + resolver box); UI fields present |
+| Text outline, background box (color, opacity, padding, rounded corners), shadow | ✅ | e2e enables each and checks the red box and green outline pixels on the preview canvas |
+| Text opacity | ✅ | uses clip opacity (resolver unit-tested); field in text section |
+| Text animations: fade, pop, rise, typewriter, slide ×4, zoom in/out (in and out) | ✅ | unit (typewriter reveal, pop overshoot, rise offset); e2e picks typewriter and checks the text is hidden at the clip start |
+| Edge-anchored text (left/right aligned text grows away from its anchor) | ✅ | unit (resolver, incl. after editing the text) |
+| Editable shapes: rectangle, rounded, ellipse, triangle, star, arrow, line; fill, outline, corners, opacity | 🟡 | library buttons + shape properties; e2e adds a star; only star/rectangle/ellipse seen rendered (screenshots) |
+| Titles, YouTube title, lower third, player intro, tennis scoreboard, subtitle templates | ✅ | unit: every built-in inserts with valid layering above video; e2e inserts the scoreboard (6 grouped clips) |
+| Save selection as a reusable template (stored in the app data folder, reusable across projects) | ✅ | unit (store save/replace/delete, junk rejected); e2e saves the scoreboard and checks the file |
+| Manual subtitles (add at playhead, edit text in a list, jump to cue, style whole track) | ✅ | unit (`addSubtitleCue`, style copy); e2e adds/edits cues and applies style to all |
+| SRT import (BOM, CRLF, tags, missing blank lines, overlaps, UTF-16/Windows-1252) and export | ✅ | unit (parser, serializer round trip, decoding); e2e imports a file and exports an edited one |
+| Text in export matches preview | 🟡 | text/shape drawing lives in `features/text/drawText.ts` and line breaks come from the shared `core/text/layout.ts`; depends on the exporter (phase 6) rendering with the same code |
 | Transitions model + resolver styles (dissolve, fade, slide, push, wipe, zoom, blur) | 🟡 | model + dissolve unit-tested; no UI, other styles untested |
-| Shapes | 🟡 | model + renderer; no UI to add yet |
-| Fonts, templates, SRT, effects/filters UI | ⬜ | Phase 7 |
+| Effects/filters UI | ⬜ | Phase 7 |
 
 ## 12. Preview
 

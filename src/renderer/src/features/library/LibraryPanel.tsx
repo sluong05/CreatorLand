@@ -1,6 +1,6 @@
 import { Clapperboard, Film, Image as ImageIcon, Music, Plus, Search, Sparkles, SlidersHorizontal, Type, Upload, Wand2 } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { createClipForMedia, createTextClip } from '@core/model/factories'
+import { createClipForMedia } from '@core/model/factories'
 import { formatDuration } from '@core/model/time'
 import { mediaUsageCount } from '@core/model/queries'
 import { findOrCreateTrackFor, addClip } from '@core/timeline/operations'
@@ -11,6 +11,7 @@ import { importDroppedFiles, importMediaFromDialog } from './importMedia'
 import { openContextMenu } from '../../ui/ContextMenu'
 import { isDesktop } from '../../platform/api'
 import { MEDIA_DRAG_TYPE } from '../timeline/TimelinePanel'
+import { TextLibrary } from '../text/TextLibrary'
 
 const TABS: { id: LibraryTab; label: string; icon: React.ReactNode }[] = [
   { id: 'media', label: 'Media', icon: <Film size={18} /> },
@@ -129,36 +130,6 @@ function MediaTab({ kinds }: { kinds: MediaKind[] }) {
   )
 }
 
-function TextTab() {
-  const addText = (content: string, fontSize: number) => {
-    const st = editorStore.getState()
-    const r = st.apply('Add text', (p) => {
-      const draftClip = createTextClip({ trackId: '', start: st.playhead }, { content, fontSize })
-      const track = findOrCreateTrackFor(p, 'text', draftClip.start, draftClip.duration)
-      return addClip(p, { ...draftClip, trackId: track.id }).id
-    })
-    if (r.ok) st.select([r.value])
-    else toast(r.error, 'error')
-  }
-  return (
-    <div className="library-presets">
-      <button type="button" className="preset-card" onClick={() => addText('Default text', 0.07)}>
-        <span className="preset-card__preview" style={{ fontSize: 18, fontWeight: 700 }}>
-          Default text
-        </span>
-        <span>Add text</span>
-      </button>
-      <button type="button" className="preset-card" onClick={() => addText('Title', 0.12)}>
-        <span className="preset-card__preview" style={{ fontSize: 24, fontWeight: 800 }}>
-          Title
-        </span>
-        <span>Title</span>
-      </button>
-      <p className="library-note">Styles, templates, subtitles and SRT import arrive in phase 7.</p>
-    </div>
-  )
-}
-
 function ComingSoon({ what, phase }: { what: string; phase: number }) {
   return (
     <div className="empty-state">
@@ -186,7 +157,7 @@ export function LibraryPanel() {
       <div className="library__content">
         {tab === 'media' && <MediaTab kinds={['video', 'image', 'audio']} />}
         {tab === 'audio' && <MediaTab kinds={['audio']} />}
-        {tab === 'text' && <TextTab />}
+        {tab === 'text' && <TextLibrary />}
         {tab === 'transitions' && <ComingSoon what="Transitions" phase={7} />}
         {tab === 'effects' && <ComingSoon what="Effects" phase={7} />}
         {tab === 'filters' && <ComingSoon what="Filters and presets" phase={7} />}

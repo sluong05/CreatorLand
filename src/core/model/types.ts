@@ -137,6 +137,8 @@ export interface Track {
   solo: boolean
   /** Track gain, linear (1 = unity). */
   volume: number
+  /** Text track that holds subtitles (SRT import/export, subtitle editor). */
+  subtitles?: boolean
 }
 
 // ---------------------------------------------------------------------------
@@ -354,7 +356,12 @@ export type AnimationPreset =
   | 'zoom-in'
   | 'zoom-out'
   | 'ken-burns'
+  /** Text only: characters appear (in) / disappear (out) one by one. */
   | 'typewriter'
+  /** Scale up from 50% with a small overshoot, fading in. */
+  | 'pop'
+  /** Short upward slide (6% of canvas height) with a fade. */
+  | 'rise'
 
 export interface ClipAnimation {
   preset: AnimationPreset
@@ -437,9 +444,22 @@ export interface TextProps {
   stroke: { enabled: boolean; color: string; width: number }
   background: { enabled: boolean; color: string; opacity: number; padding: number; radius: number }
   shadow: Shadow
+  /** Draw the text in capitals (content keeps its original case). */
+  uppercase?: boolean
+  /**
+   * Wrap lines longer than this width (fraction of canvas WIDTH). 0 or
+   * undefined = only explicit line breaks. Used by subtitles and lower thirds.
+   */
+  wrapWidth?: number
+  /**
+   * 'center' (default): transform.x/y is the center of the text box.
+   * 'align': for left/right aligned text, transform.x is the left/right EDGE,
+   * so editing the text grows it away from the anchor (scoreboards, lower thirds).
+   */
+  anchor?: 'center' | 'align'
 }
 
-export type ShapeKind = 'rectangle' | 'ellipse' | 'line' | 'triangle'
+export type ShapeKind = 'rectangle' | 'ellipse' | 'line' | 'triangle' | 'star' | 'arrow'
 
 export interface ShapeProps {
   kind: ShapeKind

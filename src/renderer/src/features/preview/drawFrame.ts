@@ -9,7 +9,7 @@
 import type { ResolvedFrame, VisualLayer } from '@core/composition/resolve'
 import type { BlendMode } from '@core/model/types'
 import { api } from '../../platform/api'
-import { fontString } from './textLayout'
+import { drawShapeLayer, drawTextLayer } from '../text/drawText'
 
 const BLEND: Record<BlendMode, GlobalCompositeOperation> = {
   normal: 'source-over',
@@ -109,71 +109,12 @@ function drawLayer(c: CanvasRenderingContext2D, L: VisualLayer, H: number, dc: D
       c.fillText('Video (playback in phase 4)', 0, 0)
       break
     }
-    case 'shape': {
-      const s = L.shape!
-      c.beginPath()
-      if (s.kind === 'ellipse') c.ellipse(0, 0, w / 2, h / 2, 0, 0, Math.PI * 2)
-      else if (s.kind === 'triangle') {
-        c.moveTo(0, y)
-        c.lineTo(x + w, y + h)
-        c.lineTo(x, y + h)
-        c.closePath()
-      } else c.roundRect(x, y, w, h, s.cornerRadius * Math.min(w, h))
-      if (s.fill) {
-        c.fillStyle = s.fill
-        c.fill()
-      }
-      if (s.stroke.enabled) {
-        c.lineWidth = s.stroke.width * H
-        c.strokeStyle = s.stroke.color
-        c.stroke()
-      }
+    case 'shape':
+      drawShapeLayer(c, L, H)
       break
-    }
-    case 'text': {
-      const t = L.text!
-      const px = t.fontSize * H
-      // Text box may be scaled by transform; draw at natural size and scale the context.
-      const sx = L.sourceWidth > 0 ? w / L.sourceWidth : 1
-      const sy = L.sourceHeight > 0 ? h / L.sourceHeight : 1
-      c.scale(sx, sy)
-      const nw = L.sourceWidth
-      const nh = L.sourceHeight
-      if (t.background.enabled) {
-        const pad = t.background.padding * px
-        c.save()
-        c.globalAlpha *= t.background.opacity
-        c.fillStyle = t.background.color
-        roundedRect(c, -nw / 2 - pad, -nh / 2 - pad, nw + pad * 2, nh + pad * 2, t.background.radius * px)
-        c.fill()
-        c.restore()
-      }
-      if (t.shadow.enabled) {
-        c.shadowColor = t.shadow.color
-        c.shadowBlur = t.shadow.blur * H
-        c.shadowOffsetX = t.shadow.offsetX * H
-        c.shadowOffsetY = t.shadow.offsetY * H
-      }
-      c.font = fontString(t, px)
-      c.letterSpacing = `${t.letterSpacing * px}px`
-      c.textBaseline = 'middle'
-      c.textAlign = t.align
-      const ax = t.align === 'left' ? -nw / 2 : t.align === 'right' ? nw / 2 : 0
-      const lines = t.content.split('\n')
-      const lh = px * t.lineHeight
-      lines.forEach((line, i) => {
-        const ly = -nh / 2 + lh * (i + 0.5)
-        if (t.stroke.enabled) {
-          c.lineJoin = 'round'
-          c.lineWidth = t.stroke.width * px
-          c.strokeStyle = t.stroke.color
-          c.strokeText(line, ax, ly)
-        }
-        c.fillStyle = t.color
-        c.fillText(line, ax, ly)
-      })
+    case 'text':
+      drawTextLayer(c, L, H)
       break
-    }
   }
   c.restore()
   if (L.border.enabled && L.type !== 'text') {

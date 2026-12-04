@@ -28,6 +28,14 @@ const api: CreatorLandApi = {
       ipcRenderer.on(IPC.menuCommand, listener)
       return () => ipcRenderer.removeListener(IPC.menuCommand, listener)
     }
+  },
+  text: {
+    listFonts: () => ipcRenderer.invoke(IPC.textListFonts),
+    listTemplates: () => ipcRenderer.invoke(IPC.textTemplatesList),
+    saveTemplate: (t) => ipcRenderer.invoke(IPC.textTemplatesSave, t),
+    deleteTemplate: (id) => ipcRenderer.invoke(IPC.textTemplatesDelete, id),
+    openSubtitleFile: () => ipcRenderer.invoke(IPC.subtitlesOpen),
+    saveSubtitleFile: (content, name) => ipcRenderer.invoke(IPC.subtitlesSave, content, name)
   }
 }
 

@@ -13,6 +13,7 @@
 import { applyEasing, evaluateProperty } from '../model/keyframes'
 import { clipEnd, isVisualTrackKind } from '../model/queries'
 import { clamp, type Micros } from '../model/time'
+import { estimateMeasure, layoutText } from '../text/layout'
 import type {
   AnimationPreset,
   AudibleClip,
@@ -101,6 +102,10 @@ export interface VisualLayer {
   filter: FilterRef | null
   effects: Effect[]
   text?: TextProps
+  /** Text only: fraction (0..1) of characters visible (typewriter animation). 1 = all. */
+  textReveal?: number
+  /** Text only: canvas width (px) the text was laid out against (wrapWidth is a fraction of it). */
+  textCanvasWidth?: number
   shape?: ShapeProps
   transition?: TransitionStyle
 }
@@ -119,7 +124,7 @@ export interface ResolveOptions {
    * implementation (the canvas-based one in the renderer) so text boxes match.
    * Defaults to a rough estimate, adequate for tests.
    */
-  measureText?: (text: TextProps, canvasHeight: number) => { width: number; height: number }
+  measureText?: (text: TextProps, canvasHeight: number, canvasWidth: number) => { width: number; height: number }
 }
 
 // ---------------------------------------------------------------------------
@@ -144,11 +149,10 @@ export function sourceTimeAt(clip: AudibleClip, t: Micros, media?: MediaAsset): 
 // Visual
 // ---------------------------------------------------------------------------
 
-export function estimateTextSize(text: TextProps, canvasHeight: number): { width: number; height: number } {
-  const px = text.fontSize * canvasHeight
-  const lines = text.content.split('\n')
-  const longest = Math.max(1, ...lines.map((l) => l.length))
-  return { width: longest * px * (0.55 + text.letterSpacing), height: lines.length * px * text.lineHeight }
+/** Text block size using a rough glyph-width estimate (tests / headless). Wrapping included. */
+export function estimateTextSize(text: TextProps, canvasHeight: number, canvasWidth = (canvasHeight * 16) / 9): { width: number; height: number } {
+  const l = layoutText(text, canvasWidth, canvasHeight, estimateMeasure(text, canvasHeight))
+  return { width: l.width, height: l.height }
 }
 
 function intrinsicSize(p: Project, clip: VisualClip, opts: ResolveOptions): { w: number; h: number } {
@@ -162,7 +166,7 @@ function intrinsicSize(p: Project, clip: VisualClip, opts: ResolveOptions): { w:
     return { w, h }
   }
   if (clip.type === 'text') {
-    const s = (opts.measureText ?? estimateTextSize)(clip.text, H)
+    const s = (opts.measureText ?? estimateTextSize)(clip.text, H, W)
     return { w: s.width, h: s.height }
   }
   return { w: W, h: H }
@@ -178,46 +182,59 @@ interface AnimState {
   dx: number
   dy: number
   scale: number
+  /** Fraction of text characters shown (typewriter). */
+  reveal: number
 }
 
 function presetAt(preset: AnimationPreset, p: number, entering: boolean): AnimState {
   // p goes 0 -> 1 as the animation runs. For "in" the layer arrives; for "out" it leaves.
   const k = entering ? 1 - p : p // amount "away" from rest
+  const q = 1 - k // amount "present"
+  const base: AnimState = { opacity: 1, dx: 0, dy: 0, scale: 1, reveal: 1 }
   switch (preset) {
     case 'fade':
-      return { opacity: 1 - k, dx: 0, dy: 0, scale: 1 }
+      return { ...base, opacity: q }
     case 'slide-left':
-      return { opacity: 1, dx: entering ? k : -k, dy: 0, scale: 1 }
+      return { ...base, dx: entering ? k : -k }
     case 'slide-right':
-      return { opacity: 1, dx: entering ? -k : k, dy: 0, scale: 1 }
+      return { ...base, dx: entering ? -k : k }
     case 'slide-up':
-      return { opacity: 1, dx: 0, dy: entering ? k : -k, scale: 1 }
+      return { ...base, dy: entering ? k : -k }
     case 'slide-down':
-      return { opacity: 1, dx: 0, dy: entering ? -k : k, scale: 1 }
+      return { ...base, dy: entering ? -k : k }
     case 'zoom-in':
-      return { opacity: 1 - k, dx: 0, dy: 0, scale: 1 - 0.5 * k }
+      return { ...base, opacity: q, scale: 1 - 0.5 * k }
     case 'zoom-out':
-      return { opacity: 1 - k, dx: 0, dy: 0, scale: 1 + 0.5 * k }
+      return { ...base, opacity: q, scale: 1 + 0.5 * k }
+    case 'pop':
+      return { ...base, opacity: Math.min(1, q * 2), scale: 0.5 + 0.5 * q + 0.25 * Math.sin(Math.PI * q) }
+    case 'rise':
+      return { ...base, opacity: q, dy: entering ? 0.06 * k : -0.06 * k }
+    case 'typewriter':
+      return { ...base, reveal: q }
     default:
-      return { opacity: 1, dx: 0, dy: 0, scale: 1 }
+      return base
   }
 }
 
 function animationAt(clip: VisualClip, local: Micros): AnimState {
-  const out: AnimState = { opacity: 1, dx: 0, dy: 0, scale: 1 }
+  const out: AnimState = { opacity: 1, dx: 0, dy: 0, scale: 1, reveal: 1 }
   const combine = (a: AnimState) => {
     out.opacity *= a.opacity
     out.dx += a.dx
     out.dy += a.dy
     out.scale *= a.scale
+    out.reveal = Math.min(out.reveal, a.reveal)
   }
+  // Typewriter reveals at a constant rate; everything else eases.
+  const ease = (preset: AnimationPreset, e: 'ease-in' | 'ease-out', x: number) => (preset === 'typewriter' ? clamp(x, 0, 1) : applyEasing(e, x))
   const v = clip.visual
   if (v.animationIn && v.animationIn.preset !== 'none' && v.animationIn.duration > 0 && local < v.animationIn.duration) {
-    combine(presetAt(v.animationIn.preset, applyEasing('ease-out', local / v.animationIn.duration), true))
+    combine(presetAt(v.animationIn.preset, ease(v.animationIn.preset, 'ease-out', local / v.animationIn.duration), true))
   }
   const outStart = clip.duration - (v.animationOut?.duration ?? 0)
   if (v.animationOut && v.animationOut.preset !== 'none' && v.animationOut.duration > 0 && local >= outStart) {
-    combine(presetAt(v.animationOut.preset, applyEasing('ease-in', (local - outStart) / v.animationOut.duration), false))
+    combine(presetAt(v.animationOut.preset, ease(v.animationOut.preset, 'ease-in', (local - outStart) / v.animationOut.duration), false))
   }
   if (v.animationLoop && v.animationLoop.preset === 'ken-burns') {
     const p = clip.duration > 0 ? local / clip.duration : 0
@@ -383,6 +400,15 @@ function buildLayer(p: Project, clip: VisualClip, t: Micros, z: number, opts: Re
     layer.mediaId = clip.mediaId
   } else if (clip.type === 'text') {
     layer.text = clip.text
+    layer.textReveal = anim.reveal
+    layer.textCanvasWidth = W
+    // Edge anchoring: transform.x names the left/right edge for aligned text.
+    if (clip.text.anchor === 'align' && clip.text.align !== 'center') {
+      const half = (Math.abs(layer.box.width) / 2) * (clip.text.align === 'left' ? 1 : -1)
+      const rad = (layer.box.rotation * Math.PI) / 180
+      layer.box.cx += half * Math.cos(rad)
+      layer.box.cy += half * Math.sin(rad)
+    }
   } else if (clip.type === 'shape') {
     layer.shape = clip.shape
   }
