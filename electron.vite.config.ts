@@ -10,7 +10,13 @@ const alias = {
 export default defineConfig({
   main: {
     plugins: [externalizeDepsPlugin()],
-    resolve: { alias }
+    resolve: { alias },
+    build: {
+      rollupOptions: {
+        // ai-worker runs local AI models in an Electron utility process (src/main/ai/worker.ts).
+        input: { index: resolve(__dirname, 'src/main/index.ts'), 'ai-worker': resolve(__dirname, 'src/main/ai/worker.ts') }
+      }
+    }
   },
   preload: {
     plugins: [externalizeDepsPlugin()],

@@ -13,6 +13,7 @@ import { registerMediaLibraryIpc } from './media'
 import { registerAudioIpc } from './audio'
 import { registerProjectIpc } from './project'
 import { registerExportIpc } from './export'
+import { registerAiIpc } from '../ai/ipc'
 
 const NATIVE_EDIT: readonly NativeEditCommand[] = ['undo', 'redo', 'cut', 'copy', 'paste', 'selectAll', 'delete']
 
@@ -97,4 +98,5 @@ export function registerAllIpc(): void {
   registerAudioIpc()
   registerProjectIpc()
   registerExportIpc()
+  registerAiIpc()
 }

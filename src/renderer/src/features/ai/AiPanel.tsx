@@ -1,0 +1,255 @@
+/**
+ * "AI" tab of the left panel: auto captions, text to speech, voice changer,
+ * background removal and auto reframe, plus the optional model downloads.
+ * Everything runs on this computer.
+ */
+import { useEffect, useMemo, useState } from 'react'
+import { Captions, Crop, Download, FolderOpen, Mic, Scissors, Trash2, Wand2, X } from 'lucide-react'
+import { CAPTION_LANGUAGES } from '@core/ai/captions'
+import type { AspectPreset } from '@core/model/types'
+import { VOICE_PRESETS, type AiJob, type AiModelId, type AiModelInfo } from '@shared/ai'
+import { useEditor } from '../../state/editor'
+import { api } from '../../platform/api'
+import {
+  applyVoiceEffect,
+  autoReframe,
+  cancelAiJob,
+  captionScope,
+  clearFinishedJobs,
+  deleteModel,
+  downloadModel,
+  generateCaptions,
+  refreshStatus,
+  removeBackground,
+  speak,
+  useAi
+} from './aiActions'
+import './ai.css'
+
+const mb = (bytes?: number, approx?: number) => (bytes ? `${Math.round(bytes / 1048576)} MB` : `about ${approx} MB`)
+
+function Section({ icon, title, children, testId }: { icon: React.ReactNode; title: string; children: React.ReactNode; testId: string }) {
+  return (
+    <section className="ai-section" data-testid={testId}>
+      <h3 className="ai-section__title">
+        {icon}
+        {title}
+      </h3>
+      {children}
+    </section>
+  )
+}
+
+function JobRow({ job }: { job: AiJob }) {
+  const active = job.state === 'queued' || job.state === 'running'
+  return (
+    <div className={`ai-job is-${job.state}`} data-testid="ai-job" data-state={job.state} data-kind={job.kind}>
+      <div className="ai-job__head">
+        <span className="ai-job__label">{job.label}</span>
+        {active && (
+          <button type="button" className="ai-icon-btn" aria-label={`Cancel ${job.label}`} data-tooltip="Cancel" onClick={() => cancelAiJob(job.id)}>
+            <X size={14} />
+          </button>
+        )}
+      </div>
+      {active && (
+        <div className="ai-progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(job.progress * 100)}>
+          <div style={{ width: `${Math.max(2, job.progress * 100)}%` }} />
+        </div>
+      )}
+      <div className="ai-job__detail">{job.state === 'failed' ? job.error : job.state === 'queued' ? 'Waiting…' : job.state === 'cancelled' ? 'Cancelled' : job.state === 'done' ? 'Done' : (job.detail ?? 'Working…')}</div>
+    </div>
+  )
+}
+
+function ModelRow({ m, busy }: { m: AiModelInfo; busy: boolean }) {
+  return (
+    <div className="ai-model" data-testid={`ai-model-${m.id}`} data-installed={m.installed ? 'true' : 'false'}>
+      <div className="ai-model__text">
+        <div className="ai-model__name">
+          {m.label} {m.installed && <span className="ai-badge">Installed</span>}
+        </div>
+        <div className="ai-model__desc">{m.description}</div>
+        <div className="ai-model__meta">
+          {mb(m.bytesOnDisk, m.sizeMb)} · {m.license}
+        </div>
+      </div>
+      {m.installed ? (
+        <button type="button" className="ai-icon-btn" aria-label={`Delete ${m.label}`} data-tooltip="Delete to free space" onClick={() => void deleteModel(m.id)}>
+          <Trash2 size={15} />
+        </button>
+      ) : (
+        <button type="button" className="ai-btn" disabled={busy} onClick={() => void downloadModel(m.id)}>
+          <Download size={14} /> {busy ? 'Downloading' : 'Download'}
+        </button>
+      )}
+    </div>
+  )
+}
+
+export function AiPanel() {
+  const status = useAi((s) => s.status)
+  const voices = useAi((s) => s.voices)
+  const jobs = useAi((s) => s.jobs)
+  // Re-render when the selection or project changes so hints stay right.
+  useEditor((s) => s.selection)
+  useEditor((s) => s.project)
+  const [speechModel, setSpeechModel] = useState<AiModelId | ''>('')
+  const [language, setLanguage] = useState('')
+  const [translate, setTranslate] = useState(false)
+  const [voice, setVoice] = useState('')
+  const [rate, setRate] = useState(1)
+  const [ttsText, setTtsText] = useState('')
+  const [aspect, setAspect] = useState<Exclude<AspectPreset, 'custom'>>('9:16')
+  const [smoothing, setSmoothing] = useState(0.6)
+
+  useEffect(() => {
+    void refreshStatus()
+  }, [])
+
+  const models = status?.models ?? []
+  const speechModels = models.filter((m) => m.purpose === 'speech' && m.installed)
+  const cutoutReady = models.some((m) => m.id === 'modnet' && m.installed)
+  const chosenSpeech = speechModels.find((m) => m.id === speechModel)?.id ?? speechModels.find((m) => m.id === 'whisper-base')?.id ?? speechModels[0]?.id
+  const jobList = useMemo(() => Object.values(jobs).sort((a, b) => Number(a.id.slice(3)) - Number(b.id.slice(3))), [jobs])
+  const downloading = new Set(jobList.filter((j) => j.kind === 'download' && (j.state === 'queued' || j.state === 'running')).map((j) => j.label))
+  const scope = captionScope()
+  const englishVoices = voices
+
+  return (
+    <div className="ai-panel" data-testid="ai-panel">
+      {jobList.length > 0 && (
+        <div className="ai-jobs" data-testid="ai-jobs">
+          {jobList.map((j) => (
+            <JobRow key={j.id} job={j} />
+          ))}
+          {jobList.some((j) => j.state !== 'queued' && j.state !== 'running') && (
+            <button type="button" className="ai-link" onClick={clearFinishedJobs}>
+              Clear finished
+            </button>
+          )}
+        </div>
+      )}
+
+      <Section icon={<Captions size={16} />} title="Auto captions" testId="ai-captions">
+        {speechModels.length ? (
+          <>
+            <label className="ai-field">
+              <span>Speech model</span>
+              <select value={chosenSpeech} onChange={(e) => setSpeechModel(e.target.value as AiModelId)}>
+                {speechModels.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.label.replace('Speech: ', '')}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="ai-field">
+              <span>Spoken language</span>
+              <select value={language} onChange={(e) => setLanguage(e.target.value)} data-testid="ai-caption-language">
+                {CAPTION_LANGUAGES.map((l) => (
+                  <option key={l.code} value={l.code}>
+                    {l.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="ai-check">
+              <input type="checkbox" checked={translate} onChange={(e) => setTranslate(e.target.checked)} /> Translate captions to English
+            </label>
+            <button type="button" className="ai-btn ai-btn--primary" data-testid="ai-generate-captions" disabled={!scope.count} onClick={() => chosenSpeech && void generateCaptions({ modelId: chosenSpeech, language, translate })}>
+              Generate captions
+            </button>
+            <p className="ai-hint">{scope.count ? (scope.selected ? `Captions the ${scope.count} selected clip${scope.count > 1 ? 's' : ''}.` : `Captions all ${scope.count} clip${scope.count > 1 ? 's' : ''} with sound. Select clips to caption only those.`) : 'Add a clip with speech to the timeline.'} Captions land on a new text track where you can edit each one.</p>
+          </>
+        ) : (
+          <p className="ai-hint">Download a speech model below (Whisper Base is a good start). It turns speech into editable captions without the internet.</p>
+        )}
+      </Section>
+
+      <Section icon={<Mic size={16} />} title="Text to speech" testId="ai-tts">
+        {status?.ttsAvailable ? (
+          <>
+            <label className="ai-field">
+              <span>Voice</span>
+              <select value={voice} onChange={(e) => setVoice(e.target.value)} data-testid="ai-voice">
+                <option value="">System voice</option>
+                {englishVoices.map((v) => (
+                  <option key={v.name} value={v.name}>
+                    {v.name} ({v.locale})
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="ai-field">
+              <span>Speed {rate.toFixed(1)}x</span>
+              <input type="range" min={0.5} max={2} step={0.1} value={rate} onChange={(e) => setRate(Number(e.target.value))} />
+            </label>
+            <textarea className="ai-textarea" rows={3} placeholder="Type what the voice should say" value={ttsText} onChange={(e) => setTtsText(e.target.value)} data-testid="ai-tts-text" />
+            <div className="ai-row">
+              <button type="button" className="ai-btn ai-btn--primary" data-testid="ai-tts-add" onClick={() => void speak(ttsText, { voice: voice || undefined, rate, fromSelection: false })}>
+                Add at playhead
+              </button>
+              <button type="button" className="ai-btn" data-testid="ai-tts-selected" onClick={() => void speak('', { voice: voice || undefined, rate, fromSelection: true })}>
+                Read selected text
+              </button>
+            </div>
+            <p className="ai-hint">Uses the voices built into macOS. Add more in System Settings › Accessibility › Spoken Content.</p>
+          </>
+        ) : (
+          <p className="ai-hint">Text to speech uses the voices built into macOS, so it works on a Mac only.</p>
+        )}
+      </Section>
+
+      <Section icon={<Wand2 size={16} />} title="Voice changer" testId="ai-voice-changer">
+        <div className="ai-grid">
+          {VOICE_PRESETS.map((p) => (
+            <button key={p.id} type="button" className="ai-chip" data-testid={`ai-voice-${p.id}`} onClick={() => void applyVoiceEffect(p.id, p.label)}>
+              {p.label}
+            </button>
+          ))}
+        </div>
+        <p className="ai-hint">Select a clip with sound, then pick an effect. Undo puts the original voice back.</p>
+      </Section>
+
+      <Section icon={<Scissors size={16} />} title="Remove background" testId="ai-cutout">
+        <button type="button" className="ai-btn ai-btn--primary" data-testid="ai-remove-bg" disabled={!cutoutReady} onClick={() => void removeBackground()}>
+          Remove background from selected clip
+        </button>
+        <p className="ai-hint">{cutoutReady ? 'Keeps the people in a video or photo and makes the rest transparent. Clips below it on the timeline show through.' : 'Download the person cutout model below to use this.'}</p>
+      </Section>
+
+      <Section icon={<Crop size={16} />} title="Auto reframe" testId="ai-reframe">
+        <label className="ai-field">
+          <span>New shape</span>
+          <select value={aspect} onChange={(e) => setAspect(e.target.value as Exclude<AspectPreset, 'custom'>)} data-testid="ai-reframe-aspect">
+            <option value="9:16">9:16 vertical (TikTok, Reels, Shorts)</option>
+            <option value="1:1">1:1 square</option>
+            <option value="4:3">4:3</option>
+            <option value="16:9">16:9 widescreen</option>
+          </select>
+        </label>
+        <label className="ai-field">
+          <span>Camera motion: {smoothing < 0.35 ? 'quick' : smoothing > 0.75 ? 'calm' : 'balanced'}</span>
+          <input type="range" min={0} max={1} step={0.05} value={smoothing} onChange={(e) => setSmoothing(Number(e.target.value))} />
+        </label>
+        <button type="button" className="ai-btn ai-btn--primary" data-testid="ai-reframe-run" onClick={() => void autoReframe(aspect, smoothing)}>
+          Reframe
+        </button>
+        <p className="ai-hint">Changes the canvas shape and moves each video so the action stays in frame (selected clips, or all videos). {cutoutReady ? 'Follows people.' : 'Follows motion; download the person cutout model to follow people.'} The camera path is keyframes you can edit.</p>
+      </Section>
+
+      <Section icon={<Download size={16} />} title="AI models (optional downloads)" testId="ai-models">
+        <p className="ai-hint">Everything runs on this Mac. Models download from huggingface.co only when you click Download, and are never needed for the rest of the app.</p>
+        {models.map((m) => (
+          <ModelRow key={m.id} m={m} busy={downloading.has(`Download ${m.label}`)} />
+        ))}
+        {status && (
+          <button type="button" className="ai-link" onClick={() => void api.ai.revealModels()}>
+            <FolderOpen size={13} /> Show models folder
+          </button>
+        )}
+      </Section>
+    </div>
+  )
+}

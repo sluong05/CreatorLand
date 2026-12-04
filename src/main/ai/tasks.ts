@@ -1,0 +1,232 @@
+/**
+ * The heavy AI jobs: download a model, transcribe speech, cut out people,
+ * track the subject for auto reframe. They run inside the AI worker process
+ * (see worker.ts) with the real engines, and directly in unit tests with fake
+ * engines, so this file has no Electron imports.
+ */
+import { createHash } from 'node:crypto'
+import { stat } from 'node:fs/promises'
+import { basename, extname, join } from 'node:path'
+import type { AiJobResult, AiJobSpec, AiModelId, CaptionSegment, ReframeSampleOut } from '../../shared/ai'
+import { produceAtomically } from '../media/cache'
+import { probeMedia } from '../media/probe'
+import type { Engines, MattingEngine } from './engine'
+import { isInstalled, markInstalled, modelSpec } from './models'
+import { CancelledError, generatedDir, readFrames, readPcm16k, workingSize, writeFrames } from './streams'
+
+export interface TaskContext {
+  engines: Engines
+  progress(fraction: number, detail?: string): void
+  signal: AbortSignal
+}
+
+/** Transcribe in blocks so memory stays bounded on long recordings and progress is meaningful. */
+export const CAPTION_BLOCK_SECONDS = 300
+
+export async function runTask(spec: AiJobSpec, ctx: TaskContext): Promise<AiJobResult> {
+  switch (spec.kind) {
+    case 'download':
+      return downloadTask(spec.modelId, ctx)
+    case 'captions':
+      return captionsTask(spec, ctx)
+    case 'cutout':
+      return cutoutTask(spec, ctx)
+    case 'reframe':
+      return reframeTask(spec, ctx)
+    default:
+      throw new Error(`The AI worker does not run ${spec.kind} jobs`)
+  }
+}
+
+async function downloadTask(modelId: AiModelId, ctx: TaskContext): Promise<AiJobResult> {
+  const spec = modelSpec(modelId)
+  ctx.progress(0, `Connecting to huggingface.co for ${spec.label}`)
+  await ctx.engines.download(spec.id, (f, d) => ctx.progress(f, d))
+  if (ctx.signal.aborted) throw new CancelledError()
+  await markInstalled(spec.id)
+  return { kind: 'download', modelId: spec.id }
+}
+
+async function requireModel(id: AiModelId): Promise<void> {
+  if (!(await isInstalled(id))) throw new Error(`${modelSpec(id).label} is not downloaded yet. Download it in the AI panel first.`)
+}
+
+/** Index (in samples) of the quietest 0.4 s window in pcm[from..to), for cutting blocks between words. */
+export function quietestCut(pcm: Float32Array, from: number, to: number, rate = 16000): number {
+  const win = Math.round(rate * 0.4)
+  let best = to
+  let bestE = Infinity
+  for (let i = Math.max(0, from); i + win <= Math.min(pcm.length, to); i += Math.round(win / 4)) {
+    let e = 0
+    for (let j = i; j < i + win; j++) e += pcm[j] * pcm[j]
+    if (e < bestE) {
+      bestE = e
+      best = i + Math.round(win / 2)
+    }
+  }
+  return best
+}
+
+async function captionsTask(spec: Extract<AiJobSpec, { kind: 'captions' }>, ctx: TaskContext): Promise<AiJobResult> {
+  if (modelSpec(spec.modelId).purpose !== 'speech') throw new Error('Choose a speech model for captions')
+  await requireModel(spec.modelId)
+  ctx.progress(0.01, 'Loading speech model')
+  const engine = await ctx.engines.speech(spec.modelId)
+  const total = spec.span.duration / 1e6
+  const segments: CaptionSegment[] = []
+  let language: string | undefined
+  let pos = 0 // seconds into the span
+  while (pos < total - 0.05) {
+    if (ctx.signal.aborted) throw new CancelledError()
+    const want = Math.min(CAPTION_BLOCK_SECONDS + 10, total - pos)
+    ctx.progress(0.03 + 0.95 * (pos / total), 'Reading audio')
+    const pcm = await readPcm16k(spec.span.path, spec.span.start + pos * 1e6, want * 1e6, ctx.signal)
+    if (pcm.length < 1600) break
+    // Cut the block in a pause near its end (unless it's the last block).
+    const last = pos + want >= total - 0.05
+    const cut = last ? pcm.length : quietestCut(pcm, (CAPTION_BLOCK_SECONDS - 10) * 16000, pcm.length)
+    const block = pcm.subarray(0, cut)
+    ctx.progress(0.03 + 0.95 * (pos / total), `Transcribing ${fmt(pos)}–${fmt(pos + cut / 16000)} of ${fmt(total)}`)
+    const r = await engine.transcribe(block, { language: spec.language, translate: spec.translate })
+    language ??= r.language
+    const blockLen = cut / 16000
+    for (const s of r.segments) {
+      if (!s.text.trim()) continue
+      const start = Math.min(blockLen, s.start)
+      const end = s.end === null ? null : Math.min(blockLen, s.end)
+      segments.push({ text: s.text, start: pos + start, end: end === null ? null : pos + end })
+    }
+    if (last || cut <= 0) break
+    pos += blockLen
+  }
+  return { kind: 'captions', segments, seconds: total, language }
+}
+
+function fmt(s: number): string {
+  const m = Math.floor(s / 60)
+  return `${m}:${String(Math.floor(s % 60)).padStart(2, '0')}`
+}
+
+/** Output name for a generated file: readable source name + short hash of the inputs. */
+export function generatedName(sourcePath: string, tag: string, parts: unknown[], ext: string): string {
+  const h = createHash('sha1').update(JSON.stringify([sourcePath, tag, ...parts])).digest('hex').slice(0, 10)
+  const base = basename(sourcePath, extname(sourcePath)).replace(/[^\w\- ]+/g, '').slice(0, 60) || 'clip'
+  return `${base} (${tag}) ${h}.${ext}`
+}
+
+/** Blend this frame's matte with the previous one where they barely differ, which removes edge flicker without ghosting. */
+export function stabilizeMatte(cur: Uint8Array, prev: Uint8Array | null): Uint8Array {
+  if (!prev) return cur
+  const out = new Uint8Array(cur.length)
+  for (let i = 0; i < cur.length; i++) {
+    const a = cur[i]
+    const b = prev[i]
+    out[i] = Math.abs(a - b) < 48 ? (a * 3 + b + 2) >> 2 : a
+  }
+  return out
+}
+
+async function cutoutTask(spec: Extract<AiJobSpec, { kind: 'cutout' }>, ctx: TaskContext): Promise<AiJobResult> {
+  await requireModel('modnet')
+  const probe = await probeMedia(spec.span.path)
+  if (!probe.hasVideo || !probe.width || !probe.height) throw new Error('This file has no picture to cut out')
+  const image = spec.image ?? probe.kind === 'image'
+  const st = await stat(spec.span.path)
+  const swap = probe.rotation === 90 || probe.rotation === 270
+  const dispW = swap ? probe.height : probe.width
+  const dispH = swap ? probe.width : probe.height
+  const { width, height } = workingSize(dispW, dispH, image ? 4096 : 1920)
+  const fps = image ? 1 : Math.min(60, Math.max(1, Math.round((probe.fps ?? 30) * 1000) / 1000))
+  const out = join(generatedDir('Cutouts'), generatedName(spec.span.path, 'cutout', [st.size, st.mtimeMs, spec.span.start, spec.span.duration, width, height], image ? 'png' : 'webm'))
+  ctx.progress(0.01, 'Loading person cutout model')
+  const engine: MattingEngine = await ctx.engines.matting()
+  const totalFrames = image ? 1 : Math.max(1, Math.round((spec.span.duration / 1e6) * fps))
+  await produceAtomically(out, async (tmp) => {
+    const src = readFrames(spec.span.path, { startUs: spec.span.start, durUs: spec.span.duration, width, height, fps: image ? undefined : fps, image, signal: ctx.signal })
+    const sink = writeFrames(tmp, { width, height, fps, image, signal: ctx.signal, ...(image || !probe.hasAudio ? {} : { audioFrom: { path: spec.span.path, startUs: spec.span.start, durUs: spec.span.duration } }) })
+    let prev: Uint8Array | null = null
+    let n = 0
+    try {
+      for await (const frame of src.frames()) {
+        if (ctx.signal.aborted) throw new CancelledError()
+        const alpha = stabilizeMatte(await engine.matte(frame, width, height), prev)
+        prev = alpha
+        for (let i = 0, j = 3; i < alpha.length; i++, j += 4) frame[j] = alpha[i]
+        await sink.write(frame)
+        n++
+        if (n % 5 === 0 || image) ctx.progress(0.02 + 0.96 * Math.min(1, n / totalFrames), `Cutting out frame ${n} of ${totalFrames}`)
+      }
+      if (n === 0) throw new Error('No frames could be read from this clip')
+      await sink.finish()
+    } catch (e) {
+      await sink.finish().catch(() => undefined)
+      throw e
+    }
+  })
+  return { kind: 'cutout', path: out }
+}
+
+/** Weighted centre of a per-pixel weight map (0..255) and how much of the frame it covers. */
+export function weightedCenter(w: Uint8Array, width: number, height: number, threshold = 0): { x: number; y: number; mass: number } {
+  let sx = 0
+  let sy = 0
+  let sum = 0
+  for (let y = 0, i = 0; y < height; y++) {
+    for (let x = 0; x < width; x++, i++) {
+      const v = w[i] > threshold ? w[i] : 0
+      if (!v) continue
+      sx += v * x
+      sy += v * y
+      sum += v
+    }
+  }
+  if (!sum) return { x: 0.5, y: 0.5, mass: 0 }
+  return { x: (sx / sum + 0.5) / width, y: (sy / sum + 0.5) / height, mass: sum / (255 * width * height) }
+}
+
+/** Per-pixel motion between two RGBA frames as 0..255 (largest colour-channel change; small changes ignored as noise). */
+export function motionMap(a: Uint8Array, b: Uint8Array): Uint8Array {
+  const n = a.length / 4
+  const out = new Uint8Array(n)
+  for (let i = 0, j = 0; i < n; i++, j += 4) {
+    const d = Math.max(Math.abs(a[j] - b[j]), Math.abs(a[j + 1] - b[j + 1]), Math.abs(a[j + 2] - b[j + 2]))
+    out[i] = d < 24 ? 0 : Math.min(255, d * 2)
+  }
+  return out
+}
+
+async function reframeTask(spec: Extract<AiJobSpec, { kind: 'reframe' }>, ctx: TaskContext): Promise<AiJobResult> {
+  const probe = await probeMedia(spec.span.path)
+  if (!probe.hasVideo || !probe.width || !probe.height) throw new Error('Auto reframe needs a video clip')
+  const swap = probe.rotation === 90 || probe.rotation === 270
+  const dispW = swap ? probe.height : probe.width
+  const dispH = swap ? probe.width : probe.height
+  const person = await isInstalled('modnet')
+  const rate = Math.min(10, Math.max(1, spec.samplesPerSecond ?? 4))
+  const { width, height } = workingSize(dispW, dispH, person ? 512 : 160)
+  ctx.progress(0.01, person ? 'Loading person model' : 'Tracking motion (download the person cutout model for better tracking)')
+  const engine = person ? await ctx.engines.matting() : null
+  const total = Math.max(1, Math.round((spec.span.duration / 1e6) * rate))
+  const src = readFrames(spec.span.path, { startUs: spec.span.start, durUs: spec.span.duration, width, height, fps: rate, signal: ctx.signal })
+  const samples: ReframeSampleOut[] = []
+  let prev: Uint8Array | null = null
+  let n = 0
+  for await (const frame of src.frames()) {
+    if (ctx.signal.aborted) throw new CancelledError()
+    const t = spec.span.start / 1e6 + n / rate
+    let c: { x: number; y: number; mass: number }
+    if (engine) {
+      c = weightedCenter(await engine.matte(frame, width, height), width, height, 96)
+      samples.push({ t, x: c.x, y: c.y, weight: Math.min(1, c.mass * 8) })
+    } else {
+      if (prev) {
+        c = weightedCenter(motionMap(prev, frame), width, height)
+        samples.push({ t, x: c.x, y: c.y, weight: Math.min(1, c.mass * 25) })
+      }
+      prev = frame
+    }
+    n++
+    if (n % 4 === 0) ctx.progress(0.02 + 0.96 * Math.min(1, n / total), `Finding the subject (${n}/${total})`)
+  }
+  return { kind: 'reframe', samples, width: dispW, height: dispH, method: engine ? 'person' : 'motion' }
+}

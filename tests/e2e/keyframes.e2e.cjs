@@ -206,7 +206,7 @@ const isBg = (px) => px[0] < 60 && px[2] < 110
   await win.click('button[data-kf-paths="audio.volume"]')
   await setPlayhead(S(3))
   await win.waitForTimeout(100)
-  await typeField('.properties', 'Volume', 0)
+  await typeField('.properties', 'Volume', -60) // the audio panel shows volume in dB; -60 dB (its minimum) = silent
   const vol = await keys(videoId, 'audio.volume')
   assert.deepEqual(vol.map((k) => [k.time, k.value]), [[S(1), 1], [S(3), 0]], 'volume keys')
   const loud = await P(() => window.__clPreview.mixRms(200000, 900000))

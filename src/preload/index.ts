@@ -7,6 +7,7 @@ import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type { ExportJob } from '../shared/export'
 import { IPC, type CreatorLandApi, type MediaJob, type MenuCommand, type PackageProgress } from '../shared/ipc'
 import { mediaUrl } from '../shared/mediaFormats'
+import { AI_IPC, type AiJob } from '../shared/ai'
 
 const api: CreatorLandApi = {
   app: {
@@ -106,6 +107,20 @@ const api: CreatorLandApi = {
     deleteTemplate: (id) => ipcRenderer.invoke(IPC.textTemplatesDelete, id),
     openSubtitleFile: () => ipcRenderer.invoke(IPC.subtitlesOpen),
     saveSubtitleFile: (content, name) => ipcRenderer.invoke(IPC.subtitlesSave, content, name)
+  },
+  ai: {
+    status: () => ipcRenderer.invoke(AI_IPC.status),
+    voices: () => ipcRenderer.invoke(AI_IPC.voices),
+    deleteModel: (id) => ipcRenderer.invoke(AI_IPC.deleteModel, id),
+    startJob: (spec, label) => ipcRenderer.invoke(AI_IPC.startJob, spec, label),
+    cancelJob: (id) => ipcRenderer.invoke(AI_IPC.cancelJob, id),
+    listJobs: () => ipcRenderer.invoke(AI_IPC.listJobs),
+    onJob: (cb) => {
+      const listener = (_e: unknown, job: AiJob) => cb(job)
+      ipcRenderer.on(AI_IPC.job, listener)
+      return () => ipcRenderer.removeListener(AI_IPC.job, listener)
+    },
+    revealModels: () => ipcRenderer.invoke(AI_IPC.revealModels)
   }
 }
 

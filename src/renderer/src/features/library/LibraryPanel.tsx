@@ -1,9 +1,10 @@
-import { Clapperboard, Film, Music, Sparkles, SlidersHorizontal, Type, Wand2 } from 'lucide-react'
+import { BrainCircuit, Clapperboard, Film, Music, Sparkles, SlidersHorizontal, Type, Wand2 } from 'lucide-react'
 import type { MediaKind } from '@core/model/types'
 import { useUi, type LibraryTab } from '../../state/ui'
 import { MediaBrowser } from './MediaBrowser'
 import { VoiceoverRecorder } from '../audio/VoiceoverRecorder'
 import { TextLibrary } from '../text/TextLibrary'
+import { AiPanel } from '../ai/AiPanel'
 
 const ALL_KINDS: MediaKind[] = ['video', 'image', 'audio']
 const AUDIO_KINDS: MediaKind[] = ['audio']
@@ -14,7 +15,8 @@ const TABS: { id: LibraryTab; label: string; icon: React.ReactNode }[] = [
   { id: 'text', label: 'Text', icon: <Type size={18} /> },
   { id: 'transitions', label: 'Transitions', icon: <Clapperboard size={18} /> },
   { id: 'effects', label: 'Effects', icon: <Sparkles size={18} /> },
-  { id: 'filters', label: 'Filters', icon: <SlidersHorizontal size={18} /> }
+  { id: 'filters', label: 'Filters', icon: <SlidersHorizontal size={18} /> },
+  { id: 'ai', label: 'AI', icon: <BrainCircuit size={18} /> }
 ]
 
 export { addMediaToTimeline } from './addMedia'
@@ -52,6 +54,7 @@ export function LibraryPanel() {
           </div>
         )}
         {tab === 'text' && <TextLibrary />}
+        {tab === 'ai' && <AiPanel />}
         {tab === 'transitions' && <ComingSoon what="Transitions" phase={7} />}
         {tab === 'effects' && <ComingSoon what="Effects" phase={7} />}
         {tab === 'filters' && <ComingSoon what="Filters and presets" phase={7} />}
