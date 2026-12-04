@@ -49,7 +49,7 @@ mac:
   # Personal build, no Apple Developer certificate. "-" = ad-hoc signature: Apple Silicon
   # refuses to launch completely unsigned code ("CreatorLand is damaged"), and the bundled
   # ffmpeg/ffprobe/native modules get signed too. First launch: Privacy & Security > Open Anyway
-  # (or System Settings > Privacy & Security > Open Anyway). See README.
+  # (or xattr -dr com.apple.quarantine). See README.
   identity: '-'
   hardenedRuntime: false
   gatekeeperAssess: false
