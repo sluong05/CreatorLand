@@ -1,0 +1,116 @@
+/**
+ * One clip on the timeline: body, trim handles, label, and its visuals
+ * (video thumbnails, image tiles, audio waveform). Memoized: clips that did
+ * not change keep their object identity (immer structural sharing), so a drag
+ * only re-renders the clips that actually move.
+ */
+import { memo, useEffect, useRef } from 'react'
+import { sourceTimeAt } from '@core/composition/resolve'
+import type { Micros } from '@core/model/time'
+import type { AudioClip, Clip, MediaAsset, VideoClip } from '@core/model/types'
+import { api } from '../../platform/api'
+import { previewSourcePath } from '@core/model/mediaPaths'
+import { displayLevel, peaksForSpan, useThumbnails, useWaveform, type ThumbStrip } from './clipVisuals'
+import { toX } from './geometry'
+import { ClipKeyframes } from './ClipKeyframes'
+
+export type ClipDragKind = 'move' | 'trim-start' | 'trim-end'
+
+export interface ClipViewProps {
+  clip: Clip
+  media: MediaAsset | undefined
+  pps: number
+  /** Visible time window of the scroll viewport (for drawing only what is on screen). */
+  view0: Micros
+  view1: Micros
+  height: number
+  selected: boolean
+  onPointerDown(e: React.PointerEvent, clip: Clip, kind: ClipDragKind): void
+  onContextMenu(e: React.MouseEvent, clip: Clip): void
+}
+
+function VideoThumbs({ clip, media, strip, pps, view0, view1, height }: { clip: VideoClip; media: MediaAsset; strip: ThumbStrip; pps: number; view0: Micros; view1: Micros; height: number }) {
+  const aspect = media.width && media.height ? ((media.rotation ?? 0) % 180 ? media.height / media.width : media.width / media.height) : 16 / 9
+  const tileW = Math.max(16, Math.round(height * aspect))
+  const visL = Math.max(0, toX(view0 - clip.start, pps))
+  const visR = Math.min(toX(clip.duration, pps), toX(view1 - clip.start, pps))
+  if (visR <= visL || !strip.urls.length) return null
+  const tiles = []
+  for (let k = Math.floor(visL / tileW); k * tileW < visR; k++) {
+    const t = clip.start + Math.round(((k * tileW + tileW / 2) / pps) * 1e6)
+    const sec = sourceTimeAt(clip, t, media) / 1e6
+    const i = Math.min(strip.urls.length - 1, Math.max(0, Math.round(sec / strip.intervalSec)))
+    tiles.push(<div key={k} className="clip__thumb" style={{ left: k * tileW, width: tileW, backgroundImage: `url("${strip.urls[i]}")` }} />)
+  }
+  return <div className="clip__thumbs">{tiles}</div>
+}
+
+function WaveformCanvas({ clip, media, pps, view0, view1, className }: { clip: VideoClip | AudioClip; media: MediaAsset; pps: number; view0: Micros; view1: Micros; className: string }) {
+  const wave = useWaveform(media)
+  const ref = useRef<HTMLCanvasElement>(null)
+  const t0 = Math.max(clip.start, view0)
+  const t1 = Math.min(clip.start + clip.duration, view1)
+  const left = toX(t0 - clip.start, pps)
+  const width = Math.max(0, Math.round(toX(t1 - t0, pps)))
+  const gain = Math.min(2, Math.max(0, clip.audio.volume))
+  useEffect(() => {
+    const cv = ref.current
+    if (!cv || !wave || width <= 0) return
+    const dpr = window.devicePixelRatio || 1
+    const h = cv.clientHeight || 20
+    cv.width = Math.round(width * dpr)
+    cv.height = Math.round(h * dpr)
+    const ctx = cv.getContext('2d')
+    if (!ctx) return
+    ctx.scale(dpr, dpr)
+    ctx.clearRect(0, 0, width, h)
+    const s0 = sourceTimeAt(clip, t0, media) / 1e6
+    const s1 = sourceTimeAt(clip, t1, media) / 1e6
+    const cols = peaksForSpan(wave, s0, s1, width)
+    ctx.fillStyle = 'rgba(255,255,255,0.55)'
+    const mid = h / 2
+    for (let x = 0; x < width; x++) {
+      const a = displayLevel(cols[x] * gain) * mid
+      ctx.fillRect(x, mid - a, 1, Math.max(1, a * 2))
+    }
+  }, [wave, width, t0, t1, clip, media, gain])
+  if (!wave || width <= 0) return null
+  return <canvas ref={ref} className={className} style={{ left, width }} />
+}
+
+function ClipViewImpl({ clip, media, pps, view0, view1, height, selected, onPointerDown, onContextMenu }: ClipViewProps) {
+  const left = toX(clip.start, pps)
+  const width = Math.max(2, toX(clip.duration, pps))
+  const path = media && !media.missing ? previewSourcePath(media) : null
+  const isVideo = clip.type === 'video' && !!media?.hasVideo
+  const strip = useThumbnails(isVideo && !media!.missing ? media! : null)
+  const hasWave = !!media && !media.missing && media.hasAudio && ((clip.type === 'video' && !clip.audioDetached && !clip.freezeFrame) || clip.type === 'audio')
+  const bodyH = height - 6
+  return (
+    <div
+      className={`clip clip--${clip.type}${selected ? ' is-selected' : ''}${clip.enabled ? '' : ' is-disabled'}${clip.groupId ? ' is-grouped' : ''}${media?.missing ? ' is-missing' : ''}`}
+      style={{ left, width }}
+      onPointerDown={(e) => onPointerDown(e, clip, 'move')}
+      onContextMenu={(e) => onContextMenu(e, clip)}
+      data-clip-id={clip.id}
+      data-start={clip.start}
+    >
+      {clip.type === 'video' && media && strip && (
+        <VideoThumbs clip={clip} media={media} strip={strip} pps={pps} view0={view0} view1={view1} height={hasWave ? Math.round(bodyH * 0.62) : bodyH} />
+      )}
+      {clip.type === 'image' && path && <div className="clip__tiles" style={{ backgroundImage: `url("${api.media.urlFor(path)}")` }} />}
+      {hasWave && media && (
+        <WaveformCanvas clip={clip as VideoClip | AudioClip} media={media} pps={pps} view0={view0} view1={view1} className={clip.type === 'audio' ? 'clip__wave' : 'clip__wave clip__wave--under'} />
+      )}
+      <div className="clip__handle clip__handle--start" onPointerDown={(e) => onPointerDown(e, clip, 'trim-start')} />
+      <span className="clip__label">{clip.type === 'text' ? clip.text.content || clip.name : clip.name}</span>
+      {'speed' in clip && clip.speed !== 1 && <span className="clip__badge">{clip.speed}×</span>}
+      {'reverse' in clip && clip.reverse && <span className="clip__badge">Reverse</span>}
+      {media?.missing && <span className="clip__badge clip__badge--warn">Missing media</span>}
+      {selected && <ClipKeyframes clip={clip} pps={pps} />}
+      <div className="clip__handle clip__handle--end" onPointerDown={(e) => onPointerDown(e, clip, 'trim-end')} />
+    </div>
+  )
+}
+
+export const ClipView = memo(ClipViewImpl)

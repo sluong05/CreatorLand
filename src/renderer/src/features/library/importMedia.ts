@@ -5,7 +5,9 @@
  * media goes into the library folder the user is looking at.
  */
 import { createId } from '@core/model/ids'
-import type { MediaAsset } from '@core/model/types'
+import { snapToFrame, type Micros } from '@core/model/time'
+import type { Id, MediaAsset } from '@core/model/types'
+import { placeMediaSequence } from '@core/timeline/placement'
 import { editorStore } from '../../state/editor'
 import { toast } from '../../state/ui'
 import { api } from '../../platform/api'
@@ -17,7 +19,12 @@ export function setImportFolder(id: string | null): void {
   importFolderId = id
 }
 
-export async function importPaths(paths: string[], opts: { quiet?: boolean } = {}): Promise<MediaAsset[]> {
+/**
+ * Import files into the library. Returns the newly imported assets, or with
+ * `includeExisting` every requested file's asset (already-imported ones too),
+ * in the order the paths were given.
+ */
+export async function importPaths(paths: string[], opts: { quiet?: boolean; includeExisting?: boolean } = {}): Promise<MediaAsset[]> {
   if (!paths.length) return []
   const registered = await api.media.register(paths)
   const rejected = paths.length - registered.length
@@ -69,7 +76,9 @@ export async function importPaths(paths: string[], opts: { quiet?: boolean } = {
     if (!opts.quiet) toast(`Imported ${assets.length} file${assets.length > 1 ? 's' : ''}`, 'success')
     for (const a of assets) if (a.conversionNote) void startMediaJob('convert', a, { videoPlayable: isVideoPlayable(a.videoCodec) })
   }
-  return assets
+  if (!opts.includeExisting) return assets
+  const byPath = new Map(Object.values(editorStore.getState().project.media).map((m) => [m.path, m]))
+  return registered.map((p) => byPath.get(p)).filter((m): m is MediaAsset => !!m)
 }
 
 export async function importMediaFromDialog(): Promise<void> {
@@ -80,13 +89,42 @@ export async function importMediaFromDialog(): Promise<void> {
   }
 }
 
-export async function importDroppedFiles(files: FileList | File[]): Promise<void> {
+/** Where files dropped from Finder go on the timeline (omit for library-only import). */
+export type DropPlacement =
+  | { at: 'playhead' }
+  | { at: Micros; preferTrackId?: Id; newTrack?: 'above' | 'below' }
+
+/**
+ * Files dropped from Finder: import them and, with `place`, put them on the
+ * timeline one after another (at the playhead, or where they were dropped).
+ */
+export async function importDroppedFiles(files: FileList | File[], place?: DropPlacement): Promise<Id[]> {
   const paths = Array.from(files)
     .map((f) => api.media.pathForFile(f))
     .filter(Boolean)
   if (!paths.length) {
     toast('Dropped files could not be read', 'error')
-    return
+    return []
   }
-  await importPaths(paths)
+  const assets = await importPaths(paths, { includeExisting: !!place, quiet: !!place })
+  if (!place || !assets.length) return []
+  return placeOnTimeline(assets, place)
+}
+
+/** Add clips for already-imported media to the timeline and select them. */
+export function placeOnTimeline(assets: readonly MediaAsset[], place: DropPlacement): Id[] {
+  const st = editorStore.getState()
+  const fps = st.project.settings.fps
+  const start = snapToFrame(place.at === 'playhead' ? st.playhead : place.at, fps)
+  const opts = place.at === 'playhead' ? {} : { preferTrackId: place.preferTrackId, newTrack: place.newTrack }
+  const label = assets.length === 1 ? `Add ${assets[0].name}` : `Add ${assets.length} clips`
+  const r = st.apply(label, (p) => placeMediaSequence(p, assets, start, opts))
+  if (!r.ok) {
+    toast(r.error, 'error')
+    return []
+  }
+  const ids = r.value as Id[]
+  editorStore.getState().select(ids)
+  toast(`Added ${assets.length} file${assets.length > 1 ? 's' : ''} to the timeline`, 'success')
+  return ids
 }

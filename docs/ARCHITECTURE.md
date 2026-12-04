@@ -96,12 +96,19 @@ changing meaning requires bumping `PROJECT_SCHEMA_VERSION` and a step in `migrat
   `TimelineError` on invalid input (overlap, locked track, wrong track kind, out of source).
   Includes add/move/trim/split/delete (+ripple)/duplicate/paste/speed/group/enable,
   track add/remove/move/update, transitions, markers. `snapping.ts` for snap points.
+  Trims take `{ ripple }`: ripple trims keep the clip's start and shift later clips on that track.
+- `src/core/timeline/placement.ts`: `placeMediaSequence` puts dropped/imported media on the
+  timeline back to back (visual media on the lowest video track not covered by a busy one, else
+  a new top track; audio on an audio track; or the drop row / a new track above/below).
+  Renderer entry: `importDroppedFiles(files, place)` in `features/library/importMedia.ts`.
+- `src/core/timeline/navigation.ts`: edit points, prev/next lookup, marquee hit-testing
+  (`clipsInBox`) and `visibleRange` (binary search used to virtualize long tracks).
 - `src/core/store/editorStore.ts` (zustand/vanilla + immer). **All project changes go through**
   `apply(label, recipe, { mergeKey? })`:
   - success → new frozen project (structural sharing) + one undo entry named `label`;
   - error → no change, `{ ok: false, error }` (show it to the user);
   - same `mergeKey` on consecutive applies → one undo step (use one key per drag/scrub gesture).
-  - Selection, playhead, zoom and clipboard are editor state, **not** in undo history.
+  - Selection, playhead, zoom, clipboard, `rippleMode` and `snapping` are editor state, **not** in undo history.
 - Renderer binding: `import { editorStore, useEditor } from '@renderer/state/editor'`.
   Commands (`app/commands.ts`) are the single place shortcuts, the native menu and buttons
   call into; add new commands there.
@@ -405,6 +412,7 @@ Planned additions per work stream (names are suggestions; keep them in this file
   - `media:thumbnails(path, {intervalSec, height})` → `{ intervalSec, urls }`; `urls[i]` = frame at source
     time `i × intervalSec`. Capped at 600 frames, so **use the returned intervalSec**.
   - `media:waveform(path)` → `{ peaksPerSecond: 100, peaks }`, peaks 0..1 (max abs per bucket, mono mix).
+    The timeline consumes both only through `features/timeline/clipVisuals.ts`.
   - `media:startJob('proxy'|'convert', path)` / `media:cancelJob(id)` + main→renderer `media:job` events
     `{ id, kind, path, outputPath, state, progress, error? }`. One job runs at a time.
     Proxy = H.264 ≤540p, GOP 15 (fast seeking). Convert = full quality for codecs Chromium can't decode
@@ -442,16 +450,25 @@ Planned additions per work stream (names are suggestions; keep them in this file
   (`openContextMenu(e, items)`), `toast(message, kind)` for user feedback, `ui/NumberField`
   (drag-to-scrub label; passes a gesture key to use as `mergeKey`).
 - Theme tokens in `styles/global.css`; component styles in `styles/app.css`.
-- Shortcuts: `platform/shortcuts.ts` (data-driven, customizable, ignored while typing).
+- Timeline UI: `features/timeline/` — `TimelinePanel` (gestures, virtualization), `ClipView`
+  (memoized clip + visuals), `TrackHeader`, `geometry.ts` (px↔time, ticks, zoom limits),
+  `clipVisuals.ts` (the only consumer of `media.thumbnails` / `media.waveform`; in-memory cache,
+  degrades to plain clips when unavailable). Only clips within one viewport of the visible window
+  are rendered; never render all clips or all ruler ticks.
+- Shortcuts: `platform/shortcuts.ts` (data-driven, customizable, ignored while typing). The live map
+  is `getShortcuts()/setShortcuts()`; `MENU_RESERVED` combos belong to the native menu and can't be
+  rebound. Editor: `features/settings/ShortcutsDialog.tsx` (opened by Settings / ⌘, / ⌘/).
   On macOS the native menu owns Cmd+Z/C/V/X/D/B/A/S/E/I and forwards `menu:command`; when a text
   field has focus those go to the field instead (`app:nativeEdit`).
 
 ## 8. Testing
 
 - Unit tests (`npm test`, Vitest, Node): `tests/core` (model, ops, store, resolver),
-  `tests/main` (probe against real bundled FFmpeg, range parsing), `tests/renderer` (shortcuts).
+  `tests/main` (probe against real bundled FFmpeg, range parsing), `tests/renderer` (shortcuts,
+  timeline geometry, waveform envelope).
 - E2E (`npm run build && npm run test:e2e`): `tests/e2e/*.e2e.cjs` launch the real Electron app
-  with Playwright, generate media with FFmpeg, and drive the UI (smoke, library, projects).
+  with Playwright, generate media with FFmpeg, and drive the UI (smoke, library, projects, timeline;
+  timeline includes a 3,000-clip performance run).
   Launch with `env: { CREATORLAND_CACHE, CREATORLAND_HOME }` pointing at a temp dir so tests never
   touch the real ~/Movies or caches.
 - Every new operation should keep `validateProject` clean and have a test. Only mark a
