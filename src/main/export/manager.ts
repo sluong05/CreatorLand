@@ -46,6 +46,7 @@ interface ProjectLike {
   media?: Record<string, { path?: string; convertedPath?: string; proxyPath?: string }>
 }
 
+const HW_FAILED_NOTE = 'The hardware encoder failed, so this export was finished with the software encoder (slower).'
 const MAX_OVERLAY_FILES = 2000
 /** Each cut is its own FFmpeg input (demuxer + decoder). */
 const MAX_DIRECT_INPUTS = 250
@@ -71,6 +72,14 @@ interface Runtime {
   /** Direct render: folder of overlay PNGs (index → file). */
   overlayDir: string | null
   overlayFiles: string[]
+  /** The hardware encoder failed during this job: encode with software from now on. */
+  softwareOnly: boolean
+  /** FFmpeg (hardware encoder) died mid-render: the worker must begin again from the first frame. */
+  restart: boolean
+  /** The running FFmpeg uses a hardware encoder. */
+  hardwareRun: boolean
+  /** Notes added by the current FFmpeg run (dropped if it is retried). */
+  runNotes: string[]
 }
 
 /** Paths a user picked in the export save dialog (only these may be written). */
@@ -222,6 +231,10 @@ export class ExportManager {
       audioFramesWritten: 0,
       overlayDir: null,
       overlayFiles: [],
+      softwareOnly: false,
+      restart: false,
+      hardwareRun: false,
+      runNotes: [],
       cancelled: false,
       eta: new EtaEstimator(),
       lastEmit: 0,
@@ -325,6 +338,32 @@ export class ExportManager {
     return true
   }
 
+  /**
+   * FFmpeg arguments for this job. Uses the hardware encoder (VideoToolbox) when the settings
+   * ask for it and it passed its test encode, unless it already failed during this job.
+   * `CREATORLAND_DEBUG_EXPORT=fail-hw` makes the first attempt behave like a failing hardware
+   * encoder (tests the software retry where there is no VideoToolbox).
+   */
+  private async encodePlan(rt: Runtime, inputs: Parameters<typeof buildEncodeArgs>[2]) {
+    const caps = await exportCapabilities()
+    const plan = buildEncodeArgs(rt.job.settings, rt.softwareOnly ? { ...caps, hardware: [] } : caps, inputs, rt.target)
+    const simulated = process.env.CREATORLAND_DEBUG_EXPORT === 'fail-hw' && !rt.softwareOnly && rt.plan.hasVideo
+    const notes = rt.softwareOnly ? [...plan.notes.filter((n) => !/^Hardware encoder/.test(n)), HW_FAILED_NOTE] : plan.notes
+    return { plan: { ...plan, notes }, hardware: simulated || /_videotoolbox$/.test(plan.videoEncoder ?? ''), args: simulated ? ['-no_such_option', ...plan.args] : plan.args }
+  }
+
+  /** Remove what a failed FFmpeg run left behind and reset progress, keeping the job alive. */
+  private resetRun(rt: Runtime, dropNotes: string[]): void {
+    const files = rt.target === rt.job.outputPath ? [rt.job.outputPath] : sequenceFiles(rt.job.outputPath)
+    files.forEach(safeUnlink)
+    rt.ffmpeg = null
+    rt.ffmpegExit = null
+    rt.stderr = ''
+    rt.job.framesDone = 0
+    rt.job.notes = rt.job.notes.filter((n) => !dropNotes.includes(n))
+    rt.eta.reset()
+  }
+
   /** Spawn FFmpeg once audio is ready and the worker knows its frame size. */
   async workerBegin(sender: WebContents, jobId: unknown, size: unknown): Promise<boolean> {
     const rt = this.workerJob(sender, jobId)
@@ -340,13 +379,18 @@ export class ExportManager {
         throw new Error('Invalid frame size')
       }
     }
-    const caps = await exportCapabilities()
-    const plan = buildEncodeArgs(rt.job.settings, caps, { renderWidth, renderHeight, audioRawPath: rt.audioPath ?? undefined }, rt.target)
+    if (rt.restart) {
+      rt.restart = false
+      this.resetRun(rt, rt.runNotes)
+    }
+    const { plan, hardware, args } = await this.encodePlan(rt, { renderWidth, renderHeight, audioRawPath: rt.audioPath ?? undefined })
     rt.job.videoEncoder = plan.videoEncoder
     rt.job.audioEncoder = plan.audioEncoder
+    rt.runNotes = plan.notes
     rt.job.notes = [...rt.job.notes, ...plan.notes]
     rt.job.summary = plan.summary
-    const proc = spawnFfmpeg(plan.args)
+    rt.hardwareRun = hardware
+    const proc = spawnFfmpeg(args)
     rt.ffmpeg = proc
     proc.stderr?.on('data', (d: Buffer) => {
       rt.stderr = (rt.stderr + d.toString()).slice(-4000)
@@ -363,7 +407,15 @@ export class ExportManager {
     })
     void rt.ffmpegExit.then(({ code }) => {
       // FFmpeg died while frames were still coming: fail now instead of waiting for the worker.
-      if (this.running === rt && rt.job.state === 'rendering' && code !== 0 && !rt.cancelled) this.fail(rt, this.ffmpegError(rt, code))
+      if (this.running !== rt || rt.ffmpeg !== proc || rt.job.state !== 'rendering' || code === 0 || rt.cancelled) return
+      if (hardware && !rt.softwareOnly) {
+        // The hardware encoder gave up: have the worker start over with the software encoder.
+        console.warn('[export] hardware encoder failed, retrying with software:', this.ffmpegError(rt, code))
+        rt.softwareOnly = true
+        rt.restart = true
+        return
+      }
+      this.fail(rt, this.ffmpegError(rt, code))
     })
     if (!rt.plan.hasVideo) proc.stdin?.end()
     rt.eta.reset()
@@ -473,21 +525,49 @@ export class ExportManager {
       writeFileSync(listPath, overlayConcatList(spec, rt.overlayFiles))
     }
     this.closeAudio(rt)
-    const caps = await exportCapabilities()
-    let plan: ReturnType<typeof buildEncodeArgs>
+    let graph: ReturnType<typeof buildDirectGraph>
     try {
-      const graph = buildDirectGraph(spec, sources, listPath)
-      plan = buildEncodeArgs(rt.job.settings, caps, { renderWidth: spec.width, renderHeight: spec.height, audioRawPath: rt.audioPath ?? undefined, direct: graph }, rt.target)
+      graph = buildDirectGraph(spec, sources, listPath)
     } catch (err) {
       return { fallback: err instanceof Error ? err.message : String(err) }
     }
-    rt.job.videoEncoder = plan.videoEncoder
-    rt.job.audioEncoder = plan.audioEncoder
-    rt.job.notes = [...rt.job.notes, ...(typeof spec.note === 'string' ? [spec.note.slice(0, 300)] : []), ...plan.notes]
-    rt.job.summary = plan.summary
-    if (process.env.CREATORLAND_DEBUG_EXPORT) console.log('[export] direct render:', JSON.stringify(spec.segments), plan.args.join(' '))
-    // 'fail-direct' makes FFmpeg reject the command (tests the hand-back to the frame renderer).
-    const proc = spawnFfmpeg(['-progress', 'pipe:1', '-nostats', ...(process.env.CREATORLAND_DEBUG_EXPORT === 'fail-direct' ? ['-no_such_option'] : []), ...plan.args])
+    // Hardware encoder first; if FFmpeg fails with it, once more with the software encoder;
+    // if that fails too the frame renderer takes over (never lose an export to the fast path).
+    for (;;) {
+      let enc: Awaited<ReturnType<ExportManager['encodePlan']>>
+      try {
+        enc = await this.encodePlan(rt, { renderWidth: spec.width, renderHeight: spec.height, audioRawPath: rt.audioPath ?? undefined, direct: graph })
+      } catch (err) {
+        return { fallback: err instanceof Error ? err.message : String(err) }
+      }
+      const { plan } = enc
+      const runNotes = [...(typeof spec.note === 'string' ? [spec.note.slice(0, 300)] : []), ...plan.notes]
+      rt.job.videoEncoder = plan.videoEncoder
+      rt.job.audioEncoder = plan.audioEncoder
+      rt.job.notes = [...rt.job.notes, ...runNotes]
+      rt.job.summary = plan.summary
+      if (process.env.CREATORLAND_DEBUG_EXPORT) console.log('[export] direct render:', JSON.stringify(spec.segments), enc.args.join(' '))
+      // 'fail-direct' makes FFmpeg reject the command (tests the hand-back to the frame renderer).
+      const res = await this.runDirect(rt, ['-progress', 'pipe:1', '-nostats', ...(process.env.CREATORLAND_DEBUG_EXPORT === 'fail-direct' ? ['-no_such_option'] : []), ...enc.args])
+      if (rt.cancelled || this.running !== rt) return 'cancelled'
+      if (res.code === 0) break
+      console.warn('[export] direct render failed:', this.ffmpegError(rt, res.code))
+      this.resetRun(rt, runNotes)
+      this.emit(rt, true)
+      if (enc.hardware && !rt.softwareOnly) {
+        rt.softwareOnly = true
+        continue
+      }
+      return { fallback: 'FFmpeg could not render this timeline directly' }
+    }
+    rt.job.state = 'finishing'
+    this.completeOutput(rt)
+    return 'done'
+  }
+
+  /** Run FFmpeg for a direct render, following its `-progress` output. */
+  private runDirect(rt: Runtime, args: string[]): Promise<{ code: number | null; signal: string | null }> {
+    const proc = spawnFfmpeg(args)
     rt.ffmpeg = proc
     proc.stderr?.on('data', (d: Buffer) => {
       rt.stderr = (rt.stderr + d.toString()).slice(-4000)
@@ -503,8 +583,7 @@ export class ExportManager {
         const m = /^frame=(\d+)/.exec(l)
         if (!m) continue
         rt.job.framesDone = Math.min(rt.plan.frames, Number(m[1]))
-        const now = Date.now()
-        rt.eta.update(rt.job.framesDone, now)
+        rt.eta.update(rt.job.framesDone, Date.now())
         const base = rt.plan.hasAudio ? 0.05 : 0
         rt.job.progress = base + (rt.job.framesDone / Math.max(1, rt.plan.frames)) * (0.99 - base)
         rt.job.renderFps = rt.eta.rate()
@@ -521,36 +600,27 @@ export class ExportManager {
     })
     rt.eta.reset()
     this.emit(rt, true)
-    const res = await rt.ffmpegExit
-    if (rt.cancelled || this.running !== rt) return 'cancelled'
-    if (res.code !== 0) {
-      // Never lose an export to the fast path: hand back to the frame renderer.
-      console.warn('[export] direct render failed, using the frame renderer:', this.ffmpegError(rt, res.code))
-      const files = rt.target === rt.job.outputPath ? [rt.job.outputPath] : sequenceFiles(rt.job.outputPath)
-      files.forEach(safeUnlink)
-      rt.ffmpeg = null
-      rt.ffmpegExit = null
-      rt.stderr = ''
-      rt.job.framesDone = 0
-      rt.job.notes = rt.job.notes.filter((n) => n !== spec.note && !plan.notes.includes(n))
-      rt.eta.reset()
-      this.emit(rt, true)
-      return { fallback: 'FFmpeg could not render this timeline directly' }
-    }
-    rt.job.state = 'finishing'
-    this.completeOutput(rt)
-    return 'done'
+    return rt.ffmpegExit
   }
 
   /** One RGBA frame. Resolves once FFmpeg accepted it (back-pressure). Returns false when cancelled. */
-  async workerFrame(sender: WebContents, jobId: unknown, data: unknown): Promise<boolean> {
+  async workerFrame(sender: WebContents, jobId: unknown, data: unknown): Promise<boolean | 'restart'> {
     const rt = this.workerJob(sender, jobId)
     if (!rt) return false
+    if (rt.restart) return 'restart'
     const stdin = rt.ffmpeg?.stdin
+    if (stdin?.destroyed && rt.hardwareRun && !rt.softwareOnly) {
+      // FFmpeg is going down: wait for its exit handler, which may ask for a software retry.
+      await rt.ffmpegExit
+      await Promise.resolve()
+      if (rt.restart) return 'restart'
+    }
     if (!stdin || stdin.destroyed) throw new Error(this.ffmpegError(rt, null))
     if (!(data instanceof Uint8Array)) throw new Error('Invalid frame')
     if (!stdin.write(data)) {
       await Promise.race([once(stdin, 'drain'), rt.ffmpegExit])
+      await Promise.resolve() // let the exit handler decide between retry and failure first
+      if (rt.restart) return 'restart'
     }
     rt.job.framesDone += 1
     const now = Date.now()
@@ -563,15 +633,23 @@ export class ExportManager {
     return !rt.cancelled
   }
 
-  async workerFinish(sender: WebContents, jobId: unknown): Promise<void> {
+  async workerFinish(sender: WebContents, jobId: unknown): Promise<void | 'restart'> {
     const rt = this.workerJob(sender, jobId)
     if (!rt) return
+    if (rt.restart) return 'restart'
     rt.job.state = 'finishing'
     rt.job.etaSec = null
     this.emit(rt, true)
     rt.ffmpeg?.stdin?.end()
     const res = (await rt.ffmpegExit) ?? { code: -1, signal: null }
     if (rt.cancelled || this.running !== rt) return
+    if (res.code !== 0 && rt.hardwareRun && !rt.softwareOnly && rt.plan.hasVideo) {
+      console.warn('[export] hardware encoder failed, retrying with software:', this.ffmpegError(rt, res.code))
+      rt.softwareOnly = true
+      rt.restart = true
+      rt.job.state = 'rendering'
+      return 'restart'
+    }
     if (res.code !== 0) return this.fail(rt, this.ffmpegError(rt, res.code))
     this.completeOutput(rt)
   }

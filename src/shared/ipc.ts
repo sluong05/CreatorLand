@@ -430,8 +430,9 @@ export interface CreatorLandApi {
       audio(jobId: string, data: Uint8Array): Promise<boolean>
       begin(jobId: string, size: { width: number; height: number } | null): Promise<boolean>
       /** One RGBA frame of the size passed to begin. False = cancelled. */
-      frame(jobId: string, data: Uint8Array): Promise<boolean>
-      finish(jobId: string): Promise<void>
+      /** 'restart': the encoder was replaced; begin again and send every frame from the first. */
+      frame(jobId: string, data: Uint8Array): Promise<boolean | 'restart'>
+      finish(jobId: string): Promise<void | 'restart'>
       fail(jobId: string, message: string): Promise<void>
       /** Direct render: one overlay PNG (index = position in the overlay list). False = cancelled. */
       overlay(jobId: string, index: number, png: Uint8Array): Promise<boolean>
