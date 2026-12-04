@@ -1,8 +1,10 @@
 /** Media inspection with ffprobe. */
 import { stat } from 'node:fs/promises'
 import type { MediaProbe } from '../../shared/ipc'
-import { extensionOf, mediaKindForPath } from '../../shared/mediaFormats'
+import { mediaKindForPath } from '../../shared/mediaFormats'
+import { conversionReason } from '../../shared/mediaSupport'
 import { runTool } from '../services/ffmpeg'
+import { convertHeic, isHeic } from './derived'
 
 interface FfStream {
   codec_type?: string
@@ -46,7 +48,6 @@ export function parseProbe(path: string, json: FfOutput, file: { size: number; m
   const durationSec = Number(json.format?.duration ?? video?.duration ?? audio?.duration ?? 0)
   const rotationRaw = video?.side_data_list?.find((s) => typeof s.rotation === 'number')?.rotation ?? Number(video?.tags?.rotate ?? 0)
   const rotation = (((Math.round(rotationRaw / 90) * 90) % 360) + 360) % 360
-  if (extensionOf(path) === 'heic' || extensionOf(path) === 'heif') warnings.push('HEIC images need conversion before preview')
   if (!video && !audio) throw new Error('No audio or video streams found')
   if (kind === 'video' && !video) throw new Error('No video stream found')
   return {
@@ -70,10 +71,26 @@ export function parseProbe(path: string, json: FfOutput, file: { size: number; m
   }
 }
 
-export async function probeMedia(path: string): Promise<MediaProbe> {
-  const st = await stat(path)
+async function ffprobeJson(path: string): Promise<FfOutput> {
   const out = await runTool('ffprobe', ['-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', path], {
     timeoutMs: 30_000
   })
-  return parseProbe(path, JSON.parse(out) as FfOutput, { size: st.size, mtimeMs: st.mtimeMs })
+  return JSON.parse(out) as FfOutput
+}
+
+/**
+ * Probe a media file. HEIC/HEIF stills are converted to PNG first (fast, done
+ * inline) and probed through the conversion; other formats Chromium can't
+ * decode get a `conversionNote` so the caller can queue a background job.
+ */
+export async function probeMedia(path: string): Promise<MediaProbe> {
+  const st = await stat(path)
+  if (isHeic(path)) {
+    const convertedPath = await convertHeic(path)
+    const probe = parseProbe(path, await ffprobeJson(convertedPath), { size: st.size, mtimeMs: st.mtimeMs })
+    return { ...probe, kind: 'image', duration: 0, convertedPath, warnings: [...probe.warnings, 'Converted from HEIC to PNG for editing'] }
+  }
+  const probe = parseProbe(path, await ffprobeJson(path), { size: st.size, mtimeMs: st.mtimeMs })
+  const note = conversionReason(probe)
+  return note ? { ...probe, conversionNote: note } : probe
 }

@@ -8,10 +8,22 @@
  * extension. The `clmedia://` protocol refuses anything not on the list.
  */
 import { stat } from 'node:fs/promises'
-import { isAbsolute, normalize } from 'node:path'
+import { isAbsolute, normalize, sep } from 'node:path'
 import { mediaKindForPath } from '../../shared/mediaFormats'
 
 const allowed = new Set<string>()
+/** Directories whose contents are app-generated (cache) and always readable. */
+const generatedRoots: string[] = []
+
+/**
+ * Allow everything inside an app-owned directory (the cache dir holding
+ * thumbnails, proxies, conversions, PCM). Only call this for directories the
+ * app creates itself, never for user-supplied paths.
+ */
+export function allowGeneratedRoot(dir: string): void {
+  const root = normalize(dir).replace(/[\\/]+$/, '') + sep
+  if (!generatedRoots.includes(root)) generatedRoots.push(root)
+}
 
 export async function validateMediaPath(p: unknown): Promise<string> {
   if (typeof p !== 'string' || p.length === 0 || p.length > 4096) throw new Error('Invalid path')
@@ -41,5 +53,12 @@ export async function registerPaths(paths: unknown): Promise<string[]> {
 }
 
 export function isAllowed(p: string): boolean {
-  return allowed.has(normalize(p))
+  if (typeof p !== 'string' || p.includes('\0') || !isAbsolute(p)) return false
+  const n = normalize(p)
+  return allowed.has(n) || generatedRoots.some((r) => n.startsWith(r))
+}
+
+/** Allow one specific, already validated path (e.g. a relinked file). */
+export function allowPath(p: string): void {
+  allowed.add(normalize(p))
 }

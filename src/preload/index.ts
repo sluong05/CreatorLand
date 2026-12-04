@@ -4,7 +4,7 @@
  * fs, shell or raw ipcRenderer access leaks to the page.
  */
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
-import { IPC, type CreatorLandApi, type MenuCommand } from '../shared/ipc'
+import { IPC, type CreatorLandApi, type MediaJob, type MenuCommand } from '../shared/ipc'
 import { mediaUrl } from '../shared/mediaFormats'
 
 const api: CreatorLandApi = {
@@ -20,7 +20,21 @@ const api: CreatorLandApi = {
     register: (paths) => ipcRenderer.invoke(IPC.mediaRegister, paths),
     probe: (path) => ipcRenderer.invoke(IPC.mediaProbe, path),
     urlFor: (path) => mediaUrl(path),
-    pathForFile: (file) => webUtils.getPathForFile(file)
+    pathForFile: (file) => webUtils.getPathForFile(file),
+    poster: (path, opts) => ipcRenderer.invoke(IPC.mediaPoster, path, opts),
+    thumbnails: (path, opts) => ipcRenderer.invoke(IPC.mediaThumbnails, path, opts),
+    waveform: (path, opts) => ipcRenderer.invoke(IPC.mediaWaveform, path, opts),
+    startJob: (kind, path, opts) => ipcRenderer.invoke(IPC.mediaStartJob, kind, path, opts),
+    cancelJob: (id) => ipcRenderer.invoke(IPC.mediaCancelJob, id),
+    onJob: (cb) => {
+      const listener = (_e: unknown, job: MediaJob) => cb(job)
+      ipcRenderer.on(IPC.mediaJob, listener)
+      return () => ipcRenderer.removeListener(IPC.mediaJob, listener)
+    },
+    checkFiles: (files) => ipcRenderer.invoke(IPC.mediaCheckFiles, files),
+    relinkFile: (name) => ipcRenderer.invoke(IPC.mediaRelinkFile, name),
+    relinkSearch: (files) => ipcRenderer.invoke(IPC.mediaRelinkSearch, files),
+    reveal: (path) => ipcRenderer.invoke(IPC.mediaReveal, path)
   },
   menu: {
     onCommand: (cb) => {
