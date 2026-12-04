@@ -102,8 +102,20 @@ export interface MediaAsset {
   channels?: number
   /** Display rotation from container metadata (0/90/180/270). */
   rotation?: number
-  /** Optional low-res proxy generated locally (absolute path in app cache). */
+  /** Optional low-res proxy generated locally (absolute path in app cache). Preview only. */
   proxyPath?: string
+  /**
+   * Full-quality local conversion for formats Chromium cannot decode (HEIC → PNG,
+   * ProRes → H.264, ALAC → FLAC), in the app cache. Use core/model/mediaPaths.ts.
+   */
+  convertedPath?: string
+  /** Why a conversion is needed (shown in the library while it runs). */
+  conversionNote?: string
+  /**
+   * Path of the original relative to the project file's folder, written on
+   * save. Lets moved or packaged projects find their media automatically.
+   */
+  relativePath?: string
   /** Set when the original can no longer be found; UI offers relink. */
   missing?: boolean
 }

@@ -8,6 +8,7 @@ import { ALL_MEDIA_EXTENSIONS, MEDIA_EXTENSIONS } from '../../shared/mediaFormat
 import { isAllowed, registerPaths } from '../media/pathPolicy'
 import { probeMedia } from '../media/probe'
 import { binaryPaths, ffmpegVersion } from '../services/ffmpeg'
+import { registerMediaLibraryIpc } from './media'
 
 const NATIVE_EDIT: readonly NativeEditCommand[] = ['undo', 'redo', 'cut', 'copy', 'paste', 'selectAll', 'delete']
 
@@ -87,4 +88,5 @@ export function registerMediaIpc(): void {
 export function registerAllIpc(): void {
   registerAppIpc()
   registerMediaIpc()
+  registerMediaLibraryIpc()
 }
