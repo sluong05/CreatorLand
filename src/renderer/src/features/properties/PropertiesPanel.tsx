@@ -4,6 +4,7 @@ import type { Clip, Id, Project, VisualClip } from '@core/model/types'
 import { editorStore, useEditor } from '../../state/editor'
 import { NumberField } from '../../ui/NumberField'
 import { IconButton } from '../../ui/IconButton'
+import { VisualStyleSections } from './VisualStyleSections'
 
 
 function updateClip(id: Id, label: string, key: string, fn: (c: Clip) => void) {
@@ -131,6 +132,7 @@ function ClipProperties({ clip, project }: { clip: Clip; project: Project }) {
         </label>
       </div>
       {clip.type !== 'audio' && <VisualSection clip={clip} />}
+      {clip.type !== 'audio' && <VisualStyleSections clip={clip} />}
       {(clip.type === 'audio' || clip.type === 'video') && (
         <div className="prop-section">
           <div className="prop-section__title">Audio</div>
@@ -176,13 +178,35 @@ function ProjectProperties({ project }: { project: Project }) {
           </select>
         </span>
         <span>Background</span>
-        <span>
-          <input
-            type="color"
-            value={bg.type === 'color' ? bg.color : '#000000'}
-            aria-label="Canvas background color"
-            onChange={(e) => editorStore.getState().apply('Background color', (p) => void (p.settings.background = { type: 'color', color: e.target.value }), { mergeKey: 'bg-color' })}
-          />
+        <span className="prop-inline">
+          <select
+            value={bg.type}
+            aria-label="Canvas background type"
+            onChange={(e) =>
+              editorStore.getState().apply('Canvas background', (p) => void (p.settings.background = e.target.value === 'blur' ? { type: 'blur', amount: 0.5 } : { type: 'color', color: '#000000' }))
+            }
+          >
+            <option value="color">Color</option>
+            <option value="blur">Blurred video</option>
+          </select>
+          {bg.type === 'color' ? (
+            <input
+              type="color"
+              value={bg.color}
+              aria-label="Canvas background color"
+              onChange={(e) => editorStore.getState().apply('Background color', (p) => void (p.settings.background = { type: 'color', color: e.target.value }), { mergeKey: 'bg-color' })}
+            />
+          ) : (
+            <input
+              type="range"
+              min={0.05}
+              max={1}
+              step={0.05}
+              value={bg.amount}
+              aria-label="Background blur amount"
+              onChange={(e) => editorStore.getState().apply('Background blur', (p) => void (p.settings.background = { type: 'blur', amount: Number(e.target.value) }), { mergeKey: 'bg-blur' })}
+            />
+          )}
         </span>
         <span>Media</span>
         <span>{Object.keys(project.media).length} files</span>

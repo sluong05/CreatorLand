@@ -460,6 +460,50 @@
   display: block;
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.06);
 }
+.canvas-overlay {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  touch-action: none;
+  user-select: none;
+}
+.canvas-overlay__box {
+  fill: none;
+  stroke: var(--accent);
+  pointer-events: none;
+}
+.canvas-overlay__handle {
+  fill: #fff;
+  stroke: var(--accent-strong);
+}
+.canvas-overlay__handle--crop {
+  fill: var(--accent);
+  stroke: #fff;
+}
+.canvas-overlay__crop-ghost {
+  fill: rgba(0, 0, 0, 0.25);
+  stroke: rgba(255, 255, 255, 0.6);
+  pointer-events: none;
+}
+.canvas-overlay__rot {
+  fill: #fff;
+  stroke: var(--accent-strong);
+  cursor: grab;
+}
+.canvas-overlay__rot-line {
+  stroke: var(--accent);
+  pointer-events: none;
+}
+.canvas-overlay__guide {
+  stroke: #ff4dd2;
+  pointer-events: none;
+}
+.canvas-overlay__grid line,
+.canvas-overlay__safe rect {
+  stroke: rgba(255, 255, 255, 0.35);
+  fill: none;
+  pointer-events: none;
+}
 .preview__toggle {
   display: inline-flex;
   align-items: center;
@@ -930,4 +974,14 @@
 }
 .toast--success {
   border-color: var(--accent);
+}
+
+.prop-inline {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.prop-inline input[type='range'] {
+  flex: 1;
+  min-width: 0;
 }
