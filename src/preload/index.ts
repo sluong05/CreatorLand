@@ -107,6 +107,15 @@ const api: CreatorLandApi = {
       return () => ipcRenderer.removeListener(IPC.trackingProgress, listener)
     }
   },
+  library: {
+    soundPath: (id) => ipcRenderer.invoke(IPC.librarySoundPath, id),
+    stickerPath: (id) => ipcRenderer.invoke(IPC.libraryStickerPath, id),
+    storeSticker: (id, png) => ipcRenderer.invoke(IPC.libraryStoreSticker, id, png),
+    listPacks: (kind) => ipcRenderer.invoke(IPC.libraryListPacks, kind),
+    importPack: (kind) => ipcRenderer.invoke(IPC.libraryImportPack, kind),
+    removePack: (kind, name) => ipcRenderer.invoke(IPC.libraryRemovePack, kind, name),
+    readLut: (id) => ipcRenderer.invoke(IPC.libraryReadLut, id)
+  },
   menu: {
     onCommand: (cb) => {
       const listener = (_e: unknown, cmd: MenuCommand) => cb(cmd)

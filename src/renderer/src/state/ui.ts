@@ -1,7 +1,7 @@
 /** UI-only state: panel sizes, active tabs, toasts. Persisted layout lives in localStorage. */
 import { create } from 'zustand'
 
-export type LibraryTab = 'media' | 'audio' | 'text' | 'transitions' | 'effects' | 'filters' | 'ai'
+export type LibraryTab = 'media' | 'audio' | 'text' | 'stickers' | 'sounds' | 'transitions' | 'effects' | 'filters' | 'ai'
 
 export interface Layout {
   leftWidth: number

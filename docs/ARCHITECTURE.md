@@ -53,6 +53,7 @@ Security rules (do not weaken):
 | Project persistence           | `src/main/persistence` (phase 2), `src/core/model/{migrations,validate}.ts` |
 | Export and rendering          | `src/main/export` (phase 6), shares `src/core/composition`            |
 | Shared IPC types              | `src/shared`                                                           |
+| Effects / filters / transitions / stickers / sounds | `src/core/effects`, `src/core/library`, `src/core/audio/synth.ts`, `src/main/library`, `src/renderer/src/features/effects` (§5e) |
 
 Path aliases: `@core/*`, `@shared/*`, `@renderer/*`.
 
@@ -181,7 +182,7 @@ resolveFrame (core) ──► FrameRenderer (features/preview/render/frameRender
 - Preview settings (quality 1, 1/2, 1/4; zoom; proxies) live in `features/preview/previewSettings.ts`.
 - Pitch-preserving speed and pitch shift: WSOLA in `core/playback/pieceRender.ts` produces each
   piece's buffer (speed-curves work); the audio graph (§5.3) starts after that buffer.
-- Not yet: effects/filters/LUTs in the pixel pass (extension point documented in layerProcessor.ts).
+- Effects, filters and LUTs run in the pixel pass: see §5e.
 
 ### 5.3 Audio graph and tools (`features/audio`, `core/audio`)
 
@@ -329,6 +330,40 @@ All run on the Mac; no cloud APIs.
   1 kHz onset envelopes. `project.multicams[id] = {angles[{mediaId, offset}], audioAngle}`; the edit is
   ordinary muted video clips on a program track tagged `multicam {groupId, angle}`, plus one audio
   clip from the audio angle. `switchAngleAt` splits at the playhead and changes media + in-point.
+
+## 5e. Content library: effects, filters, LUTs, transitions, stickers, sounds
+
+Everything is bundled or generated locally; nothing is downloaded.
+
+- **Look of a layer** (`core/effects/look.ts`): `layerLook(layer)` in compositor.ts builds a
+  `Look` = optional 3D LUT (filter preset via `presetLut(id)`, or a user `.cube` by FilterRef id
+  `user:<pack>/<file>.cube`) × intensity, then the enabled *pixel* effects with evaluated
+  (keyframed) params packed into 4 floats, plus clip-local time `VisualLayer.time` for animated
+  effects. Transition styles can append effects too (`TransitionStyle.effects`).
+- **Twin kernels** (`core/effects/kernels.ts`): every pixel effect is written twice, GLSL and
+  TS, side by side, with the same PCG hash, bilinear clamp-to-edge sampling and texel-centre
+  convention. GPU: `features/preview/render/effectChain.ts` (ping-pong RGBA8 FBOs sharing the
+  LayerProcessor context; base pass writes straight alpha, last pass premultiplies; LUT is an
+  RGB16F 3D texture). CPU: `applyLookCpu` in CpuProcessor. **Adding an effect = catalog entry
+  (`catalog.ts`) + both kernels**; the e2e test then checks GPU = CPU automatically.
+- **Transform effects** (shake, zoom pulse) and **loop animations** (`core/effects/animations.ts`)
+  are motion, applied in the resolver (`animationAt`) like in/out animations.
+- **Transitions**: `core/effects/transitions.ts` maps the 30 types to `TransitionStyle`
+  (offset, scale, rotation, blur, rect reveal, `shape` reveal circle/clock/diagonal/blinds,
+  tint, effects); the compositor clips shapes with `shapeRevealPath`.
+- **User LUTs** load through `features/effects/lutStore.ts` (`library:readLut`);
+  `FrameRenderer.prepare` awaits `ensureLuts(project)` so exact/export renders never miss one.
+- **Stickers** (`core/library/stickers.ts`): original SVGs, rasterized to 512 px PNG in the
+  renderer once, stored via `library:storeSticker` in `<cache>/library-stickers`, then imported
+  as normal image media on a free overlay track with the sticker's default loop.
+- **Sounds** (`core/audio/synth.ts`): deterministic synthesis (seeded), loudness-normalized,
+  written as 44.1 kHz stereo WAV to `<cache>/library-sounds` by `library:soundPath`, then
+  imported as normal audio media. Bump `BUILTIN_VERSION` in `main/library/library.ts` when a
+  sound or sticker changes so caches regenerate.
+- **User packs**: `library:importPack` copies chosen files/folders into
+  `~/Movies/CreatorLand/Library/{Stickers,Sounds,LUTs}/<pack>/` (projects keep working if the
+  originals move); `.cube` files are validated on import.
+- E2E: `tests/e2e/effects.e2e.cjs`.
 
 ## 6. IPC contract (`src/shared/ipc.ts`)
 
