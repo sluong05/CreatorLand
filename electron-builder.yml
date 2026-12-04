@@ -11,9 +11,18 @@ files:
   - package.json
   - '!node_modules/ffprobe-static/bin/win32/**'
   - '!node_modules/ffprobe-static/bin/linux/**'
+  # Offline AI runtime (src/main/ai): keep only the macOS native binaries. Models are NOT bundled;
+  # the user downloads them from the AI panel.
+  - '!node_modules/onnxruntime-node/bin/napi-v*/linux/**'
+  - '!node_modules/onnxruntime-node/bin/napi-v*/win32/**'
+  - '!node_modules/onnxruntime-web/**'
 asarUnpack:
   - node_modules/ffmpeg-static/**
   - node_modules/ffprobe-static/**
+  # Native addons must live outside the asar archive to load.
+  - node_modules/onnxruntime-node/**
+  - node_modules/sharp/**
+  - node_modules/@img/**
 mac:
   category: public.app-category.video
   target:

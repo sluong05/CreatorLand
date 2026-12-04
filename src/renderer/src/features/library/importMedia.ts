@@ -17,7 +17,7 @@ export function setImportFolder(id: string | null): void {
   importFolderId = id
 }
 
-export async function importPaths(paths: string[]): Promise<MediaAsset[]> {
+export async function importPaths(paths: string[], opts: { quiet?: boolean } = {}): Promise<MediaAsset[]> {
   if (!paths.length) return []
   const registered = await api.media.register(paths)
   const rejected = paths.length - registered.length
@@ -66,7 +66,7 @@ export async function importPaths(paths: string[]): Promise<MediaAsset[]> {
     editorStore.getState().apply(`Import ${assets.length} file${assets.length > 1 ? 's' : ''}`, (p) => {
       for (const a of assets) p.media[a.id] = a
     })
-    toast(`Imported ${assets.length} file${assets.length > 1 ? 's' : ''}`, 'success')
+    if (!opts.quiet) toast(`Imported ${assets.length} file${assets.length > 1 ? 's' : ''}`, 'success')
     for (const a of assets) if (a.conversionNote) void startMediaJob('convert', a, { videoPlayable: isVideoPlayable(a.videoCodec) })
   }
   return assets

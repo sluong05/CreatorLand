@@ -222,6 +222,45 @@ Hardware encoders for export: `h264_videotoolbox`/`hevc_videotoolbox` (Apple Sil
   `offset`. `insertTemplate` places rows on text tracks above whatever is visible then, in order,
   and groups the clips; `templateFromClips` saves a selection; built-ins in `BUILT_IN_TEMPLATES`.
 
+## 5c. Offline AI tools (`src/main/ai`, `src/core/ai`, `features/ai`)
+
+Auto captions, text to speech, voice changer, background removal (people) and auto reframe.
+All run on the Mac; no cloud APIs.
+
+- **Models are optional downloads** (`main/ai/models.ts`: Whisper tiny/base/small for speech,
+  MODNet for person cutout). Never bundled, never fetched implicitly: the AI panel shows size and
+  license and the user clicks Download. Files live in `<userData>/Models` (`CREATORLAND_MODELS`
+  overrides), laid out by transformers.js as `<repo>/<file>`; `.installed/<id>.json` marks a
+  finished download. Only the download job sets `allowRemoteModels = true`; every other job runs
+  with remote loading off.
+- **Runtime**: transformers.js + onnxruntime-node (CPU, native arm64), loaded only inside the AI
+  worker (`main/ai/worker.ts`, built as `out/main/ai-worker.js`), an Electron `utilityProcess`
+  started per heavy job (download/captions/cutout/reframe) and killed on cancel. `AiJobQueue`
+  (`jobs.ts`) runs one heavy job at a time; TTS and voice jobs are child processes in main.
+  Engines are an interface (`engine.ts`); `fakeEngines.ts` is a deterministic stand-in used by
+  e2e when `CREATORLAND_AI_FAKE_ENGINES=1` in an unpackaged run.
+- **Outputs are new media**, never edits of originals: `<projects root>/Generated/{Cutouts,Speech,
+  Voice}/<source> (<tag>) <hash>.<ext>` (allowlisted as a generated root, named by a hash of the
+  inputs so reruns reuse them). The renderer imports them and applies results as one undoable edit.
+  - Captions: 16 kHz PCM of the clip span → Whisper in ≤5 min blocks cut at a quiet point →
+    `segmentsToCues` (≤42 chars, ≤5 s) → `cuesForClip` (clip start/speed/reverse) →
+    `insertCaptionTrack` → `importSubtitleCues` (new top subtitle track "Captions", one text clip
+    per cue, so the subtitle tools and SRT export work on captions).
+  - Voice changer: FFmpeg filter preset (`voice.ts`, pitch via asetrate+atempo) → FLAC of the clip
+    span. Audio clip: media swapped (`sourceIn` 0). Video clip: processed sound goes on an audio
+    clip linked to it and the video gets `audioDetached`.
+  - Cutout: RGBA frames → MODNet matte (stabilized against flicker) → VP9 WebM with alpha
+    (`yuva420p`) + original audio, or PNG for photos. Chromium decodes VP9 alpha, so the preview
+    and export composite it with transparency like any clip. Clip's media swapped, `sourceIn` 0.
+  - Reframe: subject centre per sample (MODNet matte if installed, else frame-difference motion)
+    → `planReframe` (zero-phase smoothing, clamped so the layer covers the canvas, RDP
+    simplification) → Fill + `visual.transform.x/y` keyframes, which preview/export follow.
+  - TTS: macOS `say` (built-in voices; text passed via a file) → 48 kHz WAV, placed at the playhead
+    or at each selected text clip's start. Not available off macOS (UI says so).
+- IPC (`shared/ai.ts`): `ai:status|voices|deleteModel|startJob|cancelJob|listJobs|revealModels`,
+  main→renderer `ai:job` progress events. `validate.ts` checks every request (imported paths only,
+  known models/presets/languages).
+
 ## 6. IPC contract (`src/shared/ipc.ts`)
 
 Current channels include `audio:pcmInfo`, `audio:pcmRead`, `app:getInfo`, `app:nativeEdit`, `app:setDocumentEdited`,

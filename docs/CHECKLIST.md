@@ -101,7 +101,7 @@ Last updated: keyframe animation system.
 | Photo/video animation presets: In/Out (fade, slide ×4, zoom in/out) with length, Ken Burns loop | 🟡 | Animation section UI; Out-fade set via UI in e2e; procedural presets rendered by the resolver but only the keyframe versions below are pixel-tested |
 | Keyframe presets (fade in/out, slide in/out, zoom, pan ×4, Ken Burns push in / pull out / drift left / right) | ✅ | unit (every preset on video, relative to layer size, re-apply replaces) + e2e (fade-in and Ken Burns pixels in export and live preview) |
 | Color adjustments (exposure, brightness, contrast, saturation, temperature, tint, highlights, shadows), blur, sharpen, vignette | 🟡 | Adjust section, every slider keyframable; e2e pixel-checks keyframed brightness (GPU = CPU = live preview); the other sliders render through the same pixel pass but are not individually pixel-tested |
-| Background removal | ⬜ | Phase 7 (optional local model download) |
+| Background removal | 🟡 | People only, video and photos, via the optional MODNet model (AI tab). Pipeline e2e-tested with a stand-in model; real model untested here, see §18 |
 
 ## 7. Keyframes
 
@@ -235,3 +235,25 @@ Last updated: keyframe animation system.
 | One timeline model shared by preview and export | ✅ | `core/composition/resolve.ts` |
 | Path validation, no unrestricted fs/shell in renderer | ✅ | e2e + code review |
 | Error handling and user feedback | 🟡 | operations return errors → toasts; broader coverage per phase |
+
+## 18. Offline AI tools (AI tab)
+
+Real model inference could not run in CI: the cloud test machine can't reach huggingface.co.
+Every pipeline is tested end to end in the real app with deterministic stand-in models
+(`tests/e2e/ai.e2e.cjs`, `CREATORLAND_AI_FAKE_ENGINES=1`); what is untested is the models'
+own output quality and the download itself. transformers.js + onnxruntime-node were checked to
+load inside Electron. Mark ✅ once checked on a Mac.
+
+| Feature | Status | Notes / evidence |
+| --- | --- | --- |
+| Optional model downloads (size, license, delete, cancel), never at install | 🟡 | UI, marker files, cancel and "not downloaded" errors e2e/unit-tested; real download from huggingface.co untested |
+| Jobs run offline in a background worker with progress and cancel | ✅ | utility-process worker e2e-tested; queue order/cancel unit-tested; remote loading disabled except for downloads |
+| Auto captions from speech → editable caption track | 🟡 | block splitting, timing, cue splitting, clip speed/reverse mapping unit-tested; UI → caption clips e2e-tested; Whisper accuracy untested |
+| Caption language choice and translate-to-English | 🟡 | passed to Whisper; untested without the model |
+| Text to speech with macOS voices (at playhead, or read selected text/captions) | 🟡 | e2e with a fake `say`; real macOS voices untested |
+| Voice changer: 11 presets (chipmunk, deep, monster, robot, alien, echo, hall, telephone, megaphone, whisper, shaky) | ✅ | each preset rendered with real FFmpeg; pitch shift measured; e2e applies robot to a video, hears it in the mix, undo restores |
+| Background removal for videos (VP9 alpha WebM) and photos (PNG) | 🟡 | encode/decode with alpha and transparency in the real preview renderer e2e-tested; MODNet quality untested |
+| Auto reframe to 9:16 / 1:1 / 4:3 / 16:9 with editable camera keyframes | 🟡 | motion tracking (no model) unit-tested on real video; keyframe math checked through the resolver; e2e keeps a moving subject centred in 9:16; person tracking with MODNet untested |
+| Packaged app includes the AI runtime (arm64) without models | 🟡 | electron-builder unpacks onnxruntime-node/sharp, drops non-mac binaries; not yet packaged on a Mac |
+| Motion tracking, speed curves, beat sync | ⬜ | Handled by another work stream |
+| Beauty retouch, body effects, script-to-video, cloud libraries | ⬜ | Out of scope (need large generative models or online content) |
