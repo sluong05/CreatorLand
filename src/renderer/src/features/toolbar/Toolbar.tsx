@@ -53,7 +53,7 @@ export function Toolbar() {
         <IconButton icon={<Redo2 size={16} />} label={redoLabel ? `Redo ${redoLabel}` : 'Redo'} shortcut={formatCombo('Mod+Shift+Z')} onClick={() => runCommand('redo')} disabled={!canRedo} />
         <span className="toolbar__divider" />
         <IconButton icon={<Save size={16} />} label="Save project (phase 2)" shortcut={formatCombo('Mod+S')} onClick={() => runCommand('save')} />
-        <IconButton icon={<Settings size={16} />} label="Settings (later phase)" onClick={() => runMenuCommand('settings')} />
+        <IconButton icon={<Settings size={16} />} label="Settings: keyboard shortcuts" onClick={() => runMenuCommand('settings')} />
         <IconButton icon={<Download size={15} />} label="Export (phase 6)" shortcut={formatCombo('Mod+E')} variant="primary" onClick={() => runCommand('export')}>
           <span>Export</span>
         </IconButton>

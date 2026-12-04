@@ -28,6 +28,17 @@ export type CommandId =
   | 'zoomIn'
   | 'zoomOut'
   | 'import'
+  | 'prevEdit'
+  | 'nextEdit'
+  | 'prevMarker'
+  | 'nextMarker'
+  | 'secondBack'
+  | 'secondForward'
+  | 'zoomToFit'
+  | 'toggleRipple'
+  | 'toggleSnapping'
+  | 'deselect'
+  | 'shortcutsDialog'
 
 export type ShortcutMap = Record<CommandId, string[]>
 
@@ -52,7 +63,36 @@ export const DEFAULT_SHORTCUTS: ShortcutMap = {
   addMarker: ['M'],
   zoomIn: ['Mod+='],
   zoomOut: ['Mod+-'],
-  import: ['Mod+I']
+  import: ['Mod+I'],
+  prevEdit: ['ArrowUp'],
+  nextEdit: ['ArrowDown'],
+  prevMarker: ['Shift+ArrowUp'],
+  nextMarker: ['Shift+ArrowDown'],
+  secondBack: ['Shift+ArrowLeft'],
+  secondForward: ['Shift+ArrowRight'],
+  zoomToFit: ['Shift+Z'],
+  toggleRipple: ['Mod+Shift+R'],
+  toggleSnapping: ['N'],
+  deselect: ['Escape'],
+  shortcutsDialog: ['Mod+/']
+}
+
+/**
+ * Combos the macOS native menu owns (see main/menu.ts). They reach the
+ * renderer as menu commands, so they cannot be reassigned to other commands.
+ */
+export const MENU_RESERVED: Readonly<Record<string, CommandId>> = {
+  'mod+z': 'undo',
+  'mod+shift+z': 'redo',
+  'mod+c': 'copy',
+  'mod+v': 'paste',
+  'mod+x': 'cut',
+  'mod+d': 'duplicate',
+  'mod+b': 'split',
+  'mod+a': 'selectAll',
+  'mod+s': 'save',
+  'mod+e': 'export',
+  'mod+i': 'import'
 }
 
 /** Commands that still fire while a text field is focused. */
@@ -63,15 +103,80 @@ const STORAGE_KEY = 'creatorland.shortcuts.v1'
 export function loadShortcuts(): ShortcutMap {
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
-    if (raw) return { ...DEFAULT_SHORTCUTS, ...(JSON.parse(raw) as Partial<ShortcutMap>) }
+    if (raw) return sanitizeShortcuts(JSON.parse(raw))
   } catch {
     /* ignore */
   }
   return DEFAULT_SHORTCUTS
 }
 
+/** Keep only known commands with string combos; fill the rest from defaults. */
+export function sanitizeShortcuts(raw: unknown): ShortcutMap {
+  const out: ShortcutMap = { ...DEFAULT_SHORTCUTS }
+  if (raw && typeof raw === 'object') {
+    for (const cmd of Object.keys(DEFAULT_SHORTCUTS) as CommandId[]) {
+      const v = (raw as Record<string, unknown>)[cmd]
+      if (Array.isArray(v)) out[cmd] = v.filter((c): c is string => typeof c === 'string' && c.length > 0)
+    }
+  }
+  return out
+}
+
 export function saveShortcuts(map: ShortcutMap): void {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(map))
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(map))
+  } catch {
+    /* storage unavailable */
+  }
+}
+
+// Live shortcut map (customizations apply immediately, no reload).
+let current: ShortcutMap | null = null
+const listeners = new Set<(m: ShortcutMap) => void>()
+
+export function getShortcuts(): ShortcutMap {
+  return (current ??= loadShortcuts())
+}
+
+export function setShortcuts(map: ShortcutMap): void {
+  current = map
+  saveShortcuts(map)
+  for (const l of listeners) l(map)
+}
+
+export function subscribeShortcuts(cb: (m: ShortcutMap) => void): () => void {
+  listeners.add(cb)
+  return () => listeners.delete(cb)
+}
+
+/**
+ * Why `combo` can't be bound to `cmd`, or null if it can: menu-owned combos
+ * belong to their menu command, and a combo may only be used once.
+ */
+export function bindingProblem(map: ShortcutMap, cmd: CommandId, combo: string): { reason: 'menu' | 'taken'; owner: CommandId } | null {
+  const n = normalizeCombo(combo)
+  const menuOwner = MENU_RESERVED[n]
+  if (menuOwner && menuOwner !== cmd) return { reason: 'menu', owner: menuOwner }
+  for (const [other, combos] of Object.entries(map) as [CommandId, string[]][])
+    if (other !== cmd && combos.some((c) => normalizeCombo(c) === n)) return { reason: 'taken', owner: other }
+  return null
+}
+
+const MODIFIER_KEYS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'Fn'])
+
+/**
+ * Display-form combo ("Mod+Shift+K") for a key event while recording a new
+ * shortcut, or null for a lone modifier press.
+ */
+export function comboFromEvent(e: Pick<KeyboardEvent, 'key' | 'code' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey'>, mac = isMac): string | null {
+  if (MODIFIER_KEYS.has(e.key)) return null
+  const canon = eventCombo(e, mac)
+  const parts = canon.split('+')
+  const key = parts.pop()!
+  // Named keys keep the browser's spelling (ArrowLeft, Escape, F5...).
+  const keyName = key === 'space' ? 'Space' : key.length === 1 ? key.toUpperCase() : e.key
+  const mods = parts.map((m) => ({ mod: 'Mod', alt: 'Alt', shift: 'Shift' })[m] ?? m)
+  return [...mods, keyName].join('+')
 }
 
 /** Combos bound to more than one command. */
@@ -129,6 +234,6 @@ export function formatCombo(combo: string, mac = isMac): string {
   const key = parts.pop()!
   const sym = (m: string) =>
     mac ? ({ Mod: '⌘', Shift: '⇧', Alt: '⌥' } as Record<string, string>)[m] ?? m : ({ Mod: 'Ctrl+', Shift: 'Shift+', Alt: 'Alt+' } as Record<string, string>)[m] ?? m
-  const keyName = ({ ArrowLeft: '←', ArrowRight: '→', Delete: '⌫', Backspace: '⌫', Space: 'Space' } as Record<string, string>)[key] ?? key
+  const keyName = ({ ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓', Delete: '⌦', Backspace: '⌫', Space: 'Space', Escape: 'Esc' } as Record<string, string>)[key] ?? key
   return parts.map(sym).join('') + keyName
 }

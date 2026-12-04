@@ -10,6 +10,7 @@ import { Resizer } from '../ui/Resizer'
 import { TooltipLayer } from '../ui/Tooltip'
 import { ContextMenuLayer } from '../ui/ContextMenu'
 import { Toasts } from '../ui/Toasts'
+import { ShortcutsDialog } from '../features/settings/ShortcutsDialog'
 import { useUi } from '../state/ui'
 import { useEditor } from '../state/editor'
 import { api, isDesktop } from '../platform/api'
@@ -56,6 +57,7 @@ export function App() {
       <TooltipLayer />
       <ContextMenuLayer />
       <Toasts />
+      <ShortcutsDialog />
     </div>
   )
 }

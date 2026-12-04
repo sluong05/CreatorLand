@@ -50,6 +50,10 @@ export interface EditorState {
   /** Timeline zoom in pixels per second. */
   pxPerSecond: number
   clipboard: Clip[]
+  /** Ripple editing: trims and deletes shift later clips on the track. */
+  rippleMode: boolean
+  /** Snap drags to clip edges, markers and the playhead. */
+  snapping: boolean
 
   // --- project mutations (undoable) ---
   apply<R>(label: string, recipe: (draft: Project) => R, opts?: ApplyOptions): ApplyResult<R>
@@ -67,6 +71,8 @@ export interface EditorState {
   setPlayhead(t: Micros): void
   setPlaying(playing: boolean): void
   setZoom(pxPerSecond: number): void
+  setRippleMode(on: boolean): void
+  setSnapping(on: boolean): void
 
   // --- clipboard & common commands ---
   copySelection(): number
@@ -104,6 +110,8 @@ export function createEditorStore(initial?: Project): EditorStore {
     playing: false,
     pxPerSecond: 60,
     clipboard: [],
+    rippleMode: false,
+    snapping: true,
 
     apply(label, recipe, opts = {}) {
       const prev = get().project
@@ -199,6 +207,14 @@ export function createEditorStore(initial?: Project): EditorStore {
 
     setZoom(px) {
       set({ pxPerSecond: Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, px)) })
+    },
+
+    setRippleMode(rippleMode) {
+      set({ rippleMode })
+    },
+
+    setSnapping(snapping) {
+      set({ snapping })
     },
 
     copySelection() {

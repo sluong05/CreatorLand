@@ -818,6 +818,241 @@
   cursor: ew-resize;
 }
 
+/* ---------- Timeline: phase 3 additions ---------- */
+.timeline__corner {
+  display: flex;
+  align-items: center;
+  padding-left: 10px;
+  font-size: 10px;
+  color: var(--text-3);
+}
+.track-header__grip {
+  display: flex;
+  color: var(--text-3);
+  cursor: grab;
+  margin-right: -2px;
+}
+.track-header__grip:hover {
+  color: var(--text-1);
+}
+.track-header__buttons .track-header__solo.is-active {
+  color: var(--accent);
+}
+.lane.is-muted .clip__wave {
+  opacity: 0.35;
+}
+.timeline__lanes {
+  touch-action: none;
+}
+.marquee {
+  position: absolute;
+  z-index: 3;
+  border: 1px solid var(--accent);
+  background: var(--accent-soft);
+  pointer-events: none;
+}
+.new-track-hint {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--accent);
+  z-index: 3;
+  pointer-events: none;
+  font-size: 10px;
+  color: var(--accent);
+}
+.new-track-hint::after {
+  content: 'New track';
+  position: absolute;
+  left: 8px;
+  top: 3px;
+}
+.reorder-line {
+  position: absolute;
+  left: 0;
+  height: 2px;
+  margin-top: -1px;
+  background: var(--accent);
+  z-index: 9;
+  pointer-events: none;
+}
+.marker {
+  cursor: grab;
+  z-index: 2;
+}
+.marker__label {
+  position: absolute;
+  left: 7px;
+  top: -20px;
+  font-size: 10px;
+  white-space: nowrap;
+  color: var(--text-1);
+  pointer-events: none;
+}
+.marker__rename {
+  position: absolute;
+  left: 8px;
+  top: -24px;
+  width: 140px;
+  height: 20px;
+  font-size: 11px;
+  z-index: 10;
+}
+.clip__thumbs,
+.clip__tiles {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.clip__thumb {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  background-size: cover;
+  background-position: center;
+  border-right: 1px solid rgba(0, 0, 0, 0.35);
+}
+.clip__tiles {
+  background-repeat: repeat-x;
+  background-size: auto 100%;
+  opacity: 0.85;
+}
+.clip--video:has(.clip__wave--under) .clip__thumbs {
+  bottom: 38%;
+}
+.clip__wave {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  pointer-events: none;
+}
+.clip__wave--under {
+  top: auto;
+  height: 36%;
+  bottom: 0;
+}
+.clip__label {
+  position: relative;
+  z-index: 1;
+  align-self: flex-start;
+  margin-top: 3px;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: rgba(0, 0, 0, 0.35);
+}
+.clip--text .clip__label,
+.clip--shape .clip__label {
+  align-self: center;
+  margin-top: 0;
+  background: none;
+}
+.clip__badge {
+  position: relative;
+  z-index: 1;
+  align-self: flex-start;
+  margin-top: 3px;
+}
+.clip__badge--warn {
+  background: var(--danger);
+}
+.clip.is-missing {
+  background-image: repeating-linear-gradient(135deg, rgba(240, 82, 82, 0.25) 0 6px, transparent 6px 12px);
+}
+.clip.is-selected {
+  z-index: 2;
+}
+
+/* ---------- Modal / shortcuts dialog ---------- */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1100;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.55);
+}
+.modal {
+  display: flex;
+  flex-direction: column;
+  width: min(720px, calc(100vw - 32px));
+  max-height: min(760px, calc(100vh - 64px));
+  border-radius: 10px;
+  background: var(--bg-1);
+  border: 1px solid var(--line-strong);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+}
+.modal__header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--line);
+}
+.modal__header h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  flex: 1;
+}
+.modal__body {
+  overflow: auto;
+  padding: 6px 14px 14px;
+}
+.modal__footer {
+  padding: 10px 14px;
+  border-top: 1px solid var(--line);
+  color: var(--text-3);
+  font-size: 11px;
+}
+.shortcuts__filter {
+  width: 180px;
+}
+.shortcuts__error {
+  margin: 10px 14px 0;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: rgba(240, 82, 82, 0.14);
+  color: #ffb4b4;
+}
+.shortcuts__group h3 {
+  margin: 14px 0 6px;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-2);
+}
+.shortcuts__row {
+  display: grid;
+  grid-template-columns: 1fr 220px 56px;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 0;
+}
+.shortcuts__label {
+  color: var(--text-1);
+}
+.shortcuts__combo {
+  height: 26px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--bg-2);
+  color: var(--text-0);
+  font-family: var(--mono);
+  cursor: pointer;
+}
+.shortcuts__combo:hover {
+  border-color: var(--line-strong);
+}
+.shortcuts__combo.is-recording {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.shortcuts__actions {
+  display: flex;
+  gap: 2px;
+}
+
 /* ---------- Overlays ---------- */
 .tooltip {
   position: fixed;

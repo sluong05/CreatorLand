@@ -4,8 +4,9 @@
  * through `runCommand`.
  */
 import { addMarker } from '@core/timeline/operations'
+import { editPoints, markerTimes, nextPoint, prevPoint } from '@core/timeline/navigation'
 import { projectDuration } from '@core/model/queries'
-import { stepFrames } from '@core/model/time'
+import { secondsToUs, snapToFrame, stepFrames } from '@core/model/time'
 import type { MenuCommand } from '@shared/ipc'
 import { editorStore } from '../state/editor'
 import { toast } from '../state/ui'
@@ -40,8 +41,23 @@ export const commandLabels: Record<CommandId, string> = {
   addMarker: 'Add marker',
   zoomIn: 'Zoom in timeline',
   zoomOut: 'Zoom out timeline',
-  import: 'Import media'
+  import: 'Import media',
+  prevEdit: 'Previous edit point',
+  nextEdit: 'Next edit point',
+  prevMarker: 'Previous marker',
+  nextMarker: 'Next marker',
+  secondBack: 'Back one second',
+  secondForward: 'Forward one second',
+  zoomToFit: 'Zoom timeline to fit',
+  toggleRipple: 'Toggle ripple editing',
+  toggleSnapping: 'Toggle snapping',
+  deselect: 'Deselect all',
+  shortcutsDialog: 'Keyboard shortcuts…'
 }
+
+/** UI-level requests that a panel handles (it knows its own size/DOM). */
+export const TIMELINE_ZOOM_FIT_EVENT = 'creatorland:timeline-zoom-fit'
+export const SHORTCUTS_DIALOG_EVENT = 'creatorland:shortcuts-dialog'
 
 /** Commands not built yet in this phase; they report clearly instead of silently doing nothing. */
 const NOT_YET: Partial<Record<CommandId, string>> = {
@@ -86,7 +102,8 @@ export function runCommand(cmd: CommandId): void {
       return report(r)
     }
     case 'delete':
-      if (st.selection.clipIds.length) report(st.deleteSelection(false))
+      // In ripple mode a plain delete closes the gap too.
+      if (st.selection.clipIds.length) report(st.deleteSelection(st.rippleMode))
       return
     case 'rippleDelete':
       if (st.selection.clipIds.length) report(st.deleteSelection(true))
@@ -114,6 +131,34 @@ export function runCommand(cmd: CommandId): void {
       return st.setZoom(st.pxPerSecond / 1.25)
     case 'import':
       return void importMediaFromDialog()
+    case 'prevEdit':
+    case 'nextEdit':
+    case 'prevMarker':
+    case 'nextMarker': {
+      const pts = cmd.endsWith('Edit') ? editPoints(st.project) : markerTimes(st.project)
+      const t = cmd.startsWith('prev') ? prevPoint(pts, st.playhead) : nextPoint(pts, st.playhead)
+      if (t === null) return
+      st.setPlaying(false)
+      return st.setPlayhead(t)
+    }
+    case 'secondBack':
+    case 'secondForward': {
+      st.setPlaying(false)
+      const t = st.playhead + (cmd === 'secondBack' ? -1 : 1) * secondsToUs(1)
+      return st.setPlayhead(snapToFrame(Math.max(0, t), fps))
+    }
+    case 'zoomToFit':
+      return void window.dispatchEvent(new Event(TIMELINE_ZOOM_FIT_EVENT))
+    case 'toggleRipple':
+      st.setRippleMode(!st.rippleMode)
+      return toast(st.rippleMode ? 'Ripple editing off' : 'Ripple editing on')
+    case 'toggleSnapping':
+      st.setSnapping(!st.snapping)
+      return toast(st.snapping ? 'Snapping off' : 'Snapping on')
+    case 'deselect':
+      return st.clearSelection()
+    case 'shortcutsDialog':
+      return void window.dispatchEvent(new Event(SHORTCUTS_DIALOG_EVENT))
   }
 }
 
@@ -131,7 +176,8 @@ export function runMenuCommand(cmd: MenuCommand): void {
       toast('Project management is coming in phase 2.', 'info')
       return
     case 'settings':
-      toast('Settings are coming in a later phase.', 'info')
+      // Keyboard shortcuts are the first settings page; more join it later.
+      window.dispatchEvent(new Event(SHORTCUTS_DIALOG_EVENT))
       return
     default:
       runCommand(cmd as CommandId)

@@ -6,7 +6,7 @@ Legend: ✅ done **and tested** · 🟡 partially implemented (details say what 
 drives the real Electron app) unless noted as a manual check. Tests run on Linux in CI-like
 conditions; items that need a real Mac to verify are marked 🟡 until checked on macOS.
 
-Last updated: phase 1 (foundation and workspace).
+Last updated: phase 3 (timeline). Other sections still reflect phase 1 unless their work stream updated them.
 
 ## 1. Local desktop application
 
@@ -50,27 +50,36 @@ Last updated: phase 1 (foundation and workspace).
 
 ## 4. Multitrack timeline
 
+`tl-e2e` = `tests/e2e/timeline.e2e.cjs` (real Electron app, run by `npm run test:e2e`).
+
 | Feature | Status | Notes / evidence |
 | --- | --- | --- |
 | Shared data model (tracks, clips, keyframes, effects, audio, text) | ✅ | `tests/core/*`, `validateProject` invariants |
-| Add video/text/audio tracks, unlimited | ✅ | unit (ops) + toolbar buttons |
+| Add video/text/audio tracks, unlimited | ✅ | unit (ops) + toolbar buttons (tl-e2e) |
 | Multiple clips per track, stacking, overlap prevention | ✅ | unit |
-| Move clips in time and across tracks (atomic multi-clip) | ✅ | unit + e2e drag |
-| Trim by dragging edges (source-bound and neighbour-bound) | 🟡 | unit-tested op; UI handles implemented, not e2e-tested |
+| Move clips in time and across tracks (atomic multi-clip) | ✅ | unit + tl-e2e drags a clip onto another track |
+| Drag a clip above/below all tracks to create a new track | ✅ | tl-e2e (one undo step removes clip move and track) |
+| Trim by dragging edges (stops at neighbours and source length) | ✅ | unit + tl-e2e |
+| Ripple edit (trim start/end shifts later clips; ripple mode toggle ⌘⇧R; Delete ripples in ripple mode) | ✅ | unit (`timeline-editing.test.ts`) + tl-e2e ripple trim |
 | Split at playhead | ✅ | unit + e2e |
-| Duplicate, copy, paste, delete | ✅ | unit (store) |
+| Duplicate, copy, paste, delete, cut | ✅ | unit (store); duplicate driven 10× in tl-e2e |
 | Ripple delete, close gap | ✅ | unit |
-| Multi-select (shift/cmd click, select all) | 🟡 | implemented; marquee select phase 3 |
+| Multi-select: shift/cmd click, select all, marquee (box) select, shift-marquee adds | ✅ | unit (`clipsInBox`) + tl-e2e |
 | Group / ungroup | ✅ | unit (ops) |
-| Lock, hide, mute, rename, reorder, delete tracks | 🟡 | ops unit-tested; header buttons/menus implemented, not e2e-tested; solo UI phase 3 |
+| Lock, hide, mute, solo, rename, delete tracks | 🟡 | ops unit-tested; solo button tl-e2e and solo audio resolution unit-tested; lock/hide/mute/rename buttons not e2e-tested |
+| Reorder tracks (drag the grip, or Move up/down menu) | 🟡 | `moveTrack` unit-tested; grip drag implemented, not e2e-tested |
 | Enable/disable clips | ✅ | unit (resolver ignores disabled) |
-| Snapping to clips, markers, playhead | 🟡 | snapping math in core; used by drag; dedicated test pending |
-| Markers | 🟡 | add marker (M) and ruler display; editing UI phase 3 |
-| Zoom and scroll | 🟡 | buttons, slider, Cmd+wheel; not tested |
-| Thumbnails and waveforms on clips | ⬜ | Phase 3 (uses phase 2 caches) |
-| Frame-by-frame navigation, timestamps | ✅ | unit (time) + e2e arrow key |
-| Playhead + ruler scrubbing | ✅ | e2e ruler click sets 00:00:02:00 |
+| Snapping to clips, markers, playhead (toggle N, hold ⌥ to bypass) | ✅ | unit (`collectSnapPoints`, `snapEdges`) |
+| Frame-accurate positions: drags, trims, ruler scrub and drops land on frame boundaries | ✅ | tl-e2e: a 37.3 px drag leaves the clip start on an exact frame boundary |
+| Markers: add (M), drag, rename (double-click), colour/delete menu, jump prev/next (⇧↑/⇧↓) | ✅ | tl-e2e (add, drag, rename, jump); colour/delete menu untested |
+| Zoom (buttons, slider, ⌘-wheel anchored at cursor, zoom to fit ⇧Z) and scroll | 🟡 | zoom to fit tl-e2e; cursor anchoring implemented, verified by hand only in screenshots |
+| Video thumbnails on clips | 🟡 | drawn from `media.thumbnails` (agreed with the media work stream); not shown until that API lands on main, then needs a test |
+| Audio waveforms on clips (audio clips and under video clips) | 🟡 | envelope math unit-tested (`clipVisuals.test.ts`); drawn from `media.waveform` once that API lands |
+| Photo clips show their image tiled along the clip | 🟡 | implemented; not tested |
+| Frame-by-frame navigation, edit-point jumps (↑/↓), ±1 s (⇧←/⇧→), timestamps | ✅ | unit (time, navigation) + e2e |
+| Playhead + ruler scrubbing, ruler labels down to single frames | ✅ | e2e ruler click; tick generation unit-tested |
 | Higher tracks render above lower | ✅ | unit (resolver layer order) |
+| Performance with long timelines | ✅ | tl-e2e: 3,072 clips over 1 h 59 m; only clips near the viewport are in the DOM (<200), scrolling ~17 ms/frame median, ~17 ms per drag step (Linux CI VM). Zoom is capped so the timeline stays within Chromium's layout limits for very long projects |
 
 ## 5–6. Layering, transforms, photo editing
 
@@ -150,11 +159,12 @@ Last updated: phase 1 (foundation and workspace).
 | Feature | Status | Notes / evidence |
 | --- | --- | --- |
 | ⌘S save, ⌘E export | 🟡 | bound; show phase notice until implemented |
+| Timeline navigation keys (↑/↓ edit points, ⇧↑/⇧↓ markers, ⇧←/⇧→ one second, ⇧Z fit, N snapping, ⌘⇧R ripple, Esc deselect) | ✅ | unit (mapping) + tl-e2e |
 | ⌘Z / ⌘⇧Z undo/redo | ✅ | unit (mapping) + e2e (via menu command path) |
 | ⌘C / ⌘V / ⌘D / ⌘B / ⌘A, Delete, Space, ←/→ | ✅ | unit (mapping) + store unit tests; e2e for ⌘B, Space, → |
 | Native menu routes edit keys to focused text fields | 🟡 | implemented; needs manual check on macOS |
 | Shortcuts ignored while typing | ✅ | unit + e2e (Space in text field doesn't play) |
-| Customizable shortcuts with conflict detection | 🟡 | data model, storage and conflict check (unit); settings UI later |
+| Customizable shortcuts with conflict detection | ✅ | Settings → Keyboard shortcuts (⌘, or ⌘/): click a binding, press keys; duplicates and menu-owned combos are refused; reset one/all; applies live and persists. unit + tl-e2e (rebind, conflict refused, old key stops working) |
 
 ## 17. Development requirements
 
