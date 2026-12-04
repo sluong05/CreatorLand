@@ -4,13 +4,14 @@
  * The recognizer (Whisper, run locally in the AI worker) returns segments with
  * start/end times in seconds relative to the audio it was given. These pure
  * functions clean the text, split long segments into short readable cues and
- * map them onto the timeline for the clip the audio came from. The result is
- * fed to `importSubtitleCues` (core/text/subtitles.ts), so captions are
- * ordinary, editable subtitle clips.
+ * map them onto the timeline for the clip the audio came from. Captions are
+ * ordinary subtitle clips on their own subtitle track (`insertCaptionTrack`).
  */
 import { clipEnd } from '../model/queries'
 import { secondsToUs, type Micros } from '../model/time'
-import type { MediaClip } from '../model/types'
+import type { Id, MediaClip, Project } from '../model/types'
+import { TimelineError } from '../timeline/operations'
+import { importSubtitleCues } from '../text/subtitles'
 
 /** One recognized segment. `end` may be null for the last segment of a chunk. */
 export interface SpeechSegment {
@@ -97,7 +98,9 @@ export function segmentsToCues(segments: readonly SpeechSegment[], totalSeconds:
 export function splitText(text: string, maxChars: number, minPieces = 1): string[] {
   const words = text.split(' ').filter(Boolean)
   if (!words.length) return []
-  const target = Math.min(maxChars, Math.max(12, Math.ceil(text.length / Math.min(minPieces, words.length))))
+  // Balanced pieces: as few as fit in maxChars (or minPieces), each about the same length.
+  const n = Math.min(words.length, Math.max(minPieces, Math.ceil(text.length / maxChars)))
+  const target = Math.min(maxChars, Math.max(12, Math.ceil((text.length / n) * 1.15)))
   const pieces: string[] = []
   let cur: string[] = []
   let len = 0
@@ -168,3 +171,15 @@ export const CAPTION_LANGUAGES: { code: string; label: string }[] = [
   { code: 'ru', label: 'Russian' },
   { code: 'tl', label: 'Tagalog' }
 ]
+
+/**
+ * Put caption cues on a NEW subtitle track ("Captions") at the top of the
+ * timeline: one editable text clip per cue in the subtitle style, so they can
+ * be restyled together, edited in the subtitle tools and exported as SRT.
+ */
+export function insertCaptionTrack(p: Project, cues: readonly CaptionCue[], name = 'Captions'): { trackId: Id; clipIds: Id[] } {
+  const usable = cues.filter((c) => c.text.trim())
+  if (!usable.length) throw new TimelineError('No speech was found')
+  const r = importSubtitleCues(p, usable, { name })
+  return { trackId: r.trackId, clipIds: r.clipIds }
+}

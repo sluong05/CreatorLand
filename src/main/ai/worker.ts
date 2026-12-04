@@ -8,6 +8,7 @@
  */
 import type { AiJobSpec } from '../../shared/ai'
 import { transformersEngines } from './engine'
+import { fakeEngines } from './fakeEngines'
 import { runTask } from './tasks'
 
 interface ParentPort {
@@ -25,7 +26,7 @@ port.on('message', (e) => {
   Object.assign(process.env, msg.env)
   const abort = new AbortController()
   runTask(msg.spec, {
-    engines: transformersEngines(),
+    engines: process.env.CREATORLAND_AI_FAKE_ENGINES === '1' ? fakeEngines() : transformersEngines(),
     signal: abort.signal,
     progress: (fraction, detail) => port.postMessage({ type: 'progress', fraction, detail })
   })

@@ -1,6 +1,6 @@
 /** IPC for the offline AI tools (`ai:*`). See docs/ARCHITECTURE.md §5c. */
 import { join } from 'node:path'
-import { BrowserWindow, ipcMain, shell, utilityProcess } from 'electron'
+import { app, BrowserWindow, ipcMain, shell, utilityProcess } from 'electron'
 import { AI_IPC, type AiJob, type AiJobResult, type AiStatus } from '../../shared/ai'
 import type { Result } from '../../shared/ipc'
 import { allowGeneratedRoot } from '../media/pathPolicy'
@@ -33,7 +33,10 @@ const workerRunner: HeavyRunner = (spec, onProgress, signal) =>
       else if (m.type === 'error') finish(() => reject(new Error(m.message)))
     })
     child.on('exit', (code) => finish(() => reject(new Error(`AI worker stopped unexpectedly (code ${code}). ${stderr.trim().split('\n').pop() ?? ''}`.trim()))))
-    child.postMessage({ type: 'run', spec, env: { CREATORLAND_MODELS: modelsDir(), CREATORLAND_HOME: projectsRoot(), CREATORLAND_CACHE: cacheDir() } })
+    const env: Record<string, string> = { CREATORLAND_MODELS: modelsDir(), CREATORLAND_HOME: projectsRoot(), CREATORLAND_CACHE: cacheDir() }
+    // Test-only stand-in engines; never in a packaged app.
+    if (!app.isPackaged && process.env.CREATORLAND_AI_FAKE_ENGINES === '1') env.CREATORLAND_AI_FAKE_ENGINES = '1'
+    child.postMessage({ type: 'run', spec, env })
   })
 
 let queue: AiJobQueue | null = null

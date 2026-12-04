@@ -1,0 +1,364 @@
+/**
+ * Renderer side of the offline AI tools: starts jobs for the current
+ * selection, tracks their progress, and applies finished results to the
+ * project as normal undoable edits (captions track, speech clip, processed
+ * voice, cutout media swap, reframe keyframes).
+ */
+import { create } from 'zustand'
+import { cuesForClip, insertCaptionTrack, segmentsToCues, type CaptionCue } from '@core/ai/captions'
+import { applyReframe, planReframe } from '@core/ai/reframe'
+import { ASPECT_PRESETS, createAudioClip, createAudioProps } from '@core/model/factories'
+import { exportSourcePath } from '@core/model/mediaPaths'
+import { addClip, findOrCreateTrackFor } from '@core/timeline/operations'
+import type { AspectPreset, AudioClip, Clip, Id, MediaAsset, MediaClip, Project } from '@core/model/types'
+import type { AiJob, AiJobResult, AiJobSpec, AiModelId, AiStatus, SourceSpan, TtsVoice, VoicePresetId } from '@shared/ai'
+import { editorStore } from '../../state/editor'
+import { toast } from '../../state/ui'
+import { api } from '../../platform/api'
+import { importPaths } from '../library/importMedia'
+
+interface AiState {
+  status: AiStatus | null
+  voices: TtsVoice[]
+  jobs: Record<string, AiJob>
+}
+
+export const useAi = create<AiState>()(() => ({ status: null, voices: [], jobs: {} }))
+
+const waiters = new Map<string, (job: AiJob) => void>()
+let subscribed = false
+
+function ensureSubscribed(): void {
+  if (subscribed) return
+  subscribed = true
+  api.ai.onJob((job) => {
+    useAi.setState((s) => ({ jobs: { ...s.jobs, [job.id]: job } }))
+    if (['done', 'failed', 'cancelled'].includes(job.state)) {
+      const w = waiters.get(job.id)
+      waiters.delete(job.id)
+      w?.(job)
+      if (job.kind === 'download') void refreshStatus()
+    }
+  })
+}
+
+export async function refreshStatus(): Promise<void> {
+  ensureSubscribed()
+  try {
+    const [status, voices, jobs] = await Promise.all([api.ai.status(), api.ai.voices(), api.ai.listJobs()])
+    useAi.setState((s) => ({ status, voices, jobs: { ...Object.fromEntries(jobs.map((j) => [j.id, j])), ...s.jobs } }))
+  } catch (e) {
+    toast(e instanceof Error ? e.message : String(e), 'error')
+  }
+}
+
+/** Start a job and resolve with its result (null when cancelled; failures are toasted). */
+async function runJob(spec: AiJobSpec, label: string): Promise<AiJobResult | null> {
+  ensureSubscribed()
+  const r = await api.ai.startJob(spec, label)
+  if (!r.ok) {
+    toast(r.error, 'error')
+    return null
+  }
+  useAi.setState((s) => ({ jobs: { ...s.jobs, [r.value.id]: r.value } }))
+  const final = await new Promise<AiJob>((resolve) => {
+    const cur = useAi.getState().jobs[r.value.id]
+    if (cur && ['done', 'failed', 'cancelled'].includes(cur.state)) resolve(cur)
+    else waiters.set(r.value.id, resolve)
+  })
+  if (final.state === 'failed') toast(`${label} failed: ${final.error ?? 'unknown error'}`, 'error')
+  return final.state === 'done' ? (final.result ?? null) : null
+}
+
+export function cancelAiJob(id: string): void {
+  void api.ai.cancelJob(id)
+}
+
+export function clearFinishedJobs(): void {
+  useAi.setState((s) => ({ jobs: Object.fromEntries(Object.entries(s.jobs).filter(([, j]) => j.state === 'queued' || j.state === 'running')) }))
+}
+
+export async function downloadModel(id: AiModelId): Promise<void> {
+  const model = useAi.getState().status?.models.find((m) => m.id === id)
+  const r = await runJob({ kind: 'download', modelId: id }, `Download ${model?.label ?? id}`)
+  if (r) toast(`${model?.label ?? id} is ready`, 'success')
+  await refreshStatus()
+}
+
+export async function deleteModel(id: AiModelId): Promise<void> {
+  const r = await api.ai.deleteModel(id)
+  if (!r.ok) toast(r.error, 'error')
+  await refreshStatus()
+}
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+const project = (): Project => editorStore.getState().project
+const fileName = (p: string) => p.split(/[\\/]/).pop() ?? p
+
+function selectedClips(): Clip[] {
+  const p = project()
+  return editorStore
+    .getState()
+    .selection.clipIds.map((id) => p.clips[id])
+    .filter((c): c is Clip => !!c)
+}
+
+function mediaOf(clip: Clip): MediaAsset | undefined {
+  return 'mediaId' in clip ? project().media[clip.mediaId] : undefined
+}
+
+function spanOf(clip: MediaClip, asset: MediaAsset): SourceSpan {
+  return { path: exportSourcePath(asset), start: clip.sourceIn, duration: Math.round(clip.duration * clip.speed) }
+}
+
+/** The project's media asset for a generated file, importing it if needed. */
+async function mediaForPath(path: string): Promise<MediaAsset | null> {
+  const found = Object.values(project().media).find((m) => m.path === path)
+  if (found) return found
+  const [asset] = await importPaths([path], { quiet: true })
+  return asset ?? Object.values(project().media).find((m) => m.path === path) ?? null
+}
+
+function audibleTargets(): { clip: MediaClip; asset: MediaAsset }[] {
+  const p = project()
+  const pick = (c: Clip) => {
+    if (c.type !== 'video' && c.type !== 'audio') return null
+    if (c.type === 'video' && c.audioDetached) return null
+    const asset = p.media[c.mediaId]
+    return asset?.hasAudio && !asset.missing ? { clip: c as MediaClip, asset } : null
+  }
+  const sel = selectedClips().map(pick).filter((x): x is { clip: MediaClip; asset: MediaAsset } => !!x)
+  if (sel.length) return sel
+  const audibleTracks = new Set(p.tracks.filter((t) => !t.muted && !t.hidden).map((t) => t.id))
+  return Object.values(p.clips)
+    .filter((c) => c.enabled && audibleTracks.has(c.trackId))
+    .map(pick)
+    .filter((x): x is { clip: MediaClip; asset: MediaAsset } => !!x)
+    .sort((a, b) => a.clip.start - b.clip.start)
+}
+
+/** What auto captions would transcribe right now (for the panel's hint). */
+export function captionScope(): { count: number; selected: boolean } {
+  const selected = selectedClips().some((c) => c.type === 'video' || c.type === 'audio')
+  return { count: audibleTargets().length, selected }
+}
+
+// ---------------------------------------------------------------------------
+// Auto captions
+// ---------------------------------------------------------------------------
+
+export async function generateCaptions(opts: { modelId: AiModelId; language?: string; translate?: boolean }): Promise<void> {
+  const targets = audibleTargets()
+  if (!targets.length) {
+    toast('Add a video or audio clip with sound first (or select the clips to caption)', 'error')
+    return
+  }
+  const cues: CaptionCue[] = []
+  for (const { clip, asset } of targets) {
+    const r = await runJob({ kind: 'captions', modelId: opts.modelId, span: spanOf(clip, asset), language: opts.language || undefined, translate: opts.translate }, `Captions for ${asset.name}`)
+    if (!r) return
+    if (r.kind !== 'captions') continue
+    cues.push(...cuesForClip(segmentsToCues(r.segments, r.seconds), clip))
+  }
+  if (!cues.length) {
+    toast('No speech was found', 'info')
+    return
+  }
+  const st = editorStore.getState()
+  const res = st.apply('Auto captions', (p) => insertCaptionTrack(p, cues))
+  if (res.ok) {
+    st.select(res.value.clipIds.slice(0, 1))
+    toast(`Added ${res.value.clipIds.length} captions. Click one to edit its text.`, 'success')
+  } else toast(res.error, 'error')
+}
+
+// ---------------------------------------------------------------------------
+// Text to speech
+// ---------------------------------------------------------------------------
+
+async function placeSpeech(text: string, at: number, opts: { voice?: string; rate?: number }, label: string): Promise<Id | null> {
+  const r = await runJob({ kind: 'tts', text, voice: opts.voice, rate: opts.rate }, label)
+  if (!r || r.kind !== 'tts') return null
+  const asset = await mediaForPath(r.path)
+  if (!asset) return null
+  const st = editorStore.getState()
+  const res = st.apply('Add speech', (p) => {
+    const draft = createAudioClip(asset, { trackId: '', start: at })
+    draft.name = `Speech: ${text.slice(0, 30)}`
+    const track = findOrCreateTrackFor(p, 'audio', draft.start, draft.duration)
+    return addClip(p, { ...draft, trackId: track.id }).id
+  })
+  if (!res.ok) {
+    toast(res.error, 'error')
+    return null
+  }
+  return res.value
+}
+
+/** Read the selected text clips (each at its own start), or `text` at the playhead. */
+export async function speak(text: string, opts: { voice?: string; rate?: number; fromSelection: boolean }): Promise<void> {
+  if (opts.fromSelection) {
+    const texts = selectedClips().filter((c) => c.type === 'text')
+    if (!texts.length) {
+      toast('Select one or more text clips (or captions) to read out', 'error')
+      return
+    }
+    const ids: Id[] = []
+    for (const c of texts) {
+      if (c.type !== 'text' || !c.text.content.trim()) continue
+      const id = await placeSpeech(c.text.content, c.start, opts, `Speech for "${c.text.content.slice(0, 24)}"`)
+      if (id) ids.push(id)
+    }
+    if (ids.length) toast(`Added ${ids.length} speech clip${ids.length > 1 ? 's' : ''}`, 'success')
+    return
+  }
+  if (!text.trim()) {
+    toast('Type the text to read out', 'error')
+    return
+  }
+  const id = await placeSpeech(text, editorStore.getState().playhead, opts, `Speech "${text.slice(0, 24)}"`)
+  if (id) {
+    editorStore.getState().select([id])
+    toast('Speech added at the playhead', 'success')
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Voice changer
+// ---------------------------------------------------------------------------
+
+export async function applyVoiceEffect(preset: VoicePresetId, label: string): Promise<void> {
+  const targets = selectedClips()
+    .map((c) => {
+      if (c.type === 'audio') return c
+      // A video whose sound was separated: change the separated audio clip instead.
+      if (c.type === 'video') return c.audioDetached ? Object.values(project().clips).find((a) => a.type === 'audio' && a.linkedClipId === c.id) ?? null : c
+      return null
+    })
+    .filter((c): c is MediaClip => !!c && !!mediaOf(c)?.hasAudio)
+  if (!targets.length) {
+    toast('Select a clip with sound to change its voice', 'error')
+    return
+  }
+  for (const clip of targets) {
+    const asset = mediaOf(clip)!
+    const r = await runJob({ kind: 'voice', span: spanOf(clip, asset), preset }, `${label} voice on ${asset.name}`)
+    if (!r || r.kind !== 'voice') return
+    const out = await mediaForPath(r.path)
+    if (!out) return
+    const st = editorStore.getState()
+    const res = st.apply(`${label} voice`, (p) => {
+      const c = p.clips[clip.id]
+      if (!c || (c.type !== 'audio' && c.type !== 'video') || c.mediaId !== clip.mediaId) throw new Error('The clip changed while the effect was being made. Try again.')
+      if (c.type === 'audio') {
+        c.mediaId = out.id
+        c.sourceIn = 0
+        c.name = `${c.name.replace(/ \(.*voice\)$/, '')} (${label.toLowerCase()} voice)`
+        return c.id
+      }
+      // Video: put the processed sound on an audio track and silence the original.
+      const audio: AudioClip = {
+        ...createAudioClip(out, { trackId: '', start: c.start }),
+        duration: c.duration,
+        speed: c.speed,
+        reverse: c.reverse,
+        sourceIn: 0,
+        audio: { ...createAudioProps(), ...c.audio },
+        linkedClipId: c.id,
+        name: `${asset.name} (${label.toLowerCase()} voice)`
+      }
+      const track = findOrCreateTrackFor(p, 'audio', audio.start, audio.duration)
+      addClip(p, { ...audio, trackId: track.id })
+      c.audioDetached = true
+      return audio.id
+    })
+    if (res.ok) toast(`${label} voice applied`, 'success')
+    else toast(res.error, 'error')
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Background removal (person cutout)
+// ---------------------------------------------------------------------------
+
+export async function removeBackground(): Promise<void> {
+  const targets = selectedClips().filter((c) => (c.type === 'video' || c.type === 'image') && mediaOf(c)?.hasVideo !== false)
+  if (!targets.length) {
+    toast('Select a video or photo clip to remove its background', 'error')
+    return
+  }
+  for (const clip of targets) {
+    const asset = mediaOf(clip)!
+    const image = clip.type === 'image'
+    const span: SourceSpan = image ? { path: exportSourcePath(asset), start: 0, duration: 0 } : spanOf(clip as MediaClip, asset)
+    const r = await runJob({ kind: 'cutout', span, image }, `Remove background: ${asset.name}`)
+    if (!r || r.kind !== 'cutout') return
+    const out = await mediaForPath(r.path)
+    if (!out) return
+    const st = editorStore.getState()
+    const res = st.apply('Remove background', (p) => {
+      const c = p.clips[clip.id]
+      if (!c || (c.type !== 'video' && c.type !== 'image') || c.mediaId !== asset.id) throw new Error('The clip changed while its background was being removed. Try again.')
+      c.mediaId = out.id
+      if (c.type === 'video') c.sourceIn = 0
+      c.name = `${asset.name} (cutout)`
+    })
+    if (res.ok) toast('Background removed. Put another clip on a lower track to show behind it.', 'success')
+    else toast(res.error, 'error')
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Auto reframe
+// ---------------------------------------------------------------------------
+
+export async function autoReframe(aspect: Exclude<AspectPreset, 'custom'>, smoothing: number): Promise<void> {
+  const st0 = editorStore.getState()
+  if (st0.project.settings.aspectPreset !== aspect) {
+    const size = ASPECT_PRESETS[aspect]
+    const r = st0.apply(`Aspect ratio ${aspect}`, (p) => {
+      p.settings.aspectPreset = aspect
+      p.settings.width = size.width
+      p.settings.height = size.height
+    })
+    if (!r.ok) {
+      toast(r.error, 'error')
+      return
+    }
+  }
+  const p0 = project()
+  let targets = selectedClips().filter((c): c is Extract<Clip, { type: 'video' }> => c.type === 'video')
+  if (!targets.length) {
+    const visible = new Set(p0.tracks.filter((t) => !t.hidden && t.kind === 'video').map((t) => t.id))
+    targets = Object.values(p0.clips).filter((c): c is Extract<Clip, { type: 'video' }> => c.type === 'video' && c.enabled && visible.has(c.trackId))
+  }
+  if (!targets.length) {
+    toast(`Canvas set to ${aspect}. Add a video clip to reframe it.`, 'info')
+    return
+  }
+  let done = 0
+  for (const clip of targets) {
+    const asset = mediaOf(clip)
+    if (!asset || asset.missing) continue
+    const r = await runJob({ kind: 'reframe', span: spanOf(clip, asset), samplesPerSecond: 4 }, `Auto reframe: ${asset.name}`)
+    if (!r) return
+    if (r.kind !== 'reframe') continue
+    const st = editorStore.getState()
+    const res = st.apply('Auto reframe', (p) => {
+      const c = p.clips[clip.id]
+      if (!c || c.type !== 'video') throw new Error('The clip was removed while it was being analysed')
+      const plan = planReframe(c, r.samples, r.width, r.height, p.settings.width, p.settings.height, { smoothing })
+      applyReframe(p, c.id, plan)
+      return plan.x.length + plan.y.length
+    })
+    if (!res.ok) toast(res.error, 'error')
+    else {
+      done++
+      if (r.method === 'motion') toast('Reframed by following motion. Download the person cutout model to follow people more precisely.', 'info')
+    }
+  }
+  if (done) toast(`Reframed ${done} clip${done > 1 ? 's' : ''} for ${aspect}`, 'success')
+}
