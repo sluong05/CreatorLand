@@ -198,16 +198,22 @@ run(['-display_rotation', '90', '-i', F('untagged.mp4'), '-c', 'copy', '-t', '3'
       const t = Math.round((i * 1e6) / exactFps(fps))
       const got = raw.subarray(i * W * H * 4, (i + 1) * W * H * 4)
       let psnr = 0
+      let lastRef = got
       // The reference (a fresh <video> seek) occasionally hands back a stale frame on
       // software-rendered CI; ask it once more for a frame that differs.
-      for (let attempt = 0; attempt < 2 && psnr < minPsnr; attempt++) {
+      for (let attempt = 0; attempt < 3 && psnr < minPsnr; attempt++) {
+        // Before asking again, move the reference somewhere else so it has to seek afresh.
+        if (attempt) await P(([t]) => window.__clExport.renderFrame(t, 1), [Math.max(0, t - 400_000 * attempt)])
         const ref = Buffer.from((await P(([t]) => window.__clExport.renderFrame(t, 1), [t])).rgba, 'base64')
+        lastRef = ref
         let se = 0
         for (let k = 0; k < got.length; k += 4) for (let c = 0; c < 3; c++) se += (got[k + c] - ref[k + c]) ** 2
         psnr = 10 * Math.log10((255 * 255) / Math.max(1e-9, se / ((got.length / 4) * 3)))
       }
       worst = Math.min(worst, psnr)
-      if (psnr < minPsnr) bad.push(`${i}:${psnr.toFixed(1)}`)
+      // On a mismatch, report the average colour of both so the log shows which side is off (e.g. a blank reference).
+      const mean = (b) => [0, 1, 2].map((c) => { let n = 0; for (let k = c; k < b.length; k += 4) n += b[k]; return Math.round(n / (b.length / 4)) }).join(',')
+      if (psnr < minPsnr) bad.push(`${i}:${psnr.toFixed(1)} (export rgb ${mean(got)}, preview rgb ${mean(lastRef)})`)
     }
     assert.ok(worst >= minPsnr, `${label}: exported frames differ from the preview (frame:dB ${bad.slice(0, 20).join(' ')})`)
     log(label, `${idxs.length} frames checked, worst PSNR ${worst.toFixed(1)} dB`)
