@@ -1,89 +1,184 @@
 import { Pause, Play, Plus } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
-import { SOUNDS, SOUND_CATEGORIES, soundDef, type SoundCategory } from '@core/audio/synth'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { SOUNDS, type SoundCategory } from '@core/audio/synth'
 import { createClipForMedia } from '@core/model/factories'
 import { addClip, findOrCreateTrackFor } from '@core/timeline/operations'
-import type { MediaAsset } from '@core/model/types'
 import type { PackInfo } from '@shared/ipc'
+import { matchesQuery, sfxSearchText, type SfxCatalog } from '@shared/sfx'
 import { api } from '../../platform/api'
 import { editorStore } from '../../state/editor'
 import { toast } from '../../state/ui'
-import { importPaths } from '../library/importMedia'
 import { CategoryChips, SearchBox, useCategory } from './LibraryGrid'
 import { PackManager, usePacks } from './packs'
+import { SOUND_DRAG_TYPE, encodeSoundRef, mediaForPath, soundFilePath, soundRefName, type SoundRef } from './soundDrag'
+
+// ---------------------------------------------------------------- preview --
 
 let audioEl: HTMLAudioElement | null = null
-let setPlayingGlobal: ((k: string | null) => void) | null = null
+let playingKey: string | null = null
+const listeners = new Set<(k: string | null) => void>()
 
-function stopPreview() {
+function setPlaying(k: string | null) {
+  playingKey = k
+  for (const l of listeners) l(k)
+}
+
+export function stopPreview() {
   audioEl?.pause()
   audioEl = null
-  setPlayingGlobal?.(null)
+  setPlaying(null)
 }
 
-async function builtinPath(id: string): Promise<string> {
-  const r = await api.library.soundPath(id)
-  if (!r.ok) throw new Error(r.error)
-  return r.value
-}
-
-async function mediaForPath(path: string): Promise<MediaAsset | null> {
-  const find = () => Object.values(editorStore.getState().project.media).find((m) => m.path === path) ?? null
-  if (!find()) await importPaths([path])
-  return find()
-}
-
-export async function addSoundFile(path: string, name: string): Promise<string | null> {
-  const media = await mediaForPath(path)
-  if (!media) return null
-  const st = editorStore.getState()
-  const r = st.apply(`Add sound ${name}`, (p) => {
-    const probe = createClipForMedia(media, { trackId: '', start: st.playhead })
-    const track = findOrCreateTrackFor(p, 'audio', probe.start, probe.duration)
-    return addClip(p, { ...probe, trackId: track.id }).id
-  })
-  if (!r.ok) {
-    toast(r.error, 'error')
-    return null
+async function previewPath(ref: SoundRef): Promise<string> {
+  if (ref.kind === 'sfx') {
+    const r = await api.library.sfxPath(ref.id, 'preview')
+    if (!r.ok) throw new Error(r.error)
+    return r.value
   }
-  st.select([r.value])
-  return r.value
+  return soundFilePath(ref)
 }
 
-export async function addBuiltinSound(id: string): Promise<string | null> {
+async function startPreview(key: string, ref: SoundRef, quiet = false) {
+  stopPreview()
+  setPlaying(key)
   try {
-    return await addSoundFile(await builtinPath(id), soundDef(id)?.name ?? id)
+    const path = await previewPath(ref)
+    if (playingKey !== key) return // moved on while resolving
+    const el = new Audio(api.media.urlFor(path))
+    audioEl = el
+    el.onended = () => {
+      if (audioEl === el) setPlaying(null)
+    }
+    await el.play()
+  } catch (e) {
+    if (playingKey === key) setPlaying(null)
+    if (!quiet) toast(e instanceof Error ? e.message : String(e), 'error')
+  }
+}
+
+function usePlayingKey(): string | null {
+  const [k, setK] = useState(playingKey)
+  useEffect(() => {
+    listeners.add(setK)
+    return () => void listeners.delete(setK)
+  }, [])
+  return k
+}
+
+const HOVER_KEY = 'creatorland.sounds.hoverPreview'
+function readHoverPref(): boolean {
+  try {
+    return localStorage.getItem(HOVER_KEY) !== '0'
+  } catch {
+    return true
+  }
+}
+
+// ------------------------------------------------------------------ adding --
+
+export async function addSoundRef(ref: SoundRef, name?: string): Promise<string | null> {
+  try {
+    const media = await mediaForPath(await soundFilePath(ref))
+    if (!media) return null
+    const st = editorStore.getState()
+    const r = st.apply(`Add sound ${name ?? soundRefName(ref)}`, (p) => {
+      const probe = createClipForMedia(media, { trackId: '', start: st.playhead })
+      const track = findOrCreateTrackFor(p, 'audio', probe.start, probe.duration)
+      return addClip(p, { ...probe, trackId: track.id }).id
+    })
+    if (!r.ok) {
+      toast(r.error, 'error')
+      return null
+    }
+    st.select([r.value])
+    return r.value
   } catch (e) {
     toast(e instanceof Error ? e.message : String(e), 'error')
     return null
   }
 }
 
-function Row({ k, name, meta, resolve, onAdd }: { k: string; name: string; meta: string; resolve(): Promise<string>; onAdd(): void }) {
-  const [playing, setPlaying] = useState<string | null>(null)
-  const toggle = async () => {
-    if (playing === k) return stopPreview()
-    stopPreview()
-    try {
-      const el = new Audio(api.media.urlFor(await resolve()))
-      audioEl = el
-      setPlayingGlobal = setPlaying
-      setPlaying(k)
-      el.onended = () => setPlaying(null)
-      await el.play()
-    } catch (e) {
-      setPlaying(null)
-      toast(e instanceof Error ? e.message : String(e), 'error')
+export const addSoundFile = (path: string, name: string) => addSoundRef({ kind: 'file', path }, name)
+export const addBuiltinSound = (id: string) => addSoundRef({ kind: 'synth', id })
+
+// ----------------------------------------------------------------- catalog --
+
+let catalogPromise: Promise<SfxCatalog> | null = null
+function useSfxCatalog(): SfxCatalog | null {
+  const [c, setC] = useState<SfxCatalog | null>(null)
+  useEffect(() => {
+    let live = true
+    catalogPromise ??= api.library.sfxCatalog().catch(() => ({ version: 0, license: '', categories: [], sources: {}, sounds: [] }))
+    void catalogPromise.then((v) => live && setC(v))
+    return () => {
+      live = false
     }
+  }, [])
+  return c
+}
+
+/** Built-in synthesized sounds ("CreatorLand originals") shown in the same categories as the library. */
+const SYNTH_CAT: Record<SoundCategory, string> = { transition: 'whoosh', ui: 'ui', impact: 'impact', cartoon: 'cartoon', ambience: 'ambience', music: 'music' }
+
+interface Entry {
+  key: string
+  ref: SoundRef
+  name: string
+  cat: string
+  meta: string
+  title: string
+  text: string
+}
+
+const PAGE = 150
+
+function fmtDur(d: number): string {
+  return d >= 10 ? `${Math.round(d)}s` : `${d.toFixed(1)}s`
+}
+
+// --------------------------------------------------------------------- UI --
+
+function Row({ e, hover }: { e: Entry; hover: boolean }) {
+  const playing = usePlayingKey() === e.key
+  const timer = useRef<number | null>(null)
+  const clear = () => {
+    if (timer.current !== null) window.clearTimeout(timer.current)
+    timer.current = null
   }
+  useEffect(() => clear, [])
   return (
-    <div className="fx-sound" data-testid={`sound-${k}`}>
-      <button type="button" className="fx-sound__play" aria-label={playing === k ? `Stop ${name}` : `Play ${name}`} onClick={() => void toggle()}>
-        {playing === k ? <Pause size={14} /> : <Play size={14} />}
+    <div
+      className={`fx-sound${playing ? ' is-playing' : ''}`}
+      data-testid={`sound-${e.key}`}
+      title={e.title}
+      draggable
+      onDragStart={(ev) => {
+        clear()
+        ev.dataTransfer.setData(SOUND_DRAG_TYPE, encodeSoundRef(e.ref))
+        ev.dataTransfer.setData('text/plain', e.name)
+        ev.dataTransfer.effectAllowed = 'copy'
+      }}
+      onMouseEnter={() => {
+        if (!hover) return
+        clear()
+        timer.current = window.setTimeout(() => void startPreview(e.key, e.ref, true), 180)
+      }}
+      onMouseLeave={() => {
+        clear()
+        if (hover && playingKey === e.key) stopPreview()
+      }}
+    >
+      <button
+        type="button"
+        className="fx-sound__play"
+        aria-label={playing ? `Stop ${e.name}` : `Play ${e.name}`}
+        onClick={() => (playing ? stopPreview() : void startPreview(e.key, e.ref))}
+      >
+        {playing ? <Pause size={14} /> : <Play size={14} />}
       </button>
-      <span className="fx-sound__name">{name}</span>
-      <span className="fx-sound__meta">{meta}</span>
-      <button type="button" className="fx-sound__add" aria-label={`Add ${name}`} onClick={onAdd} data-testid={`add-sound-${k}`}>
+      <span className="fx-sound__name">{e.name}</span>
+      <span className="fx-sound__meta">{e.meta}</span>
+      <button type="button" className="fx-sound__add" aria-label={`Add ${e.name}`} onClick={() => void addSoundRef(e.ref, e.name)} data-testid={`add-sound-${e.key}`}>
         <Plus size={14} />
       </button>
     </div>
@@ -91,28 +186,105 @@ function Row({ k, name, meta, resolve, onAdd }: { k: string; name: string; meta:
 }
 
 export function SoundsTab() {
-  const [cat, setCat] = useCategory<SoundCategory>()
+  const catalog = useSfxCatalog()
+  const [cat, setCat] = useCategory<string>()
   const [q, setQ] = useState('')
+  const [limit, setLimit] = useState(PAGE)
+  const [hover, setHover] = useState(readHoverPref)
   const packs = usePacks('sounds')
   useEffect(() => stopPreview, [])
-  const items = useMemo(() => SOUNDS.filter((s) => (cat === 'all' || s.category === cat) && (!q || s.name.toLowerCase().includes(q.toLowerCase()))), [cat, q])
+  useEffect(() => setLimit(PAGE), [cat, q])
+
+  const categories = useMemo(() => {
+    const list = [...(catalog?.categories ?? [])]
+    for (const c of Object.values(SYNTH_CAT)) {
+      if (!list.some((x) => x.id === c)) list.push({ id: c, label: c === 'music' ? 'Music' : c[0].toUpperCase() + c.slice(1) })
+    }
+    return list
+  }, [catalog])
+
+  const entries = useMemo<Entry[]>(() => {
+    const out: Entry[] = SOUNDS.map((s) => {
+      const c = SYNTH_CAT[s.category]
+      return {
+        key: s.id,
+        ref: { kind: 'synth', id: s.id },
+        name: s.name,
+        cat: c,
+        meta: s.bpm ? `${Math.round(s.duration)}s · ${s.bpm} BPM` : fmtDur(s.duration),
+        title: `${s.name}\nCreatorLand original (generated by the app)`,
+        text: `${s.name} ${s.category} ${c} original`.toLowerCase()
+      }
+    })
+    for (const s of catalog?.sounds ?? []) {
+      const src = catalog?.sources[s.src]
+      out.push({
+        key: `sfx-${s.id}`,
+        ref: { kind: 'sfx', id: s.id },
+        name: s.name,
+        cat: s.cat,
+        meta: fmtDur(s.dur),
+        title: `${s.name}${s.desc ? `\n${s.desc}` : ''}\n${src ? `${src.title} by ${src.author}` : ''} · CC0`,
+        text: sfxSearchText(s, s.cat)
+      })
+    }
+    return out
+  }, [catalog, categories])
+
+  const items = useMemo(() => entries.filter((e) => (cat === 'all' || e.cat === cat) && (!q.trim() || matchesQuery(e.text, q))), [entries, cat, q])
+
+  const total = entries.length
+  const sources = catalog ? Object.values(catalog.sources) : []
+
   return (
     <div className="fx-tab">
-      <SearchBox value={q} onChange={setQ} placeholder="Search sounds and music" />
-      <CategoryChips items={SOUND_CATEGORIES} value={cat} onChange={setCat} />
-      <p className="fx-hint">Every built-in sound is generated by CreatorLand itself, so it is free to use anywhere.</p>
-      <div className="fx-sounds">
-        {items.map((s) => (
-          <Row
-            key={s.id}
-            k={s.id}
-            name={s.name}
-            meta={s.bpm ? `${Math.round(s.duration)}s · ${s.bpm} BPM` : `${s.duration.toFixed(1)}s`}
-            resolve={() => builtinPath(s.id)}
-            onAdd={() => void addBuiltinSound(s.id)}
+      <SearchBox value={q} onChange={setQ} placeholder={`Search ${total.toLocaleString()} sounds`} />
+      <CategoryChips items={categories} value={cat} onChange={setCat} />
+      <div className="fx-sounds__bar">
+        <span className="fx-hint" data-testid="sound-count">
+          {items.length.toLocaleString()} {items.length === 1 ? 'sound' : 'sounds'}
+        </span>
+        <label className="fx-sounds__hover">
+          <input
+            type="checkbox"
+            checked={hover}
+            onChange={(ev) => {
+              setHover(ev.target.checked)
+              try {
+                localStorage.setItem(HOVER_KEY, ev.target.checked ? '1' : '0')
+              } catch {
+                // preference just isn't remembered
+              }
+              if (!ev.target.checked) stopPreview()
+            }}
           />
-        ))}
+          Preview on hover
+        </label>
       </div>
+      <div className="fx-sounds" data-testid="sound-list">
+        {items.slice(0, limit).map((e) => (
+          <Row key={e.key} e={e} hover={hover} />
+        ))}
+        {!items.length && <p className="fx-hint">No sounds match “{q}”.</p>}
+        {items.length > limit && (
+          <button type="button" className="btn fx-sounds__more" onClick={() => setLimit((l) => l + PAGE * 2)} data-testid="sounds-more">
+            Show more ({(items.length - limit).toLocaleString()} left)
+          </button>
+        )}
+      </div>
+      <p className="fx-hint">Drag a sound onto the timeline, or press + to add it at the playhead. All built-in sounds work offline and are free to use anywhere.</p>
+      {sources.length > 0 && (
+        <details className="fx-credits">
+          <summary>Sound library credits (all CC0 public domain)</summary>
+          <ul>
+            {sources.map((s) => (
+              <li key={s.url}>
+                {s.title} by {s.author}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
       <PackManager
         kind="sounds"
         title="My sound packs"
@@ -121,7 +293,19 @@ export function SoundsTab() {
         render={(p: PackInfo) => (
           <div className="fx-sounds">
             {p.files.map((f) => (
-              <Row key={f.path} k={f.path} name={f.name.replace(/\.[^.]+$/, '')} meta={f.name.split('.').pop()?.toUpperCase() ?? ''} resolve={async () => f.path} onAdd={() => void addSoundFile(f.path, f.name)} />
+              <Row
+                key={f.path}
+                hover={hover}
+                e={{
+                  key: f.path,
+                  ref: { kind: 'file', path: f.path },
+                  name: f.name.replace(/\.[^.]+$/, ''),
+                  cat: 'pack',
+                  meta: f.name.split('.').pop()?.toUpperCase() ?? '',
+                  title: f.path,
+                  text: ''
+                }}
+              />
             ))}
           </div>
         )}

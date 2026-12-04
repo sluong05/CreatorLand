@@ -28,7 +28,9 @@ import { TIMELINE_ZOOM_FIT_EVENT, runCommand } from '../../app/commands'
 import { IconButton } from '../../ui/IconButton'
 import { openContextMenu } from '../../ui/ContextMenu'
 import { formatCombo, getShortcuts } from '../../platform/shortcuts'
-import { importDroppedFiles } from '../library/importMedia'
+import { importDroppedFiles, placeOnTimeline } from '../library/importMedia'
+import { SOUND_DRAG_TYPE, decodeSoundRef, mediaForPath, soundFilePath } from '../effects/soundDrag'
+import { toast } from '../../state/ui'
 import { ClipView, type ClipDragKind } from './ClipView'
 import { TrackHeader, applyOrToast } from './TrackHeader'
 import { HEADER_W, RULER_H, SNAP_PX, TRACK_H, fitZoom, maxZoomFor, toT, toX, visibleTicks } from './geometry'
@@ -504,8 +506,9 @@ export function TimelinePanel() {
   // --- drop media from the library, or files from Finder (imported first) ---
   const onDrop = (e: React.DragEvent) => {
     const mediaId = e.dataTransfer.getData(MEDIA_DRAG_TYPE)
+    const sound = decodeSoundRef(e.dataTransfer.getData(SOUND_DRAG_TYPE))
     const files = e.dataTransfer.files
-    if (!mediaId && !files.length) return
+    if (!mediaId && !sound && !files.length) return
     e.preventDefault()
     e.stopPropagation()
     const start = snapToFrame(timeAt(e.clientX), fps)
@@ -514,6 +517,16 @@ export function TimelinePanel() {
       at: start,
       preferTrackId: project.tracks[raw]?.id,
       newTrack: raw < 0 ? ('above' as const) : raw >= project.tracks.length ? ('below' as const) : undefined
+    }
+    if (sound) {
+      // Sounds tab: resolve the sound to a file, import it, then place it where it was dropped.
+      void soundFilePath(sound)
+        .then(mediaForPath)
+        .then((media) => {
+          if (media) placeOnTimeline([media], place)
+        })
+        .catch((err: unknown) => toast(err instanceof Error ? err.message : String(err), 'error'))
+      return
     }
     if (!mediaId) {
       void importDroppedFiles(files, place)
@@ -577,7 +590,7 @@ export function TimelinePanel() {
         className="timeline__scroll"
         ref={scrollRef}
         onDragOver={(e) => {
-          if (e.dataTransfer.types.includes(MEDIA_DRAG_TYPE) || e.dataTransfer.types.includes('Files')) {
+          if (e.dataTransfer.types.includes(MEDIA_DRAG_TYPE) || e.dataTransfer.types.includes(SOUND_DRAG_TYPE) || e.dataTransfer.types.includes('Files')) {
             e.preventDefault()
             e.dataTransfer.dropEffect = 'copy'
           }

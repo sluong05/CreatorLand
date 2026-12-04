@@ -97,6 +97,8 @@ const browserStub: CreatorLandApi = {
   },
   library: {
     soundPath: async () => ({ ok: false, error: 'This feature needs the desktop app' }),
+    sfxCatalog: async () => ({ version: 0, license: '', categories: [], sources: {}, sounds: [] }),
+    sfxPath: async () => ({ ok: false, error: 'This feature needs the desktop app' }),
     stickerPath: async () => null,
     storeSticker: async () => ({ ok: false, error: 'This feature needs the desktop app' }),
     listPacks: async () => [],

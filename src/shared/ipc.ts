@@ -15,6 +15,7 @@ import type { BeatAnalysis, MediaKind, Project, TrackSample } from '../core/mode
 import type { GraphicTemplate } from '../core/text/templates'
 import type { ExportCapabilities, ExportJob, ExportSettings, ExportWorkerInit } from './export'
 import type { AiApi } from './ai'
+import type { SfxCatalog } from './sfx'
 
 export const IPC = {
   appGetInfo: 'app:getInfo',
@@ -93,6 +94,8 @@ export const IPC = {
   /** main -> renderer: motion tracking progress/result */
   trackingProgress: 'tracking:progress',
   librarySoundPath: 'library:soundPath',
+  librarySfxCatalog: 'library:sfxCatalog',
+  librarySfxPath: 'library:sfxPath',
   libraryStickerPath: 'library:stickerPath',
   libraryStoreSticker: 'library:storeSticker',
   libraryListPacks: 'library:listPacks',
@@ -446,6 +449,13 @@ export interface CreatorLandApi {
   library: {
     /** Path of a built-in synthesized sound (rendered to WAV in the cache on first use; registered). */
     soundPath(id: string): Promise<Result<string>>
+    /** The bundled CC0 sound-effects library (empty catalog if the app was built without it). */
+    sfxCatalog(): Promise<SfxCatalog>
+    /**
+     * Registered path of a bundled sound effect. 'preview' plays it from the app bundle;
+     * 'project' copies it into ~/Movies/CreatorLand/Library/Sound Effects first so projects keep working.
+     */
+    sfxPath(id: string, purpose: 'preview' | 'project'): Promise<Result<string>>
     /** Cached PNG of a built-in sticker (registered), or null if not rendered yet. */
     stickerPath(id: string): Promise<string | null>
     /** Save the renderer-rasterized PNG of a built-in sticker; returns its registered path. */
