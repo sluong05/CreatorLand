@@ -11,7 +11,7 @@
  *  2. implement the handler in src/main/ipc/<module>.ts and register it,
  *  3. expose it in src/preload/index.ts.
  */
-import type { MediaKind, Project } from '../core/model/types'
+import type { BeatAnalysis, MediaKind, Project, TrackSample } from '../core/model/types'
 import type { GraphicTemplate } from '../core/text/templates'
 import type { ExportCapabilities, ExportJob, ExportSettings, ExportWorkerInit } from './export'
 import type { AiApi } from './ai'
@@ -78,6 +78,13 @@ export const IPC = {
   exportWorkerFrame: 'export:workerFrame',
   exportWorkerFinish: 'export:workerFinish',
   exportWorkerFail: 'export:workerFail',
+  analysisBeats: 'analysis:beats',
+  analysisSyncAngles: 'analysis:syncAngles',
+  trackingFrame: 'tracking:frame',
+  trackingStart: 'tracking:start',
+  trackingCancel: 'tracking:cancel',
+  /** main -> renderer: motion tracking progress/result */
+  trackingProgress: 'tracking:progress',
   /** main -> renderer: application menu command */
   menuCommand: 'menu:command'
 } as const
@@ -250,6 +257,35 @@ export interface PcmInfo {
   frames: number
 }
 
+/** Audio-sync result for one camera angle relative to the first: A time = this time + offsetSec. */
+export interface AngleSyncResult {
+  offsetSec: number
+  /** > ~1.5 = confident; lower means the audio did not clearly match. */
+  confidence: number
+}
+
+export interface TrackingRequest {
+  /** Source time range to analyse (s) and the time the region was drawn at. */
+  fromSec: number
+  toSec: number
+  pickSec: number
+  /** Fractions of the displayed frame: centre x/y and size w/h. */
+  region: { x: number; y: number; w: number; h: number }
+  /** Displayed media size (rotation applied) and frame rate. */
+  width: number
+  height: number
+  fps: number
+}
+
+export interface TrackingEvent {
+  id: string
+  state: 'running' | 'done' | 'error' | 'cancelled'
+  progress: number
+  /** Latest sample while running; every sample when done. */
+  samples: TrackSample[]
+  error?: string
+}
+
 export interface CreatorLandApi {
   app: {
     getInfo(): Promise<AppInfo>
@@ -354,6 +390,20 @@ export interface CreatorLandApi {
       finish(jobId: string): Promise<void>
       fail(jobId: string, message: string): Promise<void>
     }
+  }
+  analysis: {
+    /** Detect tempo and beats of a file's audio (cached). Beat times are source µs. */
+    beats(path: string): Promise<Result<BeatAnalysis>>
+    /** Offsets of each file relative to the first, from their audio (multi-camera sync). */
+    syncAngles(paths: string[]): Promise<Result<AngleSyncResult[]>>
+  }
+  tracking: {
+    /** JPEG data URL of the frame at `sec`, for drawing the region to track. */
+    frame(path: string, sec: number): Promise<Result<string>>
+    /** Start tracking; progress and the result arrive through onEvent. */
+    start(path: string, req: TrackingRequest): Promise<Result<{ id: string }>>
+    cancel(id: string): Promise<void>
+    onEvent(cb: (e: TrackingEvent) => void): () => void
   }
   menu: {
     onCommand(cb: (cmd: MenuCommand) => void): () => void

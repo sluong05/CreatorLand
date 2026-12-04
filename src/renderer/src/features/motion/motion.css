@@ -1,0 +1,184 @@
+.seg-toggle {
+  display: inline-flex;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  overflow: hidden;
+  margin-bottom: 8px;
+}
+.seg-toggle button {
+  background: transparent;
+  color: var(--text-2, #aaa);
+  border: 0;
+  padding: 3px 12px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.seg-toggle button.is-on {
+  background: var(--accent, #2fd3c5);
+  color: #000;
+}
+.speed-presets {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+  margin-bottom: 8px;
+}
+.speed-preset {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 2px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg-2, #222);
+  color: inherit;
+  font-size: 10px;
+  cursor: pointer;
+}
+.speed-preset.is-on {
+  border-color: var(--accent, #2fd3c5);
+}
+.speed-curve__graph {
+  display: block;
+  width: 100%;
+  height: auto;
+  background: var(--bg-0, #111);
+  border-radius: 6px;
+  touch-action: none;
+  cursor: crosshair;
+}
+.speed-curve__grid {
+  stroke: rgba(255, 255, 255, 0.08);
+}
+.speed-curve__one {
+  stroke: rgba(255, 255, 255, 0.25);
+  stroke-dasharray: 3 3;
+}
+.speed-curve__label {
+  fill: rgba(255, 255, 255, 0.35);
+  font-size: 8px;
+}
+.speed-curve__line {
+  fill: none;
+  stroke: var(--accent, #2fd3c5);
+  stroke-width: 2;
+}
+.speed-curve__point {
+  fill: #fff;
+  stroke: var(--accent, #2fd3c5);
+  stroke-width: 2;
+  cursor: grab;
+}
+.tracking-dialog {
+  width: min(900px, calc(100vw - 80px));
+}
+.tracking-dialog__hint {
+  padding: 8px 14px 0;
+  margin: 0;
+}
+.tracking-dialog__stage {
+  position: relative;
+  margin: 10px 14px;
+  background: #000;
+  max-height: calc(100vh - 260px);
+  cursor: crosshair;
+  user-select: none;
+  touch-action: none;
+}
+.tracking-dialog__stage img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+}
+.tracking-dialog__loading {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #888;
+}
+.tracking-dialog__overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.tracking-dialog__box {
+  fill: rgba(47, 211, 197, 0.12);
+  stroke: #2fd3c5;
+  stroke-width: 2;
+}
+.tracking-dialog__path {
+  fill: none;
+  stroke: #ffcc33;
+  stroke-width: 2;
+}
+.tracking-dialog__progress {
+  height: 4px;
+  margin: 0 14px 6px;
+  background: var(--bg-2, #222);
+  border-radius: 2px;
+  overflow: hidden;
+}
+.tracking-dialog__progress div {
+  height: 100%;
+  background: var(--accent, #2fd3c5);
+}
+.tracking-followers {
+  list-style: none;
+  margin: 6px 0;
+  padding: 0;
+}
+.tracking-followers li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 0;
+}
+.beat-cut {
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.angle-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.angle-tile {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 6px;
+  overflow: hidden;
+  background: #000;
+  cursor: pointer;
+}
+.angle-tile.is-on {
+  border-color: #ff4d4d;
+}
+.angle-tile:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.angle-tile video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.angle-tile__label {
+  position: absolute;
+  left: 4px;
+  bottom: 3px;
+  font-size: 10px;
+  color: #fff;
+  text-shadow: 0 1px 2px #000;
+}

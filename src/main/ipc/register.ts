@@ -10,6 +10,7 @@ import { probeMedia } from '../media/probe'
 import { binaryPaths, ffmpegVersion } from '../services/ffmpeg'
 import { registerTextIpc } from '../text/ipc'
 import { registerMediaLibraryIpc } from './media'
+import { registerAnalysisIpc } from '../analysis/ipc'
 import { registerAudioIpc } from './audio'
 import { registerProjectIpc } from './project'
 import { registerExportIpc } from './export'
@@ -95,6 +96,7 @@ export function registerAllIpc(): void {
   registerMediaIpc()
   registerTextIpc()
   registerMediaLibraryIpc()
+  registerAnalysisIpc()
   registerAudioIpc()
   registerProjectIpc()
   registerExportIpc()

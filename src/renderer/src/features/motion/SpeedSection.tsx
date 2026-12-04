@@ -1,0 +1,196 @@
+/** Speed: constant speed with "keep pitch", or a smooth speed curve with presets and an editable graph. */
+import { useRef, useState } from 'react'
+import { clearSpeedCurve, setSpeedCurve } from '@core/speed/speedOps'
+import { curveSpeedAt, MAX_CURVE_SPEED, MIN_CURVE_SPEED, normalizeCurve, SPEED_PRESETS } from '@core/speed/speedCurve'
+import { setClipSpeed } from '@core/timeline/operations'
+import { formatTimecode } from '@core/model/time'
+import type { AudibleClip, Project, SpeedPoint } from '@core/model/types'
+import { editorStore } from '../../state/editor'
+import { toast } from '../../state/ui'
+import { NumberField } from '../../ui/NumberField'
+
+const W = 232
+const H = 110
+const LOG_MIN = Math.log(MIN_CURVE_SPEED)
+const LOG_MAX = Math.log(MAX_CURVE_SPEED)
+const yOf = (speed: number) => H - ((Math.log(speed) - LOG_MIN) / (LOG_MAX - LOG_MIN)) * H
+const speedOfY = (y: number) => Math.exp(LOG_MIN + (1 - y / H) * (LOG_MAX - LOG_MIN))
+
+function apply(label: string, fn: (p: Project) => void, mergeKey?: string): boolean {
+  const r = editorStore.getState().apply(label, fn, mergeKey ? { mergeKey } : undefined)
+  if (!r.ok) toast(r.error, 'error')
+  return r.ok
+}
+
+function pathFor(points: readonly SpeedPoint[], w = W, h = H): string {
+  const n = 64
+  let d = ''
+  for (let i = 0; i <= n; i++) {
+    const u = i / n
+    const y = (yOf(curveSpeedAt(points, u)) / H) * h
+    d += `${i ? 'L' : 'M'}${((u * w) as number).toFixed(1)},${y.toFixed(1)}`
+  }
+  return d
+}
+
+function CurveEditor({ clip }: { clip: AudibleClip }) {
+  const curve = clip.speedCurve!
+  const svg = useRef<SVGSVGElement>(null)
+  const [drag, setDrag] = useState<number | null>(null)
+  const gesture = useRef('')
+  const toLocal = (e: { clientX: number; clientY: number }) => {
+    const r = svg.current!.getBoundingClientRect()
+    return { u: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), y: Math.min(H, Math.max(0, ((e.clientY - r.top) / r.height) * H)) }
+  }
+  const commit = (points: SpeedPoint[], label: string, key?: string) => apply(label, (p) => setSpeedCurve(p, clip.id, points, 'custom'), key)
+  const onMove = (e: React.PointerEvent) => {
+    if (drag == null) return
+    const { u, y } = toLocal(e)
+    const pts = curve.points.map((p) => ({ ...p }))
+    const first = drag === 0
+    const last = drag === pts.length - 1
+    const lo = first ? 0 : pts[drag - 1].u + 0.01
+    const hi = last ? 1 : pts[drag + 1].u - 0.01
+    pts[drag] = { u: first ? 0 : last ? 1 : Math.min(hi, Math.max(lo, u)), speed: Math.round(speedOfY(y) * 100) / 100 }
+    commit(pts, 'Edit speed curve', gesture.current)
+  }
+  return (
+    <div className="speed-curve">
+      <svg
+        ref={svg}
+        className="speed-curve__graph"
+        viewBox={`0 0 ${W} ${H}`}
+        width={W}
+        height={H}
+        data-testid="speed-curve-graph"
+        onPointerMove={onMove}
+        onPointerUp={() => setDrag(null)}
+        onPointerLeave={() => setDrag(null)}
+        onDoubleClick={(e) => {
+          const { u, y } = toLocal(e)
+          commit(normalizeCurve([...curve.points, { u, speed: speedOfY(y) }]), 'Add speed point')
+        }}
+      >
+        {[0.25, 0.5, 1, 2, 4].map((s) => (
+          <g key={s}>
+            <line x1={0} x2={W} y1={yOf(s)} y2={yOf(s)} className={s === 1 ? 'speed-curve__one' : 'speed-curve__grid'} />
+            <text x={2} y={yOf(s) - 2} className="speed-curve__label">
+              {s}×
+            </text>
+          </g>
+        ))}
+        <path d={pathFor(curve.points)} className="speed-curve__line" />
+        {curve.points.map((p, i) => (
+          <circle
+            key={i}
+            cx={p.u * W}
+            cy={yOf(p.speed)}
+            r={5}
+            className="speed-curve__point"
+            data-tooltip={`${p.speed.toFixed(2)}× (double-click empty space to add, Alt-click to remove)`}
+            onPointerDown={(e) => {
+              e.stopPropagation()
+              if (e.altKey && i > 0 && i < curve.points.length - 1) {
+                commit(curve.points.filter((_, k) => k !== i), 'Remove speed point')
+                return
+              }
+              ;(e.target as Element).setPointerCapture?.(e.pointerId)
+              gesture.current = `speed-curve-${Date.now()}`
+              setDrag(i)
+            }}
+          />
+        ))}
+      </svg>
+    </div>
+  )
+}
+
+export function SpeedSection({ clip, project }: { clip: AudibleClip; project: Project }) {
+  const curved = !!clip.speedCurve
+  const [mode, setMode] = useState<'normal' | 'curve'>(curved ? 'curve' : 'normal')
+  const frozen = clip.type === 'video' && clip.freezeFrame
+  if (frozen) return null
+  const fps = project.settings.fps
+  return (
+    <div className="prop-section" data-testid="speed-section">
+      <div className="prop-section__title">Speed</div>
+      <div className="seg-toggle" role="tablist">
+        <button type="button" role="tab" aria-selected={mode === 'normal'} className={mode === 'normal' ? 'is-on' : ''} onClick={() => setMode('normal')}>
+          Normal
+        </button>
+        <button type="button" role="tab" aria-selected={mode === 'curve'} className={mode === 'curve' ? 'is-on' : ''} onClick={() => setMode('curve')}>
+          Curve
+        </button>
+      </div>
+      {mode === 'normal' ? (
+        <div className="prop-grid">
+          <NumberField
+            label="Speed"
+            value={curved ? 1 : clip.speed}
+            suffix="×"
+            precision={2}
+            min={0.1}
+            max={10}
+            step={0.05}
+            onChange={(v, k) => apply('Change speed', (p) => setClipSpeed(p, clip.id, v), k)}
+          />
+        </div>
+      ) : (
+        <>
+          <div className="speed-presets">
+            {SPEED_PRESETS.map((pr) => (
+              <button
+                key={pr.id}
+                type="button"
+                className={`speed-preset${clip.speedCurve?.preset === pr.id ? ' is-on' : ''}`}
+                data-tooltip={pr.description}
+                aria-label={`Speed curve ${pr.name}`}
+                onClick={() => apply(`Speed curve: ${pr.name}`, (p) => setSpeedCurve(p, clip.id, pr.points, pr.id))}
+              >
+                <svg viewBox={`0 0 ${W} ${H}`} width={52} height={26}>
+                  <path d={pathFor(pr.points)} className="speed-curve__line" />
+                </svg>
+                <span>{pr.name}</span>
+              </button>
+            ))}
+          </div>
+          {curved ? (
+            <>
+              <CurveEditor clip={clip} />
+              <div className="prop-row">
+                <span className="library-note">
+                  Length {formatTimecode(clip.duration, fps)} · average {clip.speed.toFixed(2)}×
+                </span>
+                <button type="button" className="btn btn--small" onClick={() => apply('Remove speed curve', (p) => clearSpeedCurve(p, clip.id))}>
+                  Reset
+                </button>
+              </div>
+            </>
+          ) : (
+            <p className="library-note">Pick a preset to ramp the speed smoothly, then drag the points to shape it.</p>
+          )}
+        </>
+      )}
+      <label className="prop-check">
+        <input
+          type="checkbox"
+          checked={clip.audio.preservePitch}
+          onChange={(e) => apply(e.target.checked ? 'Keep pitch' : "Don't keep pitch", (p) => void ((p.clips[clip.id] as AudibleClip).audio.preservePitch = e.target.checked))}
+        />
+        Keep audio pitch when speed changes
+      </label>
+      <div className="prop-grid">
+        <NumberField
+          label="Pitch"
+          value={clip.audio.pitchSemitones}
+          suffix=" st"
+          precision={1}
+          min={-12}
+          max={12}
+          step={0.5}
+          onChange={(v, k) => apply('Pitch', (p) => void ((p.clips[clip.id] as AudibleClip).audio.pitchSemitones = v), k)}
+        />
+      </div>
+    </div>
+  )
+}
