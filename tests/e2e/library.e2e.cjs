@@ -28,9 +28,8 @@ const mockOpen = (app, files) => app.evaluate(({ dialog }, files) => { dialog.sh
   win.on('pageerror', (e) => errors.push('pageerror: ' + e.message))
   win.on('console', (m) => { if (m.type() === 'error' && !/ERR_|Failed to load resource/.test(m.text())) errors.push('console: ' + m.text()) })
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1600, 960))
+  await win.click('[data-testid="home-new-project"]')
   await win.waitForSelector('.toolbar')
-  const newBtn = win.locator('[data-testid="home-new-project"]')
-  if (await newBtn.count()) await newBtn.click()
 
   await mockOpen(app, ['beach.mp4', 'old camera.mkv', 'logo.png', 'music.wav'].map((f) => path.join(SP, f)))
   await win.click('text=Import')

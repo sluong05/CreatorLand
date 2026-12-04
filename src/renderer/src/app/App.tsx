@@ -11,6 +11,9 @@ import { TooltipLayer } from '../ui/Tooltip'
 import { ContextMenuLayer } from '../ui/ContextMenu'
 import { Toasts } from '../ui/Toasts'
 import { MediaPreviewDialog } from '../features/library/MediaPreviewDialog'
+import { HomeScreen } from '../features/home/HomeScreen'
+import { UnsavedDialog } from '../features/home/UnsavedDialog'
+import { startSessionServices, useSession } from '../state/session'
 import { useUi } from '../state/ui'
 import { useEditor } from '../state/editor'
 import { api, isDesktop } from '../platform/api'
@@ -25,12 +28,15 @@ export function App() {
   useGlobalShortcuts(isDesktop)
 
   useEffect(() => api.menu.onCommand(runMenuCommand), [])
+  useEffect(startSessionServices, [])
+  const view = useSession((s) => s.view)
   useEffect(() => void api.app.setDocumentEdited(dirty), [dirty])
   useEffect(() => {
     // Files dropped anywhere (outside a specific drop zone) are imported; never navigate.
     const over = (e: DragEvent) => e.preventDefault()
     const drop = (e: DragEvent) => {
       e.preventDefault()
+      if (useSession.getState().view !== 'editor') return
       if (e.dataTransfer?.files.length) void importDroppedFiles(e.dataTransfer.files)
     }
     window.addEventListener('dragover', over)
@@ -42,6 +48,16 @@ export function App() {
   }, [])
 
   const maxSide = Math.max(240, window.innerWidth * 0.4)
+  if (view === 'home')
+    return (
+      <>
+        <HomeScreen />
+        <TooltipLayer />
+        <ContextMenuLayer />
+        <UnsavedDialog />
+        <Toasts />
+      </>
+    )
   return (
     <div className="app" style={{ gridTemplateRows: `44px minmax(220px, 1fr) 4px ${layout.timelineHeight}px` }} onContextMenu={(e) => e.preventDefault()}>
       <Toolbar />
@@ -57,6 +73,7 @@ export function App() {
       <TooltipLayer />
       <ContextMenuLayer />
       <MediaPreviewDialog />
+      <UnsavedDialog />
       <Toasts />
     </div>
   )

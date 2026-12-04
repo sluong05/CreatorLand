@@ -12,6 +12,7 @@ import { toast } from '../state/ui'
 import { api } from '../platform/api'
 import { isEditableTarget, type CommandId } from '../platform/shortcuts'
 import { importMediaFromDialog } from '../features/library/importMedia'
+import { goHome, newProject, openProject, packageProject, saveAsTemplate, saveProject, saveProjectAs, useSession } from '../state/session'
 
 const s = () => editorStore.getState()
 
@@ -45,18 +46,21 @@ export const commandLabels: Record<CommandId, string> = {
 
 /** Commands not built yet in this phase; they report clearly instead of silently doing nothing. */
 const NOT_YET: Partial<Record<CommandId, string>> = {
-  save: 'Project saving is coming in phase 2 (media & persistence).',
   export: 'Export is coming in phase 6.'
 }
 
 export function runCommand(cmd: CommandId): void {
   const st = s()
   const fps = st.project.settings.fps
+  // On the home screen there is no open editor to act on.
+  if (useSession.getState().view !== 'editor') return
   if (NOT_YET[cmd]) {
     toast(NOT_YET[cmd]!, 'info')
     return
   }
   switch (cmd) {
+    case 'save':
+      return void saveProject()
     case 'undo': {
       const label = st.undo()
       if (label) toast(`Undo ${label}`)
@@ -126,9 +130,19 @@ export function runMenuCommand(cmd: MenuCommand): void {
   }
   switch (cmd) {
     case 'newProject':
+      return void newProject()
     case 'openProject':
+      return void openProject()
+    case 'home':
+      return void goHome()
     case 'saveAs':
-      toast('Project management is coming in phase 2.', 'info')
+      if (useSession.getState().view === 'editor') void saveProjectAs()
+      return
+    case 'saveTemplate':
+      if (useSession.getState().view === 'editor') void saveAsTemplate()
+      return
+    case 'packageProject':
+      if (useSession.getState().view === 'editor') void packageProject()
       return
     case 'settings':
       toast('Settings are coming in a later phase.', 'info')

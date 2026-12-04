@@ -11,7 +11,7 @@
  *  2. implement the handler in src/main/ipc/<module>.ts and register it,
  *  3. expose it in src/preload/index.ts.
  */
-import type { MediaKind } from '../core/model/types'
+import type { MediaKind, Project } from '../core/model/types'
 
 export const IPC = {
   appGetInfo: 'app:getInfo',
@@ -29,6 +29,26 @@ export const IPC = {
   mediaRelinkFile: 'media:relinkFile',
   mediaRelinkSearch: 'media:relinkSearch',
   mediaReveal: 'media:reveal',
+  projectList: 'project:list',
+  projectListTemplates: 'project:listTemplates',
+  projectFolders: 'project:folders',
+  projectOpen: 'project:open',
+  projectSave: 'project:save',
+  projectSaveAs: 'project:saveAs',
+  projectRename: 'project:rename',
+  projectDuplicate: 'project:duplicate',
+  projectDelete: 'project:delete',
+  projectReveal: 'project:reveal',
+  projectSaveTemplate: 'project:saveTemplate',
+  projectFromTemplate: 'project:fromTemplate',
+  projectPackage: 'project:package',
+  projectAutosave: 'project:autosave',
+  projectClearAutosave: 'project:clearAutosave',
+  projectRecoverable: 'project:recoverable',
+  projectRecover: 'project:recover',
+  appForceClose: 'app:forceClose',
+  /** main -> renderer: packaging progress */
+  projectPackageProgress: 'project:packageProgress',
   /** main -> renderer: media job progress/state */
   mediaJob: 'media:job',
   /** main -> renderer: application menu command */
@@ -64,6 +84,9 @@ export type MenuCommand =
   | 'delete'
   | 'save'
   | 'saveAs'
+  | 'saveTemplate'
+  | 'packageProject'
+  | 'home'
   | 'newProject'
   | 'openProject'
   | 'import'
@@ -127,6 +150,58 @@ export interface WaveformResult {
   peaks: number[]
 }
 
+export interface ProjectListing {
+  path: string
+  id: string
+  name: string
+  updatedAt: string
+  createdAt: string
+  /** µs */
+  duration: number
+  width: number
+  height: number
+  aspectPreset: string
+  mediaCount: number
+  clipCount: number
+  coverMediaPath?: string
+  /** clmedia:// URL of a cover image, if one could be made. */
+  coverUrl?: string
+  /** False for recent projects stored elsewhere. */
+  inProjectsFolder: boolean
+}
+
+export interface OpenedProject {
+  project: Project
+  /** null for an unsaved project (template instance, recovered unsaved work). */
+  path: string | null
+  /** Media whose originals were not found (flagged `missing`). */
+  missing: number
+  /** Media found again next to the project after it was moved. */
+  relinked: number
+}
+
+export interface RecoverySnapshot {
+  projectId: string
+  name: string
+  savedAt: string
+  projectPath: string | null
+  newerThanFile: boolean
+}
+
+export interface PackageResult {
+  dir: string
+  projectPath: string
+  copied: number
+  /** Names of media that were missing and could not be copied. */
+  skipped: string[]
+}
+
+export interface PackageProgress {
+  copiedBytes: number
+  totalBytes: number
+  file: string
+}
+
 export type FileCheckStatus = 'ok' | 'missing' | 'changed'
 
 export interface RelinkMatch {
@@ -142,6 +217,36 @@ export interface CreatorLandApi {
     nativeEdit(cmd: NativeEditCommand): Promise<void>
     /** Tell macOS whether the document has unsaved changes (dot in the close button). */
     setDocumentEdited(edited: boolean): Promise<void>
+    /** Close the window without asking again (after the renderer handled unsaved changes). */
+    forceClose(): Promise<void>
+  }
+  project: {
+    /** Projects in ~/Movies/CreatorLand/Projects plus recent ones elsewhere, newest first. */
+    list(): Promise<Result<ProjectListing[]>>
+    listTemplates(): Promise<Result<ProjectListing[]>>
+    folders(): Promise<Result<{ projects: string; templates: string }>>
+    /** Open a listed/known project, or show the open dialog when `path` is omitted (value null = cancelled). */
+    open(path?: string): Promise<Result<OpenedProject | null>>
+    /** Save to `path`, or to a new file in the projects folder when null. Returns the path. Clears the autosave. */
+    save(project: Project, path: string | null): Promise<Result<string>>
+    /** Save dialog. Value null = cancelled. */
+    saveAs(project: Project): Promise<Result<string | null>>
+    rename(path: string, name: string): Promise<Result<string>>
+    duplicate(path: string): Promise<Result<string>>
+    /** Moves the file to the Trash. */
+    delete(path: string): Promise<Result<void>>
+    reveal(path: string): Promise<Result<void>>
+    saveTemplate(project: Project, name: string): Promise<Result<string>>
+    /** New unsaved project from a template. */
+    fromTemplate(path: string): Promise<Result<OpenedProject>>
+    /** Folder dialog, then copy project + media there. Value null = cancelled. */
+    package(project: Project): Promise<Result<PackageResult | null>>
+    onPackageProgress(cb: (p: PackageProgress) => void): () => void
+    /** Crash-recovery snapshot of unsaved work. */
+    autosave(project: Project, path: string | null): Promise<Result<void>>
+    clearAutosave(projectId: string): Promise<Result<void>>
+    recoverable(): Promise<Result<RecoverySnapshot[]>>
+    recover(projectId: string): Promise<Result<OpenedProject>>
   }
   dialog: {
     /** Native multi-select file picker filtered to supported media. Returns absolute paths (already registered). */
