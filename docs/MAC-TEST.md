@@ -1,0 +1,73 @@
+# Manual test on a real Mac (about 20 minutes)
+
+Everything else is covered by automated tests on Linux (see [CHECKLIST.md](CHECKLIST.md)).
+These checks need real macOS hardware or system services. Run them on the Apple Silicon Mac
+with a freshly installed DMG (see the README). Tick each box; for anything that fails, note
+what you saw (a screenshot helps) and send it back in the project chat.
+
+You need: one iPhone photo (`.heic`), one short video with sound (any `.mp4` or `.mov`),
+a microphone (the built-in one is fine), and an internet connection for step 9 only.
+
+## Install and launch
+
+- [ ] **1. First launch.** Install from the DMG, then right-click → Open (or *Open Anyway* in
+  Privacy & Security on macOS 15+). *Expect:* the Home dashboard opens; the Dock shows the
+  coral/magenta CreatorLand icon; *CreatorLand → About* shows the version.
+- [ ] **2. Native app check.** Open *Activity Monitor*, find CreatorLand, look at the *Kind*
+  column. *Expect:* "Apple", not "Intel" (it is not running under Rosetta).
+
+## Files and Finder
+
+- [ ] **3. Save and double-click a project.** New project → rename it "Mac test" → ⌘S. Quit
+  (⌘Q). In Finder open `~/Movies/CreatorLand/Projects` and double-click `Mac test.cland`.
+  *Expect:* the file shows the CreatorLand icon and kind "CreatorLand Project"; CreatorLand opens
+  straight into that project. With the app already open, double-clicking it again switches to it.
+- [ ] **4. Drag and drop from Finder.** Drag the video and the HEIC photo from Finder onto the
+  media library. *Expect:* both import with thumbnails, durations and resolutions.
+- [ ] **5. HEIC.** *Expect:* the iPhone photo imported as an image (converted locally with
+  macOS `sips`), right side up, and shows on the canvas when added to the timeline.
+- [ ] **6. Trash.** Home → a project's ⋯ menu → *Move to Trash*. *Expect:* it disappears from
+  the dashboard and is in the Finder Trash (*Put Back* restores it).
+
+## Editing
+
+- [ ] **7. Playback.** Put the video on the timeline and press Space. *Expect:* smooth
+  playback, sound in sync with the picture, no stutter at 1080p.
+- [ ] **8. Fonts.** Add a Title (Text tab), open the font list. *Expect:* your Mac's fonts
+  appear (for example *Helvetica Neue*, *Avenir Next*, *Futura*, plus any you installed) and the
+  preview draws the chosen font.
+- [ ] **9. Text fields and menu keys.** Click into the title's text box, select a word and use
+  ⌘C / ⌘V / ⌘Z. *Expect:* they edit the text, not the timeline. With unsaved changes the red
+  close button shows a dot.
+
+## Microphone and voices
+
+- [ ] **10. Voice-over permission.** Audio tab → *Record voice-over* → Record. *Expect:* macOS
+  asks "CreatorLand would like to access the microphone" (first time only); after allowing, a
+  few seconds of your voice land on a voice-over track and play back. If you choose *Don't
+  Allow*, the app explains how to enable it in System Settings.
+- [ ] **11. Text to speech.** AI tab → Text to speech, pick a macOS voice, generate.
+  *Expect:* an audio clip with that voice at the playhead.
+
+## Export (VideoToolbox)
+
+- [ ] **12. Hardware export.** ⌘E → MP4, H.264, 1080p, tick *Hardware encoding* → Export.
+  *Expect:* next to the checkbox it says *VideoToolbox available*; the export finishes much faster than
+  real time; the file plays in QuickTime with sound. Repeat once with **HEVC** and once with
+  **MOV / ProRes 422**.
+- [ ] **13. 4K speed.** Export a 4K version of a ~30 s timeline. Note how long it took (the
+  only 4K timing so far is from a slow Linux test machine).
+
+## Optional AI models (needs internet once)
+
+- [ ] **14. Download a model.** AI tab → download *Whisper tiny* (about 75 MB). *Expect:*
+  progress, then "Ready". Turn Wi-Fi off for the next step.
+- [ ] **15. Auto captions offline.** Select the video clip → Auto captions. *Expect:* a caption
+  track with sensible text and timing, created with Wi-Fi off.
+- [ ] **16. Background removal.** Download *MODNet*, select a clip with a person →
+  Remove background. *Expect:* a new clip with the person cut out over a transparent
+  background (put a colour behind it to see it).
+
+## Report
+
+Note the macOS version (Apple menu → About This Mac) and chip, and which numbers failed.
