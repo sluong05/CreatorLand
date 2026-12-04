@@ -105,6 +105,29 @@ changing meaning requires bumping `PROJECT_SCHEMA_VERSION` and a step in `migrat
   Commands (`app/commands.ts`) are the single place shortcuts, the native menu and buttons
   call into; add new commands there.
 
+### 4.1 Keyframes (`core/model/keyframes.ts`, `core/timeline/keyframeOps.ts`, `core/animation/*`)
+
+- Data: `clip.keyframes[path] = Keyframe[]` (`{ id, time, value, easing }`), sorted, times clip-local µs in
+  `[0, clip.duration]`; `easing` is the curve from that key to the next (linear, ease-in, ease-out,
+  ease-in-out, hold). Any numeric dot path works (`getPath`/`setPath`), including
+  `visual.effects.<effectId>.<param>`. `core/animation/properties.ts` names/formats the known paths
+  (`ANIMATABLE_PROPERTIES`, `describeProperty`, `ADJUSTMENTS`).
+- Edits (all undoable, throw `TimelineError`): `addKeyframes(p, clipId, paths, local, {values?, easing?})`,
+  `toggleKeyframes` (the ◇ button; a group such as position = x+y toggles together), `removeKeyframes`,
+  `clearKeyframes`, `moveKeyframes` (clamped, replaces keys it lands on), `setKeyframeEasing`,
+  `updateKeyframe`. Removing the last key of a property writes the animated value into the static field,
+  so nothing jumps. New keys inherit the easing of the segment they split.
+- UI rule: never write an animated property's static field. Use `setAnimatable(clip, path, value, local)`
+  (canvas, properties) which keys at the playhead when the property is animated. Renderer helpers:
+  `features/keyframes/{AnimatedField,KeyframeButton}` (field + ◇ with prev/next), `KeyframeSection`
+  (key list: value, interpolation, delete), `timeline/ClipKeyframes` (diamonds on the selected clip:
+  click, drag, right-click interpolation/delete, Delete key via `deleteSelectedKeyframes`).
+- Bulk writers (motion tracking, beat sync): `replaceKeyframeRange(map, path, from, to, samples, easing)`
+  replaces keys inside a window and keeps the rest.
+- Presets: `visual.animationIn/Out/Loop` are procedural (resolver, follow trims); `applyKeyframePreset`
+  (`core/animation/presets.ts`: fade, slide, zoom, pan, Ken Burns variants) writes ordinary editable keys
+  relative to the layer's current value.
+
 ## 5. Preview / export parity (the most important rule)
 
 Both the preview and the exporter must get "what is on screen/heard at time t" from

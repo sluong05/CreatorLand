@@ -6,7 +6,7 @@ Legend: ✅ done **and tested** · 🟡 partially implemented (details say what 
 drives the real Electron app) unless noted as a manual check. Tests run on Linux in CI-like
 conditions; items that need a real Mac to verify are marked 🟡 until checked on macOS.
 
-Last updated: phase 2 (media library and project persistence).
+Last updated: keyframe animation system.
 
 ## 1. Local desktop application
 
@@ -98,8 +98,9 @@ Last updated: phase 2 (media library and project persistence).
 | Canvas edits on keyframed properties add a keyframe at the playhead | ✅ | unit (setAnimatable) |
 | Safe-area and rule-of-thirds overlays | 🟡 | implemented; not tested |
 | Canvas background: color or blurred video | 🟡 | implemented; not pixel-tested |
-| In/out/Ken Burns animation presets | 🟡 | evaluated in resolver; no UI yet; dedicated tests pending |
-| Color adjustments, blur/sharpen rendering | 🟡 | in the pixel pass (GPU+CPU); no UI and no pixel test yet |
+| Photo/video animation presets: In/Out (fade, slide ×4, zoom in/out) with length, Ken Burns loop | 🟡 | Animation section UI; Out-fade set via UI in e2e; procedural presets rendered by the resolver but only the keyframe versions below are pixel-tested |
+| Keyframe presets (fade in/out, slide in/out, zoom, pan ×4, Ken Burns push in / pull out / drift left / right) | ✅ | unit (every preset on video, relative to layer size, re-apply replaces) + e2e (fade-in and Ken Burns pixels in export and live preview) |
+| Color adjustments (exposure, brightness, contrast, saturation, temperature, tint, highlights, shadows), blur, sharpen, vignette | 🟡 | Adjust section, every slider keyframable; e2e pixel-checks keyframed brightness (GPU = CPU = live preview); the other sliders render through the same pixel pass but are not individually pixel-tested |
 | Background removal | 🟡 | People only, video and photos, via the optional MODNet model (AI tab). Pipeline e2e-tested with a stand-in model; real model untested here, see §18 |
 
 ## 7. Keyframes
@@ -108,8 +109,15 @@ Last updated: phase 2 (media library and project persistence).
 | --- | --- | --- |
 | Keyframe model, interpolation (linear/ease-in/out/in-out/hold) | ✅ | unit |
 | Keyframes preserved through split/trim | ✅ | unit |
-| Evaluated identically for preview/export (resolver) | ✅ | unit (opacity, audio volume) |
-| Keyframe editing UI | ⬜ | Phase 7 |
+| Evaluated identically for preview/export (resolver) | ✅ | unit (every catalogued property incl. crop, mask, adjustments, effect params, volume) + e2e (position, opacity, scale, brightness: export render and live preview canvas agree) |
+| Keyframable: position, scale, rotation, opacity, crop, mask (position/size/rotation/feather), colour adjustments, blur/sharpen, effect parameters, volume | ✅ | unit; e2e for position, opacity, scale, brightness, volume (offline mix follows the keys) |
+| ◇ diamond per property (add/remove at playhead, position X+Y and scale W+H keyed together, prev/next key) | ✅ | e2e |
+| Editing an animated value adds/updates a key at the playhead (properties panel and canvas) | ✅ | unit + e2e |
+| Keyframe list per clip: jump, edit value, interpolation (linear / ease in / ease out / ease in-out / hold), delete, clear property | ✅ | e2e (hold and ease-in verified by pixels; clear keeps the value at the playhead) |
+| Timeline diamonds on the selected clip: click selects + seeks, drag moves (frame-snapped, one undo), right-click interpolation/delete, Delete key | ✅ | e2e |
+| Move selected keys to playhead | 🟡 | implemented; not e2e-tested |
+| Effect-parameter keyframe UI | 🟡 | core + `AnimatedField` ready; effects panel controls belong to the effects work |
+| Motion tracking writes keyframes | 🟡 | format agreed (`replaceKeyframeRange`); tracking itself is the motion-tracking work |
 
 ## 8. Audio
 
@@ -117,7 +125,7 @@ Last updated: phase 2 (media library and project persistence).
 | --- | --- | --- |
 | Audio model: volume, fades, pitch, EQ, denoise, normalize, duck | 🟡 | types only; volume + fades + keyframes evaluated (unit) |
 | Mute/solo resolution, detached video audio | ✅ | unit (`resolveAudio`) |
-| Clip volume in properties | 🟡 | implemented, not tested; no playback yet |
+| Clip volume in properties (keyframable) | ✅ | e2e: volume keys shape the offline mix |
 | Multitrack audio playback (Web Audio, sample-accurate, any length via PCM cache) | ✅ | e2e: audio clock runs, sources scheduled; offline mix RMS matches source, clip volume, track mute |
 | Speed / reverse in audio playback | 🟡 | unit-tested plan; speed changes pitch (pitch-preserving stretch is phase 8) |
 | Master level meters (L/R peak + RMS) | 🟡 | in transport bar; not tested |

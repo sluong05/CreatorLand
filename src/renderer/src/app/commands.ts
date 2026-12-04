@@ -13,6 +13,7 @@ import { api } from '../platform/api'
 import { isEditableTarget, type CommandId } from '../platform/shortcuts'
 import { importMediaFromDialog } from '../features/library/importMedia'
 import { useExport } from '../features/export/exportStore'
+import { deleteSelectedKeyframes } from '../features/keyframes/keyframeState'
 import { goHome, newProject, openProject, packageProject, saveAsTemplate, saveProject, saveProjectAs, useSession } from '../state/session'
 
 const s = () => editorStore.getState()
@@ -90,6 +91,7 @@ export function runCommand(cmd: CommandId): void {
       return report(r)
     }
     case 'delete':
+      if (deleteSelectedKeyframes()) return
       if (st.selection.clipIds.length) report(st.deleteSelection(false))
       return
     case 'rippleDelete':
