@@ -1,0 +1,155 @@
+/**
+ * Transitions keep both clips moving. A transition is centered on the cut, so
+ * the outgoing clip runs out of footage halfway through and the incoming clip
+ * has none before its start; both used to freeze there (a visible "pause" in
+ * spin and circle). This exports a real circle (iris) transition between two
+ * frame-numbered clips and checks, frame by frame in the exported file, that
+ * the incoming clip (center of the circle) and the outgoing clip (corner,
+ * outside the circle) both keep advancing, then that the export matches the
+ * paused preview inside the transition, for spin as well.
+ *
+ * Usage: npm run build && xvfb-run -a node tests/e2e/transitions.e2e.cjs
+ */
+const { _electron } = require('playwright-core')
+const fs = require('fs')
+const os = require('os')
+const { execFileSync } = require('child_process')
+const assert = require('assert')
+const path = require('path')
+const SP = fs.mkdtempSync(path.join(os.tmpdir(), 'creatorland-transitions-e2e-'))
+const ff = require('ffmpeg-static')
+const run = (args) => execFileSync(ff, ['-v', 'error', '-y', ...args])
+const log = (...a) => console.log('STEP', ...a)
+const W = 320
+const H = 180
+const F = (n) => path.join(SP, n)
+const x264 = ['-c:v', 'libx264', '-crf', '4', '-g', '30', '-pix_fmt', 'yuv420p']
+// Flat frames: clip A's red = 2*frame, clip B's green = 2*frame (30 fps, 4 s, no wrap).
+run(['-f', 'lavfi', '-i', `color=c=black:s=${W}x${H}:r=30:d=4,format=rgb24,geq=r='2*N':g='0':b='0'`, ...x264, F('a.mp4')])
+run(['-f', 'lavfi', '-i', `color=c=black:s=${W}x${H}:r=30:d=4,format=rgb24,geq=r='0':g='2*N':b='0'`, ...x264, F('b.mp4')])
+
+;(async () => {
+  const app = await _electron.launch({ executablePath: require('electron'), args: ['--no-sandbox', '--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--ignore-gpu-blocklist', '.'], env: { ...process.env, CREATORLAND_CACHE: F('cache'), CREATORLAND_HOME: F('home') } })
+  const win = await app.firstWindow()
+  const errors = []
+  win.on('pageerror', (e) => errors.push('pageerror: ' + e.message))
+  win.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + m.text()) })
+  const home = await win.waitForSelector('button[data-testid="home-new-project"], .toolbar', { timeout: 15000 })
+  if ((await home.getAttribute('data-testid')) === 'home-new-project') await home.click()
+  await win.waitForSelector('.toolbar')
+  const P = (fn, arg) => win.evaluate(fn, arg)
+  await app.evaluate(({ dialog }, files) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: files }) }, [F('a.mp4'), F('b.mp4')])
+  await win.click('text=Import')
+  await win.waitForSelector('.media-card >> nth=1')
+  await win.waitForFunction(() => {
+    const m = Object.values(window.__clPreview.editor.getState().project.media)
+    return m.length === 2 && m.every((x) => x.duration > 0)
+  }, null, { timeout: 30000 })
+  await P(([w, h]) => window.__clPreview.editor.getState().apply('size', (p) => { p.settings.width = w; p.settings.height = h; p.settings.aspectPreset = '16:9'; p.settings.fps = 30 }), [W, H])
+  // A: 0–3 s, B: 3–6 s, both added by the app itself.
+  await win.dblclick('.media-card:has-text("a.mp4")')
+  await win.dblclick('.media-card:has-text("b.mp4")')
+  const ids = await P(() => {
+    const ed = window.__clPreview.editor.getState()
+    ed.apply('layout', (p) => {
+      const cs = Object.values(p.clips).sort((x, y) => x.start - y.start)
+      cs[0].duration = 3_000_000
+      cs[1].start = 3_000_000
+      cs[1].duration = 3_000_000
+    })
+    return Object.values(window.__clPreview.editor.getState().project.clips).sort((x, y) => x.start - y.start).map((c) => c.id)
+  })
+  const setTransition = (type) => P(([a, b, type]) => window.__clPreview.editor.getState().apply('tr', (p) => {
+    p.transitions = { tr1: { id: 'tr1', type, fromClipId: a, toClipId: b, duration: 1_000_000 } }
+  }), [ids[0], ids[1], type])
+
+  const exportTo = async (name) => {
+    const out = path.join(SP, name)
+    await app.evaluate(({ dialog }, p) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: p }) }, out)
+    const r = await P(async (name) => {
+      const p = window.__clExport.project()
+      const s = { ...window.__clExport.defaults(0, 6_000_000), fps: 30, encoderSpeed: 'fast', includeAudio: false }
+      const outPath = await window.creatorland.export.chooseOutput(name.replace(/\.[^.]+$/, ''), s.format)
+      return window.creatorland.export.start(p, { ...s, outputPath: outPath })
+    }, name)
+    assert.ok(r.ok, r.error)
+    const t0 = Date.now()
+    for (;;) {
+      const job = await P((n) => window.creatorland.export.list().then((r) => r.history.find((j) => j.name === n) ?? null), name)
+      if (job) {
+        assert.equal(job.state, 'done', job.error)
+        break
+      }
+      if (Date.now() - t0 > 180000) throw new Error('export timed out')
+      await new Promise((r) => setTimeout(r, 250))
+    }
+    return execFileSync(ff, ['-v', 'error', '-i', out, '-f', 'rawvideo', '-pix_fmt', 'rgba', '-'], { maxBuffer: 1 << 30 })
+  }
+  const px = (raw, frame, x, y) => {
+    const i = (frame * W * H + y * W + x) * 4
+    return [raw[i], raw[i + 1], raw[i + 2]]
+  }
+
+  // ---- Circle: window 2.5–3.5 s = output frames 75..104.
+  await setTransition('iris')
+  const raw = await exportTo('iris.mp4')
+  const bGreen = []
+  const aRed = []
+  for (let f = 76; f <= 104; f++) bGreen.push(px(raw, f, W / 2, H / 2)[1])
+  for (let f = 75; f <= 101; f++) aRed.push(px(raw, f, 2, 2)[0])
+  log('circle center (incoming clip, green):', bGreen.join(' '))
+  log('circle corner (outgoing clip, red):', aRed.join(' '))
+  const monotonic = (xs) => xs.every((v, i) => i === 0 || v >= xs[i - 1] - 2)
+  assert.ok(monotonic(bGreen), 'incoming clip never goes backwards')
+  assert.ok(monotonic(aRed), 'outgoing clip never goes backwards')
+  // Before the fix the incoming clip sat on its first frame (green 0) until the cut at frame 90,
+  // and the outgoing clip sat on its last frame (red ~178) from frame 90 on. Now the incoming
+  // clip eases in from rest (D/8 = 125 ms, ~4 source frames, by the cut).
+  assert.ok(px(raw, 90, W / 2, H / 2)[1] >= 4, `incoming clip already moving at the cut (green ${px(raw, 90, W / 2, H / 2)[1]})`)
+  assert.ok(px(raw, 98, 2, 2)[0] - px(raw, 90, 2, 2)[0] >= 6, 'outgoing clip still moving after the cut')
+  // No frozen stretch: once the clips are visibly moving (rate >= ~0.3x), no source frame is
+  // held for more than 4 output frames (before the fix: 15). Source frame = channel / 2.
+  const longestRun = (xs) => {
+    const n = xs.map((v) => Math.round(v / 2))
+    let max = 1
+    let cur = 1
+    for (let i = 1; i < n.length; i++) {
+      cur = n[i] === n[i - 1] ? cur + 1 : 1
+      max = Math.max(max, cur)
+    }
+    return max
+  }
+  assert.ok(longestRun(bGreen.slice(10)) <= 4, `incoming clip doesn't freeze: ${bGreen.join(' ')}`)
+  assert.ok(longestRun(aRed.slice(0, 18)) <= 4, `outgoing clip doesn't freeze: ${aRed.join(' ')}`)
+  // After the transition, B plays at normal speed from where the ease left it (frame 15 at 3.5 s).
+  assert.ok(Math.abs(px(raw, 120, W / 2, H / 2)[1] - 2 * 30) <= 4, 'incoming clip continues in sync after the transition')
+  log('circle transition: both clips keep moving through the export')
+
+  // ---- Export matches the paused preview inside the transition (circle and spin).
+  const psnr = async (raw, frames) => {
+    let worst = 99
+    for (const i of frames) {
+      const ref = Buffer.from((await P(([t]) => window.__clExport.renderFrame(t, 1), [Math.round((i * 1e6) / 30)])).rgba, 'base64')
+      const got = raw.subarray(i * W * H * 4, (i + 1) * W * H * 4)
+      let se = 0
+      for (let k = 0; k < got.length; k += 4) for (let c = 0; c < 3; c++) se += (got[k + c] - ref[k + c]) ** 2
+      worst = Math.min(worst, se === 0 ? 99 : 10 * Math.log10((255 * 255) / (se / ((got.length / 4) * 3))))
+    }
+    return worst
+  }
+  log('comparing with preview')
+  const frames = [76, 82, 89, 90, 91, 97, 103]
+  const wi = await psnr(raw, frames)
+  assert.ok(wi >= 30, `circle export matches preview (worst PSNR ${wi.toFixed(1)})`)
+  await setTransition('spin')
+  const spin = await exportTo('spin.mp4')
+  const ws = await psnr(spin, frames)
+  assert.ok(ws >= 30, `spin export matches preview (worst PSNR ${ws.toFixed(1)})`)
+  log(`export matches the paused preview inside the transition (worst PSNR circle ${wi.toFixed(1)}, spin ${ws.toFixed(1)} dB)`)
+
+  assert.deepEqual(errors, [], 'no renderer errors')
+  log('ALL PASSED', SP)
+  // A finished export's worker can keep Electron from quitting promptly.
+  await Promise.race([app.close(), new Promise((r) => setTimeout(r, 5000))])
+  process.exit(0)
+})().catch((e) => { console.error('FAIL', e.stack || e.message); process.exit(1) })

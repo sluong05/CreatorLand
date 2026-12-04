@@ -70,9 +70,44 @@ describe('composition resolver', () => {
     expect(f.layers.map((l) => l.clipId)).toEqual([a.id, b.id])
     expect(f.layers[1].transition?.progress).toBeCloseTo(0.5)
     expect(f.layers[1].opacity).toBeCloseTo(0.5)
-    // outgoing clip holds its last frame past its end
-    expect(f.layers[0].sourceTime).toBe(S(10) - 1)
+    // Neither clip freezes: the outgoing one eases out, the incoming one eases in.
+    expect(f.layers[0].sourceTime).toBeCloseTo(S(9.75), -1)
+    expect(f.layers[1].sourceTime).toBeCloseTo(S(0.25), -1)
+    expect(f.layers[0].timeRate).toBeCloseTo(0.5)
+    expect(f.layers[1].timeRate).toBeCloseTo(0.5)
     expect(resolveFrame(p, S(11) + 1).layers).toHaveLength(1)
+  })
+
+  it('keeps both clips moving through a transition, with no jump or freeze (spin, circle, ...)', () => {
+    const p = baseProject()
+    const a = addClip(p, createClipForMedia(p.media.med_v, { trackId: videoTrack(p), start: 0 }))
+    const b = addClip(p, createClipForMedia(p.media.med_v, { trackId: videoTrack(p), start: S(10) }))
+    for (const type of ['spin', 'iris', 'cross-dissolve', 'push-left'] as const) {
+      setTransition(p, a.id, b.id, type, S(1))
+      const step = S(1 / 60)
+      const at = (t: number) => {
+        const ls = resolveFrame(p, t).layers
+        return { a: ls.find((l) => l.clipId === a.id), b: ls.find((l) => l.clipId === b.id) }
+      }
+      let prev = at(S(9.5) - step)
+      for (let t = S(9.5); t <= S(10.5) + step; t += step) {
+        const cur = at(t)
+        for (const k of ['a', 'b'] as const) {
+          const was = prev[k]?.sourceTime
+          const now = cur[k]?.sourceTime
+          if (was == null || now == null) continue
+          // Monotonic, never faster than real time (+1 frame of rounding), and only
+          // standing still where the clip is fully hidden (window edges).
+          expect(now).toBeGreaterThanOrEqual(was)
+          expect(now - was).toBeLessThanOrEqual(step + 2)
+          if (t > S(9.6) && t < S(10.4)) expect(now).toBeGreaterThan(was)
+        }
+        prev = cur
+      }
+      // Continuous at the window edges: 1x just outside, ~1x just inside.
+      expect(at(S(9.5)).a?.timeRate).toBeCloseTo(1, 2)
+      expect(at(S(10.5) - 1).b?.timeRate).toBeCloseTo(1, 2)
+    }
   })
 
   it('positions text using a measure function', () => {

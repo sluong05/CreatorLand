@@ -123,6 +123,12 @@ export interface VisualLayer {
   transition?: TransitionStyle
   /** Clip-local time in seconds (drives animated effects). */
   time: number
+  /**
+   * How fast clip-local time advances per timeline second (1 normally). Below 1
+   * while a transition eases the clip in or out (see `transitionClock`); the
+   * live preview multiplies the decoder's playback rate by it.
+   */
+  timeRate: number
 }
 
 export interface ResolvedFrame {
@@ -343,18 +349,81 @@ export function transitionStyle(type: TransitionType, progress: number, role: 'f
   }
 }
 
-function transitionWindow(tr: Transition, p: Project): { start: Micros; end: Micros; cut: Micros } | null {
+export interface TransitionWindow {
+  start: Micros
+  end: Micros
+  cut: Micros
+}
+
+export function transitionWindow(tr: Transition, p: Project): TransitionWindow | null {
   const b = p.clips[tr.toClipId]
   if (!b) return null
   const cut = b.start
   return { start: cut - Math.floor(tr.duration / 2), end: cut + Math.ceil(tr.duration / 2), cut }
 }
 
-function buildLayer(p: Project, clip: VisualClip, t: Micros, z: number, opts: ResolveOptions, transition?: TransitionStyle): VisualLayer {
+/** Clip-local time (µs) and its rate (local µs per timeline µs). */
+export interface ClipClock {
+  local: Micros
+  rate: number
+}
+
+/**
+ * Clip-local time while a transition overlaps the clip's edge.
+ *
+ * A transition is centered on the cut, so the outgoing clip runs out of
+ * footage halfway through and the incoming clip has no footage for the first
+ * half. Holding the edge frame there made the picture freeze mid-transition
+ * (very visible on spin and circle). Instead, across the whole window the
+ * outgoing clip eases out (1x at the window start, slowing to a stop on its
+ * last frame at the window end) and the incoming clip eases in (from its
+ * first frame at rest to 1x at the window end). Playback speed is continuous
+ * at both window edges and the footage never leaves the clip's own range.
+ *
+ * `role` is the clip's side of the transition; `w` its window.
+ */
+export function transitionClock(clip: Pick<VisualClip, 'start' | 'duration'>, t: Micros, role: 'from' | 'to', w: TransitionWindow): ClipClock {
+  const D = Math.max(1, w.end - w.start)
+  const u = clamp((t - w.start) / D, 0, 1)
+  const last = Math.max(0, clip.duration - 1)
+  // f(v): local µs advanced after a fraction v of the window, easing to a stop at v = 1.
+  // f(0) = 0, f(1) = avail, f'(0) = k (1x when there is enough footage), f'(1) >= 0.
+  const ease = (avail: number) => {
+    const k = Math.min(D, 2 * avail)
+    return { at: (v: number) => k * v + (avail - k) * v * v, slope: (v: number) => (k + 2 * (avail - k) * v) / D }
+  }
+  if (role === 'from') {
+    const l0 = clamp(w.start - clip.start, 0, last)
+    const f = ease(last - l0)
+    return { local: Math.round(clamp(l0 + f.at(u), 0, last)), rate: Math.max(0, f.slope(u)) }
+  }
+  const lEnd = clamp(w.end - clip.start, 0, last)
+  const f = ease(lEnd)
+  return { local: Math.round(clamp(lEnd - f.at(1 - u), 0, last)), rate: Math.max(0, f.slope(1 - u)) }
+}
+
+/** The timeline time a clip first appears, counting a transition into it. */
+export function visibleStart(p: Project, clip: Pick<VisualClip, 'id' | 'start'>): Micros {
+  let s = clip.start
+  for (const tr of Object.values(p.transitions)) {
+    if (tr.toClipId !== clip.id) continue
+    const w = transitionWindow(tr, p)
+    if (w) s = Math.min(s, w.start)
+  }
+  return s
+}
+
+interface ActiveTransition {
+  style: TransitionStyle
+  clock: ClipClock
+}
+
+function buildLayer(p: Project, clip: VisualClip, t: Micros, z: number, opts: ResolveOptions, active?: ActiveTransition): VisualLayer {
   const W = p.settings.width
   const H = p.settings.height
-  // Clip-local time, clamped so transitions extending past the clip hold the edge frame.
-  const local = clamp(t - clip.start, 0, Math.max(0, clip.duration - 1))
+  const transition = active?.style
+  // Clip-local time; inside a transition window it eases instead of holding the edge frame.
+  const local = active ? active.clock.local : clamp(t - clip.start, 0, Math.max(0, clip.duration - 1))
   const v = clip.visual
   const crop: Crop = {
     left: clamp(ev(clip, 'visual.crop.left', local), 0, 1),
@@ -417,11 +486,12 @@ function buildLayer(p: Project, clip: VisualClip, t: Micros, z: number, opts: Re
         params: Object.fromEntries(Object.keys(e.params).map((k) => [k, ev(clip, `visual.effects.${e.id}.${k}`, local)]))
       })),
     transition,
-    time: usToSeconds(local)
+    time: usToSeconds(local),
+    timeRate: active ? active.clock.rate : 1
   }
   if (clip.type === 'video') {
     layer.mediaId = clip.mediaId
-    layer.sourceTime = sourceTimeAt(clip, t, p.media[clip.mediaId])
+    layer.sourceTime = sourceTimeAt(clip, clip.start + local, p.media[clip.mediaId])
   } else if (clip.type === 'image') {
     layer.mediaId = clip.mediaId
   } else if (clip.type === 'text') {
@@ -445,20 +515,24 @@ function buildLayer(p: Project, clip: VisualClip, t: Micros, z: number, opts: Re
 export function resolveFrame(p: Project, t: Micros, opts: ResolveOptions = {}): ResolvedFrame {
   const layers: VisualLayer[] = []
   // Index transitions by clip for this frame.
-  const active = new Map<Id, TransitionStyle>()
+  const active = new Map<Id, ActiveTransition>()
   for (const tr of Object.values(p.transitions)) {
     const w = transitionWindow(tr, p)
     if (!w || t < w.start || t >= w.end) continue
     const progress = (t - w.start) / Math.max(1, w.end - w.start)
-    active.set(tr.fromClipId, transitionStyle(tr.type, progress, 'from'))
-    active.set(tr.toClipId, transitionStyle(tr.type, progress, 'to'))
+    for (const role of ['from', 'to'] as const) {
+      const id = role === 'from' ? tr.fromClipId : tr.toClipId
+      const c = p.clips[id]
+      if (!c) continue
+      active.set(id, { style: transitionStyle(tr.type, progress, role), clock: transitionClock(c, t, role, w) })
+    }
   }
   let z = 0
   // Bottom track first (tracks[] is top-first).
   for (let ti = p.tracks.length - 1; ti >= 0; ti--) {
     const track = p.tracks[ti]
     if (!isVisualTrackKind(track.kind) || track.hidden) continue
-    const onTrack: { clip: VisualClip; tr?: TransitionStyle }[] = []
+    const onTrack: { clip: VisualClip; tr?: ActiveTransition }[] = []
     for (const c of Object.values(p.clips)) {
       if (c.trackId !== track.id || !c.enabled || c.type === 'audio') continue
       const tr = active.get(c.id)
