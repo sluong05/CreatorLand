@@ -15,7 +15,7 @@ import { produce, freeze, setAutoFreeze } from 'immer'
 import { createStore, type StoreApi } from 'zustand/vanilla'
 import { createProject } from '../model/factories'
 import type { Micros } from '../model/time'
-import type { Clip, Id, Project } from '../model/types'
+import type { Clip, Id, MediaAsset, Project } from '../model/types'
 import { pasteClips, deleteClips, duplicateClips, splitAt } from '../timeline/operations'
 import { emptyHistory, pushHistory, redoHistory, undoHistory, type HistoryState } from './history'
 import { groupMembers, projectDuration } from '../model/queries'
@@ -62,6 +62,13 @@ export interface EditorState {
   /** Replace the project entirely (open/new). Clears history and selection. */
   loadProject(project: Project, path?: string | null): void
   markSaved(path?: string | null): void
+  /**
+   * Update generated/derived fields of a media asset (proxyPath, convertedPath,
+   * missing, path after relink-on-open) WITHOUT an undo step, in the present
+   * project and every history snapshot, so undo/redo never resurrects stale
+   * file locations. Marks the project dirty.
+   */
+  patchMedia(mediaId: Id, patch: Partial<MediaAsset>): void
 
   // --- editor state (not undoable) ---
   select(clipIds: Id[], opts?: { additive?: boolean; expandGroups?: boolean }): void
@@ -164,6 +171,32 @@ export function createEditorStore(initial?: Project): EditorStore {
         playhead: 0,
         playing: false
       }))
+    },
+
+    patchMedia(mediaId, patch) {
+      const fix = (p: Project): Project =>
+        p.media[mediaId]
+          ? produce(p, (d) => {
+              const m = d.media[mediaId]
+              for (const [k, v] of Object.entries(patch)) {
+                if (v === undefined) delete (m as unknown as Record<string, unknown>)[k]
+                else (m as unknown as Record<string, unknown>)[k] = v
+              }
+            })
+          : p
+      set((s) => {
+        const project = fix(s.project)
+        if (project === s.project) return {}
+        return {
+          project,
+          history: {
+            ...s.history,
+            past: s.history.past.map((e) => ({ ...e, state: fix(e.state) })),
+            future: s.history.future.map((e) => ({ ...e, state: fix(e.state) }))
+          },
+          revision: s.revision + 1
+        }
+      })
     },
 
     markSaved(path) {
