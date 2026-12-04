@@ -34,6 +34,10 @@ jobs:
       # Ad-hoc signed (no Apple certificate), arm64 only. after-pack.cjs fails the build if the
       # bundled ffmpeg/ffprobe are not arm64 Mach-O binaries.
       - run: npm run dist:mac
+        env:
+          # electron-builder skips signing on pull-request builds by default. Ours is only an ad-hoc
+          # signature (no certificate or secret involved), and without it the app won't launch.
+          CSC_FOR_PULL_REQUEST: 'true'
       - name: Inspect the app bundle
         run: |
           APP="release/mac-arm64/CreatorLand.app"
