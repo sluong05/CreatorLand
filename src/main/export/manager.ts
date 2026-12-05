@@ -551,14 +551,15 @@ export class ExportManager {
       const res = await this.runDirect(rt, ['-progress', 'pipe:1', '-nostats', ...(process.env.CREATORLAND_DEBUG_EXPORT === 'fail-direct' ? ['-no_such_option'] : []), ...enc.args])
       if (rt.cancelled || this.running !== rt) return 'cancelled'
       if (res.code === 0) break
-      console.warn('[export] direct render failed:', this.ffmpegError(rt, res.code))
+      const why = this.ffmpegError(rt, res.code)
+      console.warn('[export] direct render failed:', why)
       this.resetRun(rt, runNotes)
       this.emit(rt, true)
       if (enc.hardware && !rt.softwareOnly) {
         rt.softwareOnly = true
         continue
       }
-      return { fallback: 'FFmpeg could not render this timeline directly' }
+      return { fallback: `FFmpeg could not render this timeline directly: ${why.slice(0, 220)}` }
     }
     rt.job.state = 'finishing'
     this.completeOutput(rt)

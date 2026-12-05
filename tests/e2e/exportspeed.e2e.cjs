@@ -355,7 +355,25 @@ run(['-display_rotation', '90', '-i', F('untagged.mp4'), '-c', 'copy', '-t', '3'
       const i = Math.floor((t * exactFps(fps)) / 1e6)
       for (const k of [i - 1, i, i + 1]) if (k >= 0 && k < total && !idxs.includes(k)) idxs.push(k)
     }
-    const n = await checkFrames(`direct export at ${fps} fps`, out, fps, idxs.sort((a, b) => a - b))
+    // The last clip (4.0–4.8 s, source from 5.5 s) reaches the end of its 6 s file and holds the
+    // last frame. The preview reference is unreliable exactly there on CI (a <video> seek at the
+    // end of a file sometimes hands back frame 0, even when asked again), so those frames are
+    // checked against the file itself: frame N of phone.mov has red = 2N mod 256 at (40, 330).
+    const atEnd = (i) => { const t = (i * 1e6) / exactFps(fps); return t >= 4.45e6 && t < 4.8e6 }
+    const n = await checkFrames(`direct export at ${fps} fps`, out, fps, idxs.filter((i) => !atEnd(i)).sort((a, b) => a - b))
+    {
+      const raw = execFileSync(ff, ['-v', 'error', '-i', out, '-f', 'rawvideo', '-pix_fmt', 'rgba', '-'], { maxBuffer: 1 << 30 })
+      let checked = 0
+      for (let i = 0; i < total; i++) {
+        if (!atEnd(i)) continue
+        const src = 5_500_000 + Math.round((i * 1e6) / exactFps(fps)) - 4_000_000
+        const frame = Math.min(359, Math.floor(((src + 1000) * 60000) / 1001e6 + 1e-9))
+        const red = raw[(i * W * H + 330 * W + 40) * 4]
+        assert.ok(Math.abs(red - ((frame * 2) % 256)) <= 6, `output frame ${i} shows source frame ${frame} at the end of the file (red ${red}, expected ${(frame * 2) % 256})`)
+        checked++
+      }
+      log(`direct export at ${fps} fps: ${checked} frames at the end of the file match the source`)
+    }
     assert.equal(n, total, `frame count at ${fps} fps`)
     const pr = JSON.parse(execFileSync(fp, ['-v', 'error', '-print_format', 'json', '-show_streams', out]).toString())
     assert.ok(pr.streams.some((x) => x.codec_type === 'audio'), 'audio kept')

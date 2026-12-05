@@ -55,6 +55,17 @@ export function rotationFilter(rotation: number): string | null {
   return null
 }
 
+/**
+ * Display rotation of a video stream as ffprobe reports it: the display matrix's `rotation`
+ * (side data), or on older ffprobe builds only the `rotate` tag, which has the opposite sign.
+ */
+export function streamRotation(st: { side_data_list?: { rotation?: number | string }[]; tags?: { rotate?: string } }): number {
+  const side = st.side_data_list?.find((d) => d.rotation != null)?.rotation
+  if (side != null && Number.isFinite(Number(side))) return Number(side)
+  const tag = Number(st.tags?.rotate)
+  return Number.isFinite(tag) ? -tag : 0
+}
+
 /** Escape a value for use as a filter option inside -filter_complex (option level, then graph level). */
 export function filterValue(v: string): string {
   return v.replace(/[\\':]/g, '\\$&').replace(/[\\'[\],;]/g, '\\$&')
@@ -67,9 +78,11 @@ export function probeSource(path: string): Promise<SourceProbe> {
   let p = probeCache.get(path)
   if (!p) {
     p = (async () => {
-      const info = JSON.parse(
-        await runTool('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=color_space,color_range,color_transfer:stream_side_data=rotation', '-of', 'json', path])
-      ) as { streams?: { color_space?: string; color_range?: string; color_transfer?: string; side_data_list?: { rotation?: number }[] }[] }
+      // Plain -show_streams: section names for -show_entries differ between ffprobe versions
+      // (the Mac build's ffprobe has no `stream_side_data`).
+      const info = JSON.parse(await runTool('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_streams', '-of', 'json', path])) as {
+        streams?: { color_space?: string; color_range?: string; color_transfer?: string; side_data_list?: { rotation?: number | string }[]; tags?: { rotate?: string } }[]
+      }
       const st = info.streams?.[0]
       if (!st) throw new Error('no video stream')
       const csv = await runTool('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'packet=pts_time', '-of', 'csv=p=0', path], {
@@ -86,8 +99,7 @@ export function probeSource(path: string): Promise<SourceProbe> {
       const cs = st.color_space ?? ''
       const matrix = cs === 'bt709' ? 'bt709' : cs.startsWith('bt2020') ? 'bt2020' : 'bt601'
       const tr = st.color_transfer ?? ''
-      const rot = Number(st.side_data_list?.find((d) => d.rotation != null)?.rotation ?? 0)
-      return { ptsUs, rotate: rotationFilter(rot), matrix, fullRange: st.color_range === 'pc', hdr: tr === 'smpte2084' || tr === 'arib-std-b67' } as SourceProbe
+      return { ptsUs, rotate: rotationFilter(streamRotation(st)), matrix, fullRange: st.color_range === 'pc', hdr: tr === 'smpte2084' || tr === 'arib-std-b67' } as SourceProbe
     })()
     probeCache.set(path, p)
     p.catch(() => probeCache.delete(path))

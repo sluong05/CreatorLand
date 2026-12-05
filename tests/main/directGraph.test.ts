@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildDirectGraph, filterValue, overlayConcatList, refineSegments, rotationFilter, shownPts, type DirectSpec, type SourceProbe } from '../../src/main/export/direct'
+import { buildDirectGraph, filterValue, overlayConcatList, refineSegments, rotationFilter, shownPts, streamRotation, type DirectSpec, type SourceProbe } from '../../src/main/export/direct'
 
 /** 59.94 fps file: frame n at round(n × 1001/60000 s). */
 const pts5994 = (n: number) => Float64Array.from({ length: n }, (_, i) => Math.round((i * 1001e6) / 60000))
@@ -69,6 +69,17 @@ describe('buildDirectGraph', () => {
       'option framerate 60000/1001',
       ''
     ])
+  })
+})
+
+describe('streamRotation', () => {
+  it('reads the display matrix, or the rotate tag of older ffprobe builds', () => {
+    expect(streamRotation({})).toBe(0)
+    expect(streamRotation({ side_data_list: [{}, { rotation: -90 }] })).toBe(-90)
+    expect(streamRotation({ side_data_list: [{ rotation: '90' }], tags: { rotate: '270' } })).toBe(90)
+    // iPhone portrait on an old ffprobe: rotate=90 (clockwise) = display rotation -90.
+    expect(streamRotation({ tags: { rotate: '90' } })).toBe(-90)
+    expect(rotationFilter(streamRotation({ tags: { rotate: '90' } }))).toBe('transpose=clock')
   })
 })
 
