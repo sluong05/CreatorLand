@@ -93,5 +93,8 @@ export function registerExportIpc(): void {
   ipcMain.handle(IPC.exportWorkerRenderBegin, (e, id: unknown, index: unknown, frames: unknown, total: unknown, size: unknown) => m.workerRenderBegin(e.sender, id, index, frames, total, size))
   ipcMain.handle(IPC.exportWorkerRenderFrame, (e, id: unknown, data: unknown) => m.workerRenderFrame(e.sender, id, data))
   ipcMain.handle(IPC.exportWorkerRenderEnd, (e, id: unknown) => m.workerRenderEnd(e.sender, id))
+  ipcMain.handle(IPC.exportWorkerEncodedBegin, (e, id: unknown, info: unknown) => m.workerEncodedBegin(e.sender, id, info))
+  ipcMain.handle(IPC.exportWorkerEncodedChunk, (e, id: unknown, data: unknown, frames: unknown) => m.workerEncodedChunk(e.sender, id, data, frames))
+  ipcMain.handle(IPC.exportWorkerEncodedAbort, (e, id: unknown) => m.workerEncodedAbort(e.sender, id))
   ipcMain.handle(IPC.exportWorkerNote, (e, id: unknown, note: unknown) => m.workerNote(e.sender, id, note))
 }

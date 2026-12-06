@@ -281,6 +281,19 @@ worker window (#export-worker=<id>, same renderer bundle) ◄──┘
   one minute with 10 cuts and 9 transitions (0.5 s each): 190 s frame by frame → ~100 s (cuts only: 71 s).
 - Frame renderer speed: sequential WebCodecs decode (§5.1), up to 3 frames in flight over IPC while the next
   renders. 1080p60 H.264 → 1080p60 libx264 in the 4-core cloud container: 4.9 → ~30 fps.
+- GPU export path (`features/export/gpuEncode.ts`, CapCut-style): when the fast path can't take
+  a timeline (HDR footage, speed changes, animated titles, mostly PiP/effects, FFmpeg failing),
+  the worker draws each frame with the same export renderer on a GPU-backed canvas
+  (`createExportRenderer().renderGpu`) and encodes it with WebCodecs `VideoEncoder` (H.264/HEVC,
+  `prefer-hardware` = VideoToolbox on a Mac), no pixel readback or RGBA IPC. Annex B chunks go to
+  main (`export:workerEncodedBegin/Chunk`, then `finish`), FFmpeg only muxes them with the audio
+  (`-r fps -c:v copy`, colour tags from the encoder's `decoderConfig.colorSpace` via
+  `h264_metadata`, sRGB transfer tagged BT.709 like the CPU export). Only MP4/MOV at the output
+  size; WebCodecs' software encoder only with `localStorage['creatorland.export.gpuSoftware']='1'`
+  (CI); under SwiftShader it draws on CPU canvases. Any problem (encoder error, frame reordering)
+  → `encodedAbort` and the CPU frame export below. `localStorage['creatorland.export.gpuOff']='1'`
+  disables it. e2e `tests/e2e/gpuexport.e2e.cjs` (also run by the macOS build workflow with a
+  timed 1080p comparison).
 - Background: the worker window has `backgroundThrottling: false`; while any job is queued or
   running main holds `powerSaveBlocker('prevent-app-suspension')` (no system sleep / App Nap).
   e2e exports with the editor window hidden at full speed.

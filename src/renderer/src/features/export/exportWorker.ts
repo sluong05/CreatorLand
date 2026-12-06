@@ -16,6 +16,7 @@ import { api } from '../../platform/api'
 import { mixAudioOffline } from '../audio/audioEngine'
 import { createExportRenderer, FrameRenderer } from '../preview/render/frameRenderer'
 import { planDirect, renderedFrames, type DirectPlan } from '@core/export/directPlan'
+import { gpuExportEnabled, runGpuExport } from './gpuEncode'
 
 /** Frames sent to main but not yet accepted by FFmpeg while the next frame renders. */
 const FRAMES_IN_FLIGHT = 3
@@ -195,6 +196,18 @@ export async function runExportWorker(jobId: string): Promise<void> {
     }
     const r = createExportRenderer(project, init.plan.renderScale, { sequentialVideo: sequentialEnabled() })
     try {
+      // GPU path: draw on the GPU and encode with the hardware encoder (no pixel readback).
+      if (gpuExportEnabled() && init.settings.format !== 'png' && init.settings.format !== 'jpg') {
+        const res = await runGpuExport(init, project, r)
+        if (res === 'cancelled') return
+        if (res === 'done') {
+          const st = r.renderer.stats
+          console.info(`[export] gpu path: ${st.sequential} frames decoded sequentially, ${st.seeked} by seeking`)
+          return
+        }
+        console.info(`[export] gpu path not used: ${res.fallback}`)
+        await w.note(jobId, `CPU frame export (GPU encoding not possible: ${res.fallback}).`)
+      }
       // Normally one pass. If the hardware encoder fails, main switches to the software
       // encoder and answers 'restart': begin again and send every frame from the first.
       for (let pass = 0; pass < 3; pass++) {
