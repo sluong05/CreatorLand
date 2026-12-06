@@ -91,6 +91,9 @@ export const IPC = {
   exportWorkerRenderBegin: 'export:workerRenderBegin',
   exportWorkerRenderFrame: 'export:workerRenderFrame',
   exportWorkerRenderEnd: 'export:workerRenderEnd',
+  exportWorkerEncodedBegin: 'export:workerEncodedBegin',
+  exportWorkerEncodedChunk: 'export:workerEncodedChunk',
+  exportWorkerEncodedAbort: 'export:workerEncodedAbort',
   exportWorkerNote: 'export:workerNote',
   analysisBeats: 'analysis:beats',
   analysisSyncAngles: 'analysis:syncAngles',
@@ -453,6 +456,18 @@ export interface CreatorLandApi {
       renderBegin(jobId: string, index: number, frames: number, total: number, size: { width: number; height: number }): Promise<boolean>
       renderFrame(jobId: string, data: Uint8Array): Promise<boolean>
       renderEnd(jobId: string): Promise<'ok' | 'cancelled' | { fallback: string }>
+      /**
+       * GPU export path: the worker encodes with WebCodecs (hardware encoder) and main only
+       * muxes. encodedBegin once the first chunk exists, encodedChunk per chunk (Annex B,
+       * `frames` = frames it completes), then `finish`. encodedAbort drops the run (the worker
+       * then renders frames the usual way). False = cancelled.
+       */
+      encodedBegin(
+        jobId: string,
+        info: { codec: 'h264' | 'hevc'; hardware: boolean; width: number; height: number; color: { primaries: number; transfer: number; matrix: number; fullRange: boolean } }
+      ): Promise<boolean>
+      encodedChunk(jobId: string, data: Uint8Array, frames: number): Promise<boolean>
+      encodedAbort(jobId: string): Promise<boolean>
       /** Add a diagnostic note to the job (shown in the export queue). */
       note(jobId: string, note: string): Promise<void>
     }

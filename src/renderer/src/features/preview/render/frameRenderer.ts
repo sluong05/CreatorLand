@@ -266,6 +266,8 @@ export function createExportRenderer(project: Project, scale = 1, opts: { sequen
   // faster there (measured 11 ms vs 69 ms at 1080p). Frames that still use
   // <video> elements keep the DOM canvas the paused preview has always used.
   let off: OffscreenCanvasRenderingContext2D | null = null
+  let gpuOff: OffscreenCanvas | null = null
+  let gpuDom: HTMLCanvasElement | null = null
   const renderer = new FrameRenderer({ purpose: 'export', sequentialVideo })
   return {
     canvas,
@@ -280,6 +282,35 @@ export function createExportRenderer(project: Project, scale = 1, opts: { sequen
       }
       renderer.draw(c, frame, scale)
       return c.getImageData(0, 0, width, height)
+    },
+    /**
+     * Renders time `t` on a GPU-backed canvas (no pixel readback) and returns it, for
+     * `new VideoFrame(canvas)` → hardware encoder (the GPU export path). Same drawing as
+     * `renderAt`; only the canvases' backing differs.
+     */
+    async renderGpu(p: Project, t: Micros, cpuCanvas = false): Promise<HTMLCanvasElement | OffscreenCanvas> {
+      const frame = await renderer.prepare(p, t)
+      if (cpuCanvas) {
+        // No real GPU (software GL): CPU-backed canvases are much faster to draw on and read.
+        let c: CanvasRenderingContext2D = ctx
+        if (sequentialVideo && !renderer.lastPrepareSeeked && typeof OffscreenCanvas !== 'undefined') {
+          off ??= new OffscreenCanvas(width, height).getContext('2d', { willReadFrequently: true, alpha: false })
+          if (off) c = off as unknown as CanvasRenderingContext2D
+        }
+        renderer.draw(c, frame, scale)
+        return c.canvas
+      }
+      let target: HTMLCanvasElement | OffscreenCanvas
+      if (sequentialVideo && !renderer.lastPrepareSeeked && typeof OffscreenCanvas !== 'undefined') {
+        gpuOff ??= new OffscreenCanvas(width, height)
+        target = gpuOff
+      } else {
+        gpuDom ??= Object.assign(document.createElement('canvas'), { width, height })
+        target = gpuDom
+      }
+      const c = target.getContext('2d', { alpha: false }) as unknown as CanvasRenderingContext2D
+      renderer.draw(c, frame, scale)
+      return target
     },
     dispose: () => renderer.dispose()
   }

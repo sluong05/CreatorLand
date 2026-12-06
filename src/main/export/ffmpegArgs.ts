@@ -30,6 +30,25 @@ export interface EncodeInputs {
    * converted to BT.709 limited range.
    */
   direct?: { inputArgs: string[]; filter: string; outLabel: string; inputCount: number }
+  /**
+   * GPU export path: already encoded video (Annex B on stdin) from the export worker's
+   * WebCodecs encoder (VideoToolbox on a Mac); FFmpeg only muxes it with the audio.
+   */
+  encoded?: EncodedVideo
+}
+
+/** H.264 / HEVC elementary stream made by WebCodecs, and how it was made. */
+export interface EncodedVideo {
+  codec: 'h264' | 'hevc'
+  hardware: boolean
+  /** Colour signalling of the YUV the encoder produced (H.273 code points). */
+  color: { primaries: number; transfer: number; matrix: number; fullRange: boolean }
+}
+
+/** Bitstream filter that writes the colour signalling into the stream's VUI. */
+export function colorMetadataBsf(e: EncodedVideo): string {
+  const c = e.color
+  return `${e.codec === 'h264' ? 'h264' : 'hevc'}_metadata=colour_primaries=${c.primaries}:transfer_characteristics=${c.transfer}:matrix_coefficients=${c.matrix}:video_full_range_flag=${c.fullRange ? 1 : 0}`
 }
 
 export interface EncodePlan {
@@ -164,7 +183,12 @@ export function buildEncodeArgs(s: ExportSettings, caps: ExportCapabilities, inp
 
   if (!isAudioOnly) {
     if (!inputs.renderWidth || !inputs.renderHeight) throw new Error('render size required for video export')
-    if (inputs.direct) {
+    if (inputs.encoded) {
+      if (isImage || s.format === 'webm') throw new Error('encoded video is for MP4 / MOV')
+      // `-r` on the input: constant-rate timestamps, whatever timing the encoder wrote in the stream.
+      args.push('-f', inputs.encoded.codec, '-framerate', fps, '-r', fps, '-i', 'pipe:0')
+      videoIn = inputIndex++
+    } else if (inputs.direct) {
       if (isImage) throw new Error('direct render is for video formats')
       args.push(...inputs.direct.inputArgs)
       videoIn = inputIndex
@@ -179,7 +203,11 @@ export function buildEncodeArgs(s: ExportSettings, caps: ExportCapabilities, inp
     audioIn = inputIndex++
   }
 
-  if (videoIn >= 0) {
+  if (videoIn >= 0 && inputs.encoded) {
+    videoEncoder = `webcodecs_${inputs.encoded.codec}${inputs.encoded.hardware ? '_hw' : ''}`
+    args.push('-map', `${videoIn}:v`, '-c:v', 'copy', '-bsf:v', colorMetadataBsf(inputs.encoded))
+    if (inputs.encoded.codec === 'hevc') args.push('-tag:v', 'hvc1')
+  } else if (videoIn >= 0) {
     const filters: string[] = []
     if (inputs.renderWidth !== s.width || inputs.renderHeight !== s.height) {
       // Aspect differs from the project: letterbox / pillarbox in black, centered.
@@ -244,6 +272,7 @@ export function buildEncodeArgs(s: ExportSettings, caps: ExportCapabilities, inp
 export function encoderLabel(enc: string | undefined): string {
   if (!enc) return ''
   if (enc.endsWith('_videotoolbox')) return 'VideoToolbox'
+  if (enc.startsWith('webcodecs_')) return enc.endsWith('_hw') ? 'GPU + hardware encoder' : 'GPU + software encoder'
   return enc
 }
 

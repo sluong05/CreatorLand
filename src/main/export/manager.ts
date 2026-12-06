@@ -39,7 +39,7 @@ import { IPC } from '../../shared/ipc'
 import { isAllowed } from '../media/pathPolicy'
 import { cacheSubdir } from '../services/appPaths'
 import { spawnFfmpeg } from '../services/ffmpeg'
-import { buildEncodeArgs } from './ffmpegArgs'
+import { buildEncodeArgs, type EncodedVideo } from './ffmpegArgs'
 import { buildDirectGraph, overlayConcatList, probeSource, refineSegments, renderPartArgs, type DirectSpec, type SourceProbe } from './direct'
 import { exportCapabilities } from './encoders'
 import { EtaEstimator } from './eta'
@@ -438,6 +438,91 @@ export class ExportManager {
     rt.eta.reset()
     this.emit(rt, true)
     return true
+  }
+
+  /**
+   * GPU export path: the worker encodes on the GPU / hardware encoder (WebCodecs) and sends
+   * the encoded stream; FFmpeg only muxes it with the audio. Called once the encoder produced
+   * its first chunk (its colour signalling is known then).
+   */
+  async workerEncodedBegin(sender: WebContents, jobId: unknown, infoIn: unknown): Promise<boolean> {
+    const rt = this.workerJob(sender, jobId)
+    if (!rt) return false
+    const info = infoIn as Partial<EncodedVideo> & { width?: unknown; height?: unknown }
+    const code = (v: unknown) => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 255
+    const c = info?.color
+    if (!info || (info.codec !== 'h264' && info.codec !== 'hevc') || !c || !code(c.primaries) || !code(c.transfer) || !code(c.matrix)) throw new Error('Invalid encoded video')
+    if (info.width !== rt.job.settings.width || info.height !== rt.job.settings.height) throw new Error('Invalid frame size')
+    if (rt.job.settings.format !== 'mp4' && rt.job.settings.format !== 'mov') throw new Error('Encoded video needs MP4 or MOV')
+    this.closeAudio(rt)
+    const encoded: EncodedVideo = { codec: info.codec, hardware: !!info.hardware, color: { primaries: c.primaries, transfer: c.transfer, matrix: c.matrix, fullRange: !!c.fullRange } }
+    const plan = buildEncodeArgs(rt.job.settings, await exportCapabilities(), { renderWidth: rt.job.settings.width, renderHeight: rt.job.settings.height, audioRawPath: rt.audioPath ?? undefined, encoded }, rt.target)
+    rt.job.videoEncoder = plan.videoEncoder
+    rt.job.audioEncoder = plan.audioEncoder
+    rt.runNotes = plan.notes
+    rt.job.notes = [...rt.job.notes, ...plan.notes]
+    rt.job.summary = plan.summary
+    rt.hardwareRun = false
+    if (process.env.CREATORLAND_DEBUG_EXPORT) console.log('[export] gpu mux:', plan.args.join(' '))
+    const proc = spawnFfmpeg(plan.args)
+    rt.ffmpeg = proc
+    rt.stderr = ''
+    proc.stderr?.on('data', (d: Buffer) => {
+      rt.stderr = (rt.stderr + d.toString()).slice(-4000)
+    })
+    proc.stdin?.on('error', () => undefined)
+    rt.ffmpegExit = new Promise((resolve) => {
+      proc.on('error', (err) => {
+        rt.stderr += `\n${err.message}`
+        resolve({ code: -1, signal: null })
+      })
+      proc.on('close', (code, signal) => resolve({ code, signal }))
+    })
+    void rt.ffmpegExit.then(({ code }) => {
+      if (this.running !== rt || rt.ffmpeg !== proc || rt.job.state !== 'rendering' || code === 0 || rt.cancelled) return
+      this.fail(rt, this.ffmpegError(rt, code))
+    })
+    rt.eta.reset()
+    this.emit(rt, true)
+    return true
+  }
+
+  /** GPU export path: encoded data for `frames` more frames (in order). False = cancelled. */
+  async workerEncodedChunk(sender: WebContents, jobId: unknown, data: unknown, frames: unknown): Promise<boolean> {
+    const rt = this.workerJob(sender, jobId)
+    if (!rt) return false
+    const stdin = rt.ffmpeg?.stdin
+    if (!stdin || stdin.destroyed) throw new Error(this.ffmpegError(rt, null))
+    if (!(data instanceof Uint8Array) || data.byteLength > 64 * 1024 * 1024) throw new Error('Invalid encoded chunk')
+    if (!Number.isInteger(frames) || (frames as number) < 0 || (frames as number) > 1000) throw new Error('Invalid frame count')
+    if (!stdin.write(data)) await Promise.race([once(stdin, 'drain'), rt.ffmpegExit])
+    if (frames) {
+      rt.job.framesDone = Math.min(rt.plan.frames, rt.job.framesDone + (frames as number))
+      const now = Date.now()
+      rt.eta.update(rt.job.framesDone, now)
+      const base = rt.plan.hasAudio ? 0.05 : 0
+      rt.job.progress = base + (rt.job.framesDone / Math.max(1, rt.plan.frames)) * (0.99 - base)
+      rt.job.renderFps = rt.eta.rate()
+      rt.job.etaSec = rt.eta.eta(rt.plan.frames)
+      this.emit(rt)
+    }
+    return !rt.cancelled
+  }
+
+  /** GPU export path failed in the worker (encoder error): drop this run; the worker renders frames instead. */
+  async workerEncodedAbort(sender: WebContents, jobId: unknown): Promise<boolean> {
+    const rt = this.workerJob(sender, jobId)
+    if (!rt) return false
+    const proc = rt.ffmpeg
+    if (proc && proc.exitCode == null) {
+      rt.ffmpeg = null // the exit handler must not fail the job
+      proc.stdin?.destroy()
+      proc.kill('SIGKILL')
+      await new Promise((r) => proc.once('close', r))
+    }
+    this.resetRun(rt, rt.runNotes)
+    this.emit(rt, true)
+    return !rt.cancelled
   }
 
   /** Finish the temp audio file (pad with silence if the worker sent fewer samples than planned). */

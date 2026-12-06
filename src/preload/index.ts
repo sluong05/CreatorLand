@@ -102,6 +102,9 @@ const api: CreatorLandApi = {
       renderBegin: (id, index, frames, total, size) => ipcRenderer.invoke(IPC.exportWorkerRenderBegin, id, index, frames, total, size),
       renderFrame: (id, data) => ipcRenderer.invoke(IPC.exportWorkerRenderFrame, id, data),
       renderEnd: (id) => ipcRenderer.invoke(IPC.exportWorkerRenderEnd, id),
+      encodedBegin: (id, info) => ipcRenderer.invoke(IPC.exportWorkerEncodedBegin, id, info),
+      encodedChunk: (id, data, frames) => ipcRenderer.invoke(IPC.exportWorkerEncodedChunk, id, data, frames),
+      encodedAbort: (id) => ipcRenderer.invoke(IPC.exportWorkerEncodedAbort, id),
       note: (id, note) => ipcRenderer.invoke(IPC.exportWorkerNote, id, note)
     }
   },

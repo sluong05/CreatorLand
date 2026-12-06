@@ -252,3 +252,20 @@ describe('history', () => {
     expect(h.filter((j) => j.id === '50')).toHaveLength(1)
   })
 })
+
+describe('GPU export muxing', () => {
+  it('copies the WebCodecs stream at a constant rate, tags its colours and adds the audio', () => {
+    const plan = buildEncodeArgs(base({ fps: 59.94 }), mac, { renderWidth: 1920, renderHeight: 1080, audioRawPath: '/tmp/a.f32', encoded: { codec: 'h264', hardware: true, color: { primaries: 1, transfer: 1, matrix: 1, fullRange: true } } }, '/tmp/out.mp4')
+    const a = plan.args
+    expect(a.slice(a.indexOf('-f'), a.indexOf('pipe:0') + 1)).toEqual(['-f', 'h264', '-framerate', '60000/1001', '-r', '60000/1001', '-i', 'pipe:0'])
+    expect(after(a, '-c:v')).toBe('copy')
+    expect(after(a, '-bsf:v')).toBe('h264_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1:video_full_range_flag=1')
+    expect(a).not.toContain('-vf')
+    expect(a).toContain('1:a')
+    expect(plan.videoEncoder).toBe('webcodecs_h264_hw')
+    expect(plan.summary).toContain('GPU + hardware encoder')
+    const hevc = buildEncodeArgs(base({ videoCodec: 'hevc', format: 'mov' }), mac, { renderWidth: 1920, renderHeight: 1080, encoded: { codec: 'hevc', hardware: true, color: { primaries: 1, transfer: 1, matrix: 1, fullRange: false } } }, '/tmp/out.mov').args
+    expect(after(hevc, '-bsf:v')).toMatch(/^hevc_metadata=/)
+    expect(after(hevc, '-tag:v')).toBe('hvc1')
+  })
+})
