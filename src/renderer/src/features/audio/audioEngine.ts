@@ -47,7 +47,8 @@ export interface PcmSource {
 function sourcesFor(project: Project, forExport: boolean): (seg: AudioSegment) => PcmSource | null {
   return (seg) => {
     const m = project.media[seg.mediaId]
-    if (!m) return null
+    // A missing file (e.g. a removed sound effect) is silent instead of failing the whole mix.
+    if (!m || m.missing) return null
     // Proxies may drop audio; preview uses the full file too.
     const path = forExport ? exportAudioPath(m) : previewPath(m, false)
     return { path, proc: seg.denoise != null ? { denoise: seg.denoise } : null }

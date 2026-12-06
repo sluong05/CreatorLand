@@ -33,20 +33,22 @@ describe('built-in sounds', () => {
       expect(peak, s.id).toBeLessThanOrEqual(0.9)
       expect(Math.sqrt(sq / L.length), `${s.id} rms`).toBeGreaterThan(0.01)
     }
-    const a = renderSound('pop', 22050).channels[0]
-    const b = renderSound('pop', 22050).channels[0]
+    expect(SOUNDS.every((s) => s.category === 'music')).toBe(true) // sound effects removed Dec 2026
+    expect(() => renderSound('pop', 22050)).toThrow(/Unknown sound/)
+    const a = renderSound('happy-pluck', 8000).channels[0]
+    const b = renderSound('happy-pluck', 8000).channels[0]
     expect(Buffer.from(a.buffer).equals(Buffer.from(b.buffer))).toBe(true)
   }, 60_000)
 
   it('writes a valid WAV that ffprobe reads', async () => {
-    const path = await builtinSoundPath('ding')
+    const path = await builtinSoundPath('happy-pluck')
     expect(path.endsWith('.wav')).toBe(true)
     const pr = await probeMedia(path)
     expect(pr.kind).toBe('audio')
     expect(pr.channels).toBe(2)
     expect(pr.sampleRate).toBe(44100)
-    expect(Math.abs(pr.duration / 1e6 - 1.4)).toBeLessThan(0.05)
-    const wav = encodeWav(renderSound('click', 8000))
+    expect(Math.abs(pr.duration / 1e6 - 32)).toBeLessThan(0.05)
+    const wav = encodeWav(renderSound('boom-bap', 8000))
     expect(Buffer.from(wav.slice(0, 4)).toString()).toBe('RIFF')
     await expect(builtinSoundPath('nope')).rejects.toThrow()
   }, 30_000)
