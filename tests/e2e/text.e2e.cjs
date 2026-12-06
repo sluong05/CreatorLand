@@ -71,6 +71,69 @@ const log = (...a) => console.log('STEP', ...a)
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('menu:command', 'undo'))
   assert.equal(await win.locator('[data-testid="anim-in"]').inputValue(), 'none', 'undo animation')
 
+  // --- Curve: bends the text into an arc (box grows taller, text still drawn) ---
+  const redBox = () =>
+    win.evaluate(() => {
+      const c = document.querySelector('.preview__canvas')
+      const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data
+      let top = Infinity, bottom = -1, left = Infinity, right = -1
+      for (let i = 0; i < d.length; i += 4) {
+        if (d[i] > 215 && d[i + 1] < 40 && d[i + 2] < 40) {
+          const x = (i / 4) % c.width, y = Math.floor(i / 4 / c.width)
+          top = Math.min(top, y); bottom = Math.max(bottom, y); left = Math.min(left, x); right = Math.max(right, x)
+        }
+      }
+      return { w: right - left, h: bottom - top }
+    })
+  const flatBox = await redBox()
+  const curveInput = win.locator('.prop-section:has([data-testid="text-curve-slider"]) .num-field input')
+  await curveInput.fill('70')
+  await curveInput.press('Enter')
+  await win.waitForTimeout(200)
+  assert.equal(await win.locator('[data-testid="text-curve-slider"]').inputValue(), '70', 'slider follows the curve value')
+  const curvedBox = await redBox()
+  log('curve box', flatBox, curvedBox)
+  assert.ok(curvedBox.h > flatBox.h * 1.5 && curvedBox.w < flatBox.w, 'curved text box is taller and narrower')
+  assert.ok((await canvasColorCount([255, 255, 255], 20)) > whiteBefore / 4, 'curved text is drawn')
+  await shot('t1b-curved-title.png')
+  // Typewriter still works on curved text: nothing typed at the clip start.
+  await win.selectOption('[data-testid="anim-in"]', 'typewriter')
+  await win.waitForTimeout(200)
+  assert.ok((await canvasColorCount([255, 255, 255], 20)) < whiteBefore / 4, 'typewriter hides curved text at the start')
+  // Real export of the curved typewriter title: early frame has few letters, a later frame all of them.
+  {
+    const { execFileSync } = require('child_process')
+    const ff = require('ffmpeg-static')
+    const out = path.join(SP, 'curved.mp4')
+    await app.evaluate(({ dialog }, p) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: p }) }, out)
+    const r = await win.evaluate(async () => {
+      const p = window.__clExport.project()
+      const outPath = await window.creatorland.export.chooseOutput('curved', 'mp4')
+      return window.creatorland.export.start(p, { ...window.__clExport.defaults(0, 1000000), outputPath: outPath })
+    })
+    assert.ok(r.ok, `export started: ${JSON.stringify(r)}`)
+    const t0 = Date.now()
+    let job
+    while (!(job = await win.evaluate(async () => (await window.creatorland.export.list()).history.find((j) => j.name === 'curved.mp4')))) {
+      if (Date.now() - t0 > 120000) throw new Error('curved export timed out')
+      await win.waitForTimeout(250)
+    }
+    assert.equal(job.state, 'done', job.error)
+    const whiteAt = (sec) => {
+      const raw = execFileSync(ff, ['-v', 'error', '-ss', String(sec), '-i', out, '-frames:v', '1', '-s', '480x270', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 1 << 24 })
+      let n = 0
+      for (let i = 0; i < raw.length; i += 3) if (raw[i] > 225 && raw[i + 1] > 225 && raw[i + 2] > 225) n++
+      return n
+    }
+    const early = whiteAt(0.1)
+    const late = whiteAt(0.8)
+    log('curved export white px', early, late)
+    assert.ok(late > 300 && early < late / 2, 'exported curved title types in letter by letter')
+    execFileSync(ff, ['-v', 'error', '-y', '-ss', '0.8', '-i', out, '-frames:v', '1', path.join(SP, 't1c-curved-export.png')])
+  }
+  for (let i = 0; i < 2; i++) await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('menu:command', 'undo'))
+  assert.equal(await win.locator('[data-testid="text-curve-slider"]').inputValue(), '0', 'undo curve')
+
   // --- Templates --------------------------------------------------------------
   await win.click('[data-testid="template-builtin-tennis-scoreboard"]')
   await win.waitForSelector('.properties .panel__title:has-text("6 clips selected")')

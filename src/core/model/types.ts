@@ -603,6 +603,12 @@ export interface TextProps {
    * so editing the text grows it away from the anchor (scoreboards, lower thirds).
    */
   anchor?: 'center' | 'align'
+  /**
+   * Bend the text along a circular arc (CapCut "Curve"). -1..1, 0 or undefined
+   * = straight. Positive arches up (like a rainbow), negative bends down (a smile).
+   * ±1 wraps the widest line around 270° of a circle.
+   */
+  curve?: number
 }
 
 export type ShapeKind = 'rectangle' | 'ellipse' | 'line' | 'triangle' | 'star' | 'arrow'
