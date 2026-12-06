@@ -1,11 +1,12 @@
 /**
- * Built-in sound library, synthesized from code (no samples, so there is
- * nothing to license): sound effects and short royalty-free music loops.
+ * Built-in music loops, synthesized from code (no samples, so there is
+ * nothing to license). The synthesized sound effects were removed in Dec 2026
+ * (sound effects now come only from resources/sfx, see its README).
  * Deterministic: the same id always renders the same samples. Main writes the
  * result to the cache as WAV on first use (`main/library/builtins.ts`).
  */
 
-export type SoundCategory = 'transition' | 'ui' | 'impact' | 'cartoon' | 'ambience' | 'music'
+export type SoundCategory = 'music'
 
 export interface SoundDef {
   id: string
@@ -18,45 +19,10 @@ export interface SoundDef {
 }
 
 export const SOUND_CATEGORIES: { id: SoundCategory; label: string }[] = [
-  { id: 'transition', label: 'Whooshes' },
-  { id: 'ui', label: 'UI & Notifications' },
-  { id: 'impact', label: 'Impacts' },
-  { id: 'cartoon', label: 'Cartoon & Fun' },
-  { id: 'ambience', label: 'Ambience' },
   { id: 'music', label: 'Music' }
 ]
 
 export const SOUNDS: SoundDef[] = [
-  { id: 'whoosh', name: 'Whoosh', category: 'transition', duration: 0.9 },
-  { id: 'whoosh-fast', name: 'Fast Swoosh', category: 'transition', duration: 0.45 },
-  { id: 'swipe', name: 'Swipe', category: 'transition', duration: 0.3 },
-  { id: 'riser', name: 'Riser', category: 'transition', duration: 3 },
-  { id: 'downlifter', name: 'Downlifter', category: 'transition', duration: 2 },
-  { id: 'glitch-burst', name: 'Glitch Burst', category: 'transition', duration: 0.6 },
-  { id: 'pop', name: 'Pop', category: 'ui', duration: 0.18 },
-  { id: 'click', name: 'Click', category: 'ui', duration: 0.06 },
-  { id: 'ding', name: 'Ding', category: 'ui', duration: 1.4 },
-  { id: 'success', name: 'Success Chime', category: 'ui', duration: 1.2 },
-  { id: 'error', name: 'Error Buzz', category: 'ui', duration: 0.5 },
-  { id: 'notification', name: 'Notification', category: 'ui', duration: 0.7 },
-  { id: 'typing', name: 'Keyboard Typing', category: 'ui', duration: 2 },
-  { id: 'shutter', name: 'Camera Shutter', category: 'ui', duration: 0.35 },
-  { id: 'coin', name: 'Coin', category: 'ui', duration: 0.5 },
-  { id: 'boom', name: 'Boom', category: 'impact', duration: 2.2 },
-  { id: 'hit', name: 'Punch Hit', category: 'impact', duration: 0.4 },
-  { id: 'thud', name: 'Thud', category: 'impact', duration: 0.6 },
-  { id: 'heartbeat', name: 'Heartbeat', category: 'impact', duration: 2.4 },
-  { id: 'laser', name: 'Laser', category: 'cartoon', duration: 0.5 },
-  { id: 'boing', name: 'Boing', category: 'cartoon', duration: 0.8 },
-  { id: 'slide-up', name: 'Slide Whistle Up', category: 'cartoon', duration: 0.9 },
-  { id: 'slide-down', name: 'Slide Whistle Down', category: 'cartoon', duration: 0.9 },
-  { id: 'sparkle', name: 'Magic Sparkle', category: 'cartoon', duration: 1.6 },
-  { id: 'rimshot', name: 'Rimshot', category: 'cartoon', duration: 1.4 },
-  { id: 'sad-horn', name: 'Sad Horn', category: 'cartoon', duration: 2.4 },
-  { id: 'drumroll', name: 'Drumroll', category: 'cartoon', duration: 2.6 },
-  { id: 'applause', name: 'Applause', category: 'ambience', duration: 4 },
-  { id: 'clock-tick', name: 'Clock Ticking', category: 'ambience', duration: 4 },
-  { id: 'rain', name: 'Rain', category: 'ambience', duration: 8 },
   { id: 'lofi-chill', name: 'Lo-fi Chill', category: 'music', duration: 33.9, bpm: 85 },
   { id: 'upbeat-pop', name: 'Upbeat Pop', category: 'music', duration: 32, bpm: 120 },
   { id: 'boom-bap', name: 'Boom Bap', category: 'music', duration: 32, bpm: 90 },
@@ -248,21 +214,6 @@ function bell(b: Buf, at: number, note: number, dur: number, gain = 0.25, pan = 
   })
 }
 
-/** Filtered noise sweep (whooshes / risers). */
-function sweep(b: Buf, at: number, dur: number, f0: number, f1: number, gain: number, shape: (p: number) => number) {
-  const n = noise(b)
-  const lp1 = lowpass(f0, b.sr)
-  const lp2 = lowpass(f0, b.sr)
-  b.add(at, dur, gain, 0, (t) => {
-    const p = t / dur
-    const fc = f0 * Math.pow(f1 / f0, p)
-    const x = n()
-    const band = lp1(x, fc * 1.5) - lp2(x, fc * 0.5)
-    return band * 3 * shape(p)
-  })
-}
-
-/** Simple stereo reverb (feedback comb filters) applied in place. */
 function reverb(b: Buf, mix: number, size = 1) {
   const delays = [1557, 1617, 1491, 1422].map((d) => Math.round((d * size * b.sr) / 44100))
   for (const [ch, data] of [b.L, b.R].entries()) {
@@ -320,197 +271,6 @@ function edgeFade(b: Buf, seconds = 0.01) {
 type Maker = (b: Buf) => void
 
 const MAKERS: Record<string, Maker> = {
-  whoosh: (b) => sweep(b, 0, 0.9, 300, 3000, 0.8, (p) => Math.sin(Math.PI * p) ** 2),
-  'whoosh-fast': (b) => sweep(b, 0, 0.45, 600, 6000, 0.8, (p) => Math.sin(Math.PI * Math.pow(p, 0.7)) ** 2),
-  swipe: (b) => sweep(b, 0, 0.3, 2000, 8000, 0.6, (p) => Math.sin(Math.PI * p)),
-  riser: (b) => {
-    sweep(b, 0, 3, 200, 8000, 0.5, (p) => p * p)
-    let ph = 0
-    b.add(0, 3, 0.25, 0, (t) => {
-      ph += (TAU * (110 * Math.pow(8, t / 3))) / b.sr
-      return Math.sin(ph) * (t / 3) ** 2
-    })
-  },
-  downlifter: (b) => {
-    sweep(b, 0, 2, 6000, 150, 0.5, (p) => (1 - p) ** 1.5)
-    let ph = 0
-    b.add(0, 2, 0.3, 0, (t) => {
-      ph += (TAU * (600 * Math.pow(0.1, t / 2))) / b.sr
-      return Math.sin(ph) * (1 - t / 2)
-    })
-  },
-  'glitch-burst': (b) => {
-    for (let k = 0; k < 10; k++) {
-      const at = k * 0.055
-      const f = 200 + b.rand() * 2000
-      b.add(at, 0.05, 0.4, b.rand() * 2 - 1, (t) => (Math.sign(Math.sin(TAU * f * t)) * 0.5 + (b.rand() * 2 - 1) * 0.5) * (1 - t / 0.05))
-    }
-  },
-  pop: (b) => {
-    let ph = 0
-    b.add(0, 0.18, 0.9, 0, (t) => {
-      ph += (TAU * (900 * Math.exp(-t * 25) + 250)) / b.sr
-      return Math.sin(ph) * env(t, 0.001, 0.04)
-    })
-  },
-  click: (b) => {
-    const n = noise(b)
-    b.add(0, 0.06, 0.8, 0, (t) => (n() * 0.5 + Math.sin(TAU * 3000 * t)) * env(t, 0.0005, 0.006))
-  },
-  ding: (b) => bell(b, 0, 88, 1.4, 0.7),
-  success: (b) => {
-    ;[72, 76, 79, 84].forEach((n, i) => bell(b, i * 0.09, n, 1.1 - i * 0.09, 0.4, i * 0.2 - 0.3))
-    reverb(b, 0.25, 0.6)
-  },
-  error: (b) => {
-    b.add(0, 0.2, 0.4, 0, (t) => ((150 * t) % 1 < 0.5 ? 1 : -1) * adsr(t, 0.2, 0.005, 0.03))
-    b.add(0.25, 0.22, 0.4, 0, (t) => ((140 * t) % 1 < 0.5 ? 1 : -1) * adsr(t, 0.22, 0.005, 0.05))
-  },
-  notification: (b) => {
-    bell(b, 0, 81, 0.5, 0.45, -0.2)
-    bell(b, 0.13, 88, 0.55, 0.45, 0.2)
-  },
-  typing: (b) => {
-    let t = 0
-    while (t < 1.9) {
-      const at = t
-      const f = 1800 + b.rand() * 1500
-      const n = noise(b)
-      b.add(at, 0.04, 0.35 + b.rand() * 0.2, b.rand() - 0.5, (tt) => (n() * 0.6 + Math.sin(TAU * f * tt) * 0.4) * env(tt, 0.0005, 0.008))
-      t += 0.07 + b.rand() * 0.12
-    }
-  },
-  shutter: (b) => {
-    const n = noise(b)
-    b.add(0, 0.06, 0.7, 0, (t) => n() * env(t, 0.0005, 0.012))
-    b.add(0.11, 0.08, 0.6, 0, (t) => (n() * 0.7 + Math.sin(TAU * 900 * t) * 0.3) * env(t, 0.0005, 0.02))
-  },
-  coin: (b) => {
-    b.add(0, 0.08, 0.35, 0, (t) => ((988 * t) % 1 < 0.5 ? 1 : -1) * 0.5)
-    b.add(0.08, 0.42, 0.35, 0, (t) => ((1319 * t) % 1 < 0.5 ? 1 : -1) * 0.5 * env(t, 0.001, 0.12))
-  },
-  boom: (b) => {
-    let ph = 0
-    b.add(0, 2.2, 1, 0, (t) => {
-      ph += (TAU * (30 + 60 * Math.exp(-t * 6))) / b.sr
-      return Math.sin(ph) * env(t, 0.003, 0.5)
-    })
-    const n = noise(b)
-    const lp = lowpass(800, b.sr)
-    b.add(0, 1.5, 0.6, 0, (t) => lp(n(), 200 + 2000 * Math.exp(-t * 4)) * env(t, 0.002, 0.3))
-    reverb(b, 0.2, 1.2)
-  },
-  hit: (b) => {
-    kick(b, 0, 0.9)
-    const n = noise(b)
-    const lp = lowpass(3000, b.sr)
-    b.add(0, 0.2, 0.6, 0, (t) => lp(n()) * env(t, 0.0005, 0.03))
-  },
-  thud: (b) => {
-    let ph = 0
-    b.add(0, 0.6, 1, 0, (t) => {
-      ph += (TAU * (50 + 40 * Math.exp(-t * 20))) / b.sr
-      return Math.sin(ph) * env(t, 0.002, 0.12)
-    })
-  },
-  heartbeat: (b) => {
-    for (const at of [0, 0.22, 1.2, 1.42]) {
-      let ph = 0
-      b.add(at, 0.3, at % 1.2 === 0 ? 1 : 0.7, 0, (t) => {
-        ph += (TAU * (40 + 30 * Math.exp(-t * 25))) / b.sr
-        return Math.sin(ph) * env(t, 0.005, 0.06)
-      })
-    }
-  },
-  laser: (b) => {
-    let ph = 0
-    b.add(0, 0.5, 0.45, 0, (t) => {
-      ph += (TAU * (2200 * Math.exp(-t * 7) + 150)) / b.sr
-      return Math.sign(Math.sin(ph)) * 0.6 * env(t, 0.002, 0.15)
-    })
-  },
-  boing: (b) => {
-    let ph = 0
-    b.add(0, 0.8, 0.6, 0, (t) => {
-      ph += (TAU * (220 + 120 * Math.sin(TAU * 9 * t) * Math.exp(-t * 3))) / b.sr
-      return Math.sin(ph) * env(t, 0.003, 0.3)
-    })
-  },
-  'slide-up': (b) => {
-    let ph = 0
-    b.add(0, 0.9, 0.45, 0, (t) => {
-      ph += (TAU * (400 * Math.pow(4, t / 0.9) * (1 + 0.02 * Math.sin(TAU * 6 * t)))) / b.sr
-      return Math.sin(ph) * adsr(t, 0.9, 0.05, 0.1)
-    })
-  },
-  'slide-down': (b) => {
-    let ph = 0
-    b.add(0, 0.9, 0.45, 0, (t) => {
-      ph += (TAU * (1600 * Math.pow(0.25, t / 0.9) * (1 + 0.02 * Math.sin(TAU * 6 * t)))) / b.sr
-      return Math.sin(ph) * adsr(t, 0.9, 0.05, 0.1)
-    })
-  },
-  sparkle: (b) => {
-    for (let k = 0; k < 14; k++) bell(b, k * 0.07 + b.rand() * 0.03, 90 + Math.floor(b.rand() * 12), 0.6, 0.18, b.rand() * 2 - 1)
-    reverb(b, 0.35, 0.8)
-  },
-  rimshot: (b) => {
-    snare(b, 0, 0.5)
-    kick(b, 0.18, 0.6)
-    const n = noise(b)
-    const lp = lowpass(8000, b.sr)
-    b.add(0.36, 1, 0.3, 0.3, (t) => {
-      const x = n()
-      return (x - lp(x)) * env(t, 0.001, 0.25)
-    })
-  },
-  'sad-horn': (b) => {
-    ;[
-      [0, 62],
-      [0.45, 61],
-      [0.9, 60],
-      [1.35, 59]
-    ].forEach(([at, n], i) => {
-      const dur = i === 3 ? 1 : 0.42
-      const f = midi(n)
-      const lp = lowpass(1100, b.sr)
-      b.add(at, dur, 0.35, 0, (t) => {
-        const vib = i === 3 ? 1 + 0.03 * Math.sin(TAU * 5 * t) : 1
-        return lp(((f * vib * t) % 1) * 2 - 1) * adsr(t, dur, 0.03, 0.1)
-      })
-    })
-  },
-  drumroll: (b) => {
-    for (let t = 0; t < 2.2; t += 0.045) snare(b, t, 0.12 + 0.2 * (t / 2.2))
-    snare(b, 2.25, 0.5)
-    hat(b, 2.25, 0.3, true)
-  },
-  applause: (b) => {
-    for (let k = 0; k < 400; k++) clap(b, b.rand() * 3.6, 0.05 + b.rand() * 0.05)
-    const n = noise(b)
-    const lp = lowpass(3000, b.sr)
-    b.add(0, 4, 0.08, 0, (t) => lp(n()) * adsr(t, 4, 0.3, 1))
-  },
-  'clock-tick': (b) => {
-    for (let k = 0; k < 8; k++) {
-      const f = k % 2 ? 2600 : 3200
-      b.add(k * 0.5, 0.04, 0.5, 0, (t) => Math.sin(TAU * f * t) * env(t, 0.0003, 0.006))
-    }
-  },
-  rain: (b) => {
-    const n = noise(b)
-    const lp = lowpass(5000, b.sr)
-    const lp2 = lowpass(400, b.sr)
-    b.add(0, 8, 0.25, 0, (t) => {
-      const x = n()
-      return (lp(x) - lp2(x)) * adsr(t, 8, 0.5, 0.5)
-    })
-    for (let k = 0; k < 220; k++) {
-      const f = 2000 + b.rand() * 4000
-      b.add(b.rand() * 7.8, 0.03, 0.05 + b.rand() * 0.06, b.rand() * 2 - 1, (t) => Math.sin(TAU * f * t * (1 - t * 8)) * env(t, 0.0005, 0.005))
-    }
-  },
-
   // Music ------------------------------------------------------------------
   'lofi-chill': (b) => {
     const beat = 60 / 85

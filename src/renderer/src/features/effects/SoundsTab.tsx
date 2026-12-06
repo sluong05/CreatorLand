@@ -1,6 +1,6 @@
 import { Pause, Play, Plus } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { SOUNDS, type SoundCategory } from '@core/audio/synth'
+import { SOUNDS } from '@core/audio/synth'
 import { createClipForMedia } from '@core/model/factories'
 import { addClip, findOrCreateTrackFor } from '@core/timeline/operations'
 import type { PackInfo } from '@shared/ipc'
@@ -117,8 +117,8 @@ function useSfxCatalog(): SfxCatalog | null {
   return c
 }
 
-/** Built-in synthesized sounds ("CreatorLand originals") shown in the same categories as the library. */
-const SYNTH_CAT: Record<SoundCategory, string> = { transition: 'whoosh', ui: 'ui', impact: 'impact', cartoon: 'cartoon', ambience: 'ambience', music: 'music' }
+/** Built-in synthesized music loops ("CreatorLand originals"), listed under Music. */
+const SYNTH_CAT: Record<(typeof SOUNDS)[number]['category'], string> = { music: 'music' }
 
 interface Entry {
   key: string
@@ -261,18 +261,23 @@ export function SoundsTab() {
           Preview on hover
         </label>
       </div>
+      {catalog && !catalog.sounds.length && (
+        <p className="fx-hint" data-testid="sfx-empty">
+          No sound effects in the library yet. Import your own with “My sound packs” below.
+        </p>
+      )}
       <div className="fx-sounds" data-testid="sound-list">
         {items.slice(0, limit).map((e) => (
           <Row key={e.key} e={e} hover={hover} />
         ))}
-        {!items.length && <p className="fx-hint">No sounds match “{q}”.</p>}
+        {!items.length && q.trim() && <p className="fx-hint">No sounds match “{q}”.</p>}
         {items.length > limit && (
           <button type="button" className="btn fx-sounds__more" onClick={() => setLimit((l) => l + PAGE * 2)} data-testid="sounds-more">
             Show more ({(items.length - limit).toLocaleString()} left)
           </button>
         )}
       </div>
-      <p className="fx-hint">Drag a sound onto the timeline, or press + to add it at the playhead. All built-in sounds work offline and are free to use anywhere.</p>
+      <p className="fx-hint">Drag a sound onto the timeline, or press + to add it at the playhead. Built-in sounds work offline and are free to use anywhere.</p>
       {sources.length > 0 && (
         <details className="fx-credits">
           <summary>Sound library credits (all CC0 public domain)</summary>

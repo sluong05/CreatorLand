@@ -15,7 +15,7 @@ files:
   - package.json
   # Models are NOT bundled; the user downloads them from the AI panel.
   - '!node_modules/onnxruntime-web/**'
-# Bundled CC0 sound-effects library (resources/sfx, ~27 MB of Opus files) -> Contents/Resources/sfx.
+# Bundled sound-effects library (resources/sfx: catalog.json + Opus files, empty for now) -> Contents/Resources/sfx.
 extraResources:
   - from: resources/sfx
     to: sfx
