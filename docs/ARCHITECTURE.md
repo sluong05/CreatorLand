@@ -267,11 +267,18 @@ worker window (#export-worker=<id>, same renderer bundle) ◄──┘
   FFmpeg graph (one input per cut → `trim`/`fps`/`scale` → `concat` → `overlay` of the PNG
   timeline) and encodes; no frame crosses IPC. Frame choice reproduces the preview's seek rule
   exactly (`refineSegments` splits a cut where a source frame sits exactly on a seek target);
-  colour follows Chromium (untagged = BT.601 → BT.709). Anything else (PiP, transforms, effects,
-  transitions, speed/reverse, animated titles, HDR, > 200 cuts) returns a reason, which is shown
-  as a note on the job, and the frame renderer below is used. Switch off for A/B:
+  colour follows Chromium (untagged = BT.601 → BT.709). Frames FFmpeg can't draw alone
+  (transitions, PiP, transforms, effects on the footage) become `render` segments ("smart
+  render"): the worker renders only those windows with `createExportRenderer` (the frame-by-frame
+  export's exact pixels) and streams them window by window (`export:workerRenderBegin/Frame/End`);
+  main stores each as a short lossless FFV1 file after the frame renderer's own RGB → BT.709
+  conversion (`renderPartArgs`), and the graph splices them between the cuts (`movie` source per
+  window). If more than half the frames would need rendering (`MAX_RENDERED_SHARE`), or for
+  speed/reverse, animated titles, HDR, > 200 segments, `planDirect`/main return a reason, which is
+  shown as a note on the job, and the frame renderer below is used for everything. Switch off for A/B:
   `localStorage['creatorland.export.directOff']='1'`; `CREATORLAND_DEBUG_EXPORT=1` logs the
-  FFmpeg command. Measured (4-core container, libx264, 1080p 59.94, 20 cuts + title): 27 → ~70 fps.
+  FFmpeg command. Measured (4-core container, libx264, 1080p 59.94, 20 cuts + title): 27 → ~70 fps;
+  one minute with 10 cuts and 9 transitions (0.5 s each): 190 s frame by frame → ~100 s (cuts only: 71 s).
 - Frame renderer speed: sequential WebCodecs decode (§5.1), up to 3 frames in flight over IPC while the next
   renders. 1080p60 H.264 → 1080p60 libx264 in the 4-core cloud container: 4.9 → ~30 fps.
 - Background: the worker window has `backgroundThrottling: false`; while any job is queued or

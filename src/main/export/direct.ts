@@ -11,6 +11,11 @@
  * that FFmpeg's `fps=…:round=down` picks, for every later output frame k, the
  * last frame with pts <= s + 1 ms + k/fps — the same rule.
  *
+ * Rendered windows (transitions, picture-in-picture, effects: `render`
+ * segments) arrive as short lossless FFV1 files the app's frame renderer made,
+ * already converted to BT.709 limited-range YUV exactly like the frame-by-frame
+ * export (`renderPartArgs`), and are spliced in between the cuts.
+ *
  * Colour: the base stays in YUV; it is converted to BT.709 limited range (what
  * the frame-renderer export writes) from the source matrix, which follows
  * Chromium: BT.709 when tagged, else BT.601. Overlays are converted from sRGB
@@ -200,7 +205,13 @@ export interface DirectGraph {
  * `overlayList` = path of an ffconcat file listing the overlay PNGs (null when
  * no overlay is ever visible).
  */
-export function buildDirectGraph(spec: DirectSpec, sources: Record<string, { path: string; probe: SourceProbe }>, overlayList: string | null): DirectGraph {
+export function buildDirectGraph(
+  spec: DirectSpec,
+  sources: Record<string, { path: string; probe: SourceProbe }>,
+  overlayList: string | null,
+  /** File of each `render` segment, in order. */
+  renders: string[] = []
+): DirectGraph {
   const F = exactFps(spec.fps)
   const fr = fpsRational(spec.fps)
   const W = spec.width
@@ -209,9 +220,16 @@ export function buildDirectGraph(spec: DirectSpec, sources: Record<string, { pat
   const chains: string[] = []
   const labels: string[] = []
   let input = 0
+  let part = 0
   spec.segments.forEach((s, k) => {
     const out = `s${k}`
     labels.push(`[${out}]`)
+    if (s.kind === 'render') {
+      const file = renders[part++]
+      if (!file) throw new Error('missing rendered frames')
+      chains.push(`movie=filename=${filterValue(file)}:dec_threads=${DECODE_THREADS},setpts=PTS-STARTPTS,format=yuv420p,tpad=stop=-1:stop_mode=clone,trim=end_frame=${s.frames},setsar=1[${out}]`)
+      return
+    }
     if (s.kind === 'color') {
       chains.push(
         `color=c=${hexColor(s.color)}:s=${W}x${H}:r=${fr},trim=end_frame=${s.frames},format=rgb24,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,setsar=1[${out}]`
@@ -276,6 +294,22 @@ export function buildDirectGraph(spec: DirectSpec, sources: Record<string, { pat
     outLabel = 'comp'
   }
   return { inputArgs, filter: chains.join(';'), outLabel, inputCount: input }
+}
+
+/**
+ * FFmpeg arguments that store frames the app rendered (RGBA on stdin) for a
+ * `render` segment: the same RGB → BT.709 YUV conversion as the frame-by-frame
+ * export (main/export/ffmpegArgs.ts), then lossless FFV1 (intra-only, built
+ * into every FFmpeg).
+ */
+export function renderPartArgs(width: number, height: number, fps: number, file: string): string[] {
+  return [
+    '-hide_banner', '-loglevel', 'error', '-y',
+    '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${width}x${height}`, '-r', fpsRational(fps), '-i', 'pipe:0',
+    '-vf', 'scale=out_color_matrix=bt709:out_range=tv:flags=bicubic,format=yuv420p',
+    '-c:v', 'ffv1', '-level', '3', '-slices', '16', '-threads', '4', '-g', '1',
+    '-f', 'matroska', file
+  ]
 }
 
 /** ffconcat listing for the overlay timeline. `files[i]` = PNG path of image i. */

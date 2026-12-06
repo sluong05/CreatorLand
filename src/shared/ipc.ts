@@ -88,6 +88,9 @@ export const IPC = {
   exportWorkerFail: 'export:workerFail',
   exportWorkerOverlay: 'export:workerOverlay',
   exportWorkerDirect: 'export:workerDirect',
+  exportWorkerRenderBegin: 'export:workerRenderBegin',
+  exportWorkerRenderFrame: 'export:workerRenderFrame',
+  exportWorkerRenderEnd: 'export:workerRenderEnd',
   exportWorkerNote: 'export:workerNote',
   analysisBeats: 'analysis:beats',
   analysisSyncAngles: 'analysis:syncAngles',
@@ -442,6 +445,14 @@ export interface CreatorLandApi {
        * source); the worker then renders frames as usual.
        */
       direct(jobId: string, spec: unknown): Promise<'done' | 'cancelled' | { fallback: string }>
+      /**
+       * Direct render: frames the app renders itself (transitions, PiP, effects), one window
+       * at a time, in timeline order: renderBegin, renderFrame × frames (RGBA of `size`),
+       * renderEnd. `total` = rendered frames in the whole export (progress). False = cancelled.
+       */
+      renderBegin(jobId: string, index: number, frames: number, total: number, size: { width: number; height: number }): Promise<boolean>
+      renderFrame(jobId: string, data: Uint8Array): Promise<boolean>
+      renderEnd(jobId: string): Promise<'ok' | 'cancelled' | { fallback: string }>
       /** Add a diagnostic note to the job (shown in the export queue). */
       note(jobId: string, note: string): Promise<void>
     }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { addClip, addTrack, createClipForMedia, createTextClip, resolveFrame, type Project, type VideoClip } from '@core/index'
-import { planDirect } from '../../src/core/export/directPlan'
+import { addClip, addTrack, createClipForMedia, createTextClip, resolveFrame, setTransition, type Project, type VideoClip } from '@core/index'
+import { planDirect, renderedFrames, type DirectVideoSegment } from '../../src/core/export/directPlan'
 import { frameOffsetUs } from '../../src/shared/export'
 import { S, baseProject, videoMedia, videoTrack } from './fixtures'
 
@@ -74,7 +74,7 @@ describe('planDirect', () => {
   it('refuses what FFmpeg alone would not draw identically', () => {
     const reason = (edit: (p: Project, v: VideoClip) => void) => {
       const p = cuts()
-      edit(p, Object.values(p.clips)[0] as VideoClip)
+      for (const c of Object.values(p.clips)) edit(p, c as VideoClip)
       const r = plan(p, 2)
       return r.ok ? null : r.reason
     }
@@ -86,9 +86,52 @@ describe('planDirect', () => {
     expect(reason((_p, v) => void (v.visual.transform.rotation = 10))).toBeTruthy()
     expect(
       reason((p) => {
+        if (p.tracks.length > 2) return
         const top = addTrack(p, 'video')
-        addClip(p, createClipForMedia(p.media.med_v, { trackId: top.id, start: 0 }))
+        addClip(p, { ...(createClipForMedia(p.media.med_v, { trackId: top.id, start: 0 }) as VideoClip), duration: S(2) })
       })
     ).toBe('video above another layer (picture-in-picture)')
+  })
+
+  it('renders only the transition window and keeps the cuts around it on the fast path', () => {
+    const p = cuts()
+    const [a, b] = Object.values(p.clips).sort((x, y) => x.start - y.start)
+    setTransition(p, a.id, b.id, 'iris', S(0.4)) // centered on the cut at 1 s: 0.8–1.2 s
+    const t = addTrack(p, 'text')
+    addClip(p, { ...createTextClip({ trackId: t.id, start: 0 }, { content: 'HOME 1 - 0 AWAY' }), duration: S(2) })
+    const r = plan(p, 2)
+    if (!r.ok) throw new Error(r.reason)
+    expect(r.plan.segments.map((s) => [s.kind, s.startFrame, s.frames])).toEqual([
+      ['video', 0, 24],
+      ['render', 24, 12],
+      ['video', 36, 24]
+    ])
+    expect(renderedFrames(r.plan)).toBe(12)
+    // The incoming clip picks up where the transition's eased clock leaves it.
+    const after = r.plan.segments[2] as DirectVideoSegment
+    expect(after.mediaId).toBe('med_v')
+    expect(after.sourceTimeUs).toBe(resolveFrame(p, frameOffsetUs(36, 30)).layers[0].sourceTime)
+    // Rendered frames already contain the title: nothing is overlaid on them.
+    expect(r.plan.overlays.map((g) => [g.startFrame, g.frames, g.renderFrame])).toEqual([
+      [0, 24, 0],
+      [24, 12, null],
+      [36, 24, 36]
+    ])
+    expect(r.plan.overlays[0].key).toBe(r.plan.overlays[2].key)
+  })
+
+  it('renders short picture-in-picture or effect windows, but not most of the export', () => {
+    const p = cuts()
+    const top = addTrack(p, 'video')
+    addClip(p, { ...(createClipForMedia(p.media.med_v, { trackId: top.id, start: S(0.5) }) as VideoClip), duration: S(0.5) })
+    const r = plan(p, 2)
+    if (!r.ok) throw new Error(r.reason)
+    expect(r.plan.segments.map((s) => [s.kind, s.startFrame, s.frames])).toEqual([
+      ['video', 0, 15],
+      ['render', 15, 15],
+      ['video', 30, 30]
+    ])
+    const most = planDirect(60, (i) => resolveFrame(p, frameOffsetUs(i, 30)), (i) => frameOffsetUs(i, 30), { maxRenderedShare: 0.2 })
+    expect(most).toEqual({ ok: false, reason: 'video above another layer (picture-in-picture)' })
   })
 })

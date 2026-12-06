@@ -99,6 +99,9 @@ const api: CreatorLandApi = {
       fail: (id, msg) => ipcRenderer.invoke(IPC.exportWorkerFail, id, msg),
       overlay: (id, index, png) => ipcRenderer.invoke(IPC.exportWorkerOverlay, id, index, png),
       direct: (id, spec) => ipcRenderer.invoke(IPC.exportWorkerDirect, id, spec),
+      renderBegin: (id, index, frames, total, size) => ipcRenderer.invoke(IPC.exportWorkerRenderBegin, id, index, frames, total, size),
+      renderFrame: (id, data) => ipcRenderer.invoke(IPC.exportWorkerRenderFrame, id, data),
+      renderEnd: (id) => ipcRenderer.invoke(IPC.exportWorkerRenderEnd, id),
       note: (id, note) => ipcRenderer.invoke(IPC.exportWorkerNote, id, note)
     }
   },

@@ -12,7 +12,12 @@
  *
  * Every worker call is checked against the job's worker webContents id, so no
  * other page can feed frames into an export. Cancel kills FFmpeg, closes the
- * worker and deletes the partial output. Originals are never written: an
+ * worker and deletes the partial output.
+ *
+ * Fast path ("direct render", main/export/direct.ts): FFmpeg cuts and encodes
+ * the footage itself. Windows the app must draw (transitions, PiP, effects) are
+ * rendered by the worker first (renderBegin → renderFrame × n → renderEnd, each
+ * stored as a short lossless file) and spliced in by the same FFmpeg graph. Originals are never written: an
  * output path that is an imported media file is refused.
  */
 import type { ChildProcess } from 'node:child_process'
@@ -35,7 +40,7 @@ import { isAllowed } from '../media/pathPolicy'
 import { cacheSubdir } from '../services/appPaths'
 import { spawnFfmpeg } from '../services/ffmpeg'
 import { buildEncodeArgs } from './ffmpegArgs'
-import { buildDirectGraph, overlayConcatList, probeSource, refineSegments, type DirectSpec, type SourceProbe } from './direct'
+import { buildDirectGraph, overlayConcatList, probeSource, refineSegments, renderPartArgs, type DirectSpec, type SourceProbe } from './direct'
 import { exportCapabilities } from './encoders'
 import { EtaEstimator } from './eta'
 import { addToHistory, loadHistory, saveHistory } from './history'
@@ -72,6 +77,13 @@ interface Runtime {
   /** Direct render: folder of overlay PNGs (index → file). */
   overlayDir: string | null
   overlayFiles: string[]
+  /** Direct render: windows the worker rendered (transitions, PiP, ...), in timeline order. */
+  renderParts: { path: string; frames: number; written: number; width: number; height: number; done: boolean }[]
+  renderProc: ChildProcess | null
+  renderExit: Promise<{ code: number | null; signal: string | null }> | null
+  /** Rendered frames planned for the whole job / written so far (progress). */
+  renderTotal: number
+  renderWritten: number
   /** The hardware encoder failed during this job: encode with software from now on. */
   softwareOnly: boolean
   /** FFmpeg (hardware encoder) died mid-render: the worker must begin again from the first frame. */
@@ -231,6 +243,11 @@ export class ExportManager {
       audioFramesWritten: 0,
       overlayDir: null,
       overlayFiles: [],
+      renderParts: [],
+      renderProc: null,
+      renderExit: null,
+      renderTotal: 0,
+      renderWritten: 0,
       softwareOnly: false,
       restart: false,
       hardwareRun: false,
@@ -461,6 +478,89 @@ export class ExportManager {
     return true
   }
 
+  /** Progress after audio and the rendered windows (rendering a frame costs ~4 FFmpeg frames). */
+  private renderShareEnd(rt: Runtime): number {
+    const base = rt.plan.hasAudio ? 0.05 : 0
+    const w = 4 * rt.renderTotal
+    return base + (w / (w + rt.plan.frames)) * (0.99 - base)
+  }
+
+  /**
+   * Direct render: start storing rendered window `index` (`frames` RGBA frames of
+   * `size`; `total` = rendered frames in the whole export, for progress).
+   */
+  workerRenderBegin(sender: WebContents, jobId: unknown, index: unknown, frames: unknown, total: unknown, size: unknown): boolean {
+    const rt = this.workerJob(sender, jobId)
+    if (!rt) return false
+    if (index !== rt.renderParts.length || rt.renderProc) throw new Error('Invalid rendered window')
+    if (!Number.isInteger(frames) || (frames as number) < 1 || (frames as number) > rt.plan.frames) throw new Error('Invalid rendered window frames')
+    if (!Number.isInteger(total) || (total as number) < (frames as number) || (total as number) > rt.plan.frames) throw new Error('Invalid rendered window total')
+    const s = size as { width?: unknown; height?: unknown }
+    const width = Number(s?.width)
+    const height = Number(s?.height)
+    if (!Number.isInteger(width) || !Number.isInteger(height) || width < 2 || height < 2 || width > rt.job.settings.width || height > rt.job.settings.height) throw new Error('Invalid frame size')
+    if (!rt.overlayDir) {
+      rt.overlayDir = join(cacheSubdir('export'), `${rt.job.id}-overlays`)
+      mkdirSync(rt.overlayDir, { recursive: true })
+    }
+    const path = join(rt.overlayDir, `win_${String(index).padStart(4, '0')}.mkv`)
+    rt.renderTotal = total as number
+    rt.renderParts.push({ path, frames: frames as number, written: 0, width, height, done: false })
+    const proc = spawnFfmpeg(renderPartArgs(width, height, rt.plan.fps, path))
+    rt.renderProc = proc
+    rt.stderr = ''
+    proc.stderr?.on('data', (d: Buffer) => {
+      rt.stderr = (rt.stderr + d.toString()).slice(-4000)
+    })
+    proc.stdin?.on('error', () => undefined)
+    rt.renderExit = new Promise((resolve) => {
+      proc.on('error', (err) => {
+        rt.stderr += `\n${err.message}`
+        resolve({ code: -1, signal: null })
+      })
+      proc.on('close', (code, signal) => resolve({ code, signal }))
+    })
+    return true
+  }
+
+  /** Direct render: one RGBA frame of the current window. False = cancelled. */
+  async workerRenderFrame(sender: WebContents, jobId: unknown, data: unknown): Promise<boolean> {
+    const rt = this.workerJob(sender, jobId)
+    if (!rt) return false
+    const part = rt.renderParts[rt.renderParts.length - 1]
+    const stdin = rt.renderProc?.stdin
+    if (!part || !stdin || part.done) throw new Error('No rendered window open')
+    if (!(data instanceof Uint8Array) || data.byteLength !== part.width * part.height * 4 || part.written >= part.frames) throw new Error('Invalid frame')
+    if (stdin.destroyed) throw new Error(this.ffmpegError(rt, null))
+    if (!stdin.write(data)) await Promise.race([once(stdin, 'drain'), rt.renderExit])
+    part.written++
+    rt.renderWritten++
+    const base = rt.plan.hasAudio ? 0.05 : 0
+    rt.job.progress = base + (rt.renderWritten / Math.max(1, rt.renderTotal)) * (this.renderShareEnd(rt) - base)
+    this.emit(rt)
+    return !rt.cancelled
+  }
+
+  /** Direct render: close the current window. 'ok', 'cancelled' or why it could not be stored. */
+  async workerRenderEnd(sender: WebContents, jobId: unknown): Promise<'ok' | 'cancelled' | { fallback: string }> {
+    const rt = this.workerJob(sender, jobId)
+    if (!rt) return 'cancelled'
+    const part = rt.renderParts[rt.renderParts.length - 1]
+    if (!part || !rt.renderProc || part.done) throw new Error('No rendered window open')
+    rt.renderProc.stdin?.end()
+    const res = (await rt.renderExit) ?? { code: -1, signal: null }
+    rt.renderProc = null
+    rt.renderExit = null
+    if (rt.cancelled || this.running !== rt) return 'cancelled'
+    if (res.code !== 0 || part.written !== part.frames || !existsSync(part.path)) {
+      const why = this.ffmpegError(rt, res.code)
+      console.warn('[export] storing rendered window failed:', why)
+      return { fallback: `could not store rendered frames: ${why.slice(0, 200)}` }
+    }
+    part.done = true
+    return 'ok'
+  }
+
   /** Check a direct-render spec against the job (the worker is a renderer: don't trust it blindly). */
   private validateDirect(rt: Runtime, specIn: unknown): DirectSpec {
     const spec = specIn as DirectSpec
@@ -470,6 +570,7 @@ export class ExportManager {
     if (spec.fps !== rt.plan.fps) throw bad('fps')
     if (spec.segments.length < 1 || spec.segments.length > 1000 || spec.overlays.length > 100_000) throw bad('too many parts')
     let n = 0
+    let renders = 0
     for (const sg of spec.segments) {
       if (!Number.isInteger(sg.frames) || sg.frames < 1) throw bad('segment frames')
       n += sg.frames
@@ -478,8 +579,12 @@ export class ExportManager {
         if (!Number.isFinite(sg.sourceTimeUs) || sg.sourceTimeUs < 0) throw bad('source time')
       } else if (sg.kind === 'color') {
         if (typeof sg.color !== 'string' || !/^#[0-9a-f]{6}$/i.test(sg.color)) sg.color = '#000000'
+      } else if (sg.kind === 'render') {
+        const part = rt.renderParts[renders++]
+        if (!part || !part.done || part.frames !== sg.frames || part.width !== spec.width || part.height !== spec.height) throw bad('rendered frames')
       } else throw bad('segment kind')
     }
+    if (renders !== rt.renderParts.length) throw bad('rendered parts')
     if (n !== rt.plan.frames) throw bad('segment frame count')
     n = 0
     for (const o of spec.overlays) {
@@ -527,7 +632,12 @@ export class ExportManager {
     this.closeAudio(rt)
     let graph: ReturnType<typeof buildDirectGraph>
     try {
-      graph = buildDirectGraph(spec, sources, listPath)
+      graph = buildDirectGraph(
+        spec,
+        sources,
+        listPath,
+        rt.renderParts.map((r) => r.path)
+      )
     } catch (err) {
       return { fallback: err instanceof Error ? err.message : String(err) }
     }
@@ -585,7 +695,7 @@ export class ExportManager {
         if (!m) continue
         rt.job.framesDone = Math.min(rt.plan.frames, Number(m[1]))
         rt.eta.update(rt.job.framesDone, Date.now())
-        const base = rt.plan.hasAudio ? 0.05 : 0
+        const base = this.renderShareEnd(rt)
         rt.job.progress = base + (rt.job.framesDone / Math.max(1, rt.plan.frames)) * (0.99 - base)
         rt.job.renderFps = rt.eta.rate()
         rt.job.etaSec = rt.eta.eta(rt.plan.frames)
@@ -688,6 +798,10 @@ export class ExportManager {
 
   /** Stop everything for a running job, delete partial output, record it. */
   private abort(rt: Runtime, state: 'failed' | 'cancelled'): void {
+    if (rt.renderProc && rt.renderProc.exitCode == null) {
+      rt.renderProc.stdin?.destroy()
+      rt.renderProc.kill('SIGKILL')
+    }
     if (rt.ffmpeg && rt.ffmpeg.exitCode == null) {
       rt.ffmpeg.stdin?.destroy()
       rt.ffmpeg.kill('SIGKILL')
