@@ -131,7 +131,11 @@ const log = (...a) => console.log('STEP', ...a)
     assert.ok(late > 300 && early < late / 2, 'exported curved title types in letter by letter')
     execFileSync(ff, ['-v', 'error', '-y', '-ss', '0.8', '-i', out, '-frames:v', '1', path.join(SP, 't1c-curved-export.png')])
   }
-  for (let i = 0; i < 2; i++) await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('menu:command', 'undo'))
+  // Undo the typewriter, then the curve (one step each; wait for each to land).
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('menu:command', 'undo'))
+  await win.waitForFunction(() => document.querySelector('[data-testid="anim-in"]').value === 'none', null, { timeout: 5000 })
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('menu:command', 'undo'))
+  await win.waitForFunction(() => document.querySelector('[data-testid="text-curve-slider"]').value === '0', null, { timeout: 5000 }).catch(() => {})
   assert.equal(await win.locator('[data-testid="text-curve-slider"]').inputValue(), '0', 'undo curve')
 
   // --- Templates --------------------------------------------------------------
