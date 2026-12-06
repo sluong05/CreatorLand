@@ -15,7 +15,7 @@ import { AUDIO_CHUNK_US, frameOffsetUs, MIX_SAMPLE_RATE, type ExportWorkerInit }
 import { api } from '../../platform/api'
 import { mixAudioOffline } from '../audio/audioEngine'
 import { createExportRenderer, FrameRenderer } from '../preview/render/frameRenderer'
-import { planDirect, type DirectPlan } from '@core/export/directPlan'
+import { planDirect, renderedFrames, type DirectPlan } from '@core/export/directPlan'
 
 /** Frames sent to main but not yet accepted by FFmpeg while the next frame renders. */
 const FRAMES_IN_FLIGHT = 3
@@ -45,10 +45,45 @@ function directEnabled(): boolean {
 const yieldToLoop = () => new Promise<void>((r) => setTimeout(r, 0))
 
 /**
+ * Render the windows of a direct plan that FFmpeg can't draw alone
+ * (transitions, picture-in-picture, effects) with the export renderer, exactly
+ * as the frame-by-frame export would, and hand them to main window by window.
+ */
+async function renderWindows(init: ExportWorkerInit, project: Project, dp: DirectPlan): Promise<'ok' | 'cancelled' | { fallback: string }> {
+  const w = api.export.worker
+  const { plan } = init
+  const total = renderedFrames(dp)
+  const r = createExportRenderer(project, plan.renderScale, { sequentialVideo: sequentialEnabled() })
+  try {
+    let index = 0
+    for (const s of dp.segments) {
+      if (s.kind !== 'render') continue
+      if (!(await w.renderBegin(init.jobId, index++, s.frames, total, { width: r.canvas.width, height: r.canvas.height }))) return 'cancelled'
+      const inFlight: Promise<boolean>[] = []
+      for (let i = s.startFrame; i < s.startFrame + s.frames; i++) {
+        const px = await r.renderAt(project, plan.start + frameOffsetUs(i, plan.fps))
+        const sent = w.renderFrame(init.jobId, new Uint8Array(px.data.buffer, px.data.byteOffset, px.data.byteLength))
+        sent.catch(() => undefined)
+        inFlight.push(sent)
+        if (inFlight.length >= FRAMES_IN_FLIGHT && !(await inFlight.shift()!)) return 'cancelled'
+      }
+      for (const p of inFlight) if (!(await p)) return 'cancelled'
+      const end = await w.renderEnd(init.jobId)
+      if (end !== 'ok') return end
+    }
+    return 'ok'
+  } finally {
+    r.dispose()
+  }
+}
+
+/**
  * Try the direct render (core/export/directPlan.ts, main/export/direct.ts):
  * FFmpeg decodes, cuts and encodes the footage itself; only the distinct
  * states of the titles / images above it are drawn here (once each) and sent
- * as PNGs. Returns 'done' / 'cancelled', or the reason it can't be used.
+ * as PNGs, and windows FFmpeg can't draw (transitions, ...) are rendered here
+ * frame by frame and spliced in. Returns 'done' / 'cancelled', or the reason
+ * it can't be used.
  */
 async function tryDirect(init: ExportWorkerInit, project: Project): Promise<'done' | 'cancelled' | { fallback: string }> {
   const w = api.export.worker
@@ -67,6 +102,13 @@ async function tryDirect(init: ExportWorkerInit, project: Project): Promise<'don
     const imageOf = new Map<string, number>()
     const overlays: { frames: number; image: number }[] = []
     let note = 'Fast export: footage cut and encoded by FFmpeg.'
+    const rendered = renderedFrames(dp)
+    if (rendered) {
+      const res = await renderWindows(init, project, dp)
+      if (res !== 'ok') return res
+    }
+    const windows = dp.segments.filter((s) => s.kind === 'render').length
+    const windowNote = rendered ? ` ${windows} transition/effect window${windows === 1 ? '' : 's'} (${rendered} frame${rendered === 1 ? '' : 's'}) rendered by the app.` : ''
     const anyOverlay = dp.overlays.some((g) => g.renderFrame != null)
     if (anyOverlay) {
       const canvas = new OffscreenCanvas(width, height)
@@ -91,6 +133,7 @@ async function tryDirect(init: ExportWorkerInit, project: Project): Promise<'don
       }
       note = `Fast export: footage cut and encoded by FFmpeg, ${imageOf.size} title/overlay image${imageOf.size === 1 ? '' : 's'} drawn once each.`
     }
+    note += windowNote
     return await w.direct(init.jobId, { width, height, fps: plan.fps, segments: dp.segments, overlays, note })
   } finally {
     r.dispose()

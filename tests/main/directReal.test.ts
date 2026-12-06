@@ -8,7 +8,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { buildDirectGraph, overlayConcatList, probeSource, refineSegments, type DirectSpec } from '../../src/main/export/direct'
+import { buildDirectGraph, overlayConcatList, probeSource, refineSegments, renderPartArgs, type DirectSpec } from '../../src/main/export/direct'
 import { binaryPaths } from '../../src/main/services/ffmpeg'
 
 const { ffmpeg, ffprobe } = binaryPaths()
@@ -89,6 +89,37 @@ describe('direct export with the bundled ffmpeg / ffprobe', () => {
     const box = ff(['-i', out, '-vf', 'format=rgb24,crop=2:2:230:36', '-f', 'rawvideo', '-'])
     const yellow = (i: number) => box[i * 12] > 180 && box[i * 12 + 1] > 180 && box[i * 12 + 2] < 90
     expect([9, 10, 24, 25].map(yellow)).toEqual([false, true, true, false])
+  }, 60_000)
+
+  it('splices frames the app rendered (a transition window) between the cuts, colours unchanged', async () => {
+    const probe = await probeSource(clip)
+    // What the export worker sends for a 6-frame window: RGBA frames, red = 200 + 4k.
+    const frames = 6
+    const rgba = Buffer.alloc(W * H * 4 * frames)
+    for (let k = 0; k < frames; k++) for (let i = 0; i < W * H; i++) rgba.set([200 + 4 * k, 128, 40, 255], (k * W * H + i) * 4)
+    const win = join(dir, 'win_0000.mkv')
+    execFileSync(ffmpeg!, renderPartArgs(W, H, 59.94, win), { input: rgba })
+    const spec: DirectSpec = {
+      width: W,
+      height: H,
+      fps: 59.94,
+      segments: [
+        { kind: 'video', mediaId: 'm', startFrame: 0, frames: 10, sourceTimeUs: 0, sourceWidth: W, sourceHeight: H }, // frames 0..9
+        { kind: 'render', startFrame: 10, frames },
+        { kind: 'video', mediaId: 'm', startFrame: 16, frames: 8, sourceTimeUs: 500_500, sourceWidth: W, sourceHeight: H } // frames 30..37
+      ],
+      overlays: []
+    }
+    const sources = { m: { path: clip, probe } }
+    spec.segments = refineSegments(spec, sources)
+    const g = buildDirectGraph(spec, sources, null, [win])
+    const out = join(dir, 'spliced.mp4')
+    ff([...g.inputArgs, '-filter_complex', `${g.filter};[${g.outLabel}]format=yuv420p[vout]`, '-map', '[vout]', '-r', '60000/1001', '-c:v', 'libx264', '-crf', '6', out])
+    const r = reds(out)
+    const want = [...Array.from({ length: 10 }, (_, i) => (i * 4) % 256), ...Array.from({ length: frames }, (_, k) => 200 + 4 * k), ...Array.from({ length: 8 }, (_, i) => ((30 + i) * 4) % 256)]
+    expect(r.length).toBe(want.length)
+    want.forEach((v, i) => expect(Math.abs(r[i] - v), `output frame ${i}: red ${r[i]}, want ${v}`).toBeLessThanOrEqual(5))
+    expect(() => buildDirectGraph(spec, sources, null, [])).toThrow(/missing rendered frames/)
   }, 60_000)
 
   it('rotates portrait phone video like the player does', async () => {

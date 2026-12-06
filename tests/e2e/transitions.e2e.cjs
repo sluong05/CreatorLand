@@ -63,6 +63,7 @@ run(['-f', 'lavfi', '-i', `color=c=black:s=${W}x${H}:r=30:d=4,format=rgb24,geq=r
     p.transitions = { tr1: { id: 'tr1', type, fromClipId: a, toClipId: b, duration: 1_000_000 } }
   }), [ids[0], ids[1], type])
 
+  let lastJob = null
   const exportTo = async (name) => {
     const out = path.join(SP, name)
     await app.evaluate(({ dialog }, p) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: p }) }, out)
@@ -78,6 +79,7 @@ run(['-f', 'lavfi', '-i', `color=c=black:s=${W}x${H}:r=30:d=4,format=rgb24,geq=r
       const job = await P((n) => window.creatorland.export.list().then((r) => r.history.find((j) => j.name === n) ?? null), name)
       if (job) {
         assert.equal(job.state, 'done', job.error)
+        lastJob = job
         break
       }
       if (Date.now() - t0 > 180000) throw new Error('export timed out')
@@ -124,6 +126,31 @@ run(['-f', 'lavfi', '-i', `color=c=black:s=${W}x${H}:r=30:d=4,format=rgb24,geq=r
   // After the transition, B plays at normal speed from where the ease left it (frame 15 at 3.5 s).
   assert.ok(Math.abs(px(raw, 120, W / 2, H / 2)[1] - 2 * 30) <= 4, 'incoming clip continues in sync after the transition')
   log('circle transition: both clips keep moving through the export')
+
+  // ---- Fast path: only the transition window (30 frames) is rendered by the app; FFmpeg cuts the rest.
+  assert.ok(lastJob.notes.some((n) => /^Fast export: .*1 transition\/effect window \(30 frames\) rendered by the app/.test(n)), `fast export with a rendered window: ${JSON.stringify(lastJob.notes)}`)
+  // Same pixels as the frame-by-frame export, frame for frame (the window itself is identical).
+  await P(() => localStorage.setItem('creatorland.export.directOff', '1'))
+  const slow = await exportTo('iris-frames.mp4')
+  await P(() => localStorage.removeItem('creatorland.export.directOff'))
+  assert.ok(lastJob.notes.every((n) => !/^Fast export/.test(n)), 'reference export is frame by frame')
+  assert.equal(raw.length, slow.length, 'same frame count')
+  const N = raw.length / (W * H * 4)
+  const framePsnr = (a, b, i) => {
+    let se = 0
+    for (let k = i * W * H * 4; k < (i + 1) * W * H * 4; k += 4) for (let c = 0; c < 3; c++) se += (a[k + c] - b[k + c]) ** 2
+    return se === 0 ? 99 : 10 * Math.log10((255 * 255) / (se / (W * H * 3)))
+  }
+  let worstWin = 99
+  let worstCut = 99
+  for (let i = 0; i < N; i++) {
+    const v = framePsnr(raw, slow, i)
+    if (i >= 75 && i < 105) worstWin = Math.min(worstWin, v)
+    else worstCut = Math.min(worstCut, v)
+  }
+  assert.ok(worstWin >= 45, `transition window matches the frame-by-frame export (worst PSNR ${worstWin.toFixed(1)})`)
+  assert.ok(worstCut >= 35, `cuts match the frame-by-frame export (worst PSNR ${worstCut.toFixed(1)})`)
+  log(`fast export with the transition rendered by the app matches the frame-by-frame export (worst PSNR window ${worstWin.toFixed(1)}, cuts ${worstCut.toFixed(1)} dB)`)
 
   // ---- Export matches the paused preview inside the transition (circle and spin).
   const psnr = async (raw, frames) => {
