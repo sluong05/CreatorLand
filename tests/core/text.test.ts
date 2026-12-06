@@ -18,6 +18,7 @@ import {
   parseSrt,
   parseTemplate,
   resolveFrame,
+  estimateTextSize,
   revealLines,
   serializeSrt,
   subtitleCuesFromTrack,
@@ -54,6 +55,63 @@ describe('text layout', () => {
     expect(revealLines(l, 0.5)).toEqual(['abcd', ''])
     expect(revealLines(l, 0.75)).toEqual(['abcd', 'ef'])
     expect(revealLines(l, 1)).toEqual(['abcd', 'efgh'])
+  })
+})
+
+describe('curved text', () => {
+  const content = 'ABCDEFGHIJ' // 100px wide with the mono measurer
+  const straight = layoutText(createTextProps({ content, fontSize: 0.02, lineHeight: 1 }), 1000, 1000, mono) // 20px tall
+
+  it('stays straight (no glyphs) at curve 0', () => {
+    expect(layoutText(createTextProps({ content, curve: 0 }), 1000, 1000, mono).glyphs).toBeUndefined()
+  })
+
+  it('arches up for a positive curve: ends lower than the middle, rotated outward, symmetric', () => {
+    const l = layoutText(createTextProps({ content, fontSize: 0.02, lineHeight: 1, curve: 0.5 }), 1000, 1000, mono)
+    const g = l.glyphs!
+    expect(g.map((x) => x.ch).join('')).toBe(content)
+    expect(l.charCount).toBe(10)
+    expect(g[0].y).toBeGreaterThan(g[4].y)
+    expect(g[9].y).toBeCloseTo(g[0].y, 6)
+    expect(g[0].x).toBeCloseTo(-g[9].x, 6)
+    expect(g[0].rotation).toBeLessThan(0)
+    expect(g[9].rotation).toBeGreaterThan(0)
+    // Bending makes the block narrower and taller than the straight line.
+    expect(l.width).toBeLessThan(straight.width)
+    expect(l.height).toBeGreaterThan(straight.height)
+    // Glyphs are centered on the box.
+    for (const x of g) {
+      expect(Math.abs(x.x)).toBeLessThanOrEqual(l.width / 2)
+      expect(Math.abs(x.y)).toBeLessThanOrEqual(l.height / 2)
+    }
+  })
+
+  it('bends down for a negative curve (mirror image)', () => {
+    const up = layoutText(createTextProps({ content, fontSize: 0.02, lineHeight: 1, curve: 0.5 }), 1000, 1000, mono)
+    const down = layoutText(createTextProps({ content, fontSize: 0.02, lineHeight: 1, curve: -0.5 }), 1000, 1000, mono)
+    expect(down.glyphs![0].y).toBeLessThan(down.glyphs![4].y)
+    expect(down.glyphs![0].rotation).toBeGreaterThan(0)
+    expect(down.width).toBe(up.width)
+    down.glyphs!.forEach((g, i) => expect(g.y).toBeCloseTo(-up.glyphs![i].y, 6))
+  })
+
+  it('spans 270° at full curve, so the block is about a circle across', () => {
+    const l = layoutText(createTextProps({ content, fontSize: 0.02, lineHeight: 1, curve: 1 }), 1000, 1000, mono)
+    const r = 100 / (Math.PI * 1.5)
+    expect(l.width).toBeGreaterThan(2 * r)
+    expect(l.width).toBeLessThan(2 * (r + 10) + 2)
+  })
+
+  it('resolves a curved, typewriter-animated clip: arc-sized box, partial reveal', () => {
+    const p = baseProject()
+    const c = addClip(p, createTextClip({ trackId: videoTrack(p), start: 0 }, { content: 'Road to 8 UTR', curve: 0.6 }, S(4))) as TextClip
+    c.visual.animationIn = { preset: 'typewriter', duration: S(1) }
+    const flat = estimateTextSize({ ...c.text, curve: 0 }, p.settings.height, p.settings.width)
+    const L = resolveFrame(p, S(0.5)).layers[0]
+    expect(L.textReveal).toBeCloseTo(0.5)
+    expect(L.text?.curve).toBe(0.6)
+    expect(L.box.width).toBeLessThan(flat.width)
+    expect(L.box.height).toBeGreaterThan(flat.height)
   })
 })
 

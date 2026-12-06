@@ -177,6 +177,7 @@ node graph and gain curves as live playback (`features/audio/mixGraph.ts`). e2e 
 | Text outline, background box (color, opacity, padding, rounded corners), shadow | ✅ | e2e enables each and checks the red box and green outline pixels on the preview canvas |
 | Text opacity | ✅ | uses clip opacity (resolver unit-tested); field in text section |
 | Text animations: fade, pop, rise, typewriter, slide ×4, zoom in/out (in and out) | ✅ | unit (typewriter reveal, pop overshoot, rise offset); e2e picks typewriter and checks the text is hidden at the clip start |
+| Curved text (Curve slider -100…100 in Text properties; arcs up or down, works with typewriter, outline, shadow, background box) | ✅ | unit (arc layout, symmetry, bounds, resolver box); e2e sets curve 70 and checks the box gets taller/narrower, typewriter hides curved text at the start, and a real MP4 export types the curved title in letter by letter |
 | Edge-anchored text (left/right aligned text grows away from its anchor) | ✅ | unit (resolver, incl. after editing the text) |
 | Editable shapes: rectangle, rounded, ellipse, triangle, star, arrow, line; fill, outline, corners, opacity | 🟡 | library buttons + shape properties; e2e adds a star; only star/rectangle/ellipse seen rendered (screenshots) |
 | Titles, YouTube title, lower third, player intro, tennis scoreboard, subtitle templates | ✅ | unit: every built-in inserts with valid layering above video; e2e inserts the scoreboard (6 grouped clips) |

@@ -4,6 +4,7 @@
  * subtitle-track helpers. All edits go through the store (undoable; a scrub or
  * typing burst merges into one undo step).
  */
+import { useRef } from 'react'
 import { AlignCenter, AlignLeft, AlignRight, CaseUpper, Italic, Underline } from 'lucide-react'
 import { secondsToUs, usToSeconds } from '@core/model/time'
 import { getTrack } from '@core/model/queries'
@@ -47,6 +48,34 @@ function Check({ label, checked, onChange, testId }: { label: string; checked: b
       <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} data-testid={testId} />
       {label}
     </label>
+  )
+}
+
+/** CapCut-style "Curve": bend the text along an arc (-100 … 100). */
+function CurveSection({ clip }: { clip: TextClip }) {
+  const curve = clip.text.curve ?? 0
+  const slideKey = useRef('')
+  const setCurve = (v: number, key: string) => editText(clip.id, 'Curve text', key, (tp) => void (tp.curve = Math.abs(v) < 0.005 ? 0 : Math.max(-1, Math.min(1, v))))
+  return (
+    <div className="prop-section">
+      <div className="prop-section__title">Curve</div>
+      <div className="text-curve">
+        <input
+          type="range"
+          className="text-curve__slider"
+          aria-label="Text curve"
+          data-testid="text-curve-slider"
+          min={-100}
+          max={100}
+          step={1}
+          value={Math.round(curve * 100)}
+          onPointerDown={() => (slideKey.current = once('curve'))}
+          onDoubleClick={() => setCurve(0, once('curve'))}
+          onChange={(e) => setCurve(Number(e.target.value) / 100, slideKey.current || once('curve'))}
+        />
+        <NumberField label="Curve" value={curve} displayScale={100} precision={0} min={-1} max={1} onChange={setCurve} />
+      </div>
+    </div>
   )
 }
 
@@ -125,6 +154,8 @@ function TextStyleSection({ clip, project }: { clip: TextClip; project: Project 
           ))}
         </div>
       </div>
+
+      <CurveSection clip={clip} />
 
       <div className="prop-section">
         <Check label="Outline" checked={t.stroke.enabled} testId="text-outline" onChange={(v) => editText(clip.id, v ? 'Add outline' : 'Remove outline', once('stroke'), (tp) => void (tp.stroke.enabled = v))} />

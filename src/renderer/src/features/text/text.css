@@ -151,3 +151,14 @@
 .prop-row__gap {
   flex: 1;
 }
+
+.text-curve {
+  display: grid;
+  grid-template-columns: 1fr 96px;
+  align-items: center;
+  gap: 10px;
+}
+.text-curve__slider {
+  width: 100%;
+  accent-color: var(--accent);
+}

@@ -9,7 +9,7 @@
  * layer's own content (fill, stroke, background box, shadow, reveal).
  */
 import type { VisualLayer } from '@core/composition/resolve'
-import { revealLines } from '@core/text/layout'
+import { revealLines, type ArcGlyph } from '@core/text/layout'
 import type { Shadow } from '@core/model/types'
 import { fontString, layoutTextCanvas } from '../preview/textLayout'
 
@@ -71,6 +71,11 @@ export function drawTextLayer(c: CanvasRenderingContext2D, L: VisualLayer, H: nu
   c.textAlign = t.align
   c.lineJoin = 'round'
   c.miterLimit = 2
+  if (layout.glyphs) {
+    drawArcGlyphs(c, t, layout.glyphs, px, H, L.textReveal ?? 1)
+    c.restore()
+    return
+  }
   const ax = t.align === 'left' ? -nw / 2 : t.align === 'right' ? nw / 2 : 0
   const lines = revealLines(layout, L.textReveal ?? 1)
   const lineY = (i: number) => -nh / 2 + lineHeightPx * (i + 0.5)
@@ -98,6 +103,43 @@ export function drawTextLayer(c: CanvasRenderingContext2D, L: VisualLayer, H: nu
     }
   })
   c.restore()
+  c.restore()
+}
+
+/** Curved text: each character placed and rotated on its arc (same two passes as straight text). */
+function drawArcGlyphs(c: CanvasRenderingContext2D, t: NonNullable<VisualLayer['text']>, glyphs: ArcGlyph[], px: number, H: number, reveal: number): void {
+  const shown = reveal >= 1 ? glyphs.length : Math.floor(Math.max(0, reveal) * glyphs.length)
+  const visible = glyphs.slice(0, shown).filter((g) => g.ch.trim() !== '')
+  c.letterSpacing = '0px' // advances already include letter spacing
+  c.textAlign = 'center'
+  const each = (draw: (g: ArcGlyph) => void) => {
+    for (const g of visible) {
+      c.save()
+      c.translate(g.x, g.y)
+      c.rotate(g.rotation)
+      draw(g)
+      c.restore()
+    }
+  }
+  if (t.stroke.enabled && t.stroke.width > 0) {
+    c.save()
+    applyShadow(c, t.shadow, H)
+    c.lineWidth = t.stroke.width * px
+    c.strokeStyle = t.stroke.color
+    each((g) => c.strokeText(g.ch, 0, 0))
+    c.restore()
+  }
+  c.save()
+  if (!t.stroke.enabled) applyShadow(c, t.shadow, H)
+  else clearShadow(c)
+  c.fillStyle = t.color
+  each((g) => {
+    c.fillText(g.ch, 0, 0)
+    if (t.underline) {
+      const w = c.measureText(g.ch).width
+      c.fillRect(-w / 2 - 0.5, px * 0.42, w + 1, Math.max(1, px * 0.06))
+    }
+  })
   c.restore()
 }
 
