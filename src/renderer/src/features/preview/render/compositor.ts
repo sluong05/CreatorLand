@@ -11,6 +11,9 @@
  *   rounded corners] -> Canvas2D: transition reveal/blur, transform (translate,
  *   rotate, flip), opacity, blend mode, shadow, background fill, border, tint.
  * Text and shapes are drawn with Canvas2D by the text module's functions.
+ * Shader transitions draw both clips into canvas-sized buffers and blend them
+ * per pixel (transitionBlender.ts: WebGL2, or the CPU kernels when the layer
+ * pass runs on the CPU), then draw the result in their place.
  */
 import type { ResolvedFrame, VisualLayer } from '@core/composition/resolve'
 import type { BlendMode, Shadow } from '@core/model/types'
@@ -19,6 +22,8 @@ import { CpuProcessor } from './cpuProcessor'
 import { drawShapeLayer, drawTextLayer } from './drawText'
 import { pixelEffects, type Look } from '@core/effects/look'
 import { getLut } from '../../effects/lutStore'
+import { getTransitionBlender, transitionBlendStats } from './transitionBlender'
+import { isShaderTransition } from '@core/effects/shaderTransitions'
 
 /** The layer's filter + pixel effects (+ transition effects) at its current time. */
 export function layerLook(L: VisualLayer): Look | null {
@@ -273,6 +278,64 @@ function drawLayer(c: CanvasRenderingContext2D, L: VisualLayer, frame: ResolvedF
   }
 }
 
+type Ctx2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
+let pairBuffers: [Ctx2D, Ctx2D] | null = null
+
+function pairBuffer(w: number, h: number): [Ctx2D, Ctx2D] {
+  if (!pairBuffers) {
+    const make = (): Ctx2D => {
+      const cv = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(w, h) : Object.assign(document.createElement('canvas'), { width: w, height: h })
+      return cv.getContext('2d') as Ctx2D
+    }
+    pairBuffers = [make(), make()]
+  }
+  for (const g of pairBuffers) {
+    if (g.canvas.width !== w || g.canvas.height !== h) {
+      g.canvas.width = w
+      g.canvas.height = h
+    }
+  }
+  return pairBuffers
+}
+
+/** Outgoing + incoming layer of a shader transition, blended per pixel. */
+function drawShaderPair(c: CanvasRenderingContext2D, from: VisualLayer, to: VisualLayer, frame: ResolvedFrame, o: RenderOptions) {
+  const tr = from.transition!
+  const type = tr.type
+  if (!isShaderTransition(type)) return
+  const w = c.canvas.width
+  const h = c.canvas.height
+  const bufs = pairBuffer(w, h)
+  const pair = [from, to]
+  for (let i = 0; i < 2; i++) {
+    const g = bufs[i]
+    g.setTransform(1, 0, 0, 1, 0, 0)
+    g.globalAlpha = 1
+    g.globalCompositeOperation = 'source-over'
+    g.filter = 'none'
+    g.clearRect(0, 0, w, h)
+    g.setTransform(o.scale, 0, 0, o.scale, 0, 0)
+    g.imageSmoothingEnabled = true
+    g.imageSmoothingQuality = 'high'
+    // Blend mode applies when the blended pair lands on the canvas, not inside the buffers.
+    drawLayer(g as CanvasRenderingContext2D, { ...pair[i], blendMode: 'normal' }, frame, o)
+  }
+  let out: CanvasImageSource
+  try {
+    out = getTransitionBlender(o.processor?.kind === 'gpu' ? 'gpu' : 'cpu').blend(bufs[0], bufs[1], w, h, type, tr.progress)
+  } catch (e) {
+    transitionBlendStats.gpuError = e instanceof Error ? e.message : String(e)
+    out = getTransitionBlender('cpu').blend(bufs[0], bufs[1], w, h, type, tr.progress)
+  }
+  c.save()
+  c.setTransform(1, 0, 0, 1, 0, 0)
+  c.globalAlpha = 1
+  c.filter = 'none'
+  c.globalCompositeOperation = from.blendMode === to.blendMode ? BLEND_OPS[from.blendMode] ?? 'source-over' : 'source-over'
+  c.drawImage(out, 0, 0, w, h, 0, 0, w, h)
+  c.restore()
+}
+
 let scratch: HTMLCanvasElement | OffscreenCanvas | null = null
 
 /** A copy of `src` (device px) that stays valid while `src` is drawn over. */
@@ -379,7 +442,34 @@ export function renderFrame(c: CanvasRenderingContext2D, frame: ResolvedFrame, o
   }
   c.imageSmoothingEnabled = true
   c.imageSmoothingQuality = 'high'
-  for (const layer of frame.layers) {
+  const layers = frame.layers
+  // Shader transitions: find each incoming layer's outgoing partner (same type and progress).
+  // The pair is drawn in the incoming layer's place; the outgoing layer is skipped.
+  let partner: Map<number, number> | null = null
+  for (let j = 0; j < layers.length; j++) {
+    const tj = layers[j].transition
+    if (!tj?.shader || tj.role !== 'to') continue
+    for (let i = j - 1; i >= 0; i--) {
+      const ti = layers[i].transition
+      if (ti?.shader && ti.role === 'from' && ti.type === tj.type && ti.progress === tj.progress && !partner?.has(i)) {
+        ;(partner ??= new Map()).set(i, j).set(j, i)
+        break
+      }
+    }
+  }
+  for (let i = 0; i < layers.length; i++) {
+    const layer = layers[i]
+    const tr = layer.transition
+    if (tr?.shader) {
+      const k = partner?.get(i)
+      if (k !== undefined) {
+        if (tr.role === 'to') drawShaderPair(c, layers[k], layer, frame, opts)
+        continue
+      }
+      // Only one side is visible (the other is hidden or disabled): plain crossfade.
+      drawLayer(c, tr.role === 'to' ? { ...layer, opacity: layer.opacity * tr.progress } : layer, frame, opts)
+      continue
+    }
     if (layer.type === 'adjustment') {
       if (layer.opacity > 0) drawAdjustmentLayer(c, layer, frame, opts)
     } else drawLayer(c, layer, frame, opts)

@@ -435,9 +435,20 @@ Everything is bundled or generated locally; nothing is downloaded.
   (`catalog.ts`) + both kernels**; the e2e test then checks GPU = CPU automatically.
 - **Transform effects** (shake, zoom pulse) and **loop animations** (`core/effects/animations.ts`)
   are motion, applied in the resolver (`animationAt`) like in/out animations.
-- **Transitions**: `core/effects/transitions.ts` maps the 30 types to `TransitionStyle`
+- **Transitions**: `core/effects/transitions.ts` maps the 30 style types to `TransitionStyle`
   (offset, scale, rotation, blur, rect reveal, `shape` reveal circle/clock/diagonal/blinds,
   tint, effects); the compositor clips shapes with `shapeRevealPath`.
+- **Shader transitions** (15: film burn, light leak/flash, ink, burn away, luma fade, wind,
+  liquid, ripple, swirl, morph, zoom punch, chromatic split, block glitch, mosaic) blend BOTH
+  clips per pixel. `core/effects/shaderTransitions.ts` holds each kernel twice (GLSL body of
+  `vec4 tr(vec2 uv)` + the same math in TS, premultiplied colours, `A()`/`B()` samplers,
+  `PR` progress, shared value noise/fbm on the PCG hash). Their `TransitionStyle` has
+  `shader: true` and full opacity; `renderFrame` pairs the outgoing/incoming layers (same
+  type + progress), draws each into a canvas-sized buffer and blends them with
+  `render/transitionBlender.ts` (WebGL2, or the TS kernels when the layer pass is on the CPU),
+  then draws the result in the incoming layer's place. A lone side falls back to a crossfade.
+  New shader transition = TransitionType + catalog entry + kernel (GLSL AND TS); the effects
+  e2e checks GPU = CPU and that each blend ran on both paths.
 - **User LUTs** load through `features/effects/lutStore.ts` (`library:readLut`);
   `FrameRenderer.prepare` awaits `ensureLuts(project)` so exact/export renders never miss one.
 - **Stickers** (`core/library/stickers.ts`): original SVGs, rasterized to 512 px PNG in the

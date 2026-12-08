@@ -709,6 +709,22 @@ export type TransitionType =
   | 'whip-right'
   | 'pixelate'
   | 'dissolve-zoom'
+  // Shader transitions (core/effects/shaderTransitions.ts): blend both clips per pixel
+  | 'film-burn'
+  | 'light-leak'
+  | 'light-flash'
+  | 'ink'
+  | 'burn-away'
+  | 'luma-fade'
+  | 'wind'
+  | 'liquid'
+  | 'ripple'
+  | 'swirl'
+  | 'morph'
+  | 'zoom-punch'
+  | 'chromatic-split'
+  | 'block-glitch'
+  | 'mosaic'
 
 /**
  * A transition between two ADJACENT clips on the same visual track
