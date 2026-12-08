@@ -104,6 +104,14 @@ const mix = (a: number, b: number, t: number) => a + (b - a) * t
 
 const center = (e: KernelEnv, x: number, y: number) => [(x + 0.5) / e.w, (y + 0.5) / e.h] as const
 
+/** Put the layer pixel `o` (straight RGBA) over a halo of `col` with strength `amount` (only shows where the layer is transparent). */
+function overOutline(o: Float32Array, col: readonly number[], amount: number): void {
+  const oa = amount * (1 - o[3])
+  const al = o[3] + oa
+  if (al > 0) for (let i = 0; i < 3; i++) o[i] = (o[i] * o[3] + col[i] * oa) / al
+  o[3] = al
+}
+
 /** Per-pixel color op helper: sample at the pixel, transform rgb. */
 function colorOp(fn: (r: number, g: number, b: number, e: KernelEnv, x: number, y: number, o: Float32Array) => void) {
   return (e: KernelEnv, x: number, y: number, o: Float32Array) => {
@@ -641,5 +649,87 @@ export const KERNELS: Partial<Record<EffectType, Kernel>> = {
       e.S(u, v, o)
       o[0] = o[1] = o[2] = clamp01(0.5 + d * e.P[0] * 2)
     }
+  },
+  // ---- body (work on layers with transparency: cutouts, stickers, text)
+  'body-outline': {
+    glsl: `vec4 c = S(uv); vec2 r = vec2(P1 / AR, P1); float m = 0.0;
+      for (int i = 0; i < 16; i++) {
+        float a = float(i) * PI / 8.0; vec2 d = vec2(cos(a), sin(a));
+        m = max(m, S(uv + d * r).a); m = max(m, S(uv + d * r * 0.5).a);
+      }
+      float g = 0.0;
+      for (int i = 0; i < 12; i++) { float a = float(i) * PI / 6.0 + PI / 12.0; g += S(uv + vec2(cos(a), sin(a)) * r * 2.5).a; }
+      float e = max(m, g / 12.0 * P2);
+      vec3 col = mix(hueRgb(P0), vec3(1.0), 0.25);
+      float oa = e * (1.0 - c.a);
+      float al = c.a + oa;
+      return vec4(al > 0.0 ? (c.rgb * c.a + col * oa) / al : c.rgb, al);`,
+    cpu: (e, x, y, o, tmp) => {
+      const [u, v] = center(e, x, y)
+      const rx = e.P[1] / e.ar
+      const ry = e.P[1]
+      let m = 0
+      for (let i = 0; i < 16; i++) {
+        const a = (i * Math.PI) / 8
+        const dx = Math.cos(a)
+        const dy = Math.sin(a)
+        e.S(u + dx * rx, v + dy * ry, tmp[0])
+        m = Math.max(m, tmp[0][3])
+        e.S(u + dx * rx * 0.5, v + dy * ry * 0.5, tmp[0])
+        m = Math.max(m, tmp[0][3])
+      }
+      let g = 0
+      for (let i = 0; i < 12; i++) {
+        const a = (i * Math.PI) / 6 + Math.PI / 12
+        e.S(u + Math.cos(a) * rx * 2.5, v + Math.sin(a) * ry * 2.5, tmp[0])
+        g += tmp[0][3]
+      }
+      const edge = Math.max(m, (g / 12) * e.P[2])
+      const col = hueRgb(e.P[0], tmp[1])
+      e.S(u, v, o)
+      overOutline(o, [mix(col[0], 1, 0.25), mix(col[1], 1, 0.25), mix(col[2], 1, 0.25)], edge)
+    }
+  },
+  'body-aura': {
+    glsl: `vec4 c = S(uv); vec2 r = vec2(P1 / AR, P1); float g = 0.0;
+      for (int k = 1; k <= 3; k++) {
+        float rad = float(k) / 3.0; float w = 1.0 - rad * 0.5;
+        for (int i = 0; i < 12; i++) { float a = float(i) * PI / 6.0 + float(k) * 0.5; g += S(uv + vec2(cos(a), sin(a)) * r * rad).a * w; }
+      }
+      g /= 24.0;
+      float pulse = 0.85 + 0.15 * sin(2.0 * PI * T * P3);
+      float oa = clamp(g * P2 * pulse, 0.0, 1.0) * (1.0 - c.a);
+      vec3 col = hueRgb(P0);
+      float al = c.a + oa;
+      return vec4(al > 0.0 ? (c.rgb * c.a + col * oa) / al : c.rgb, al);`,
+    cpu: (e, x, y, o, tmp) => {
+      const [u, v] = center(e, x, y)
+      const rx = e.P[1] / e.ar
+      const ry = e.P[1]
+      let g = 0
+      for (let k = 1; k <= 3; k++) {
+        const rad = k / 3
+        const w = 1 - rad * 0.5
+        for (let i = 0; i < 12; i++) {
+          const a = (i * Math.PI) / 6 + k * 0.5
+          e.S(u + Math.cos(a) * rx * rad, v + Math.sin(a) * ry * rad, tmp[0])
+          g += tmp[0][3] * w
+        }
+      }
+      g /= 24
+      const pulse = 0.85 + 0.15 * Math.sin(2 * Math.PI * e.t * e.P[3])
+      const col = hueRgb(e.P[0], tmp[1])
+      e.S(u, v, o)
+      overOutline(o, [col[0], col[1], col[2]], clamp01(g * e.P[2] * pulse))
+    }
+  },
+  silhouette: {
+    glsl: `vec4 c = S(uv); return vec4(mix(c.rgb, hueRgb(P0) * P1, P2), c.a);`,
+    cpu: colorOp((r, g, b, e, _x, _y, o) => {
+      const col = hueRgb(e.P[0])
+      o[0] = mix(r, col[0] * e.P[1], e.P[2])
+      o[1] = mix(g, col[1] * e.P[1], e.P[2])
+      o[2] = mix(b, col[2] * e.P[1], e.P[2])
+    })
   }
 }
