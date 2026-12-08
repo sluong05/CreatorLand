@@ -289,15 +289,32 @@ worker window (#export-worker=<id>, same renderer bundle) ◄──┘
   main stores each as a short lossless FFV1 file after the frame renderer's own RGB → BT.709
   conversion (`renderPartArgs`), and the graph splices them between the cuts (`movie` source per
   window). If more than half the frames would need rendering (`MAX_RENDERED_SHARE`), or for
-  speed/reverse, animated titles, HDR, > 200 segments, `planDirect`/main return a reason, which is
+  speed/reverse, animated titles, PQ HDR, > 200 segments, `planDirect`/main return a reason, which is
   shown as a note on the job, and the frame renderer below is used for everything. Switch off for A/B:
   `localStorage['creatorland.export.directOff']='1'`; `CREATORLAND_DEBUG_EXPORT=1` logs the
   FFmpeg command. Measured (4-core container, libx264, 1080p 59.94, 20 cuts + title): 27 → ~70 fps;
   one minute with 10 cuts and 9 transitions (0.5 s each): 190 s frame by frame → ~100 s (cuts only: 71 s).
+  HLG (iPhone HDR) footage takes the fast path too: main encodes a probe picture (a 33³ grid of
+  10-bit code values, `core/export/hlgProbe.ts`) losslessly in the source's codec (HEVC/H.264,
+  cached as `hlg-probe-v1-<codec>` in the export cache, `export:workerHlgProbe`); the worker decodes
+  it with the export's sequential WebCodecs decoder (hardware on a Mac: VideoToolbox HEVC tone-maps
+  differently from software decode, ~29 dB apart on the macOS runner) and reads back Chromium's
+  colours per code value (`features/export/hdrLut.ts`). Main writes a .cube per source; the graph
+  runs nearest chroma upsampling → YUV planes relabelled as GBR (`mergeplanes`) → `lut3d` → BT.709.
+  e2e (gpuexport, blurfast) checks it against the frame-by-frame export (≈38 dB through two
+  encodes). Out-of-gamut codes (naively converted test patterns) differ; camera footage has none.
+  Blur regions (an adjustment layer with only a Gaussian blur and a mask, directly above the
+  footage; `isDirectBlur`) stay on the fast path too: the worker draws each distinct mask once with
+  the compositor itself (layer drawn black over white without its blur → 255 − red = coverage ×
+  opacity), and FFmpeg crops the region (+3σ), `gblur`s it, alphamerges the mask and overlays it
+  (`enable` = the frames of that state) below the title overlays: base × (1 − m) + blur(picture) × m,
+  like drawAdjustmentLayer (mask after effects, PR 49). ≈38–40 dB inside the region
+  vs the app's pyramid blur. Moving/animated regions (> `MAX_BLUR_STATES`) and pixelate are
+  rendered by the app.
 - Frame renderer speed: sequential WebCodecs decode (§5.1), up to 3 frames in flight over IPC while the next
   renders. 1080p60 H.264 → 1080p60 libx264 in the 4-core cloud container: 4.9 → ~30 fps.
 - GPU export path (`features/export/gpuEncode.ts`, CapCut-style): when the fast path can't take
-  a timeline (HDR footage, speed changes, animated titles, mostly PiP/effects, FFmpeg failing),
+  a timeline (PQ HDR footage, speed changes, animated titles, mostly PiP/effects, FFmpeg failing),
   the worker draws each frame with the same export renderer on a GPU-backed canvas
   (`createExportRenderer().renderGpu`) and encodes it with WebCodecs `VideoEncoder` (H.264/HEVC,
   `prefer-hardware` = VideoToolbox on a Mac), no pixel readback or RGBA IPC. Annex B chunks go to

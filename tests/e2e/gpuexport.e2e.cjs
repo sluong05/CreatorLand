@@ -30,8 +30,11 @@ const x264 = ['-c:v', 'libx264', '-crf', '4', '-g', '30', '-pix_fmt', 'yuv420p']
 // Clip A: frame-numbered (red = 2*frame in the top-left block) with colour bars below.
 run(['-f', 'lavfi', '-i', `color=c=black:s=${W}x${H}:r=30:d=6,format=rgb24,geq=r='if(lt(Y,120),2*N,if(lt(X,160),235,if(lt(X,320),16,if(lt(X,480),128,60))))':g='if(lt(Y,120),0,if(lt(X,160),40,if(lt(X,320),200,if(lt(X,480),128,90))))':b='if(lt(Y,120),0,if(lt(X,160),40,if(lt(X,320),60,if(lt(X,480),128,220))))'`, ...x264, F('a.mp4')])
 run(['-f', 'lavfi', '-i', `color=c=0x2060c0:s=${W}x${H}:r=30:d=6`, ...x264, F('b.mp4')])
-// iPhone-style HDR: 10-bit HLG / BT.2020 (Chromium tone-maps it; the FFmpeg fast path can't).
-run(['-f', 'lavfi', '-i', `testsrc2=s=${W}x${H}:r=30:d=3`, '-vf', 'format=yuv420p10le', '-c:v', 'libx264', '-crf', '8', '-pix_fmt', 'yuv420p10le', '-color_primaries', 'bt2020', '-color_trc', 'arib-std-b67', '-colorspace', 'bt2020nc', F('hlg.mov')])
+// iPhone-style HDR: 10-bit HLG / BT.2020, Chromium tone-maps it. The test pattern's RGB is taken as
+// HLG R'G'B' and converted with the BT.2020 matrix so every code is in gamut, like camera footage.
+// (A plain format=yuv420p10le relabel gives out-of-gamut codes, which Chromium's decode paths
+// tone-map differently on some machines: 28 dB between them on the public macOS runners.)
+run(['-f', 'lavfi', '-i', `testsrc2=s=${W}x${H}:r=30:d=3`, '-vf', 'format=gbrp10le,scale=out_color_matrix=bt2020:out_range=tv,format=yuv420p10le', '-c:v', 'libx264', '-crf', '8', '-pix_fmt', 'yuv420p10le', '-color_primaries', 'bt2020', '-color_trc', 'arib-std-b67', '-colorspace', 'bt2020nc', F('hlg.mov')])
 
 ;(async () => {
   const gpuArgs = process.platform === 'linux' ? ['--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--ignore-gpu-blocklist'] : []
@@ -71,16 +74,16 @@ run(['-f', 'lavfi', '-i', `testsrc2=s=${W}x${H}:r=30:d=3`, '-vf', 'format=yuv420
   }))
 
   let lastJob = null
-  const exportTo = async (name) => {
+  const exportTo = async (name, sw = false) => {
     const out = path.join(SP, name)
     await app.evaluate(({ dialog }, p) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: p }) }, out)
     const t0 = Date.now()
-    const r = await P(async (name) => {
+    const r = await P(async ([name, sw]) => {
       const p = window.__clExport.project()
-      const s = { ...window.__clExport.defaults(0, 3_000_000), fps: 30, quality: 'best', includeAudio: true }
+      const s = { ...window.__clExport.defaults(0, 3_000_000), fps: 30, quality: 'best', includeAudio: true, ...(sw ? { hardware: false } : {}) }
       const outPath = await window.creatorland.export.chooseOutput(name.replace(/\.[^.]+$/, ''), s.format)
       return window.creatorland.export.start(p, { ...s, outputPath: outPath })
-    }, name)
+    }, [name, sw])
     assert.ok(r.ok, r.error)
     for (;;) {
       const job = await P((n) => window.creatorland.export.list().then((r) => r.history.find((j) => j.name === n) ?? null), name)
@@ -169,27 +172,107 @@ run(['-f', 'lavfi', '-i', `testsrc2=s=${W}x${H}:r=30:d=3`, '-vf', 'format=yuv420
   assert.ok(worst >= 35, `GPU export matches the CPU export (worst PSNR ${worst.toFixed(1)} dB)`)
   log(`GPU export matches the CPU frame export: same frames, colours within ±${TOL}, worst PSNR ${worst.toFixed(1)} dB`)
 
-  // ---- HDR (HLG) footage: tone-mapped by Chromium on both paths.
-  await P(() => window.__clPreview.editor.getState().apply('clear', (p) => { p.clips = {}; p.transitions = {} }))
-  await win.dblclick('.media-card:has-text("hlg.mov")')
-  const hdrCompare = async () => {
-    if (!hw) await P(() => localStorage.setItem('creatorland.export.gpuSoftware', '1'))
-    const g = await exportTo('hdr-gpu.mp4')
-    assert.ok(lastJob.notes.some((n) => /HDR footage/.test(n)) && lastJob.notes.some((n) => /^GPU export/.test(n)), `HDR goes to the GPU path: ${JSON.stringify(lastJob.notes)}`)
-    await P(() => { localStorage.removeItem('creatorland.export.gpuSoftware'); localStorage.setItem('creatorland.export.gpuOff', '1') })
-    const c = await exportTo('hdr-cpu.mp4')
-    await P(() => localStorage.removeItem('creatorland.export.gpuOff'))
+  // ---- HDR (HLG) footage: tone-mapped by Chromium on the GPU and CPU paths; the fast (FFmpeg)
+  // path applies Chromium's mapping sampled as a 3D LUT (features/export/hdrLut.ts).
+  const psnr = (a, b) => {
     let w = 99
     for (let f = 0; f < 90; f += 7) {
       let se = 0
-      for (let k = f * W * H * 3; k < (f + 1) * W * H * 3; k++) se += (g.raw[k] - c.raw[k]) ** 2
+      for (let k = f * W * H * 3; k < (f + 1) * W * H * 3; k++) se += (a.raw[k] - b.raw[k]) ** 2
       w = Math.min(w, se === 0 ? 99 : 10 * Math.log10((255 * 255) / (se / (W * H * 3))))
     }
     return w
   }
-  const hdrPsnr = await hdrCompare()
-  assert.ok(hdrPsnr >= 35, `HDR GPU export matches the CPU export (worst PSNR ${hdrPsnr.toFixed(1)} dB)`)
-  log(`HDR (HLG) footage: GPU export matches the CPU export (worst PSNR ${hdrPsnr.toFixed(1)} dB)`)
+  // Where a fast/frame export pair differs: per frame (and against the neighbouring frames), per
+  // channel mean, luma only, and after 4×4 box averaging (insensitive to chroma upsampling).
+  const diagnose = (tag, a, b) => {
+    const fp = (fa, fb, mode) => {
+      let se = 0
+      let n = 0
+      const px = (r, f, x, y) => { const i = ((f * H + y) * W + x) * 3; return [r[i], r[i + 1], r[i + 2]] }
+      if (mode === 'box') {
+        for (let y = 0; y + 4 <= H; y += 4) for (let x = 0; x + 4 <= W; x += 4) for (let k = 0; k < 3; k++) {
+          let sa = 0
+          let sb = 0
+          for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) { sa += px(a.raw, fa, x + i, y + j)[k]; sb += px(b.raw, fb, x + i, y + j)[k] }
+          se += ((sa - sb) / 16) ** 2
+          n++
+        }
+      } else {
+        for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+          const u = px(a.raw, fa, x, y)
+          const v = px(b.raw, fb, x, y)
+          if (mode === 'luma') { se += (0.2126 * (u[0] - v[0]) + 0.7152 * (u[1] - v[1]) + 0.0722 * (u[2] - v[2])) ** 2; n++ } else for (let k = 0; k < 3; k++) { se += (u[k] - v[k]) ** 2; n++ }
+        }
+      }
+      return se === 0 ? 99 : 10 * Math.log10((255 * 255) / (se / n))
+    }
+    for (const f of [0, 14, 42, 84]) {
+      const m = [0, 1, 2].map((k) => { let s = 0; for (let i = f * W * H * 3 + k; i < (f + 1) * W * H * 3; i += 3) s += a.raw[i] - b.raw[i]; return (s / (W * H)).toFixed(2) })
+      log(`DIAG ${tag} frame ${f}: rgb ${fp(f, f).toFixed(1)} dB (vs frame ${f - 1}: ${f > 0 ? fp(f, f - 1).toFixed(1) : '-'}, ${f + 1}: ${fp(f, f + 1).toFixed(1)}), luma ${fp(f, f, 'luma').toFixed(1)}, 4x4 box ${fp(f, f, 'box').toFixed(1)}, mean diff ${m.join('/')}`)
+    }
+  }
+  const only = async (name) => {
+    await P(() => window.__clPreview.editor.getState().apply('clear', (p) => { p.clips = {}; p.transitions = {} }))
+    await win.dblclick(`.media-card:has-text("${name}")`)
+  }
+  const exportWith = async (name, keys, sw = false) => {
+    await P((k) => k.forEach((x) => localStorage.setItem(x, '1')), keys)
+    try {
+      return await exportTo(name, sw)
+    } finally {
+      await P((k) => k.forEach((x) => localStorage.removeItem(x)), keys)
+    }
+  }
+  // The frame-by-frame CPU export is the reference (same pixels as the preview).
+  const cpuRef = (name, sw = false) => exportWith(name, ['creatorland.export.directOff', 'creatorland.export.gpuOff'], sw)
+  // Camera-like HLG (in-gamut codes: the test pattern's RGB taken as HLG R'G'B'), H.264 and, where
+  // this Chromium decodes it (Mac: VideoToolbox), HEVC like iPhone footage. Both encoded with libx264:
+  // two VideoToolbox encodes of this busy pattern differ by 30-34 dB on their own.
+  const fastHdr = async (file) => {
+    await only(file)
+    const c = await cpuRef(`${file}-cpu.mp4`, true)
+    const d = await exportTo(`${file}-fast.mp4`, true)
+    assert.ok(lastJob.notes.some((n) => /^Fast export/.test(n)) && !lastJob.notes.some((n) => /Frame-by-frame/.test(n)), `HDR takes the fast path: ${JSON.stringify(lastJob.notes)}`)
+    const p = psnr(d, c)
+    if (p < 36) diagnose(file, d, c)
+    assert.ok(p >= 36, `${file}: HDR fast export matches the CPU export (worst PSNR ${p.toFixed(1)} dB)`)
+    for (let k = 0; k < 3; k++) {
+      let sd = 0
+      let sc = 0
+      for (let i = k; i < W * H * 3 * 30; i += 3) { sd += d.raw[i]; sc += c.raw[i] }
+      const diff = (sd - sc) / (W * H * 30)
+      assert.ok(Math.abs(diff) <= 1.5, `${file}: HDR fast export channel ${k} mean differs by ${diff.toFixed(2)}`)
+    }
+    log(`${file}: HLG fast export matches the CPU frame export (worst PSNR ${p.toFixed(1)} dB)`)
+  }
+  const hlgReal = (codec, file) => run(['-f', 'lavfi', '-i', `testsrc2=s=${W}x${H}:r=30:d=3`, '-vf', 'format=gbrp10le,scale=out_color_matrix=bt2020:out_range=tv,format=yuv420p10le', ...codec, '-pix_fmt', 'yuv420p10le', '-color_primaries', 'bt2020', '-color_trc', 'arib-std-b67', '-colorspace', 'bt2020nc', F(file)])
+  const importFile = async (file) => {
+    await app.evaluate(({ dialog }, files) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: files }) }, [F(file)])
+    await win.click('text=Import')
+    await win.waitForSelector(`.media-card:has-text("${file}")`)
+    await win.waitForFunction(() => Object.values(window.__clPreview.editor.getState().project.media).every((x) => x.duration > 0), null, { timeout: 30000 })
+  }
+  hlgReal(['-c:v', 'libx264', '-crf', '8'], 'hlg-real.mov')
+  await importFile('hlg-real.mov')
+  await fastHdr('hlg-real.mov')
+  const hasX265 = execFileSync(ff, ['-hide_banner', '-encoders']).toString().includes('libx265')
+  const hevcDecode = await P(async () => {
+    try { return (await VideoDecoder.isConfigSupported({ codec: 'hvc1.2.4.L93.B0' })).supported } catch { return false }
+  })
+  if (hasX265 && hevcDecode) {
+    hlgReal(['-c:v', 'libx265', '-tag:v', 'hvc1', '-x265-params', 'log-level=error:crf=8:colorprim=bt2020:transfer=arib-std-b67:colormatrix=bt2020nc'], 'hlg-hevc.mov')
+    await importFile('hlg-hevc.mov')
+    await fastHdr('hlg-hevc.mov')
+  } else log(`HEVC HLG check skipped (libx265: ${hasX265}, HEVC decoder: ${hevcDecode})`)
+  await only('hlg.mov')
+  const hg = await exportWith('hdr-gpu.mp4', ['creatorland.export.directOff', ...(hw ? [] : ['creatorland.export.gpuSoftware'])])
+  assert.ok(lastJob.notes.some((n) => /^GPU export/.test(n)), `HDR goes to the GPU path: ${JSON.stringify(lastJob.notes)}`)
+  const hc = await cpuRef('hdr-cpu.mp4')
+  const hdrGpu = psnr(hg, hc)
+  assert.ok(hdrGpu >= 35, `HDR GPU export matches the CPU export (worst PSNR ${hdrGpu.toFixed(1)} dB)`)
+  log(`HDR (HLG) footage: GPU export matches the CPU export (worst PSNR ${hdrGpu.toFixed(1)} dB)`)
+
 
   if (process.env.GPU_BENCH) {
     // 1080p, the 3 s HLG clip upscaled: CPU frame export vs GPU export (timed, logged).

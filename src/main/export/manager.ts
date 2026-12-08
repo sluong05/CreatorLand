@@ -22,7 +22,7 @@
  */
 import type { ChildProcess } from 'node:child_process'
 import { once } from 'node:events'
-import { closeSync, existsSync, mkdirSync, openSync, readdirSync, rmSync, statSync, unlinkSync, writeFileSync, writeSync } from 'node:fs'
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync, writeSync } from 'node:fs'
 import { basename, dirname, extname, join, normalize } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { app, BrowserWindow, powerSaveBlocker, type WebContents } from 'electron'
@@ -36,11 +36,12 @@ import {
   type ExportSettings
 } from '../../shared/export'
 import { IPC } from '../../shared/ipc'
-import { isAllowed } from '../media/pathPolicy'
+import { allowPath, isAllowed } from '../media/pathPolicy'
 import { cacheSubdir } from '../services/appPaths'
-import { spawnFfmpeg } from '../services/ffmpeg'
+import { runTool, spawnFfmpeg } from '../services/ffmpeg'
 import { buildEncodeArgs, queuedEncodeInputs, type EncodedVideo } from './ffmpegArgs'
-import { buildDirectGraph, overlayConcatList, probeSource, refineSegments, renderPartArgs, type DirectSpec, type SourceProbe } from './direct'
+import { buildDirectGraph, overlayConcatList, probeSource, refineSegments, renderPartArgs, type DirectSpec, type SourceProbe, type HlgLut, hlgLutCube, hlgProbeArgs } from './direct'
+import { lutProbePicture } from '../../core/export/hlgProbe'
 import { exportCapabilities } from './encoders'
 import { EtaEstimator } from './eta'
 import { addToHistory, loadHistory, saveHistory } from './history'
@@ -648,6 +649,55 @@ export class ExportManager {
     return 'ok'
   }
 
+  /** The job's scratch folder (overlays, rendered windows, LUTs), removed with the job. */
+  private jobDir(rt: Runtime): string {
+    if (!rt.overlayDir) {
+      rt.overlayDir = join(cacheSubdir('export'), `${rt.job.id}-overlays`)
+      mkdirSync(rt.overlayDir, { recursive: true })
+    }
+    return rt.overlayDir
+  }
+
+  /**
+   * Direct render: for an HLG source, a short lossless file of the tone-map probe
+   * picture in the source's codec (core/export/hlgProbe.ts), for the worker to
+   * decode and sample like the footage. Null when the source isn't HLG or its
+   * codec can't be probed (the export then renders that footage frame by frame).
+   */
+  async workerHlgProbe(sender: WebContents, jobId: unknown, mediaId: unknown): Promise<string | null> {
+    const rt = this.workerJob(sender, jobId)
+    if (!rt || typeof mediaId !== 'string') return null
+    const m = rt.project.media?.[mediaId]
+    const path = m && [m.convertedPath, m.path].find((p): p is string => !!p && existsSync(p))
+    if (!path) return null
+    try {
+      const probe = await probeSource(path)
+      if (!probe.hdr || probe.transfer !== 'hlg' || !probe.codec) return null
+      const ext = probe.codec === 'hevc' ? 'mov' : 'mp4'
+      const out = join(cacheSubdir('export'), `hlg-probe-v1-${probe.codec}.${ext}`)
+      if (!existsSync(out)) {
+        const pic = lutProbePicture()
+        const raw = `${out}.${process.pid}.yuv`
+        const tmp = `${out}.${process.pid}.${ext}`
+        const args = hlgProbeArgs(probe.codec, raw, pic.width, pic.height, tmp)
+        if (!args) return null
+        writeFileSync(raw, new Uint8Array(pic.data.buffer, pic.data.byteOffset, pic.data.byteLength))
+        try {
+          await runTool('ffmpeg', args, { timeoutMs: 120_000 })
+          renameSync(tmp, out)
+        } finally {
+          rmSync(raw, { force: true })
+          rmSync(tmp, { force: true })
+        }
+      }
+      allowPath(out)
+      return out
+    } catch (err) {
+      console.warn('[export] HLG probe failed:', err)
+      return null
+    }
+  }
+
   /** Check a direct-render spec against the job (the worker is a renderer: don't trust it blindly). */
   private validateDirect(rt: Runtime, specIn: unknown): DirectSpec {
     const spec = specIn as DirectSpec
@@ -679,6 +729,32 @@ export class ExportManager {
       n += o.frames
     }
     if (spec.overlays.length && n !== rt.plan.frames) throw bad('overlay frame count')
+    if (spec.blurStates != null || spec.blurs != null) {
+      const states = spec.blurStates
+      if (!Array.isArray(states) || !Array.isArray(spec.blurs) || states.length > 64) throw bad('blur regions')
+      for (const st of states) {
+        if (!st || !Array.isArray(st.stages) || st.stages.length > 16) throw bad('blur regions')
+        for (const g of st.stages) {
+          const int = (v: unknown) => Number.isInteger(v) && (v as number) >= 0
+          if (!int(g.image) || !rt.overlayFiles[g.image] || !int(g.x) || !int(g.y) || !int(g.w) || !int(g.h) || g.w < 2 || g.h < 2 || g.x + g.w > spec.width || g.y + g.h > spec.height) throw bad('blur region')
+          if (!(typeof g.sigma === 'number' && g.sigma > 0 && g.sigma <= 1000)) throw bad('blur strength')
+        }
+      }
+      n = 0
+      for (const b of spec.blurs) {
+        if (!Number.isInteger(b.frames) || b.frames < 1 || !Number.isInteger(b.state) || b.state < -1 || b.state >= states.length) throw bad('blur timeline')
+        n += b.frames
+      }
+      if (spec.blurs.length > 100_000 || n !== rt.plan.frames) throw bad('blur frame count')
+    }
+    if (spec.hdrLuts != null || spec.hdrLutOf != null) {
+      const luts = spec.hdrLuts
+      if (!Array.isArray(luts) || luts.length > 16 || !spec.hdrLutOf || typeof spec.hdrLutOf !== 'object') throw bad('tone-map table')
+      for (const l of luts) {
+        if (!l || !Number.isInteger(l.size) || l.size < 2 || l.size > 65 || !(l.data instanceof Uint8Array) || l.data.byteLength !== l.size ** 3 * 3 || (l.smoothChroma != null && typeof l.smoothChroma !== 'boolean')) throw bad('tone-map table')
+      }
+      for (const v of Object.values(spec.hdrLutOf)) if (!Number.isInteger(v) || v < 0 || v >= luts.length) throw bad('tone-map table')
+    }
     return spec
   }
 
@@ -699,8 +775,11 @@ export class ExportManager {
       if (!path) return { fallback: 'source file not found' }
       try {
         const probe = await probeSource(path)
-        if (probe.hdr) return { fallback: 'HDR footage' }
-        if (probe.matrix === 'bt2020') return { fallback: 'BT.2020 footage' }
+        if (probe.hdr) {
+          if (probe.transfer !== 'hlg') return { fallback: 'HDR (PQ) footage' }
+          if (probe.matrix !== 'bt2020' || probe.fullRange) return { fallback: 'HDR footage with unusual colour signalling' }
+          if (spec.hdrLutOf?.[sg.mediaId] == null) return { fallback: 'HDR footage (could not sample its tone mapping)' }
+        } else if (probe.matrix === 'bt2020') return { fallback: 'BT.2020 footage' }
         if (probe.rotate == null) return { fallback: 'unusual video rotation' }
         sources[sg.mediaId] = { path, probe }
       } catch (err) {
@@ -716,6 +795,16 @@ export class ExportManager {
       listPath = join(rt.overlayDir, 'overlays.ffconcat')
       writeFileSync(listPath, overlayConcatList(spec, rt.overlayFiles))
     }
+    const hlgLuts: Record<string, HlgLut> = {}
+    for (const [mediaId, { probe }] of Object.entries(sources)) {
+      const li = spec.hdrLutOf?.[mediaId]
+      const lut = li != null ? spec.hdrLuts?.[li] : undefined
+      if (!probe.hdr || !lut) continue
+      const dir = this.jobDir(rt)
+      const file = join(dir, `hlg_${li}.cube`)
+      if (!existsSync(file)) writeFileSync(file, hlgLutCube(lut.size, lut.data))
+      hlgLuts[mediaId] = { file, smoothChroma: lut.smoothChroma === true }
+    }
     this.closeAudio(rt)
     let graph: ReturnType<typeof buildDirectGraph>
     try {
@@ -723,7 +812,9 @@ export class ExportManager {
         spec,
         sources,
         listPath,
-        rt.renderParts.map((r) => r.path)
+        rt.renderParts.map((r) => r.path),
+        hlgLuts,
+        rt.overlayFiles
       )
     } catch (err) {
       return { fallback: err instanceof Error ? err.message : String(err) }

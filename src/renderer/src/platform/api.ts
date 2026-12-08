@@ -72,7 +72,7 @@ const browserStub: CreatorLandApi = {
     reveal: async () => undefined,
     open: async () => undefined,
     onUpdate: () => () => undefined,
-    worker: { init: unavailable, audio: unavailable, begin: unavailable, frame: unavailable, finish: unavailable, fail: unavailable, overlay: unavailable, direct: unavailable, renderBegin: unavailable, renderFrame: unavailable, renderEnd: unavailable, encodedBegin: unavailable, encodedChunk: unavailable, encodedAbort: unavailable, note: unavailable }
+    worker: { init: unavailable, audio: unavailable, begin: unavailable, frame: unavailable, finish: unavailable, fail: unavailable, overlay: unavailable, direct: unavailable, hlgProbe: unavailable, renderBegin: unavailable, renderFrame: unavailable, renderEnd: unavailable, encodedBegin: unavailable, encodedChunk: unavailable, encodedAbort: unavailable, note: unavailable }
   },
   analysis: { beats: async () => NEEDS_DESKTOP, syncAngles: async () => NEEDS_DESKTOP },
   tracking: { frame: async () => NEEDS_DESKTOP, start: async () => NEEDS_DESKTOP, cancel: async () => undefined, onEvent: () => () => undefined },

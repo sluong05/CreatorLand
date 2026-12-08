@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { addClip, addTrack, createClipForMedia, createTextClip, resolveFrame, setTransition, type Project, type VideoClip } from '@core/index'
 import { planDirect, renderedFrames, type DirectVideoSegment } from '../../src/core/export/directPlan'
 import { frameOffsetUs } from '../../src/shared/export'
+import { addAdjustmentLayer } from '../../src/core/timeline/adjustment'
+import type { AdjustmentClip } from '../../src/core/model/types'
 import { S, baseProject, videoMedia, videoTrack } from './fixtures'
 
 function plan(p: Project, seconds: number, fps = 30) {
@@ -133,5 +135,47 @@ describe('planDirect', () => {
     ])
     const most = planDirect(60, (i) => resolveFrame(p, frameOffsetUs(i, 30)), (i) => frameOffsetUs(i, 30), { maxRenderedShare: 0.2 })
     expect(most).toEqual({ ok: false, reason: 'video above another layer (picture-in-picture)' })
+  })
+
+  it('lets FFmpeg blur a static blur region (below titles); animated or graded ones are rendered', () => {
+    const blurred = () => {
+      const p = cuts()
+      const id = addAdjustmentLayer(p, 0, S(2))
+      const c = p.clips[id] as AdjustmentClip
+      c.visual.effects = [{ id: 'fx', type: 'gaussian-blur', enabled: true, params: { radius: 0.03 } }]
+      Object.assign(c.visual.mask, { shape: 'rectangle', centerX: 0.2, centerY: 0.15, width: 0.3, height: 0.2 })
+      const t = addTrack(p, 'text')
+      addClip(p, { ...createTextClip({ trackId: t.id, start: S(0.5) }, { content: 'HOME 1 - 0 AWAY' }), duration: S(1) })
+      return { p, c }
+    }
+    const { p, c } = blurred()
+    let r = plan(p, 2)
+    if (!r.ok) throw new Error(r.reason)
+    expect(renderedFrames(r.plan)).toBe(0)
+    expect(r.plan.blurs?.map((g) => [g.startFrame, g.frames, g.renderFrame])).toEqual([[0, 60, 0]])
+    // The title above is an overlay of its own (its key doesn't include the blur).
+    expect(r.plan.overlays.map((g) => [g.startFrame, g.frames, g.renderFrame])).toEqual([
+      [0, 15, null],
+      [15, 30, 15],
+      [45, 15, null]
+    ])
+
+    // A mask moving every frame (e.g. tracking) is too many states: rendered by the app instead.
+    c.keyframes['visual.mask.centerX'] = [
+      { id: 'k0', time: 0, value: 0.1, easing: 'linear' },
+      { id: 'k1', time: S(2), value: 0.9, easing: 'linear' }
+    ]
+    r = plan(p, 2, 30)
+    expect(r.ok ? renderedFrames(r.plan) : 60).toBeGreaterThan(0)
+
+    // Blur plus a colour change, or a pixelate region: not FFmpeg's.
+    const b = blurred()
+    b.c.visual.adjustments.saturation = -1
+    r = plan(b.p, 2)
+    expect(r.ok ? renderedFrames(r.plan) : 60).toBe(60)
+    const q = blurred()
+    q.c.visual.effects = [{ id: 'fx', type: 'pixelate', enabled: true, params: { size: 0.02 } }]
+    r = plan(q.p, 2)
+    expect(r.ok ? renderedFrames(r.plan) : 60).toBe(60)
   })
 })

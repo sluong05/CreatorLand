@@ -10,12 +10,16 @@
  * see preview/render/sequentialVideo.ts) and up to FRAMES_IN_FLIGHT frames are
  * on their way to FFmpeg while the next one renders.
  */
+import { sampleHlgLutFromFile } from './hdrLut'
+import { HLG_LUT_SIZE } from '@core/export/hlgProbe'
+import { mediaUrlFor } from '../preview/render/mediaSource'
 import type { Project } from '@core/model/types'
 import { AUDIO_CHUNK_US, frameOffsetUs, MIX_SAMPLE_RATE, type ExportWorkerInit } from '@shared/export'
 import { api } from '../../platform/api'
 import { mixAudioOffline } from '../audio/audioEngine'
 import { createExportRenderer, FrameRenderer } from '../preview/render/frameRenderer'
-import { planDirect, renderedFrames, type DirectPlan } from '@core/export/directPlan'
+import { isDirectBlur, planDirect, renderedFrames, type BlurStage, type DirectPlan } from '@core/export/directPlan'
+import type { ResolvedFrame, VisualLayer } from '@core/composition/resolve'
 import { gpuExportEnabled, runGpuExport } from './gpuEncode'
 
 /** Frames sent to main but not yet accepted by FFmpeg while the next frame renders. */
@@ -125,7 +129,10 @@ async function tryDirect(init: ExportWorkerInit, project: Project): Promise<'don
           if (g.renderFrame != null) {
             const f = r.resolve(project, timeAt(g.renderFrame))
             const base = f.layers[0]?.type === 'video' ? 1 : 0
-            await r.drawOverlay(c, project, f, f.layers.slice(base), plan.renderScale)
+            // Blur regions right above the footage are FFmpeg's (below); the rest is the overlay.
+            let rest = f.layers.slice(base)
+            if (base) while (rest.length && isDirectBlur(rest[0], f)) rest = rest.slice(1)
+            await r.drawOverlay(c, project, f, rest, plan.renderScale)
           }
           const blob = await canvas.convertToBlob({ type: 'image/png' })
           if (!(await w.overlay(init.jobId, idx, new Uint8Array(await blob.arrayBuffer())))) return 'cancelled'
@@ -135,10 +142,119 @@ async function tryDirect(init: ExportWorkerInit, project: Project): Promise<'don
       note = `Fast export: footage cut and encoded by FFmpeg, ${imageOf.size} title/overlay image${imageOf.size === 1 ? '' : 's'} drawn once each.`
     }
     note += windowNote
-    return await w.direct(init.jobId, { width, height, fps: plan.fps, segments: dp.segments, overlays, note })
+    // Blur regions (e.g. over a burned-in scoreboard): FFmpeg blurs them; the app draws each mask once.
+    let blurStates: { stages: BlurStage[] }[] | undefined
+    let blurs: { frames: number; state: number }[] | undefined
+    if (dp.blurs?.length) {
+      const stateOf = new Map<string, number>()
+      blurStates = []
+      blurs = []
+      let nextImage = imageOf.size
+      for (const g of dp.blurs) {
+        let state = -1
+        if (g.renderFrame != null) {
+          const known = stateOf.get(g.key)
+          if (known != null) state = known
+          else {
+            const f = r.resolve(project, timeAt(g.renderFrame))
+            const stages: BlurStage[] = []
+            for (const L of f.layers.slice(1)) {
+              if (!isDirectBlur(L, f)) break
+              const st = await blurStage(r, project, f, L, plan.renderScale, width, height)
+              if (!st) continue
+              const idx = nextImage++
+              if (!(await w.overlay(init.jobId, idx, st.png))) return 'cancelled'
+              stages.push({ ...st.stage, image: idx })
+            }
+            state = blurStates.length
+            blurStates.push({ stages })
+            stateOf.set(g.key, state)
+          }
+        }
+        blurs.push({ frames: g.frames, state })
+      }
+      const n = blurStates.reduce((k, s) => k + s.stages.length, 0)
+      if (n) note += ` ${n} blur region${n === 1 ? '' : 's'} blurred by FFmpeg.`
+    }
+    // HLG footage: how Chromium tone-maps it through its own decoder, so FFmpeg can match the preview.
+    const hdrLuts: { size: number; data: Uint8Array; smoothChroma?: boolean }[] = []
+    const hdrLutOf: Record<string, number> = {}
+    const lutOfProbe = new Map<string, number>()
+    for (const mediaId of new Set(dp.segments.flatMap((s) => (s.kind === 'video' ? [s.mediaId] : [])))) {
+      const probe = await w.hlgProbe(init.jobId, mediaId)
+      if (!probe) continue
+      let li = lutOfProbe.get(probe)
+      if (li == null) {
+        const lut = await sampleHlgLutFromFile(mediaUrlFor(probe))
+        if (!lut) continue
+        li = hdrLuts.push({ size: HLG_LUT_SIZE, ...lut }) - 1
+        lutOfProbe.set(probe, li)
+      }
+      hdrLutOf[mediaId] = li
+    }
+    return await w.direct(init.jobId, { width, height, fps: plan.fps, segments: dp.segments, overlays, note, hdrLuts, hdrLutOf, blurStates, blurs })
   } finally {
     r.dispose()
   }
+}
+
+/**
+ * One blur region for FFmpeg: its strength, the crop it can affect and its mask.
+ * The mask comes from the compositor itself (drawAdjustmentLayer): the layer is
+ * drawn without its blur but turned black over white, so 255 − red = mask
+ * coverage × opacity, feather, invert and every shape included.
+ */
+async function blurStage(
+  r: FrameRenderer,
+  project: Project,
+  f: ResolvedFrame,
+  L: VisualLayer,
+  scale: number,
+  width: number,
+  height: number
+): Promise<{ stage: Omit<BlurStage, 'image'>; png: Uint8Array } | null> {
+  const sigma = (L.effects[0]?.params.radius ?? 0) * height
+  if (!(sigma > 0.05)) return null
+  const canvas = new OffscreenCanvas(width, height)
+  const c = canvas.getContext('2d', { willReadFrequently: true }) as unknown as CanvasRenderingContext2D
+  const maskOnly: VisualLayer = { ...L, effects: [], adjustments: { ...L.adjustments, brightness: -4 } }
+  await r.drawOverlay(c, project, { ...f, background: { type: 'color', color: '#ffffff' } }, [maskOnly], scale, false)
+  const px = c.getImageData(0, 0, width, height).data
+  let x0 = width
+  let y0 = height
+  let x1 = -1
+  let y1 = -1
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (px[(y * width + x) * 4] < 255) {
+        if (x < x0) x0 = x
+        if (x > x1) x1 = x
+        if (y < y0) y0 = y
+        if (y > y1) y1 = y
+      }
+    }
+  }
+  if (x1 < 0) return null
+  // The blur inside the mask reads the picture ~3σ around it; crops must be even for 4:2:0.
+  const pad = Math.ceil(3 * sigma) + 2
+  const x = Math.max(0, (x0 - pad) & ~1)
+  const y = Math.max(0, (y0 - pad) & ~1)
+  const w = Math.min(width - x, (x1 + pad + 2 - x) & ~1) & ~1
+  const h = Math.min(height - y, (y1 + pad + 2 - y) & ~1) & ~1
+  if (w < 2 || h < 2) return null
+  const out = new OffscreenCanvas(w, h)
+  const oc = out.getContext('2d') as unknown as CanvasRenderingContext2D
+  const img = oc.createImageData(w, h)
+  for (let yy = 0; yy < h; yy++) {
+    for (let xx = 0; xx < w; xx++) {
+      const o = (yy * w + xx) * 4
+      img.data[o] = img.data[o + 1] = img.data[o + 2] = 255
+      img.data[o + 3] = 255 - px[((y + yy) * width + x + xx) * 4]
+    }
+  }
+  oc.putImageData(img, 0, 0)
+  const blob = await out.convertToBlob({ type: 'image/png' })
+  return { stage: { x, y, w, h, sigma }, png: new Uint8Array(await blob.arrayBuffer()) }
 }
 
 export function exportWorkerJobId(hash = location.hash): string | null {

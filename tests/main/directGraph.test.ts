@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildDirectGraph, filterValue, overlayConcatList, refineSegments, rotationFilter, shownPts, streamRotation, type DirectSpec, type SourceProbe } from '../../src/main/export/direct'
+import { buildDirectGraph, filterValue, hlgLutCube, overlayConcatList, refineSegments, rotationFilter, shownPts, streamRotation, type DirectSpec, type SourceProbe } from '../../src/main/export/direct'
 
 /** 59.94 fps file: frame n at round(n × 1001/60000 s). */
 const pts5994 = (n: number) => Float64Array.from({ length: n }, (_, i) => Math.round((i * 1001e6) / 60000))
@@ -47,6 +47,46 @@ describe('buildDirectGraph', () => {
     expect(g.filter).toContain('in_color_matrix=bt709:out_color_matrix=bt709:in_range=pc:out_range=tv')
     expect(g.filter).not.toContain('colormatrix=')
     expect([0, -90, 90, 180, -180, 270, 45].map(rotationFilter)).toEqual(['', 'transpose=clock', 'transpose=cclock', 'hflip,vflip', 'hflip,vflip', 'transpose=clock', null])
+  })
+
+  it('tone-maps HLG footage through the sampled LUT, and refuses HDR it cannot match', () => {
+    const hlg = probe(pts5994(3600), { matrix: 'bt2020', hdr: true, transfer: 'hlg', rotate: 'transpose=clock' })
+    const g = buildDirectGraph(spec({ segments: [seg({ sourceTimeUs: 0 })] }), { m: { path: '/v/iphone.mov', probe: hlg } }, null, [], { m: { file: '/c/hlg.cube', smoothChroma: false } })
+    expect(g.filter).toContain(
+      ',transpose=clock,scale=flags=neighbor,format=yuv444p16le,mergeplanes=0x000102:gbrp16le,lut3d=file=/c/hlg.cube:interp=tetrahedral,scale=1920:1080:flags=bicubic:out_color_matrix=bt709:out_range=tv,format=yuv420p,setsar=1[s0]'
+    )
+    const smooth = buildDirectGraph(spec({ segments: [seg({ sourceTimeUs: 0 })] }), { m: { path: '/v/iphone.mov', probe: hlg } }, null, [], { m: { file: '/c/hlg.cube', smoothChroma: true } })
+    expect(smooth.filter).toContain(',transpose=clock,scale=flags=bilinear,format=yuv444p16le,')
+    const s = spec({ segments: [seg({ sourceTimeUs: 0 })] })
+    expect(() => buildDirectGraph(s, { m: { path: '/v/a.mov', probe: hlg } }, null)).toThrow('HDR footage')
+    expect(() => buildDirectGraph(s, { m: { path: '/v/a.mov', probe: { ...hlg, transfer: 'pq' } } }, null, [], { m: { file: '/c/hlg.cube', smoothChroma: false } })).toThrow('HDR footage')
+    expect(() => buildDirectGraph(s, { m: { path: '/v/a.mov', probe: { ...hlg, fullRange: true } } }, null, [], { m: { file: '/c/hlg.cube', smoothChroma: false } })).toThrow('HDR footage')
+  })
+
+  it('blurs regions on the base, below the overlays, only in their frames', () => {
+    const s = spec({
+      segments: [seg({ sourceTimeUs: 0, frames: 90 })],
+      overlays: [{ frames: 90, image: 0 }],
+      blurStates: [{ stages: [{ image: 1, x: 10, y: 20, w: 300, h: 160, sigma: 32.4 }] }],
+      blurs: [{ frames: 30, state: 0 }, { frames: 30, state: -1 }, { frames: 30, state: 0 }]
+    })
+    const g = buildDirectGraph(s, sources, '/c/ov.ffconcat', [], {}, ['/c/ov_0.png', '/c/ov_1.png'])
+    const chains = g.filter.split(';')
+    expect(chains).toContain('[base]split[bl0a][bl0b]')
+    expect(chains).toContain('movie=filename=/c/ov_1.png,format=rgba,alphaextract[bl0m]')
+    expect(chains.find((c) => c.startsWith('[bl0b]'))).toMatch(/^\[bl0b\]crop=300:160:10:20,scale=in_color_matrix=bt709:in_range=tv:out_range=pc.*,format=gbrp\[bl0c\]$/)
+    expect(chains).toContain('[bl0c]gblur=sigma=32.400:steps=6[bl0g]')
+    expect(chains).toContain('[bl0g][bl0m]alphamerge,scale=out_color_matrix=bt709:out_range=tv:flags=bicubic+accurate_rnd,format=yuva420p[bl0d]')
+    expect(chains).toContain("[bl0a][bl0d]overlay=x=10:y=20:format=yuv420:eof_action=repeat:enable='between(n,0,29)+between(n,60,89)'[bl0]")
+    expect(chains.find((c) => c.includes('[ov]overlay'))).toMatch(/^\[bl0\]\[ov\]overlay=/)
+  })
+
+  it('writes the LUT as a .cube file, red fastest', () => {
+    const data = new Uint8Array(8 * 3).map((_, i) => (i % 3 === 0 ? (i / 3) * 30 : 255))
+    const lines = hlgLutCube(2, data).trim().split('\n')
+    expect(lines.slice(0, 4)).toEqual(['TITLE "CreatorLand HLG to SDR (Chromium)"', 'LUT_3D_SIZE 2', 'DOMAIN_MIN 0 0 0', 'DOMAIN_MAX 1 1 1'])
+    expect(lines.length).toBe(4 + 8)
+    expect(lines[5]).toBe('0.117647 1.000000 1.000000')
   })
 
   it('shows one frame for a still segment and overlays PNGs by frame count', () => {

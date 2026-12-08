@@ -88,6 +88,7 @@ export const IPC = {
   exportWorkerFail: 'export:workerFail',
   exportWorkerOverlay: 'export:workerOverlay',
   exportWorkerDirect: 'export:workerDirect',
+  exportWorkerHlgProbe: 'export:workerHlgProbe',
   exportWorkerRenderBegin: 'export:workerRenderBegin',
   exportWorkerRenderFrame: 'export:workerRenderFrame',
   exportWorkerRenderEnd: 'export:workerRenderEnd',
@@ -474,6 +475,8 @@ export interface CreatorLandApi {
        * source); the worker then renders frames as usual.
        */
       direct(jobId: string, spec: unknown): Promise<'done' | 'cancelled' | { fallback: string }>
+      /** Direct render: path of a lossless HLG probe in this source's codec (core/export/hlgProbe.ts), or null when it isn't HLG / can't be probed. */
+      hlgProbe(jobId: string, mediaId: string): Promise<string | null>
       /**
        * Direct render: frames the app renders itself (transitions, PiP, effects), one window
        * at a time, in timeline order: renderBegin, renderFrame × frames (RGBA of `size`),

@@ -16,11 +16,10 @@ function toBase64(bytes: Uint8Array): string {
 
 export function installExportTestHooks(): void {
   const hooks = {
-    /** RGBA (base64) of time t rendered at `scale` × project size, plus its size. */
-    async renderFrame(t: number, scale = 1) {
+    async renderFrame(t: number, scale = 1, sequentialVideo = false) {
       const p = editorStore.getState().project
-      // The reference is the paused preview: exact <video> seeks, never the export's sequential decoder.
-      const r = createExportRenderer(p, scale, { sequentialVideo: false })
+      // The reference is the paused preview: exact <video> seeks, unless the export's sequential decoder is asked for.
+      const r = createExportRenderer(p, scale, { sequentialVideo })
       try {
         const img = await r.renderAt(p, t)
         return { width: img.width, height: img.height, rgba: toBase64(new Uint8Array(img.data.buffer)) }
