@@ -17,13 +17,14 @@ import {
 import { getAnimatable, setAnimatable } from '@core/composition/canvasEdit'
 import { resolveFrame } from '@core/composition/resolve'
 import { boxBounds } from '@core/composition/geometry'
-import type { BlendMode, MaskShape, VisualClip } from '@core/model/types'
+import type { BlendMode, VisualClip } from '@core/model/types'
 import { editorStore, useEditor } from '../../state/editor'
 import { NumberField } from '../../ui/NumberField'
 import { AnimatedField } from '../keyframes/AnimatedField'
 import { IconButton } from '../../ui/IconButton'
 import { useCropMode } from '../preview/CanvasOverlay'
 import { measureText } from '../preview/textLayout'
+import { MaskSection } from './MaskSection'
 
 const BLEND_MODES: { id: BlendMode; label: string }[] = [
   { id: 'normal', label: 'Normal' },
@@ -206,42 +207,7 @@ export function VisualStyleSections({ clip }: { clip: VisualClip }) {
         </div>
       )}
 
-      {clip.type !== 'text' && (
-        <div className="prop-section">
-          <div className="prop-section__title">Mask</div>
-          <div className="prop-row">
-            <select
-              value={v.mask.shape}
-              aria-label="Mask shape"
-              onChange={(e) =>
-                edit(clip.id, 'Mask', once('mask'), (c) => {
-                  const shape = e.target.value as MaskShape
-                  if (c.visual.mask.shape === 'none' && shape !== 'none') Object.assign(c.visual.mask, { centerX: 0.5, centerY: 0.5, width: shape === 'mirror' ? 1 : 0.6, height: shape === 'mirror' ? 0.4 : 0.6, rotation: 0 })
-                  c.visual.mask.shape = shape
-                })
-              }
-            >
-              <option value="none">None</option>
-              <option value="rectangle">Rectangle</option>
-              <option value="ellipse">Circle / ellipse</option>
-              <option value="linear">Linear (split)</option>
-              <option value="mirror">Mirror (band)</option>
-            </select>
-            {v.mask.shape !== 'none' && <Check label="Invert" checked={v.mask.invert} onChange={(on) => edit(clip.id, 'Invert mask', once('minv'), (c) => void (c.visual.mask.invert = on))} />}
-          </div>
-          {v.mask.shape !== 'none' && (
-            <div className="prop-grid">
-              <AnimatedField clip={clip} path="visual.mask.centerX" label="X" undoLabel="Mask position" displayScale={100} precision={1} suffix="%" />
-              <AnimatedField clip={clip} path="visual.mask.centerY" label="Y" undoLabel="Mask position" displayScale={100} precision={1} suffix="%" />
-              {v.mask.shape !== 'linear' && <AnimatedField clip={clip} path="visual.mask.width" label="W" undoLabel="Mask size" displayScale={100} suffix="%" min={0} />}
-              {v.mask.shape !== 'linear' && <AnimatedField clip={clip} path="visual.mask.height" label="H" undoLabel="Mask size" displayScale={100} suffix="%" min={0} />}
-              <AnimatedField clip={clip} path="visual.mask.rotation" label="Rotate" undoLabel="Mask rotation" suffix="°" />
-              <AnimatedField clip={clip} path="visual.mask.feather" label="Feather" undoLabel="Mask feather" displayScale={100} suffix="%" min={0} max={1} />
-              {v.mask.shape === 'rectangle' && <NumberField label="Round" value={v.mask.roundness} displayScale={100} suffix="%" min={0} max={1} onChange={(val, k) => edit(clip.id, 'Mask roundness', k, (c) => void (c.visual.mask.roundness = val))} />}
-            </div>
-          )}
-        </div>
-      )}
+      {clip.type !== 'text' && <MaskSection clip={clip} />}
 
       {isMedia && (
         <div className="prop-section">

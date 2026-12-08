@@ -364,7 +364,22 @@ export interface Shadow {
   offsetY: number
 }
 
-export type MaskShape = 'none' | 'rectangle' | 'ellipse' | 'linear' | 'mirror'
+export type MaskShape = 'none' | 'rectangle' | 'ellipse' | 'linear' | 'mirror' | 'star' | 'polygon' | 'heart' | 'text' | 'pen'
+
+/**
+ * One anchor of a pen (bezier) mask. x/y are in the mask's own unit space
+ * (0..1, mapped through the mask's center/size/rotation like the other shapes,
+ * so a pen mask with center 0.5,0.5 and size 1×1 is drawn in layer space);
+ * in/out are the bezier handle OFFSETS from the anchor (0 = sharp corner).
+ */
+export interface MaskPoint {
+  x: number
+  y: number
+  inX: number
+  inY: number
+  outX: number
+  outY: number
+}
 
 /** Mask geometry is in the LAYER's local space (0..1 of layer box). */
 export interface Mask {
@@ -376,9 +391,25 @@ export interface Mask {
   rotation: number
   /** Edge softness, fraction of the layer's smaller dimension. */
   feather: number
-  /** Rectangle corner roundness 0..1. */
+  /** Corner roundness 0..1 (rectangle, star, polygon). */
   roundness: number
   invert: boolean
+  // Fields below were added with the extra shapes; older projects lack them
+  // (core/mask/shapes.ts maskWithDefaults fills them in).
+  /** Grow (+) or shrink (-) the shape, fraction of the layer's smaller dimension. */
+  expansion?: number
+  /** Star points / polygon sides (3..24). */
+  sides?: number
+  /** Star inner radius as a fraction of the outer radius (0.05..1). */
+  innerRadius?: number
+  /** Text mask: the text (\n for line breaks), font family and weight. */
+  text?: string
+  fontFamily?: string
+  bold?: boolean
+  /** Pen mask anchors (see MaskPoint). Keyframable per coordinate: 'visual.mask.points.<i>.x' etc. */
+  points?: MaskPoint[]
+  /** Pen mask: the path has been closed (clicking no longer adds points). */
+  closed?: boolean
 }
 
 export interface ChromaKey {

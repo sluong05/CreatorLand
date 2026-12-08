@@ -522,6 +522,61 @@
   fill: none;
   pointer-events: none;
 }
+/* Masks: dashed outline of the selected layer's mask, pen tool anchors/handles */
+.mask-overlay__outline,
+.mask-overlay__path {
+  fill: none;
+  stroke: var(--accent);
+  pointer-events: none;
+}
+.mask-overlay__outline {
+  stroke: rgba(255, 255, 255, 0.85);
+  filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.8));
+}
+.mask-overlay__capture {
+  fill: transparent;
+}
+.mask-overlay__anchor {
+  fill: #fff;
+  stroke: var(--accent-strong);
+  cursor: move;
+}
+.mask-overlay__anchor.is-selected {
+  fill: var(--accent);
+  stroke: #fff;
+}
+.mask-overlay__anchor.is-closer {
+  cursor: pointer;
+  stroke: var(--accent);
+  stroke-width: 2.5;
+}
+.mask-overlay__handle {
+  fill: var(--bg-overlay);
+  stroke: #fff;
+  cursor: grab;
+}
+.mask-overlay__arm {
+  stroke: rgba(255, 255, 255, 0.7);
+  pointer-events: none;
+}
+.mask-pen,
+.mask-text {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 6px 0;
+}
+.mask-pen__count {
+  color: var(--text-2);
+  font-size: 11px;
+  margin-right: auto;
+}
+.mask-pen__keys {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .preview__toggle {
   display: inline-flex;
   align-items: center;

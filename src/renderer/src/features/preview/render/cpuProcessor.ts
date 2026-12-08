@@ -5,7 +5,8 @@
  * the layer's on-screen pixels) but keeps every feature working.
  */
 import { applyLookCpu, lookIsEmpty } from '@core/effects/look'
-import type { PixelProcessor, ProcessParams, ProcessResult } from './layerProcessor'
+import { MASK_SHADER_ID, type PixelProcessor, type ProcessParams, type ProcessResult } from './layerProcessor'
+import { effectiveMaskShape, rasterMaskCoverage } from './maskRaster'
 
 const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v)
 const smoothstep = (a: number, b: number, x: number) => {
@@ -75,7 +76,9 @@ export class CpuProcessor implements PixelProcessor {
     const kcb = cb(kr, kg, kb)
     const kcr = cr(kr, kg, kb)
     const m = p.mask
-    const shape = { none: 0, rectangle: 1, ellipse: 2, linear: 3, mirror: 4 }[m.shape] ?? 0
+    const shape = MASK_SHADER_ID[effectiveMaskShape(m)] ?? 0
+    const rasterCov = shape === 5 ? rasterMaskCoverage(m, w, h) : null
+    const expand = (m.expansion ?? 0) * Math.min(w, h)
     const rot = (-m.rotation * Math.PI) / 180
     const cs = Math.cos(rot)
     const sn = Math.sin(rot)
@@ -145,7 +148,11 @@ export class CpuProcessor implements PixelProcessor {
         }
         const px = u * w
         const py = v * h
-        if (shape > 0) {
+        if (rasterCov) {
+          let cov = rasterCov[y * w + x] / 255
+          if (m.invert) cov = 1 - cov
+          al *= cov
+        } else if (shape > 0) {
           const qx0 = px - m.centerX * w
           const qy0 = py - m.centerY * h
           const qx = qx0 * cs - qy0 * sn
@@ -155,7 +162,7 @@ export class CpuProcessor implements PixelProcessor {
           else if (shape === 2) sd = (Math.hypot(qx / hx, qy / hy) - 1) * Math.min(hx, hy)
           else if (shape === 3) sd = qy
           else sd = Math.abs(qy) - hy
-          let cov = coverage(sd, feather)
+          let cov = coverage(sd - expand, feather)
           if (m.invert) cov = 1 - cov
           al *= cov
         }

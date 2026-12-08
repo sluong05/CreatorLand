@@ -3,7 +3,8 @@
  * returns a current-schema Project (or throws). Add a step to MIGRATIONS
  * whenever PROJECT_SCHEMA_VERSION is bumped.
  */
-import { PROJECT_SCHEMA_VERSION, type Project } from './types'
+import { PROJECT_SCHEMA_VERSION, type Mask, type Project } from './types'
+import { maskWithDefaults } from '../mask/shapes'
 
 type Migration = (raw: Record<string, unknown>) => Record<string, unknown>
 
@@ -25,5 +26,21 @@ export function migrateProject(raw: unknown): Project {
     version++
     doc.schemaVersion = version
   }
+  fillOptionalDefaults(doc)
   return doc as unknown as Project
+}
+
+/**
+ * Additive, version-free defaults for fields added after a schema version
+ * shipped (older files simply lack them). Never changes existing values.
+ */
+function fillOptionalDefaults(doc: Record<string, unknown>): void {
+  const clips = doc.clips as Record<string, { visual?: { mask?: Record<string, unknown> } }> | undefined
+  if (!clips || typeof clips !== 'object') return
+  for (const c of Object.values(clips)) {
+    const m = c?.visual?.mask
+    if (!m || typeof m !== 'object') continue
+    const d = maskWithDefaults(m as unknown as Mask)
+    for (const k of ['expansion', 'sides', 'innerRadius', 'text', 'fontFamily', 'bold', 'points', 'closed'] as const) if (m[k] === undefined) m[k] = d[k]
+  }
 }

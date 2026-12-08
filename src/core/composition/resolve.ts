@@ -10,6 +10,8 @@
  * Everything returned is in canvas pixels of the project resolution; a
  * renderer working at a different preview resolution scales uniformly.
  */
+import { maskWithDefaults } from '../mask/shapes'
+import { pointsAt } from '../mask/penOps'
 import { applyEasing, evaluateProperty } from '../model/keyframes'
 import { createDuckEnvelope, DEFAULT_DUCKING, duckGain, type DuckEnvelope } from '../audio/ducking'
 import { activeBands } from '../audio/eq'
@@ -466,7 +468,11 @@ function buildLayer(p: Project, clip: VisualClip, t: Micros, z: number, opts: Re
     shadow: v.shadow,
     backgroundColor: v.backgroundColor,
     mask: {
-      ...v.mask,
+      ...maskWithDefaults(v.mask),
+      points: v.mask.shape === 'pen' ? pointsAt(clip, local) : (v.mask.points ?? []),
+      expansion: ev(clip, 'visual.mask.expansion', local),
+      roundness: ev(clip, 'visual.mask.roundness', local),
+      innerRadius: evaluateProperty(clip, 'visual.mask.innerRadius', local) ?? 0.45,
       centerX: ev(clip, 'visual.mask.centerX', local),
       centerY: ev(clip, 'visual.mask.centerY', local),
       width: ev(clip, 'visual.mask.width', local),

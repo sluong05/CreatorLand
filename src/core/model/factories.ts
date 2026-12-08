@@ -2,6 +2,7 @@
  * Constructors with sensible defaults for every model object. Always create
  * model objects through these so new optional fields get defaults in one place.
  */
+import { DEFAULT_MASK_FONT } from '../mask/shapes'
 import { createId } from './ids'
 import { secondsToUs, type Micros } from './time'
 import {
@@ -120,7 +121,15 @@ export function createVisualProps(overrides: Partial<VisualProps> = {}): VisualP
       rotation: 0,
       feather: 0,
       roundness: 0,
-      invert: false
+      invert: false,
+      expansion: 0,
+      sides: 5,
+      innerRadius: 0.45,
+      text: 'TEXT',
+      fontFamily: DEFAULT_MASK_FONT,
+      bold: true,
+      points: [],
+      closed: false
     },
     chromaKey: { enabled: false, color: '#00ff00', similarity: 0.3, smoothness: 0.1, spill: 0.1 },
     adjustments: createColorAdjustments(),

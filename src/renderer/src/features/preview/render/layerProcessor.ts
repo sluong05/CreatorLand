@@ -1,6 +1,7 @@
 /**
  * WebGL2 per-layer pixel processing: crop, chroma key, colour adjustments,
- * sharpen, vignette, masks (rectangle / ellipse / linear / mirror with feather)
+ * sharpen, vignette, masks (rectangle / ellipse / linear / mirror analytically;
+ * star / polygon / heart / text / pen as a coverage texture, see maskRaster.ts)
  * and rounded corners. Produces the layer's pixels at its on-canvas size with
  * correct alpha; the Canvas2D compositor then places them (transform, opacity,
  * blend mode, shadow, border).
@@ -16,6 +17,10 @@
 import type { ChromaKey, ColorAdjustments, Crop, Mask } from '@core/model/types'
 import { lookIsEmpty, type Look } from '@core/effects/look'
 import { EffectChain } from './effectChain'
+import { effectiveMaskShape, rasterMaskCoverage } from './maskRaster'
+
+/** Shader id per mask shape (raster shapes share 5). */
+export const MASK_SHADER_ID: Record<string, number> = { none: 0, rectangle: 1, ellipse: 2, linear: 3, mirror: 4, star: 5, polygon: 5, heart: 5, text: 5, pen: 5 }
 
 const VERT = `#version 300 es
 in vec2 a_pos;
@@ -43,8 +48,10 @@ uniform float u_ckSpill;
 uniform float u_exposure, u_brightness, u_contrast, u_saturation, u_temperature, u_tint, u_highlights, u_shadows;
 uniform float u_sharpen;   // 0..1
 uniform float u_vignette;  // 0..1
-// mask: 0 none, 1 rectangle, 2 ellipse, 3 linear, 4 mirror
+// mask: 0 none, 1 rectangle, 2 ellipse, 3 linear, 4 mirror, 5 raster coverage (u_maskTex)
 uniform int u_maskShape;
+uniform sampler2D u_maskTex; // R8 coverage at output size (star/polygon/heart/text/pen)
+uniform float u_maskExpand;  // px, grows the analytic shapes
 uniform vec2 u_maskCenter; // 0..1 of layer
 uniform vec2 u_maskSize;   // 0..1 of layer
 uniform float u_maskRot;   // radians
@@ -113,11 +120,16 @@ void main() {
     p = vec2(p.x * cs - p.y * sn, p.x * sn + p.y * cs);
     vec2 hs = max(u_maskSize * u_size * 0.5, vec2(0.5));
     float sd;
-    if (u_maskShape == 1) sd = sdRoundBox(p, hs, u_maskRound * min(hs.x, hs.y));
-    else if (u_maskShape == 2) sd = (length(p / hs) - 1.0) * min(hs.x, hs.y);
-    else if (u_maskShape == 3) sd = p.y;
-    else sd = abs(p.y) - hs.y;
-    float m = coverage(sd, u_maskFeather);
+    float m;
+    if (u_maskShape == 5) {
+      m = texture(u_maskTex, v_uv).r;
+    } else {
+      if (u_maskShape == 1) sd = sdRoundBox(p, hs, u_maskRound * min(hs.x, hs.y));
+      else if (u_maskShape == 2) sd = (length(p / hs) - 1.0) * min(hs.x, hs.y);
+      else if (u_maskShape == 3) sd = p.y;
+      else sd = abs(p.y) - hs.y;
+      m = coverage(sd - u_maskExpand, u_maskFeather);
+    }
     if (u_maskInvert == 1) m = 1.0 - m;
     a *= m;
   }
@@ -156,7 +168,7 @@ const ADJ_KEYS = ['exposure', 'brightness', 'contrast', 'saturation', 'temperatu
 
 /** Whether a layer needs the GPU pass (otherwise the compositor draws the source directly). */
 export function needsProcessing(p: ProcessParams): boolean {
-  if (p.chromaKey.enabled || p.mask.shape !== 'none' || p.radiusPx > 0.5) return true
+  if (p.chromaKey.enabled || effectiveMaskShape(p.mask) !== 'none' || p.radiusPx > 0.5) return true
   if (!lookIsEmpty(p.look)) return true
   return ADJ_KEYS.some((k) => Math.abs(p.adjustments[k] ?? 0) > 1e-4)
 }
@@ -177,6 +189,8 @@ export class LayerProcessor implements PixelProcessor {
   private loc = new Map<string, WebGLUniformLocation | null>()
   private lastStatic: unknown = null
   private chain: EffectChain
+  private maskTex: WebGLTexture
+  private maskUploaded: Uint8Array | null = null
   /** Set when the WebGL context is lost; the compositor then creates a new processor. */
   lost = false
 
@@ -231,6 +245,14 @@ export class LayerProcessor implements PixelProcessor {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
     gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE)
+    this.maskTex = gl.createTexture()!
+    gl.bindTexture(gl.TEXTURE_2D, this.maskTex)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, 1, 1, 0, gl.RED, gl.UNSIGNED_BYTE, new Uint8Array([255]))
+    gl.bindTexture(gl.TEXTURE_2D, this.tex)
     this.chain = new EffectChain(gl, VERT)
   }
 
@@ -296,8 +318,22 @@ export class LayerProcessor implements PixelProcessor {
     const adj = p.adjustments
     for (const k of ADJ_KEYS) gl.uniform1f(this.u(`u_${k}`), adj[k] ?? 0)
     const m = p.mask
-    const shape = { none: 0, rectangle: 1, ellipse: 2, linear: 3, mirror: 4 }[m.shape] ?? 0
+    const shape = MASK_SHADER_ID[effectiveMaskShape(m)] ?? 0
     gl.uniform1i(this.u('u_maskShape'), shape)
+    gl.uniform1f(this.u('u_maskExpand'), (m.expansion ?? 0) * Math.min(w, h))
+    gl.uniform1i(this.u('u_maskTex'), 3)
+    gl.activeTexture(gl.TEXTURE3)
+    gl.bindTexture(gl.TEXTURE_2D, this.maskTex)
+    if (shape === 5) {
+      const cov = rasterMaskCoverage(m, w, h)
+      if (this.maskUploaded !== cov) {
+        gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1)
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, w, h, 0, gl.RED, gl.UNSIGNED_BYTE, cov)
+        gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4)
+        this.maskUploaded = cov
+      }
+    }
+    gl.activeTexture(gl.TEXTURE0)
     gl.uniform2f(this.u('u_maskCenter'), m.centerX, m.centerY)
     gl.uniform2f(this.u('u_maskSize'), m.width, m.height)
     gl.uniform1f(this.u('u_maskRot'), (m.rotation * Math.PI) / 180)
