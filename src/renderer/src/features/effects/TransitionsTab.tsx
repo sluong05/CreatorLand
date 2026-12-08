@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { transitionStyle } from '@core/composition/resolve'
 import { TRANSITIONS, TRANSITION_CATEGORIES, type TransitionCategory } from '@core/effects/transitions'
+import { blendTransitionCpu, isShaderTransition, premultiply } from '@core/effects/shaderTransitions'
 import type { TransitionType } from '@core/model/types'
 import { useEditor } from '../../state/editor'
 import { shapeRevealPath } from '../preview/render/compositor'
@@ -31,6 +32,24 @@ function tile(label: string, c1: string, c2: string): HTMLCanvasElement {
 
 let abTiles: [HTMLCanvasElement, HTMLCanvasElement] | null = null
 type Tiles = [HTMLCanvasElement, HTMLCanvasElement]
+const tilePixels = new WeakMap<Tiles, [Float32Array, Float32Array]>()
+
+/** Premultiplied TW x TH pixels of a tile pair (scaled when the tiles are the user's frames). */
+function pixelsOf(tiles: Tiles): [Float32Array, Float32Array] {
+  let px = tilePixels.get(tiles)
+  if (!px) {
+    px = tiles.map((t) => {
+      const c = document.createElement('canvas')
+      c.width = TW
+      c.height = TH
+      const g = c.getContext('2d', { willReadFrequently: true })!
+      g.drawImage(t, 0, 0, TW, TH)
+      return premultiply(g.getImageData(0, 0, TW, TH).data)
+    }) as [Float32Array, Float32Array]
+    tilePixels.set(tiles, px)
+  }
+  return px
+}
 
 /**
  * Draws a transition preview with the same style values the real compositor
@@ -40,6 +59,15 @@ type Tiles = [HTMLCanvasElement, HTMLCanvasElement]
 function drawPreview(g: CanvasRenderingContext2D, type: TransitionType, p: number, real: Tiles | null) {
   abTiles ??= [tile('A', '#1e3c72', '#2a5298'), tile('B', '#f7971e', '#ffd200')]
   const tiles = real ?? abTiles
+  if (isShaderTransition(type)) {
+    // The real kernel (CPU path) on the two frames: the thumbnail is the actual transition.
+    const [a, b] = pixelsOf(tiles)
+    const img = g.createImageData(TW, TH)
+    blendTransitionCpu(type, a, b, TW, TH, p, img.data)
+    g.setTransform(1, 0, 0, 1, 0, 0)
+    g.putImageData(img, 0, 0)
+    return
+  }
   g.setTransform(1, 0, 0, 1, 0, 0)
   g.clearRect(0, 0, TW, TH)
   g.fillStyle = '#000'

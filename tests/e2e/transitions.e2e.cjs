@@ -174,6 +174,39 @@ run(['-f', 'lavfi', '-i', `color=c=black:s=${W}x${H}:r=30:d=4,format=rgb24,geq=r
   assert.ok(ws >= 30, `spin export matches preview (worst PSNR ${ws.toFixed(1)})`)
   log(`export matches the paused preview inside the transition (worst PSNR circle ${wi.toFixed(1)}, spin ${ws.toFixed(1)} dB)`)
 
+  // ---- Shader transitions (both clips blended per pixel) export like the preview.
+  await setTransition('ink')
+  const ink = await exportTo('ink.mp4')
+  // 37% in, the ink blot has spread from the center (incoming green) but not reached the corner (outgoing red).
+  // Outgoing clip A is bright red there (~150-170); incoming B is still nearly black (green ~2).
+  const incomingShare = (x0, y0, x1, y1, fr = 86) => {
+    let g = 0
+    let n = 0
+    for (let y = Math.round(y0); y < y1; y += 2) for (let x = Math.round(x0); x < x1; x += 2) {
+      if (px(ink, fr, x, y)[0] < 40) g++
+      n++
+    }
+    return g / n
+  }
+  const inkCenter = incomingShare(W / 4, H / 4, (3 * W) / 4, (3 * H) / 4)
+  const inkCorner = incomingShare(0, 0, W / 8, H / 8)
+  assert.ok(inkCenter > 0.25, `ink: the center mostly shows the incoming clip (${inkCenter.toFixed(2)})`)
+  assert.ok(inkCorner < 0.05, `ink: the corner still shows the outgoing clip (${inkCorner.toFixed(2)})`)
+  const wInk = await psnr(ink, frames)
+  assert.ok(wInk >= 30, `ink export matches preview (worst PSNR ${wInk.toFixed(1)})`)
+  await setTransition('film-burn')
+  const burn = await exportTo('film-burn.mp4')
+  // Mid-transition the burn adds bright warm light on top of the red/green clips.
+  let warm = 0
+  for (let y = 0; y < H; y += 4) for (let x = 0; x < W; x += 4) {
+    const [r, g, b] = px(burn, 90, x, y)
+    if (r > 200 && g > 120 && b > 40) warm++
+  }
+  assert.ok(warm > 50, `film burn: warm highlights at the cut (${warm} samples)`)
+  const wBurn = await psnr(burn, frames)
+  assert.ok(wBurn >= 30, `film burn export matches preview (worst PSNR ${wBurn.toFixed(1)})`)
+  log(`shader transitions export like the preview (ink center ${inkCenter.toFixed(2)} incoming; worst PSNR ink ${wInk.toFixed(1)}, film burn ${wBurn.toFixed(1)} dB; ${warm} warm samples)`)
+
   assert.deepEqual(errors, [], 'no renderer errors')
   log('ALL PASSED', SP)
   // A finished export's worker can keep Electron from quitting promptly.

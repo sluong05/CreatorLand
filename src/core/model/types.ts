@@ -425,6 +425,61 @@ export interface ColorAdjustments {
   vignette: number
 }
 
+/** The eight hue ranges of the HSL tool, in hue order. */
+export type HslHue = 'red' | 'orange' | 'yellow' | 'green' | 'aqua' | 'blue' | 'purple' | 'magenta'
+
+/** Per-hue HSL change, each -1..1 (0 = unchanged). */
+export interface HslAdjust {
+  /** Shifts the hue, ±1 = ±30°. */
+  hue: number
+  /** -1 = grey, +1 = double saturation. */
+  saturation: number
+  lightness: number
+}
+
+/** A curve control point, both coordinates 0..1. */
+export interface CurvePoint {
+  x: number
+  y: number
+}
+
+/** Tone curves: `master` (RGB) applies first, then the per-channel curve. Points sorted by x. */
+export interface ColorCurves {
+  master: CurvePoint[]
+  red: CurvePoint[]
+  green: CurvePoint[]
+  blue: CurvePoint[]
+}
+
+/**
+ * One color wheel. (x, y) is the puck inside the unit disk: angle = hue
+ * (0° red at the right, counter-clockwise), radius = strength. `luma` -1..1 is
+ * the wheel's brightness slider. All 0 = neutral.
+ */
+export interface ColorWheel {
+  x: number
+  y: number
+  luma: number
+}
+
+/** Lift (shadows), gamma (midtones) and gain (highlights). */
+export interface ColorWheels {
+  lift: ColorWheel
+  gamma: ColorWheel
+  gain: ColorWheel
+}
+
+/**
+ * Color grading tools (core/effects/colorGrade.ts). Applied after the basic
+ * adjustments: wheels, then curves, then HSL. HSL values and wheels are
+ * keyframable (`visual.color.hsl.<hue>.<field>`, `visual.color.wheels.<wheel>.<x|y|luma>`); curves are not.
+ */
+export interface ColorGrade {
+  hsl: Record<HslHue, HslAdjust>
+  curves: ColorCurves
+  wheels: ColorWheels
+}
+
 /** Built-in effects. Definitions (names, params, ranges): `core/effects/catalog.ts`. */
 export type EffectType =
   | 'grayscale'
@@ -530,6 +585,8 @@ export interface VisualProps {
   mask: Mask
   chromaKey: ChromaKey
   adjustments: ColorAdjustments
+  /** HSL / curves / color wheels; absent = neutral (projects saved before color tools). */
+  color?: ColorGrade
   filter: FilterRef | null
   effects: Effect[]
   animationIn: ClipAnimation | null
@@ -709,6 +766,22 @@ export type TransitionType =
   | 'whip-right'
   | 'pixelate'
   | 'dissolve-zoom'
+  // Shader transitions (core/effects/shaderTransitions.ts): blend both clips per pixel
+  | 'film-burn'
+  | 'light-leak'
+  | 'light-flash'
+  | 'ink'
+  | 'burn-away'
+  | 'luma-fade'
+  | 'wind'
+  | 'liquid'
+  | 'ripple'
+  | 'swirl'
+  | 'morph'
+  | 'zoom-punch'
+  | 'chromatic-split'
+  | 'block-glitch'
+  | 'mosaic'
 
 /**
  * A transition between two ADJACENT clips on the same visual track
