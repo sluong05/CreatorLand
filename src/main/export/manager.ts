@@ -40,7 +40,7 @@ import { isAllowed } from '../media/pathPolicy'
 import { cacheSubdir } from '../services/appPaths'
 import { spawnFfmpeg } from '../services/ffmpeg'
 import { buildEncodeArgs, type EncodedVideo } from './ffmpegArgs'
-import { buildDirectGraph, overlayConcatList, probeSource, refineSegments, renderPartArgs, type DirectSpec, type SourceProbe } from './direct'
+import { buildDirectGraph, overlayConcatList, probeSource, refineSegments, renderPartArgs, type DirectSpec, type SourceProbe, hlgLutCube } from './direct'
 import { exportCapabilities } from './encoders'
 import { EtaEstimator } from './eta'
 import { addToHistory, loadHistory, saveHistory } from './history'
@@ -677,6 +677,10 @@ export class ExportManager {
       n += o.frames
     }
     if (spec.overlays.length && n !== rt.plan.frames) throw bad('overlay frame count')
+    if (spec.hdrLut != null) {
+      const l = spec.hdrLut
+      if (!l || l.transfer !== 'hlg' || !Number.isInteger(l.size) || l.size < 2 || l.size > 65 || !(l.data instanceof Uint8Array) || l.data.byteLength !== l.size ** 3 * 3) throw bad('tone-map table')
+    }
     return spec
   }
 
@@ -697,8 +701,11 @@ export class ExportManager {
       if (!path) return { fallback: 'source file not found' }
       try {
         const probe = await probeSource(path)
-        if (probe.hdr) return { fallback: 'HDR footage' }
-        if (probe.matrix === 'bt2020') return { fallback: 'BT.2020 footage' }
+        if (probe.hdr) {
+          if (probe.transfer !== 'hlg') return { fallback: 'HDR (PQ) footage' }
+          if (probe.matrix !== 'bt2020' || probe.fullRange) return { fallback: 'HDR footage with unusual colour signalling' }
+          if (!spec.hdrLut) return { fallback: 'HDR footage (no tone-mapping table)' }
+        } else if (probe.matrix === 'bt2020') return { fallback: 'BT.2020 footage' }
         if (probe.rotate == null) return { fallback: 'unusual video rotation' }
         sources[sg.mediaId] = { path, probe }
       } catch (err) {
@@ -714,6 +721,15 @@ export class ExportManager {
       listPath = join(rt.overlayDir, 'overlays.ffconcat')
       writeFileSync(listPath, overlayConcatList(spec, rt.overlayFiles))
     }
+    let hlgLut: string | null = null
+    if (spec.hdrLut && Object.values(sources).some((x) => x.probe.hdr)) {
+      if (!rt.overlayDir) {
+        rt.overlayDir = join(cacheSubdir('export'), `${rt.job.id}-overlays`)
+        mkdirSync(rt.overlayDir, { recursive: true })
+      }
+      hlgLut = join(rt.overlayDir, 'hlg.cube')
+      writeFileSync(hlgLut, hlgLutCube(spec.hdrLut.size, spec.hdrLut.data))
+    }
     this.closeAudio(rt)
     let graph: ReturnType<typeof buildDirectGraph>
     try {
@@ -721,7 +737,8 @@ export class ExportManager {
         spec,
         sources,
         listPath,
-        rt.renderParts.map((r) => r.path)
+        rt.renderParts.map((r) => r.path),
+        hlgLut
       )
     } catch (err) {
       return { fallback: err instanceof Error ? err.message : String(err) }

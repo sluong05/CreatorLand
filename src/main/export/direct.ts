@@ -37,6 +37,13 @@ export interface DirectSpec {
   overlays: { frames: number; image: number }[]
   /** Shown on the finished job when the direct render is used. */
   note?: string
+  /**
+   * How Chromium shows HLG footage on an SDR canvas, sampled by the worker
+   * (features/export/hdrLut.ts): a size³ grid over the 10-bit code values
+   * (red = Cr fastest, green = Y, blue = Cb), 8-bit sRGB out. Lets HLG footage take the fast path with the
+   * same look as the preview.
+   */
+  hdrLut?: { transfer: 'hlg'; size: number; data: Uint8Array }
 }
 
 export interface SourceProbe {
@@ -46,8 +53,10 @@ export interface SourceProbe {
   rotate: string | null
   matrix: 'bt709' | 'bt601' | 'bt2020'
   fullRange: boolean
-  /** PQ / HLG footage: Chromium tone-maps it, FFmpeg would not → not direct. */
+  /** PQ / HLG footage: Chromium tone-maps it (direct only with the worker's HLG tone-map LUT). */
   hdr: boolean
+  /** HDR transfer, null for SDR. */
+  transfer?: 'hlg' | 'pq' | null
 }
 
 /** What FFmpeg's own auto-rotation inserts for a display-matrix rotation (ffprobe's `rotation`, degrees). */
@@ -104,7 +113,7 @@ export function probeSource(path: string): Promise<SourceProbe> {
       const cs = st.color_space ?? ''
       const matrix = cs === 'bt709' ? 'bt709' : cs.startsWith('bt2020') ? 'bt2020' : 'bt601'
       const tr = st.color_transfer ?? ''
-      return { ptsUs, rotate: rotationFilter(streamRotation(st)), matrix, fullRange: st.color_range === 'pc', hdr: tr === 'smpte2084' || tr === 'arib-std-b67' } as SourceProbe
+      return { ptsUs, rotate: rotationFilter(streamRotation(st)), matrix, fullRange: st.color_range === 'pc', hdr: tr === 'smpte2084' || tr === 'arib-std-b67', transfer: tr === 'arib-std-b67' ? 'hlg' : tr === 'smpte2084' ? 'pq' : null } as SourceProbe
     })()
     probeCache.set(path, p)
     p.catch(() => probeCache.delete(path))
@@ -210,7 +219,9 @@ export function buildDirectGraph(
   sources: Record<string, { path: string; probe: SourceProbe }>,
   overlayList: string | null,
   /** File of each `render` segment, in order. */
-  renders: string[] = []
+  renders: string[] = [],
+  /** .cube file mapping HLG R'G'B' to the preview's SDR look (`hlgLutCube`), for HLG sources. */
+  hlgLut: string | null = null
 ): DirectGraph {
   const F = exactFps(spec.fps)
   const fr = fpsRational(spec.fps)
@@ -254,7 +265,24 @@ export function buildDirectGraph(
     // phone/camera footage) uses `colormatrix`: as fast as swscale's default conversion and as
     // accurate as its slow exact one (which would halve the export speed).
     const size = `scale=${W}:${H}:flags=bicubic:in_color_matrix=bt709:out_color_matrix=bt709:in_range=tv:out_range=tv`
-    const toBt709 = src.probe.fullRange
+    // HLG: Chromium's own tone mapping, sampled by the worker as a 3D LUT indexed by the
+    // code values (features/export/hdrLut.ts): chroma upsampled like Chromium's software path
+    // (nearest), the YUV planes relabelled as G/B/R for lut3d (nothing clipped before the
+    // table), then scaled and converted to BT.709 limited like the frame-by-frame export.
+    const hlg = src.probe.hdr
+      ? (() => {
+          if (src.probe.transfer !== 'hlg' || src.probe.matrix !== 'bt2020' || src.probe.fullRange || !hlgLut) throw new Error('HDR footage')
+          return [
+            `scale=flags=neighbor`,
+            `format=yuv444p16le`,
+            `mergeplanes=0x000102:gbrp16le`,
+            `lut3d=file=${filterValue(hlgLut)}:interp=tetrahedral`,
+            `scale=${W}:${H}:flags=bicubic:out_color_matrix=bt709:out_range=tv`,
+            `format=yuv420p`
+          ]
+        })()
+      : null
+    const toBt709 = hlg ? hlg : src.probe.fullRange
       ? [`scale=${W}:${H}:flags=bicubic+accurate_rnd+full_chroma_int:in_color_matrix=${src.probe.matrix}:out_color_matrix=bt709:in_range=pc:out_range=tv`, `format=yuv420p`]
       : src.probe.matrix === 'bt601'
         ? [`format=yuv420p`, `colormatrix=bt601:bt709`, size, `format=yuv420p`]
@@ -310,6 +338,13 @@ export function renderPartArgs(width: number, height: number, fps: number, file:
     '-c:v', 'ffv1', '-level', '3', '-slices', '16', '-threads', '4', '-g', '1',
     '-f', 'matroska', file
   ]
+}
+
+/** Adobe .cube text for an HLG tone-map LUT (`DirectSpec.hdrLut`: size³ RGB bytes, red fastest). */
+export function hlgLutCube(size: number, data: Uint8Array): string {
+  const lines = ['TITLE "CreatorLand HLG to SDR (Chromium)"', `LUT_3D_SIZE ${size}`, 'DOMAIN_MIN 0 0 0', 'DOMAIN_MAX 1 1 1']
+  for (let i = 0; i < size ** 3; i++) lines.push(`${(data[3 * i] / 255).toFixed(6)} ${(data[3 * i + 1] / 255).toFixed(6)} ${(data[3 * i + 2] / 255).toFixed(6)}`)
+  return lines.join('\n') + '\n'
 }
 
 /** ffconcat listing for the overlay timeline. `files[i]` = PNG path of image i. */

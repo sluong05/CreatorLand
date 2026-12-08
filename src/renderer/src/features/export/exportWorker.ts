@@ -10,6 +10,7 @@
  * see preview/render/sequentialVideo.ts) and up to FRAMES_IN_FLIGHT frames are
  * on their way to FFmpeg while the next one renders.
  */
+import { HDR_LUT_SIZE, sampleHlgLut } from './hdrLut'
 import type { Project } from '@core/model/types'
 import { AUDIO_CHUNK_US, frameOffsetUs, MIX_SAMPLE_RATE, type ExportWorkerInit } from '@shared/export'
 import { api } from '../../platform/api'
@@ -135,7 +136,10 @@ async function tryDirect(init: ExportWorkerInit, project: Project): Promise<'don
       note = `Fast export: footage cut and encoded by FFmpeg, ${imageOf.size} title/overlay image${imageOf.size === 1 ? '' : 's'} drawn once each.`
     }
     note += windowNote
-    return await w.direct(init.jobId, { width, height, fps: plan.fps, segments: dp.segments, overlays, note })
+    // HLG footage: how Chromium tone-maps it, so FFmpeg can match the preview (a few ms).
+    const lut = dp.segments.some((s) => s.kind === 'video') ? sampleHlgLut() : null
+    const hdrLut = lut ? { transfer: 'hlg' as const, size: HDR_LUT_SIZE, data: lut } : undefined
+    return await w.direct(init.jobId, { width, height, fps: plan.fps, segments: dp.segments, overlays, note, hdrLut })
   } finally {
     r.dispose()
   }

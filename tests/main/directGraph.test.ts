@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildDirectGraph, filterValue, overlayConcatList, refineSegments, rotationFilter, shownPts, streamRotation, type DirectSpec, type SourceProbe } from '../../src/main/export/direct'
+import { buildDirectGraph, filterValue, hlgLutCube, overlayConcatList, refineSegments, rotationFilter, shownPts, streamRotation, type DirectSpec, type SourceProbe } from '../../src/main/export/direct'
 
 /** 59.94 fps file: frame n at round(n × 1001/60000 s). */
 const pts5994 = (n: number) => Float64Array.from({ length: n }, (_, i) => Math.round((i * 1001e6) / 60000))
@@ -47,6 +47,26 @@ describe('buildDirectGraph', () => {
     expect(g.filter).toContain('in_color_matrix=bt709:out_color_matrix=bt709:in_range=pc:out_range=tv')
     expect(g.filter).not.toContain('colormatrix=')
     expect([0, -90, 90, 180, -180, 270, 45].map(rotationFilter)).toEqual(['', 'transpose=clock', 'transpose=cclock', 'hflip,vflip', 'hflip,vflip', 'transpose=clock', null])
+  })
+
+  it('tone-maps HLG footage through the sampled LUT, and refuses HDR it cannot match', () => {
+    const hlg = probe(pts5994(3600), { matrix: 'bt2020', hdr: true, transfer: 'hlg', rotate: 'transpose=clock' })
+    const g = buildDirectGraph(spec({ segments: [seg({ sourceTimeUs: 0 })] }), { m: { path: '/v/iphone.mov', probe: hlg } }, null, [], '/c/hlg.cube')
+    expect(g.filter).toContain(
+      ',transpose=clock,scale=flags=neighbor,format=yuv444p16le,mergeplanes=0x000102:gbrp16le,lut3d=file=/c/hlg.cube:interp=tetrahedral,scale=1920:1080:flags=bicubic:out_color_matrix=bt709:out_range=tv,format=yuv420p,setsar=1[s0]'
+    )
+    const s = spec({ segments: [seg({ sourceTimeUs: 0 })] })
+    expect(() => buildDirectGraph(s, { m: { path: '/v/a.mov', probe: hlg } }, null)).toThrow('HDR footage')
+    expect(() => buildDirectGraph(s, { m: { path: '/v/a.mov', probe: { ...hlg, transfer: 'pq' } } }, null, [], '/c/hlg.cube')).toThrow('HDR footage')
+    expect(() => buildDirectGraph(s, { m: { path: '/v/a.mov', probe: { ...hlg, fullRange: true } } }, null, [], '/c/hlg.cube')).toThrow('HDR footage')
+  })
+
+  it('writes the LUT as a .cube file, red fastest', () => {
+    const data = new Uint8Array(8 * 3).map((_, i) => (i % 3 === 0 ? (i / 3) * 30 : 255))
+    const lines = hlgLutCube(2, data).trim().split('\n')
+    expect(lines.slice(0, 4)).toEqual(['TITLE "CreatorLand HLG to SDR (Chromium)"', 'LUT_3D_SIZE 2', 'DOMAIN_MIN 0 0 0', 'DOMAIN_MAX 1 1 1'])
+    expect(lines.length).toBe(4 + 8)
+    expect(lines[5]).toBe('0.117647 1.000000 1.000000')
   })
 
   it('shows one frame for a still segment and overlays PNGs by frame count', () => {
