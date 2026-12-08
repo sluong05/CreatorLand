@@ -99,43 +99,47 @@ export function VisualStyleSections({ clip }: { clip: VisualClip }) {
     })
   }
 
+  const isAdjustment = clip.type === 'adjustment'
+
   return (
     <>
-      <div className="prop-section">
-        <div className="prop-section__title">Layer</div>
-        <div className="prop-row">
-          <select
-            value={v.blendMode}
-            aria-label="Blend mode"
-            data-tooltip="Blend mode"
-            onChange={(e) => edit(clip.id, 'Blend mode', once('blend'), (c) => void (c.visual.blendMode = e.target.value as BlendMode))}
-          >
-            {BLEND_MODES.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.label}
-              </option>
-            ))}
-          </select>
-          <IconButton
-            icon={<RotateCcw size={14} />}
-            label="Reset position, size and rotation"
-            onClick={() =>
-              edit(clip.id, 'Reset transform', once('reset'), (c) => {
-                for (const k of ['x', 'y', 'scaleX', 'scaleY', 'rotation']) delete c.keyframes[`visual.transform.${k}`]
-                Object.assign(c.visual.transform, { x: 0.5, y: 0.5, scaleX: 1, scaleY: 1, rotation: 0 })
-              })
-            }
-          />
+      {!isAdjustment && (
+        <div className="prop-section">
+          <div className="prop-section__title">Layer</div>
+          <div className="prop-row">
+            <select
+              value={v.blendMode}
+              aria-label="Blend mode"
+              data-tooltip="Blend mode"
+              onChange={(e) => edit(clip.id, 'Blend mode', once('blend'), (c) => void (c.visual.blendMode = e.target.value as BlendMode))}
+            >
+              {BLEND_MODES.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.label}
+                </option>
+              ))}
+            </select>
+            <IconButton
+              icon={<RotateCcw size={14} />}
+              label="Reset position, size and rotation"
+              onClick={() =>
+                edit(clip.id, 'Reset transform', once('reset'), (c) => {
+                  for (const k of ['x', 'y', 'scaleX', 'scaleY', 'rotation']) delete c.keyframes[`visual.transform.${k}`]
+                  Object.assign(c.visual.transform, { x: 0.5, y: 0.5, scaleX: 1, scaleY: 1, rotation: 0 })
+                })
+              }
+            />
+          </div>
+          <div className="prop-row" role="group" aria-label="Align to canvas">
+            <IconButton icon={<AlignStartVertical size={14} />} label="Align left" onClick={() => align('x', 0)} />
+            <IconButton icon={<AlignCenterVertical size={14} />} label="Align horizontal centre" onClick={() => align('x', 0.5)} />
+            <IconButton icon={<AlignEndVertical size={14} />} label="Align right" onClick={() => align('x', 1)} />
+            <IconButton icon={<AlignStartHorizontal size={14} />} label="Align top" onClick={() => align('y', 0)} />
+            <IconButton icon={<AlignCenterHorizontal size={14} />} label="Align vertical centre" onClick={() => align('y', 0.5)} />
+            <IconButton icon={<AlignEndHorizontal size={14} />} label="Align bottom" onClick={() => align('y', 1)} />
+          </div>
         </div>
-        <div className="prop-row" role="group" aria-label="Align to canvas">
-          <IconButton icon={<AlignStartVertical size={14} />} label="Align left" onClick={() => align('x', 0)} />
-          <IconButton icon={<AlignCenterVertical size={14} />} label="Align horizontal centre" onClick={() => align('x', 0.5)} />
-          <IconButton icon={<AlignEndVertical size={14} />} label="Align right" onClick={() => align('x', 1)} />
-          <IconButton icon={<AlignStartHorizontal size={14} />} label="Align top" onClick={() => align('y', 0)} />
-          <IconButton icon={<AlignCenterHorizontal size={14} />} label="Align vertical centre" onClick={() => align('y', 0.5)} />
-          <IconButton icon={<AlignEndHorizontal size={14} />} label="Align bottom" onClick={() => align('y', 1)} />
-        </div>
-      </div>
+      )}
 
       {isMedia && (
         <div className="prop-section">
@@ -170,7 +174,7 @@ export function VisualStyleSections({ clip }: { clip: VisualClip }) {
         </div>
       )}
 
-      {clip.type !== 'text' && (
+      {clip.type !== 'text' && !isAdjustment && (
         <div className="prop-section">
           <div className="prop-section__title">Style</div>
           <div className="prop-grid">

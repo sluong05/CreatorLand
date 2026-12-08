@@ -77,7 +77,7 @@ export function clearBeatMarkers(p: Project): number {
 }
 
 function maxDuration(p: Project, c: Clip): Micros {
-  if (c.type === 'image' || c.type === 'text' || c.type === 'shape') return Number.MAX_SAFE_INTEGER
+  if (c.type === 'image' || c.type === 'text' || c.type === 'shape' || c.type === 'adjustment') return Number.MAX_SAFE_INTEGER
   if (c.type === 'video' && c.freezeFrame) return Number.MAX_SAFE_INTEGER
   if (c.speedCurve) return c.duration // ramps can't be extended
   const m = p.media[c.mediaId]
