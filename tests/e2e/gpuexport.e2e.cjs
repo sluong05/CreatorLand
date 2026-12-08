@@ -30,8 +30,11 @@ const x264 = ['-c:v', 'libx264', '-crf', '4', '-g', '30', '-pix_fmt', 'yuv420p']
 // Clip A: frame-numbered (red = 2*frame in the top-left block) with colour bars below.
 run(['-f', 'lavfi', '-i', `color=c=black:s=${W}x${H}:r=30:d=6,format=rgb24,geq=r='if(lt(Y,120),2*N,if(lt(X,160),235,if(lt(X,320),16,if(lt(X,480),128,60))))':g='if(lt(Y,120),0,if(lt(X,160),40,if(lt(X,320),200,if(lt(X,480),128,90))))':b='if(lt(Y,120),0,if(lt(X,160),40,if(lt(X,320),60,if(lt(X,480),128,220))))'`, ...x264, F('a.mp4')])
 run(['-f', 'lavfi', '-i', `color=c=0x2060c0:s=${W}x${H}:r=30:d=6`, ...x264, F('b.mp4')])
-// iPhone-style HDR: 10-bit HLG / BT.2020 (Chromium tone-maps it; the FFmpeg fast path can't).
-run(['-f', 'lavfi', '-i', `testsrc2=s=${W}x${H}:r=30:d=3`, '-vf', 'format=yuv420p10le', '-c:v', 'libx264', '-crf', '8', '-pix_fmt', 'yuv420p10le', '-color_primaries', 'bt2020', '-color_trc', 'arib-std-b67', '-colorspace', 'bt2020nc', F('hlg.mov')])
+// iPhone-style HDR: 10-bit HLG / BT.2020, Chromium tone-maps it. The test pattern's RGB is taken as
+// HLG R'G'B' and converted with the BT.2020 matrix so every code is in gamut, like camera footage.
+// (A plain format=yuv420p10le relabel gives out-of-gamut codes, which Chromium's decode paths
+// tone-map differently on some machines: 28 dB between them on the public macOS runners.)
+run(['-f', 'lavfi', '-i', `testsrc2=s=${W}x${H}:r=30:d=3`, '-vf', 'format=gbrp10le,scale=out_color_matrix=bt2020:out_range=tv,format=yuv420p10le', '-c:v', 'libx264', '-crf', '8', '-pix_fmt', 'yuv420p10le', '-color_primaries', 'bt2020', '-color_trc', 'arib-std-b67', '-colorspace', 'bt2020nc', F('hlg.mov')])
 
 ;(async () => {
   const gpuArgs = process.platform === 'linux' ? ['--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--ignore-gpu-blocklist'] : []
