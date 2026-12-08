@@ -11,12 +11,27 @@
  */
 import { evaluateProperty } from '../model/keyframes'
 import { clamp, type Micros } from '../model/time'
-import type { Clip, Id, Keyframe, Project, TrackingData, TrackSample, VideoClip, VisualClip } from '../model/types'
+import type { Clip, Id, Keyframe, Project, TrackingData, TrackingLink, TrackSample, VideoClip, VisualClip } from '../model/types'
 import { resolveFrame, sourceTimeAt, type VisualLayer } from '../composition/resolve'
 import { createId } from '../model/ids'
 
 export const TRACKED_PATHS = ['visual.transform.x', 'visual.transform.y'] as const
 export const TRACKED_SCALE_PATHS = ['visual.transform.scaleX', 'visual.transform.scaleY'] as const
+/** Mask-following links (adjustment layers / blur regions) write these instead. */
+export const TRACKED_MASK_PATHS = ['visual.mask.centerX', 'visual.mask.centerY'] as const
+export const TRACKED_MASK_SIZE_PATHS = ['visual.mask.width', 'visual.mask.height'] as const
+
+/** Adjustment layers cover the canvas, so their mask (not their box) follows a track. */
+export function trackingTargetFor(c: Clip): 'transform' | 'mask' {
+  return c.type === 'adjustment' ? 'mask' : 'transform'
+}
+
+/** [x, y, scaleX, scaleY] paths a link writes. */
+function linkPaths(link: TrackingLink | null | undefined): readonly [string, string, string, string] {
+  return link?.target === 'mask'
+    ? [...TRACKED_MASK_PATHS, ...TRACKED_MASK_SIZE_PATHS]
+    : [...TRACKED_PATHS, ...TRACKED_SCALE_PATHS]
+}
 
 /** Interpolated tracking sample at a source time (clamped to the analysed range). */
 export function sampleAt(data: TrackingData, t: Micros): TrackSample | null {
@@ -140,7 +155,8 @@ export function regenerateTrackingKeyframes(p: Project, followerId: Id, toleranc
   if (!link) return 0
   const src = requireTracked(p, link.sourceClipId)
   const span = overlap(f, src)
-  for (const path of [...TRACKED_PATHS, ...TRACKED_SCALE_PATHS]) delete f.keyframes[path]
+  const [px, py, psx, psy] = linkPaths(link)
+  for (const path of linkPaths(link)) delete f.keyframes[path]
   if (!span) return 0
   const fps = p.settings.fps || 30
   const frame = 1e6 / fps
@@ -166,15 +182,15 @@ export function regenerateTrackingKeyframes(p: Project, followerId: Id, toleranc
   })
   const simple = simplifyTrack(smooth, tolerance)
   const mk = (t: Micros, value: number): Keyframe => ({ id: createId('kf'), time: clamp(t - f.start, 0, f.duration), value, easing: 'linear' })
-  f.keyframes['visual.transform.x'] = simple.map((q) => mk(q.t, q.x + link.offsetX))
-  f.keyframes['visual.transform.y'] = simple.map((q) => mk(q.t, q.y + link.offsetY))
+  f.keyframes[px] = simple.map((q) => mk(q.t, q.x + link.offsetX))
+  f.keyframes[py] = simple.map((q) => mk(q.t, q.y + link.offsetY))
   if (link.followScale && link.refSize && link.refSize > 0) {
     const sizes = simplifyTrack(
       smooth.map((q) => ({ ...q, x: q.size / link.refSize!, y: 0 })),
       0.004
     )
-    f.keyframes['visual.transform.scaleX'] = sizes.map((q) => mk(q.t, (link.baseScaleX ?? 1) * q.x))
-    f.keyframes['visual.transform.scaleY'] = sizes.map((q) => mk(q.t, (link.baseScaleY ?? 1) * q.x))
+    f.keyframes[psx] = sizes.map((q) => mk(q.t, (link.baseScaleX ?? 1) * q.x))
+    f.keyframes[psy] = sizes.map((q) => mk(q.t, (link.baseScaleY ?? 1) * q.x))
   }
   return simple.length
 }
@@ -196,16 +212,19 @@ export function attachToTrack(p: Project, followerId: Id, sourceId: Id, opts: { 
   const pt = trackedPointAt(p, src, at)
   if (!pt) throw new Error('No tracking data at that time')
   const local = at - f.start
-  const fx = evaluateProperty(f, 'visual.transform.x', local) ?? f.visual.transform.x
-  const fy = evaluateProperty(f, 'visual.transform.y', local) ?? f.visual.transform.y
+  const target = trackingTargetFor(f)
+  const [px, py, psx, psy] = linkPaths({ target } as TrackingLink)
+  const fx = evaluateProperty(f, px, local) ?? 0.5
+  const fy = evaluateProperty(f, py, local) ?? 0.5
   f.trackingLink = {
     sourceClipId: sourceId,
+    target,
     offsetX: fx - pt.x,
     offsetY: fy - pt.y,
     followScale: !!opts.followScale,
     refSize: pt.size,
-    baseScaleX: evaluateProperty(f, 'visual.transform.scaleX', local) ?? f.visual.transform.scaleX,
-    baseScaleY: evaluateProperty(f, 'visual.transform.scaleY', local) ?? f.visual.transform.scaleY
+    baseScaleX: evaluateProperty(f, psx, local) ?? 1,
+    baseScaleY: evaluateProperty(f, psy, local) ?? 1
   }
   regenerateTrackingKeyframes(p, followerId)
 }
@@ -214,12 +233,16 @@ export function attachToTrack(p: Project, followerId: Id, sourceId: Id, opts: { 
 export function detachFromTrack(p: Project, followerId: Id): void {
   const f = p.clips[followerId]
   if (!f || f.type === 'audio' || !f.trackingLink) return
-  for (const path of [...TRACKED_PATHS, ...TRACKED_SCALE_PATHS]) {
+  const mask = f.trackingLink.target === 'mask'
+  for (const path of linkPaths(f.trackingLink)) {
     const keys = f.keyframes[path]
     if (keys?.length) {
       // Keep the position the clip had at its first frame as its static value.
       const v = keys[0].value
-      if (path.endsWith('.x')) f.visual.transform.x = v
+      if (mask) {
+        if (path.endsWith('centerX')) f.visual.mask.centerX = v
+        else if (path.endsWith('centerY')) f.visual.mask.centerY = v
+      } else if (path.endsWith('.x')) f.visual.transform.x = v
       else if (path.endsWith('.y')) f.visual.transform.y = v
     }
     delete f.keyframes[path]

@@ -179,6 +179,25 @@ run(['-f', 'lavfi', '-i', `testsrc2=s=${W}x${H}:r=30:d=3`, '-vf', 'format=yuv420
     await P(() => { localStorage.removeItem('creatorland.export.gpuSoftware'); localStorage.setItem('creatorland.export.gpuOff', '1') })
     const c = await exportTo('hdr-cpu.mp4')
     await P(() => localStorage.removeItem('creatorland.export.gpuOff'))
+    if (process.env.HDR_DIAG) {
+      // Diagnostics: which export moved away from the editor's own render of the same frame?
+      for (const f of [0, 45, 84]) {
+        const ref = Buffer.from((await P((t) => window.__clExport.renderFrame(t, 1), Math.round((f * 1e6) / 30))).rgba, 'base64')
+        const stats = (raw) => {
+          let se = 0, dr = 0, dg = 0, db = 0, n = 0
+          for (let i = 0; i < W * H; i++) {
+            const a = f * W * H * 3 + i * 3
+            const r0 = ref[i * 4], g0 = ref[i * 4 + 1], b0 = ref[i * 4 + 2]
+            dr += raw[a] - r0; dg += raw[a + 1] - g0; db += raw[a + 2] - b0
+            se += (raw[a] - r0) ** 2 + (raw[a + 1] - g0) ** 2 + (raw[a + 2] - b0) ** 2
+            n++
+          }
+          return `psnr ${(10 * Math.log10((255 * 255) / (se / (3 * n)))).toFixed(1)} meanDiff ${(dr / n).toFixed(1)},${(dg / n).toFixed(1)},${(db / n).toFixed(1)}`
+        }
+        const pt = (buf, x, y, rgba) => { const i = rgba ? (y * W + x) * 4 : f * W * H * 3 + (y * W + x) * 3; return [buf[i], buf[i + 1], buf[i + 2]].join('/') }
+        console.log(`HDRDIAG f${f} gpu-vs-editor ${stats(g.raw)} | cpu-vs-editor ${stats(c.raw)} | samples editor ${[[40, 60], [320, 180], [600, 300]].map(([x, y]) => pt(ref, x, y, true)).join(' ')} gpu ${[[40, 60], [320, 180], [600, 300]].map(([x, y]) => pt(g.raw, x, y)).join(' ')} cpu ${[[40, 60], [320, 180], [600, 300]].map(([x, y]) => pt(c.raw, x, y)).join(' ')}`)
+      }
+    }
     let w = 99
     for (let f = 0; f < 90; f += 7) {
       let se = 0

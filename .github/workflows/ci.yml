@@ -1,9 +1,18 @@
 name: CI
 # Runs on every push to main and on every pull request (any branch, including claude/* threads).
+# The repo is public, so GitHub-hosted runners cost nothing; docs-only changes still skip CI.
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
+      - 'LICENSE'
   pull_request:
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
+      - 'LICENSE'
   workflow_dispatch:
 permissions:
   contents: read
