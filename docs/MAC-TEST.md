@@ -46,6 +46,11 @@ a microphone (the built-in one is fine), and an internet connection for step 9 o
 - [ ] **9. Text fields and menu keys.** Click into the title's text box, select a word and use
   ⌘C / ⌘V / ⌘Z. *Expect:* they edit the text, not the timeline. With unsaved changes the red
   close button shows a dot.
+- [ ] **9b. Smooth slow-mo and motion blur.** Set a serve clip's Speed to 0.25×, tick *Smooth
+  motion › Smooth slow-mo* and play it. *Expect:* the motion glides instead of stepping every
+  4th frame. Add two position keyframes 0.3 s apart (a whip), tick *Motion blur*. *Expect:* the
+  clip smears along its path while moving, sharp when still, no darkening or colour bands; an
+  export of the same span looks the same.
 
 ## Microphone and voices
 
