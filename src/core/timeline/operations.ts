@@ -17,6 +17,7 @@ import { cloneModel, createId } from '../model/ids'
 import { sliceKeyframes } from '../model/keyframes'
 import { shiftWords, splitCaptionWords } from '../text/words'
 import { createTrack } from '../model/factories'
+import { adjustmentTrackFor } from './adjustment'
 import { retimeCurvedClip } from '../speed/speedOps'
 import {
   clipEnd,
@@ -123,6 +124,8 @@ export function findOrCreateTrackFor(p: Project, clipType: Clip['type'], start: 
     const t = getTrack(p, preferTrackId)
     if (t && !t.locked && trackAcceptsClip(t.kind, clipType) && isRangeFree(p, t.id, start, duration)) return t
   }
+  // Adjustment layers only affect what is below them: keep them on adjustment tracks above the footage.
+  if (clipType === 'adjustment') return adjustmentTrackFor(p, start, duration)
   const kind: TrackKind = clipType === 'audio' ? 'audio' : clipType === 'text' || clipType === 'shape' ? 'text' : 'video'
   const candidates = p.tracks.filter((t) => !t.locked && trackAcceptsClip(t.kind, clipType))
   const free = candidates.find((t) => isRangeFree(p, t.id, start, duration))
@@ -449,6 +452,7 @@ export function setTransition(p: Project, fromClipId: Id, toClipId: Id, type: Tr
   const b = requireClip(p, toClipId)
   if (a.trackId !== b.trackId || clipEnd(a) !== b.start) throw new TimelineError('Transitions need two touching clips on one track')
   if (a.type === 'audio') throw new TimelineError('Use audio fades for audio clips')
+  if (a.type === 'adjustment' || b.type === 'adjustment') throw new TimelineError('Adjustment layers do not take transitions')
   const maxDur = Math.min(a.duration, b.duration)
   const d = Math.max(MIN_CLIP_DURATION, Math.min(duration, maxDur))
   const existing = Object.values(p.transitions).find((t) => t.fromClipId === fromClipId && t.toClipId === toClipId)

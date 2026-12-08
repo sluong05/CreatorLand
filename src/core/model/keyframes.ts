@@ -7,14 +7,17 @@
  *  - after the last key      -> last key's value
  *  - between k[i] and k[i+1] -> interpolated using k[i].easing
  */
+import { bezierPiece, evalBezier, isValidHandles } from '../animation/bezier'
 import { createId } from './ids'
 import type { Micros } from './time'
 import type { Clip, Easing, Keyframe, KeyframeMap } from './types'
 
 /** Cubic-bezier-free easing curves (match CSS ease-in/out shapes closely enough and are exact to reproduce). */
-export function applyEasing(easing: Easing, p: number): number {
+export function applyEasing(easing: Easing, p: number, bezier?: readonly number[]): number {
   const x = p < 0 ? 0 : p > 1 ? 1 : p
   switch (easing) {
+    case 'bezier':
+      return bezier && isValidHandles(bezier) ? evalBezier(bezier, x) : x
     case 'linear':
       return x
     case 'ease-in':
@@ -45,7 +48,7 @@ export function interpolateKeyframes(keys: readonly Keyframe[], t: Micros): numb
   const b = keys[hi]
   const span = b.time - a.time
   if (span <= 0) return b.value
-  const p = applyEasing(a.easing, (t - a.time) / span)
+  const p = applyEasing(a.easing, (t - a.time) / span, a.bezier)
   return a.value + (b.value - a.value) * p
 }
 
@@ -128,6 +131,52 @@ export function removeKeyframe(map: KeyframeMap, path: string, keyId: string): v
 }
 
 /**
+ * After keys were cut out of `orig` (and shifted by -offset), give every
+ * output segment that lies inside an original custom-curve segment the exact
+ * piece of that curve, so the motion looks the same as before the cut.
+ */
+function keepBezierShapes(orig: readonly Keyframe[], out: Keyframe[], offset: Micros): void {
+  for (let i = 0; i < out.length; i++) {
+    const k = out[i]
+    const t0 = k.time + offset
+    let seg = -1
+    for (let j = 0; j < orig.length - 1; j++) if (orig[j].time <= t0 && t0 < orig[j + 1].time) seg = j
+    if (seg < 0) {
+      // At/after the last original key: copy its curve settings so a later key keeps the feel.
+      const src = orig.filter((o) => o.time <= t0).pop()
+      if (src?.easing === 'bezier')
+        out[i] = {
+          ...k,
+          easing: 'bezier',
+          bezier: src.bezier && ([...src.bezier] as Keyframe['bezier'])
+        }
+      continue
+    }
+    const a = orig[seg]
+    const b = orig[seg + 1]
+    if (a.easing !== 'bezier') continue
+    const next = out[i + 1]
+    const t1 = next ? Math.min(next.time + offset, b.time) : b.time
+    const span = b.time - a.time
+    const handles = a.bezier && isValidHandles(a.bezier) ? a.bezier : null
+    if (!handles) {
+      out[i] = { ...k, easing: 'linear', bezier: undefined }
+      continue
+    }
+    if (t0 === a.time && t1 === b.time) {
+      out[i] = {
+        ...k,
+        easing: 'bezier',
+        bezier: [...handles] as Keyframe['bezier']
+      }
+      continue
+    }
+    const piece = bezierPiece(handles, (t0 - a.time) / span, (t1 - a.time) / span)
+    out[i] = piece ? { ...k, easing: 'bezier', bezier: piece } : { ...k, easing: 'linear', bezier: undefined }
+  }
+}
+
+/**
  * Re-base keyframes onto the clip-local window [from, to]: keys inside are
  * shifted by -from; if animation existed outside the window, boundary keys
  * holding the interpolated value are inserted so the visible animation is
@@ -141,9 +190,22 @@ export function sliceKeyframes(map: KeyframeMap, from: Micros, to: Micros): Keyf
     const startVal = interpolateKeyframes(keys, from)!
     const endVal = interpolateKeyframes(keys, to)!
     const segEasing = keys.filter((k) => k.time <= from).pop()?.easing ?? keys[0].easing
-    if (!inside.some((k) => k.time === 0)) inside.unshift({ id: createId('kf'), time: 0, value: startVal, easing: segEasing })
+    if (!inside.some((k) => k.time === 0))
+      inside.unshift({
+        id: createId('kf'),
+        time: 0,
+        value: startVal,
+        easing: segEasing
+      })
     const lastEasing = keys.filter((k) => k.time <= to).pop()?.easing ?? 'linear'
-    if (!inside.some((k) => k.time === to - from)) inside.push({ id: createId('kf'), time: to - from, value: endVal, easing: lastEasing })
+    if (!inside.some((k) => k.time === to - from))
+      inside.push({
+        id: createId('kf'),
+        time: to - from,
+        value: endVal,
+        easing: lastEasing
+      })
+    keepBezierShapes(keys, inside, from)
     out[path] = inside
   }
   return out
@@ -186,18 +248,16 @@ export function adjacentKeyframeTime(map: KeyframeMap, paths: readonly string[],
  * `samples` (e.g. motion-tracking results), keeping keys outside the window.
  * Samples outside the window are ignored. Mutates `map`.
  */
-export function replaceKeyframeRange(
-  map: KeyframeMap,
-  path: string,
-  from: Micros,
-  to: Micros,
-  samples: readonly { time: Micros; value: number }[],
-  easing: Easing = 'linear'
-): void {
+export function replaceKeyframeRange(map: KeyframeMap, path: string, from: Micros, to: Micros, samples: readonly { time: Micros; value: number }[], easing: Easing = 'linear'): void {
   const kept = (map[path] ?? []).filter((k) => k.time < from || k.time > to)
   const added: Keyframe[] = samples
     .filter((s) => s.time >= from && s.time <= to && Number.isFinite(s.value))
-    .map((s) => ({ id: createId('kf'), time: Math.round(s.time), value: s.value, easing }))
+    .map((s) => ({
+      id: createId('kf'),
+      time: Math.round(s.time),
+      value: s.value,
+      easing
+    }))
   const all = [...kept, ...added].sort((a, b) => a.time - b.time)
   if (all.length) map[path] = all
   else delete map[path]

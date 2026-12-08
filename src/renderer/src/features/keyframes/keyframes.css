@@ -73,7 +73,7 @@
 }
 .kf-key {
   display: grid;
-  grid-template-columns: 74px 1fr 92px 24px;
+  grid-template-columns: 66px minmax(52px, 1fr) 78px 22px 22px;
   align-items: center;
   gap: 4px;
   padding: 1px 2px;
@@ -95,7 +95,10 @@
   text-align: left;
   padding: 0;
   cursor: pointer;
-  font-size: 11px;
+  font-size: 10px;
+  letter-spacing: -0.2px;
+  white-space: nowrap;
+  overflow: hidden;
 }
 .kf-key__time:hover {
   color: var(--accent);
@@ -146,4 +149,90 @@
 }
 .clip__kf.is-selected {
   color: var(--accent);
+}
+
+/* ---- keyframe graph editor */
+.kf-curve {
+  margin: 4px 2px 8px;
+  padding: 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-0);
+}
+.kf-curve__meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--text-2);
+  margin-bottom: 4px;
+}
+.kf-curve__graph {
+  display: block;
+  width: 100%;
+  height: auto;
+  touch-action: none;
+  user-select: none;
+}
+.kf-curve__box {
+  fill: var(--bg-1);
+  stroke: var(--line);
+}
+.kf-curve__guide {
+  stroke: var(--line-strong);
+  stroke-dasharray: 3 3;
+}
+.kf-curve__arm {
+  stroke: var(--text-3);
+  stroke-width: 1;
+}
+.kf-curve__path {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+.kf-curve__key {
+  fill: var(--text-0);
+}
+.kf-curve__now {
+  fill: var(--accent-to);
+}
+.kf-curve__handle {
+  fill: var(--bg-2);
+  stroke: var(--accent);
+  stroke-width: 2;
+  cursor: grab;
+}
+.kf-curve__handle:hover,
+.kf-curve__handle.is-dragging {
+  fill: var(--accent);
+  cursor: grabbing;
+}
+.kf-curve__presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+.kf-curve__preset {
+  border: 1px solid var(--line-strong);
+  background: var(--bg-2);
+  border-radius: var(--radius-sm);
+  padding: 2px;
+  cursor: pointer;
+  line-height: 0;
+}
+.kf-curve__preset path {
+  fill: none;
+  stroke: var(--text-1);
+  stroke-width: 1.5;
+}
+.kf-curve__preset:hover {
+  background: var(--bg-3);
+}
+.kf-curve__preset.is-on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.kf-curve__preset.is-on path {
+  stroke: var(--accent);
 }
