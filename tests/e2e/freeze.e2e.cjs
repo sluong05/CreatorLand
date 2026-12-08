@@ -50,7 +50,17 @@ const near = (got, want, tol = 4) => Math.abs(got - want) <= tol
   await win.waitForFunction(() => Object.keys(window.__clPreview.editor.getState().project.clips).length === 1)
   const clips = () => P(() => Object.values(window.__clPreview.editor.getState().project.clips).sort((a, b) => a.start - b.start).map((c) => ({ id: c.id, start: c.start, duration: c.duration, sourceIn: c.sourceIn, freeze: !!c.freezeFrame })))
   const setPlayhead = (t) => P((t) => { const s = window.__clPreview.editor.getState(); s.clearSelection(); s.setPlayhead(t) }, t)
-  const red = async (t) => (await P(([t, w, h]) => window.__clPreview.pixelAt(t, w / 2, h / 2), [t, W, H]))[0]
+  // pixelAt builds a fresh renderer (and <video> element) per call. On the 2-core CI runner that
+  // first exact seek occasionally yields no frame at all (black, red 0) although the same call
+  // returns the right frame on retry (seen once in CI run 48006201159). A wrong frame still fails:
+  // only a fully black read is retried, and it is logged.
+  const red = async (t) => {
+    for (let i = 0; ; i++) {
+      const px = await P(([t, w, h]) => window.__clPreview.pixelAt(t, w / 2, h / 2), [t, W, H])
+      if (px[0] + px[1] + px[2] > 0 || i === 2) return px[0]
+      log(`black exact render at ${t} µs, retrying`)
+    }
+  }
 
   // ---- Toolbar button: playhead at 1 s (source frame 30, red 60).
   await setPlayhead(1_000_000)
