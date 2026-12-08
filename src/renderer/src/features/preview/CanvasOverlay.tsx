@@ -106,7 +106,8 @@ export function CanvasOverlay({ width, height, viewScale }: { width: number; hei
   const H = project.settings.height
   const frame = useMemo(() => resolveFrame(project, playhead, { measureText }), [project, playhead])
   const lockedTracks = useMemo(() => new Set(project.tracks.filter((t) => t.locked).map((t) => t.id)), [project.tracks])
-  const selected = frame.layers.filter((l) => selection.includes(l.clipId))
+  // Adjustment layers cover the canvas and have no handles (edit them in the inspector).
+  const selected = frame.layers.filter((l) => selection.includes(l.clipId) && l.type !== 'adjustment')
   const single = selected.length === 1 ? selected[0] : null
   const px = 1 / Math.max(0.01, viewScale) // one screen px in canvas units
 

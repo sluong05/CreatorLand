@@ -531,7 +531,7 @@ function buildLayer(p: Project, clip: VisualClip, t: Micros, z: number, opts: Re
     time: usToSeconds(local),
     timeRate: active ? active.clock.rate : 1
   }
-  const mb = v.motionBlur?.enabled ? v.motionBlur : null
+  const mb = v.motionBlur?.enabled && clip.type !== 'adjustment' ? v.motionBlur : null
   const shutter = mb ? shutterDuration(p.settings.fps, mb.shutter ?? DEFAULT_SHUTTER) : 0
   if (clip.type === 'video') {
     const media = p.media[clip.mediaId]

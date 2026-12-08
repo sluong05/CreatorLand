@@ -16,7 +16,7 @@ export function MotionSections({ clip, project }: { clip: Clip; project: Project
     <>
       {clip.type === 'video' && <MulticamSection clip={clip} project={project} />}
       {(clip.type === 'video' || clip.type === 'audio') && <SpeedSection key={clip.id} clip={clip} project={project} />}
-      {clip.type !== 'audio' && <SmoothMotionSection clip={clip} />}
+      {clip.type !== 'audio' && clip.type !== 'adjustment' && <SmoothMotionSection clip={clip} />}
       {clip.type === 'video' && <TrackingSection clip={clip} project={project} />}
       {clip.type !== 'audio' && <FollowSection clip={clip} project={project} />}
       {(clip.type === 'audio' || clip.type === 'video') && <BeatSection clip={clip} project={project} />}

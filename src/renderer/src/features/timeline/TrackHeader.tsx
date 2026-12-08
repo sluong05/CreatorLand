@@ -1,5 +1,5 @@
 /** Track header: name (double-click to rename), lock / hide / mute / solo, context menu, drag to reorder. */
-import { Eye, EyeOff, Film, GripVertical, Headphones, Lock, Music, Type, Unlock, Volume2, VolumeX } from 'lucide-react'
+import { Eye, EyeOff, Film, GripVertical, Headphones, Lock, Music, SlidersHorizontal, Type, Unlock, Volume2, VolumeX } from 'lucide-react'
 import { memo, useState } from 'react'
 import type { Track, TrackKind } from '@core/model/types'
 import { addTrack, moveTrack, removeTrack, updateTrack } from '@core/timeline/operations'
@@ -52,7 +52,7 @@ function TrackHeaderImpl({ track, index, count, onReorderStart }: Props) {
       <span className="track-header__grip" data-tooltip="Drag to reorder" onPointerDown={(e) => onReorderStart(e, track)}>
         <GripVertical size={12} />
       </span>
-      <span className="track-header__icon">{trackIcon(track.kind)}</span>
+      <span className="track-header__icon">{track.adjustment ? <SlidersHorizontal size={13} /> : trackIcon(track.kind)}</span>
       {renaming ? (
         <input
           autoFocus
