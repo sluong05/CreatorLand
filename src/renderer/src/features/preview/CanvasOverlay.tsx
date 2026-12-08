@@ -31,8 +31,6 @@ import { usePreviewSettings } from './previewSettings'
 import { create } from 'zustand'
 import { MaskOverlay } from '../mask/MaskOverlay'
 import { usePenMode } from '../mask/penMode'
-import { BlurRegionOverlay, useBlurDraw } from '../mask/BlurRegionOverlay'
-import { isBlurRegion } from '@core/timeline/blurRegion'
 
 /** Which clip (if any) is in on-canvas crop mode; shared with the properties panel's Crop button. */
 export const useCropMode = create<{ clipId: string | null; set(id: string | null): void }>()((set) => ({
@@ -113,13 +111,6 @@ export function CanvasOverlay({ width, height, viewScale }: { width: number; hei
   // Adjustment layers cover the canvas and have no handles (edit them in the inspector).
   const selected = frame.layers.filter((l) => selection.includes(l.clipId) && l.type !== 'adjustment')
   const single = selected.length === 1 ? selected[0] : null
-  // A selected blur region (an adjustment layer) gets its own box editor.
-  const region = selection.length === 1 && isBlurRegion(project.clips[selection[0]]) ? (frame.layers.find((l) => l.clipId === selection[0]) ?? null) : null
-  const drawId = useBlurDraw((s) => s.clipId)
-  const setDraw = useBlurDraw((s) => s.set)
-  useEffect(() => {
-    if (drawId && (selection.length !== 1 || selection[0] !== drawId || !project.clips[drawId])) setDraw(null)
-  }, [drawId, selection, project.clips, setDraw])
   const px = 1 / Math.max(0.01, viewScale) // one screen px in canvas units
 
   const penId = usePenMode((s) => s.clipId)
@@ -356,9 +347,6 @@ export function CanvasOverlay({ width, height, viewScale }: { width: number; hei
       ))}
       {single && inCrop && (
         <polygon className="canvas-overlay__crop-ghost" points={poly(uncroppedBox(single.box, single.crop))} strokeWidth={px} strokeDasharray={`${5 * px} ${4 * px}`} />
-      )}
-      {region && (
-        <BlurRegionOverlay layer={region} px={px} toCanvas={toCanvas} width={W} height={H} editable={!lockedTracks.has(region.trackId)} />
       )}
       {single && !inCrop && <MaskOverlay layer={single} px={px} toCanvas={toCanvas} width={W} height={H} editable={editable} />}
       {single && editable && !inPen && (

@@ -90,8 +90,6 @@ export class CpuProcessor implements PixelProcessor {
     const expo = Math.pow(2, a.exposure * 2)
     const grade = p.grade ?? null
     const gpx = [0, 0, 0]
-    // With a look the mask applies AFTER it (see LayerProcessor.process).
-    const maskAfter = !lookIsEmpty(p.look) && shape > 0 ? new Float32Array(w * h) : null
     for (let y = 0; y < h; y++) {
       for (let x = 0; x < w; x++) {
         const i = (y * w + x) * 4
@@ -165,8 +163,7 @@ export class CpuProcessor implements PixelProcessor {
         if (rasterCov) {
           let cov = rasterCov[y * w + x] / 255
           if (m.invert) cov = 1 - cov
-          if (maskAfter) maskAfter[y * w + x] = cov
-          else al *= cov
+          al *= cov
         } else if (shape > 0) {
           const qx0 = px - m.centerX * w
           const qy0 = py - m.centerY * h
@@ -179,8 +176,7 @@ export class CpuProcessor implements PixelProcessor {
           else sd = Math.abs(qy) - hy
           let cov = coverage(sd - expand, feather)
           if (m.invert) cov = 1 - cov
-          if (maskAfter) maskAfter[y * w + x] = cov
-          else al *= cov
+          al *= cov
         }
         if (radius > 0) al *= coverage(sdRoundBox(px - w * 0.5, py - h * 0.5, w * 0.5, h * 0.5, radius), 1)
         d[i] = clamp01(r) * 255
@@ -190,7 +186,6 @@ export class CpuProcessor implements PixelProcessor {
       }
     }
     if (!lookIsEmpty(p.look)) applyLookCpu(d, w, h, p.look!)
-    if (maskAfter) for (let j = 0; j < maskAfter.length; j++) d[j * 4 + 3] = d[j * 4 + 3] * maskAfter[j]
     c.putImageData(img, 0, 0)
     return { canvas: this.canvas, sx: 0, sy: 0, sw: w, sh: h }
   }

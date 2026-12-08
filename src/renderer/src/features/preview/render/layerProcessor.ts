@@ -333,11 +333,7 @@ export class LayerProcessor implements PixelProcessor {
     for (const k of ADJ_KEYS) gl.uniform1f(this.u(`u_${k}`), adj[k] ?? 0)
     const m = p.mask
     const shape = MASK_SHADER_ID[effectiveMaskShape(m)] ?? 0
-    // With a look (filter / effects) the mask is applied AFTER it, in a final
-    // pass below: masking first would let blur / pixelate pull in the
-    // transparent pixels outside the mask, fading the masked area back out.
-    const maskAfter = withLook && shape > 0
-    gl.uniform1i(this.u('u_maskShape'), maskAfter ? 0 : shape)
+    gl.uniform1i(this.u('u_maskShape'), shape)
     gl.uniform1f(this.u('u_maskExpand'), (m.expansion ?? 0) * Math.min(w, h))
     gl.uniform1i(this.u('u_maskTex'), 3)
     gl.activeTexture(gl.TEXTURE3)
@@ -362,29 +358,7 @@ export class LayerProcessor implements PixelProcessor {
     gl.uniform1i(this.u('u_straight'), withLook ? 1 : 0)
     this.setGrade(p.grade ?? null)
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
-    if (withLook && !maskAfter) this.chain.run(p.look!, w, h, this.canvas.height)
-    else if (maskAfter) {
-      // Effects first, then this program again as a pure mask pass over their
-      // result: neutral colour uniforms, mask only, premultiplied output.
-      const out = this.chain.buffer(this.chain.run(p.look!, w, h, this.canvas.height, true), w, h)
-      gl.useProgram(this.prog)
-      gl.bindFramebuffer(gl.FRAMEBUFFER, null)
-      gl.viewport(0, this.canvas.height - h, w, h)
-      gl.clearColor(0, 0, 0, 0)
-      gl.clear(gl.COLOR_BUFFER_BIT)
-      gl.activeTexture(gl.TEXTURE0)
-      gl.bindTexture(gl.TEXTURE_2D, out.tex)
-      gl.uniform1i(this.u('u_tex'), 0)
-      // Chain buffers hold the image bottom-up (GL framebuffer origin), the source texture top-down.
-      gl.uniform4f(this.u('u_src'), 0, out.ry, out.rx, 0)
-      gl.uniform1i(this.u('u_ckOn'), 0)
-      for (const k of ADJ_KEYS) gl.uniform1f(this.u(`u_${k}`), 0)
-      this.setGrade(null)
-      gl.uniform1i(this.u('u_maskShape'), shape)
-      gl.uniform1f(this.u('u_radius'), 0)
-      gl.uniform1i(this.u('u_straight'), 0)
-      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
-    }
+    if (withLook) this.chain.run(p.look!, w, h, this.canvas.height)
     return { canvas: this.canvas, sx: 0, sy: 0, sw: w, sh: h }
   }
 

@@ -169,17 +169,6 @@ const COLOR_TAGS = ['-colorspace', 'bt709', '-color_primaries', 'bt709', '-color
  * Build the complete argument list. `outputPath` is the final file (or the
  * printf-style pattern for an image sequence).
  */
-/**
- * Inputs for the summary shown while a job is queued: the audio mix file does not exist yet,
- * so a placeholder stands in for it whenever the export will carry audio.
- */
-export function queuedEncodeInputs(plan: { hasVideo: boolean; hasAudio: boolean }, s: Pick<ExportSettings, 'width' | 'height'>): EncodeInputs {
-  return {
-    ...(plan.hasVideo ? { renderWidth: s.width, renderHeight: s.height } : {}),
-    ...(plan.hasAudio ? { audioRawPath: 'pending-audio-mix.f32' } : {})
-  }
-}
-
 export function buildEncodeArgs(s: ExportSettings, caps: ExportCapabilities, inputs: EncodeInputs, outputPath: string): EncodePlan {
   const args: string[] = ['-hide_banner', '-nostdin', '-loglevel', 'error', '-y']
   const notes: string[] = []
