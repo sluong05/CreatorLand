@@ -1,7 +1,7 @@
 /**
- * The bundled sound-effects library (resources/sfx, built by
- * scripts/sfx/build_sfx_library.py). Every sound is CC0; resources/sfx/LICENSES.md
- * records the source of each file.
+ * The bundled sound-effects library (resources/sfx, sounds added with
+ * scripts/sfx/add_sounds.py). resources/sfx/LICENSES.md records the source of
+ * each file; SfxSource.license says under what terms it ships.
  */
 
 export interface SfxSound {
