@@ -13,6 +13,7 @@
  */
 import { resolveFrame, type ResolvedFrame, type VisualLayer } from '@core/composition/resolve'
 import { videoRequests } from '@core/playback/videoSync'
+import { stabilizeAt } from '@core/stabilize/stabilize'
 import { usToSeconds, type Micros } from '@core/model/time'
 import type { Project } from '@core/model/types'
 import { measureText } from '../textLayout'
@@ -132,7 +133,21 @@ export class FrameRenderer {
       }),
       playing
     )
-    renderFrame(c, frame, { scale, sources: this.sources(project), processor: getSharedProcessor(), placeholders: this.opts.purpose === 'preview' })
+    // While playing, the decoder can be a frame off the resolved source time: steady the frame
+    // that is really on screen, or the correction would add shake instead of removing it.
+    let drawn = frame
+    if (playing && frame.layers.some((l) => l.stabilize)) {
+      drawn = {
+        ...frame,
+        layers: frame.layers.map((l) => {
+          const shown = l.stabilize ? this.pool.presentedTime(l.clipId) : null
+          const clip = shown != null ? project.clips[l.clipId] : undefined
+          const st = clip?.type === 'video' ? stabilizeAt(clip.stabilization, Math.round(shown! * 1e6)) : null
+          return st ? { ...l, stabilize: st } : l
+        })
+      }
+    }
+    renderFrame(c, drawn, { scale, sources: this.sources(project), processor: getSharedProcessor(), placeholders: this.opts.purpose === 'preview' })
     return frame
   }
 

@@ -44,6 +44,7 @@ import type {
   TransitionType,
   VisualClip
 } from '../model/types'
+import { stabilizeAt, type StabilizeTransform } from '../stabilize/stabilize'
 
 // ---------------------------------------------------------------------------
 // Types
@@ -98,6 +99,8 @@ export interface VisualLayer {
   mediaId?: Id
   /** For video: the source time (µs) to display. */
   sourceTime?: Micros
+  /** For stabilized video: how the picture moves inside its box at this frame (core/stabilize). */
+  stabilize?: StabilizeTransform
   /** Intrinsic source size in px (media size, or measured text/shape size). */
   sourceWidth: number
   sourceHeight: number
@@ -492,6 +495,8 @@ function buildLayer(p: Project, clip: VisualClip, t: Micros, z: number, opts: Re
   if (clip.type === 'video') {
     layer.mediaId = clip.mediaId
     layer.sourceTime = sourceTimeAt(clip, clip.start + local, p.media[clip.mediaId])
+    const stab = stabilizeAt(clip.stabilization, layer.sourceTime)
+    if (stab) layer.stabilize = stab
   } else if (clip.type === 'image') {
     layer.mediaId = clip.mediaId
   } else if (clip.type === 'text') {

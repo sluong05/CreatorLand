@@ -14,7 +14,12 @@ export default defineConfig({
     build: {
       rollupOptions: {
         // ai-worker runs local AI models in an Electron utility process (src/main/ai/worker.ts).
-        input: { index: resolve(__dirname, 'src/main/index.ts'), 'ai-worker': resolve(__dirname, 'src/main/ai/worker.ts') }
+        // stabilize-worker measures camera motion in a worker thread (src/main/analysis/stabilizeWorker.ts).
+        input: {
+          index: resolve(__dirname, 'src/main/index.ts'),
+          'ai-worker': resolve(__dirname, 'src/main/ai/worker.ts'),
+          'stabilize-worker': resolve(__dirname, 'src/main/analysis/stabilizeWorker.ts')
+        }
       }
     }
   },

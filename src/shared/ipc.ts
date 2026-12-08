@@ -11,7 +11,7 @@
  *  2. implement the handler in src/main/ipc/<module>.ts and register it,
  *  3. expose it in src/preload/index.ts.
  */
-import type { BeatAnalysis, MediaKind, Project, TrackSample } from '../core/model/types'
+import type { BeatAnalysis, MediaKind, Project, StabilizeAnalysis, TrackSample } from '../core/model/types'
 import type { GraphicTemplate } from '../core/text/templates'
 import type { ExportCapabilities, ExportJob, ExportSettings, ExportWorkerInit } from './export'
 import type { AiApi } from './ai'
@@ -102,6 +102,10 @@ export const IPC = {
   trackingCancel: 'tracking:cancel',
   /** main -> renderer: motion tracking progress/result */
   trackingProgress: 'tracking:progress',
+  stabilizeStart: 'stabilize:start',
+  stabilizeCancel: 'stabilize:cancel',
+  /** main -> renderer: stabilization analysis progress/result */
+  stabilizeProgress: 'stabilize:progress',
   librarySoundPath: 'library:soundPath',
   librarySfxCatalog: 'library:sfxCatalog',
   librarySfxPath: 'library:sfxPath',
@@ -326,6 +330,27 @@ export interface TrackingEvent {
   error?: string
 }
 
+export interface StabilizeRequest {
+  /** Source time range to analyse (s). */
+  fromSec: number
+  toSec: number
+  /** Displayed media size (rotation applied) and frame rate. */
+  width: number
+  height: number
+  fps: number
+}
+
+export interface StabilizeEvent {
+  id: string
+  state: 'running' | 'done' | 'error' | 'cancelled'
+  progress: number
+  /** Set when done. */
+  analysis?: StabilizeAnalysis
+  /** True when the result came from the analysis cache. */
+  cached?: boolean
+  error?: string
+}
+
 export interface CreatorLandApi {
   app: {
     getInfo(): Promise<AppInfo>
@@ -485,6 +510,12 @@ export interface CreatorLandApi {
     start(path: string, req: TrackingRequest): Promise<Result<{ id: string }>>
     cancel(id: string): Promise<void>
     onEvent(cb: (e: TrackingEvent) => void): () => void
+  }
+  stabilize: {
+    /** Analyse camera motion of a source span (cached per file and span); progress and the result arrive through onEvent. */
+    start(path: string, req: StabilizeRequest): Promise<Result<{ id: string }>>
+    cancel(id: string): Promise<void>
+    onEvent(cb: (e: StabilizeEvent) => void): () => void
   }
   library: {
     /** Path of a built-in synthesized sound (rendered to WAV in the cache on first use; registered). */

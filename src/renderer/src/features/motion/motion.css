@@ -182,3 +182,24 @@
   color: #fff;
   text-shadow: 0 1px 2px #000;
 }
+.stabilize-levels {
+  display: flex;
+  flex-wrap: wrap;
+}
+.stabilize-levels button {
+  padding: 3px 8px;
+}
+.stabilize-levels button.is-on {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.stabilize-progress {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+.stabilize-progress__bar {
+  align-self: stretch;
+  margin: 0;
+}

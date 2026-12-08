@@ -1,6 +1,11 @@
-/** IPC for beat detection, multi-camera audio sync and motion tracking. */
+/** IPC for beat detection, multi-camera audio sync, motion tracking and stabilization analysis. */
 import { ipcMain } from 'electron'
-import { IPC, type AngleSyncResult, type Result, type TrackingEvent, type TrackingRequest } from '../../shared/ipc'
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
+import { Worker } from 'node:worker_threads'
+import { IPC, type AngleSyncResult, type Result, type StabilizeEvent, type StabilizeRequest, type TrackingEvent, type TrackingRequest } from '../../shared/ipc'
+import { cacheDir } from '../services/appPaths'
+import { analyzeStabilization, type StabilizeControl } from './stabilize'
 import type { BeatAnalysis } from '../../core/model/types'
 import { isAllowed } from '../media/pathPolicy'
 import { analyzeBeats, syncByAudio } from './audioAnalysis'
@@ -31,7 +36,71 @@ export function validateTrackingRequest(v: unknown): TrackingRequest | null {
   return { fromSec, toSec, pickSec, width, height, fps, region: { x, y, w, h } }
 }
 
+export function validateStabilizeRequest(v: unknown): StabilizeRequest | null {
+  if (!v || typeof v !== 'object') return null
+  const r = v as Record<string, unknown>
+  const fromSec = num(r.fromSec, 0, 1e7)
+  const toSec = num(r.toSec, 0, 1e7)
+  const width = num(r.width, 16, 20000)
+  const height = num(r.height, 16, 20000)
+  const fps = num(r.fps, 1, 480)
+  if (fromSec == null || toSec == null || width == null || height == null || fps == null || toSec <= fromSec) return null
+  return { fromSec, toSec, width, height, fps }
+}
+
+const stabJobs = new Map<string, () => void>()
+
+/** Run the analysis in a worker thread (the built app), or inline (unit tests / dev without the worker file). */
+function startStabilize(src: string, req: StabilizeRequest, send: (ev: Omit<StabilizeEvent, 'id'>) => void): () => void {
+  const workerFile = join(__dirname, 'stabilize-worker.js')
+  if (existsSync(workerFile)) {
+    const w = new Worker(workerFile, { workerData: { src, req, cacheDir: cacheDir() } })
+    let finished = false
+    w.on('message', (m: { type: string; progress?: number; analysis?: StabilizeEvent['analysis']; cached?: boolean; error?: string }) => {
+      if (m.type === 'progress') send({ state: 'running', progress: m.progress ?? 0 })
+      else {
+        finished = true
+        if (m.type === 'done') send({ state: 'done', progress: 1, analysis: m.analysis, cached: m.cached })
+        else send({ state: m.type === 'cancelled' ? 'cancelled' : 'error', progress: 0, error: m.error })
+        void w.terminate()
+      }
+    })
+    w.on('error', (e) => {
+      if (!finished) send({ state: 'error', progress: 0, error: e.message })
+      finished = true
+    })
+    return () => w.postMessage('cancel')
+  }
+  const ctl: StabilizeControl = { cancelled: false, proc: null }
+  analyzeStabilization(src, req, (progress) => send({ state: 'running', progress }), ctl).then(
+    (r) => send({ state: 'done', progress: 1, analysis: r.analysis, cached: r.cached }),
+    (e) => send({ state: ctl.cancelled ? 'cancelled' : 'error', progress: 0, error: e instanceof Error ? e.message : String(e) })
+  )
+  return () => {
+    ctl.cancelled = true
+    ctl.proc?.kill('SIGKILL')
+  }
+}
+
 export function registerAnalysisIpc(): void {
+  ipcMain.handle(IPC.stabilizeStart, (e, path: unknown, req: unknown): Result<{ id: string }> => {
+    if (typeof path !== 'string' || !isAllowed(path)) return { ok: false, error: 'File has not been imported' }
+    const r = validateStabilizeRequest(req)
+    if (!r) return { ok: false, error: 'Invalid stabilization request' }
+    const id = `stab_${nextId++}`
+    const wc = e.sender
+    const cancel = startStabilize(path, r, (ev) => {
+      if (ev.state !== 'running') stabJobs.delete(id)
+      if (!wc.isDestroyed()) wc.send(IPC.stabilizeProgress, { id, ...ev })
+    })
+    stabJobs.set(id, cancel)
+    return { ok: true, value: { id } }
+  })
+
+  ipcMain.handle(IPC.stabilizeCancel, (_e, id: unknown) => {
+    if (typeof id === 'string') stabJobs.get(id)?.()
+  })
+
   ipcMain.handle(IPC.analysisBeats, async (_e, path: unknown): Promise<Result<BeatAnalysis>> => {
     if (typeof path !== 'string' || !isAllowed(path)) return { ok: false, error: 'File has not been imported' }
     try {

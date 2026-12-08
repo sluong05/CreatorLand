@@ -37,7 +37,7 @@ function analysisSize(r: TrackRequest): { w: number; h: number } {
 }
 
 /** Decode [fromSec, fromSec + durSec) as gray frames; calls onFrame in order. Resolves when done. */
-function decodeGray(
+export function decodeGray(
   src: string,
   fromSec: number,
   durSec: number,

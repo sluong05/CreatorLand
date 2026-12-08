@@ -191,6 +191,13 @@ export class VideoPool {
     while ((e.el.seeking || e.seekTarget != null || e.el.readyState < 2) && !e.error && !timedOut()) await wait()
   }
 
+  /** Media time (s) of the frame on screen while playing (requestVideoFrameCallback), or null. */
+  presentedTime(key: string): number | null {
+    const e = this.entries.get(key)
+    if (!e || e.error || e.el.paused || e.el.seeking || e.seekTarget != null) return null
+    return e.presented?.mediaTime ?? null
+  }
+
   /** Drawable frame for a clip, or null (not loaded / error). */
   frame(key: string): { image: HTMLVideoElement; width: number; height: number } | null {
     const e = this.entries.get(key)

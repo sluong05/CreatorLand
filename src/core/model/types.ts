@@ -264,6 +264,8 @@ export interface VideoClip extends ClipBase, MediaClipFields {
   freezeFrame: boolean
   /** Motion-tracking result for this clip's footage (core/tracking). */
   tracking?: TrackingData | null
+  /** Video stabilization (core/stabilize): strength and the analysed camera motion. */
+  stabilization?: Stabilization | null
   /** Set on program clips of a multi-camera edit: which multicam group and angle this clip shows. */
   multicam?: { groupId: Id; angle: number } | null
 }
@@ -730,6 +732,37 @@ export interface TrackingData {
   startTime: Micros
   /** Sorted by t. Covers the clip's source span that was analysed. */
   samples: TrackSample[]
+}
+
+// ---------------------------------------------------------------------------
+// Stabilization
+// ---------------------------------------------------------------------------
+
+/** Off, or how hard to smooth the camera path (stronger = steadier but zooms in more). */
+export type StabilizeLevel = 'off' | 'minimal' | 'recommended' | 'max'
+
+/** Camera motion of a span of the source, frame to frame (core/stabilize/motion.ts). */
+export interface StabilizeAnalysis {
+  /** Layout version of `motion`. */
+  version: 1
+  /** Source time (µs) of frame 0, and the analysis frame rate. */
+  start: Micros
+  fps: number
+  frames: number
+  /** Size (px) of the frames that were analysed (displayed orientation). */
+  width: number
+  height: number
+  /**
+   * Base64 of little-endian Float32 [dx, dy, da, ds] per frame: motion of the
+   * content from the previous frame (dx/dy px of the analysis frame, da
+   * radians, ds log zoom). Frame 0 is all zero.
+   */
+  motion: string
+}
+
+export interface Stabilization {
+  level: StabilizeLevel
+  analysis: StabilizeAnalysis | null
 }
 
 // ---------------------------------------------------------------------------

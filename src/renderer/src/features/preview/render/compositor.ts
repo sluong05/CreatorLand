@@ -10,6 +10,7 @@
  *   source -> [LayerProcessor (WebGL2): crop, chroma key, adjustments, mask,
  *   rounded corners] -> Canvas2D: transition reveal/blur, transform (translate,
  *   rotate, flip), opacity, blend mode, shadow, background fill, border, tint.
+ *   Stabilized video moves (shift, rotate, zoom) inside its box, clipped to it.
  * Text and shapes are drawn with Canvas2D by the text module's functions.
  */
 import type { ResolvedFrame, VisualLayer } from '@core/composition/resolve'
@@ -134,6 +135,25 @@ function drawMediaLayer(c: CanvasRenderingContext2D, L: VisualLayer, H: number, 
     return
   }
   const radius = L.cornerRadius * Math.min(w, h)
+  const st = L.stabilize
+  if (st) {
+    // Stabilized: the picture moves inside its (fixed) box, clipped to it.
+    if (shadowPending) {
+      c.fillStyle = '#000'
+      roundedRectPath(c, x, y, w, h, radius)
+      c.fill()
+      clearShadow(c)
+      shadowPending = false
+    }
+    roundedRectPath(c, x, y, w, h, radius)
+    c.clip()
+    const fw = Math.max(0.001, 1 - L.crop.left - L.crop.right)
+    const fh = Math.max(0.001, 1 - L.crop.top - L.crop.bottom)
+    // out = scale · R(rotation) · (picture + shift), about the box centre.
+    c.rotate((st.rotation * Math.PI) / 180)
+    c.scale(st.scale, st.scale)
+    c.translate((st.x * w) / fw, (st.y * h) / fh)
+  }
   const params: ProcessParams = {
     crop: L.crop,
     chromaKey: L.chromaKey,
