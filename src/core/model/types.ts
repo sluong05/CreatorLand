@@ -200,6 +200,11 @@ export interface TrackingLink {
   offsetY: number
   /** Also follow the tracked region's size changes. */
   followScale: boolean
+  /**
+   * What follows the track: the layer's position ('transform', default) or its
+   * mask (adjustment layers / blur regions, whose box is the whole canvas).
+   */
+  target?: 'transform' | 'mask'
   /** Tracked size and the follower's scale when it was attached (for followScale). */
   refSize?: number
   baseScaleX?: number
@@ -327,7 +332,16 @@ export interface ShapeClip extends ClipBase {
 export interface AdjustmentClip extends ClipBase {
   type: 'adjustment'
   visual: VisualProps
+  /**
+   * Set on adjustment clips made with the Blur region tool
+   * (core/timeline/blurRegion.ts): the region is `visual.mask`, the look is its
+   * Blur or Pixelate effect. Absent on ordinary adjustment layers.
+   */
+  blurRegion?: { style: BlurRegionStyle } | null
 }
+
+/** How a blur region hides what is under it. */
+export type BlurRegionStyle = 'blur' | 'pixelate'
 
 export type Clip = VideoClip | ImageClip | AudioClip | TextClip | ShapeClip | AdjustmentClip
 export type VisualClip = VideoClip | ImageClip | TextClip | ShapeClip | AdjustmentClip

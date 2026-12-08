@@ -18,6 +18,8 @@ import { MotionSections, MultiSelectionTools } from '../motion/MotionSections'
 import { EffectsProperties } from '../effects/EffectsProperties'
 import { coverWholeTimeline } from '@core/timeline/adjustment'
 import { toast } from '../../state/ui'
+import { isBlurRegion } from '@core/timeline/blurRegion'
+import { BlurRegionSection } from './BlurRegionSection'
 
 
 function updateClip(id: Id, label: string, key: string, fn: (c: Clip) => void) {
@@ -113,10 +115,11 @@ function AdjustmentLayerSection({ clip }: { clip: VisualClip }) {
 
 function ClipProperties({ clip, project }: { clip: Clip; project: Project }) {
   const fps = project.settings.fps
+  const region = isBlurRegion(clip) as boolean
   return (
     <>
       <div className="prop-section">
-        <div className="prop-section__title">{clip.type === 'adjustment' ? 'Adjustment layer' : `${clip.type[0].toUpperCase() + clip.type.slice(1)} clip`}</div>
+        <div className="prop-section__title">{region ? 'Blur region' : clip.type === 'adjustment' ? 'Adjustment layer' : `${clip.type[0].toUpperCase() + clip.type.slice(1)} clip`}</div>
         <div className="prop-kv">
           <span>Name</span>
           <span>{clip.name}</span>
@@ -136,14 +139,15 @@ function ClipProperties({ clip, project }: { clip: Clip; project: Project }) {
           Enabled
         </label>
       </div>
-      {clip.type === 'adjustment' && <AdjustmentLayerSection clip={clip} />}
+      {region && clip.type === 'adjustment' && <BlurRegionSection clip={clip} project={project} />}
+      {clip.type === 'adjustment' && !region && <AdjustmentLayerSection clip={clip} />}
       {clip.type !== 'audio' && clip.type !== 'adjustment' && <VisualSection clip={clip} />}
       {clip.type !== 'audio' && <VisualStyleSections clip={clip} />}
-      {(clip.type === 'video' || clip.type === 'image' || clip.type === 'adjustment') && <AdjustSection clip={clip} />}
-      {(clip.type === 'video' || clip.type === 'image' || clip.type === 'adjustment') && <ColorSection clip={clip} />}
+      {(clip.type === 'video' || clip.type === 'image' || (clip.type === 'adjustment' && !region)) && <AdjustSection clip={clip} />}
+      {(clip.type === 'video' || clip.type === 'image' || (clip.type === 'adjustment' && !region)) && <ColorSection clip={clip} />}
       {(clip.type === 'video' || clip.type === 'image' || clip.type === 'shape') && <AnimationSection clip={clip} />}
       <MotionSections clip={clip} project={project} />
-      {clip.type !== 'audio' && <EffectsProperties clip={clip} />}
+      {clip.type !== 'audio' && !region && <EffectsProperties clip={clip} />}
       {(clip.type === 'audio' || clip.type === 'video') && <AudioProperties clip={clip} project={project} />}
       <KeyframeSection clip={clip} />
     </>

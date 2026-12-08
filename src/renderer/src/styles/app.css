@@ -1298,3 +1298,30 @@
   flex: 1;
   min-width: 0;
 }
+
+/* Blur region box editor (features/mask/BlurRegionOverlay.tsx) */
+.blur-region__outline {
+  fill: none;
+  stroke: var(--accent);
+  pointer-events: none;
+}
+.blur-region__body {
+  fill: transparent;
+  cursor: move;
+}
+.blur-region__draw {
+  fill: rgba(0, 0, 0, 0.18);
+  cursor: crosshair;
+}
+.blur-region__hint {
+  fill: var(--on-accent);
+  paint-order: stroke;
+  stroke: rgba(0, 0, 0, 0.7);
+  stroke-width: 3px;
+  pointer-events: none;
+  font-family: inherit;
+}
+.blur-styles {
+  display: inline-flex;
+  gap: 4px;
+}
