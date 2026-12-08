@@ -2,6 +2,7 @@
 export * from './model'
 export * from './timeline/operations'
 export * from './timeline/freezeFrame'
+export * from './timeline/rippleInsert'
 export * from './timeline/snapping'
 export * from './timeline/navigation'
 export * from './composition/resolve'
