@@ -71,9 +71,35 @@ export interface DirectOverlayGroup {
   key: string
 }
 
+/**
+ * Blur regions (adjustment layers that only Gaussian-blur a masked part of the
+ * picture, e.g. a burned-in scoreboard) FFmpeg applies itself on the base,
+ * below the overlays. Groups with the same key blur the same way.
+ */
+export interface DirectBlurGroup {
+  startFrame: number
+  frames: number
+  /** Output frame whose blur layers apply to the whole group; null = no blur. */
+  renderFrame: number | null
+  key: string
+}
+
+/** One blur region as FFmpeg applies it (main/export/direct.ts `DirectSpec.blurStates`). */
+export interface BlurStage {
+  image: number
+  x: number
+  y: number
+  w: number
+  h: number
+  /** Gaussian standard deviation in output pixels. */
+  sigma: number
+}
+
 export interface DirectPlan {
   segments: DirectSegment[]
   overlays: DirectOverlayGroup[]
+  /** Absent / empty = no blur regions. */
+  blurs?: DirectBlurGroup[]
 }
 
 export type DirectPlanResult = { ok: true; plan: DirectPlan } | { ok: false; reason: string }
@@ -84,6 +110,8 @@ export const MAX_DIRECT_SEGMENTS = 200
 export const MAX_OVERLAY_IMAGES = 1500
 /** More rendered frames than this share of the export → the frame renderer alone is as fast. */
 export const MAX_RENDERED_SHARE = 0.5
+/** More distinct blur-region states than this (a moving / animated region) → those frames are rendered by the app. */
+export const MAX_BLUR_STATES = 8
 
 const near = (a: number, b: number, tol = 0.5) => Math.abs(a - b) <= tol
 
@@ -109,6 +137,26 @@ export function plainBaseProblem(L: VisualLayer, frame: ResolvedFrame): string |
   return null
 }
 
+/**
+ * An adjustment layer FFmpeg can apply on the base itself: one Gaussian blur
+ * limited by a mask (a blur region), nothing else. See main/export/direct.ts.
+ */
+export function isDirectBlur(L: VisualLayer, frame: ResolvedFrame): boolean {
+  if (L.type !== 'adjustment' || L.blendMode !== 'normal' || L.opacity <= 0) return false
+  const b = L.box
+  if (!near(b.cx, frame.width / 2) || !near(b.cy, frame.height / 2) || !near(b.width, frame.width) || !near(b.height, frame.height) || Math.abs(b.rotation) > 1e-6 || b.flipH || b.flipV) return false
+  if (L.effects.length !== 1 || L.effects[0].type !== 'gaussian-blur' || !(L.effects[0].params.radius > 0)) return false
+  if (L.transition || L.motionBlur || L.chromaKey.enabled || L.color || (L.filter && L.filter.intensity > 0)) return false
+  for (const v of Object.values(L.adjustments ?? {})) if (typeof v === 'number' && Math.abs(v) > 1e-4) return false
+  return true
+}
+
+/** What a blur region does (a Gaussian blur doesn't change with time). */
+function blurLayerKey(L: VisualLayer): string {
+  const { time: _t, timeRate: _r, z: _z, ...rest } = L
+  return JSON.stringify(rest)
+}
+
 /** Stable description of what an overlay layer draws (frame-local `time` only matters for animated effects). */
 function layerKey(L: VisualLayer): string {
   const { time, z: _z, ...rest } = L
@@ -130,6 +178,9 @@ export function planDirect(
   const segments: DirectSegment[] = []
   const overlays: DirectOverlayGroup[] = []
   const keys = new Set<string>()
+  const blurs: DirectBlurGroup[] = []
+  const blurKeys = new Set<string>()
+  let bgrp: DirectBlurGroup | null = null
   let seg: (DirectSegment & { clipId?: string; t0?: number }) | null = null
   let grp: DirectOverlayGroup | null = null
   let lastSt = -1
@@ -150,6 +201,16 @@ export function planDirect(
       base = f.layers[0]
       above = f.layers.slice(1)
     }
+    // Blur regions right above the footage: applied by FFmpeg (below every title / image).
+    let blurLayers: VisualLayer[] = []
+    if (base && !problem) {
+      let n = 0
+      while (n < above.length && above[n].type === 'adjustment' && isDirectBlur(above[n], f)) n++
+      blurLayers = above.slice(0, n)
+      above = above.slice(n)
+    }
+    let blurKey = blurLayers.map(blurLayerKey).join('\n')
+    if (blurKey && !blurKeys.has(blurKey) && blurKeys.size >= MAX_BLUR_STATES) problem = 'moving or animated blur region'
     for (const L of above) {
       if (problem) break
       if (L.type === 'video') problem = 'video above another layer (picture-in-picture)'
@@ -208,6 +269,15 @@ export function planDirect(
     }
     if (segments.length > MAX_DIRECT_SEGMENTS) return fail(rendered ? 'too many cuts or transitions' : 'too many cuts or speed changes')
 
+    // ---- blur groups (rendered frames already contain everything)
+    if (problem) blurKey = ''
+    if (bgrp && bgrp.key === blurKey) bgrp.frames++
+    else {
+      bgrp = { startFrame: i, frames: 1, renderFrame: blurKey ? i : null, key: blurKey }
+      blurs.push(bgrp)
+      if (blurKey) blurKeys.add(blurKey)
+    }
+
     // ---- overlay groups (rendered frames already contain everything)
     const key = problem || !above.length ? '' : above.map(layerKey).join('\n')
     if (grp && grp.key === key) grp.frames++
@@ -223,7 +293,7 @@ export function planDirect(
     const { clipId: _c, t0: _t, ...rest } = s as DirectSegment & { clipId?: string; t0?: number }
     return rest as DirectSegment
   })
-  return { ok: true, plan: { segments: clean, overlays } }
+  return { ok: true, plan: { segments: clean, overlays, ...(blurKeys.size ? { blurs } : {}) } }
 }
 
 /** Frames of a plan the app renders itself. */

@@ -61,6 +61,25 @@ describe('buildDirectGraph', () => {
     expect(() => buildDirectGraph(s, { m: { path: '/v/a.mov', probe: { ...hlg, fullRange: true } } }, null, [], '/c/hlg.cube')).toThrow('HDR footage')
   })
 
+  it('blurs regions on the base, below the overlays, only in their frames', () => {
+    const s = spec({
+      segments: [seg({ sourceTimeUs: 0, frames: 90 })],
+      overlays: [{ frames: 90, image: 0 }],
+      blurStates: [{ stages: [{ image: 1, x: 10, y: 20, w: 300, h: 160, sigma: 32.4 }] }],
+      blurs: [{ frames: 30, state: 0 }, { frames: 30, state: -1 }, { frames: 30, state: 0 }]
+    })
+    const g = buildDirectGraph(s, sources, '/c/ov.ffconcat', [], null, ['/c/ov_0.png', '/c/ov_1.png'])
+    const chains = g.filter.split(';')
+    expect(chains).toContain('[base]split[bl0a][bl0b]')
+    expect(chains).toContain('movie=filename=/c/ov_1.png,format=rgba,alphaextract[bl0m]')
+    expect(chains.find((c) => c.startsWith('[bl0b]'))).toMatch(/^\[bl0b\]crop=300:160:10:20,scale=in_color_matrix=bt709:in_range=tv:out_range=pc.*,format=gbrp\[bl0c\]$/)
+    expect(chains).toContain(
+      '[bl0c][bl0m]alphamerge,premultiply=inplace=1,gblur=sigma=32.400:steps=3,unpremultiply=inplace=1,scale=out_color_matrix=bt709:out_range=tv:flags=bicubic+accurate_rnd,format=yuva420p[bl0d]'
+    )
+    expect(chains).toContain("[bl0a][bl0d]overlay=x=10:y=20:format=yuv420:eof_action=repeat:enable='between(n,0,29)+between(n,60,89)'[bl0]")
+    expect(chains.find((c) => c.includes('[ov]overlay'))).toMatch(/^\[bl0\]\[ov\]overlay=/)
+  })
+
   it('writes the LUT as a .cube file, red fastest', () => {
     const data = new Uint8Array(8 * 3).map((_, i) => (i % 3 === 0 ? (i / 3) * 30 : 255))
     const lines = hlgLutCube(2, data).trim().split('\n')

@@ -397,7 +397,7 @@ export class FrameRenderer {
    * Direct export overlays: draw only `layers` (no video, no background) of a
    * resolved frame on a transparent canvas, after loading their images / LUTs.
    */
-  async drawOverlay(c: CanvasRenderingContext2D, project: Project, frame: ResolvedFrame, layers: VisualLayer[], scale = 1): Promise<void> {
+  async drawOverlay(c: CanvasRenderingContext2D, project: Project, frame: ResolvedFrame, layers: VisualLayer[], scale = 1, transparent = true): Promise<void> {
     this.preparedProject = project
     const jobs: Promise<unknown>[] = [ensureLuts(project)]
     for (const l of layers) {
@@ -406,7 +406,7 @@ export class FrameRenderer {
       if (url) jobs.push(loadImage(url).ready)
     }
     await Promise.all(jobs)
-    renderFrame(c, { ...frame, layers }, { scale, sources: this.sources(project), processor: getSharedProcessor(), placeholders: false, transparent: true })
+    renderFrame(c, { ...frame, layers }, { scale, sources: this.sources(project), processor: getSharedProcessor(), placeholders: false, transparent })
   }
 
   /** Draw a frame returned by `prepare` (sources must still hold it). */

@@ -677,6 +677,24 @@ export class ExportManager {
       n += o.frames
     }
     if (spec.overlays.length && n !== rt.plan.frames) throw bad('overlay frame count')
+    if (spec.blurStates != null || spec.blurs != null) {
+      const states = spec.blurStates
+      if (!Array.isArray(states) || !Array.isArray(spec.blurs) || states.length > 64) throw bad('blur regions')
+      for (const st of states) {
+        if (!st || !Array.isArray(st.stages) || st.stages.length > 16) throw bad('blur regions')
+        for (const g of st.stages) {
+          const int = (v: unknown) => Number.isInteger(v) && (v as number) >= 0
+          if (!int(g.image) || !rt.overlayFiles[g.image] || !int(g.x) || !int(g.y) || !int(g.w) || !int(g.h) || g.w < 2 || g.h < 2 || g.x + g.w > spec.width || g.y + g.h > spec.height) throw bad('blur region')
+          if (!(typeof g.sigma === 'number' && g.sigma > 0 && g.sigma <= 1000)) throw bad('blur strength')
+        }
+      }
+      n = 0
+      for (const b of spec.blurs) {
+        if (!Number.isInteger(b.frames) || b.frames < 1 || !Number.isInteger(b.state) || b.state < -1 || b.state >= states.length) throw bad('blur timeline')
+        n += b.frames
+      }
+      if (spec.blurs.length > 100_000 || n !== rt.plan.frames) throw bad('blur frame count')
+    }
     if (spec.hdrLut != null) {
       const l = spec.hdrLut
       if (!l || l.transfer !== 'hlg' || !Number.isInteger(l.size) || l.size < 2 || l.size > 65 || !(l.data instanceof Uint8Array) || l.data.byteLength !== l.size ** 3 * 3) throw bad('tone-map table')
@@ -738,7 +756,8 @@ export class ExportManager {
         sources,
         listPath,
         rt.renderParts.map((r) => r.path),
-        hlgLut
+        hlgLut,
+        rt.overlayFiles
       )
     } catch (err) {
       return { fallback: err instanceof Error ? err.message : String(err) }

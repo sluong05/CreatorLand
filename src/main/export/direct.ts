@@ -24,7 +24,8 @@
  * `buildDirectGraph` is pure and unit-tested (tests/main/directGraph.test.ts).
  */
 import { fpsRational, exactFps } from '../../shared/export'
-import type { DirectSegment } from '../../core/export/directPlan'
+import type { BlurStage, DirectSegment } from '../../core/export/directPlan'
+export type { BlurStage }
 import { runTool } from '../services/ffmpeg'
 
 export interface DirectSpec {
@@ -44,7 +45,18 @@ export interface DirectSpec {
    * same look as the preview.
    */
   hdrLut?: { transfer: 'hlg'; size: number; data: Uint8Array }
+  /**
+   * Blur regions FFmpeg applies on the base (core/export/directPlan.ts
+   * `DirectBlurGroup`): each state is a list of stages, applied in order; a
+   * stage Gaussian-blurs the masked part of the w×h crop at (x, y), with the
+   * mask (image index, alpha = coverage × opacity, drawn by the app's own
+   * compositor) covering the same crop.
+   */
+  blurStates?: { stages: BlurStage[] }[]
+  /** Blur timeline: each entry covers `frames` output frames with state `state` (-1 = none). */
+  blurs?: { frames: number; state: number }[]
 }
+
 
 export interface SourceProbe {
   /** Video frame presentation times (µs), ascending. */
@@ -220,8 +232,10 @@ export function buildDirectGraph(
   overlayList: string | null,
   /** File of each `render` segment, in order. */
   renders: string[] = [],
-  /** .cube file mapping HLG R'G'B' to the preview's SDR look (`hlgLutCube`), for HLG sources. */
-  hlgLut: string | null = null
+  /** .cube file mapping HLG code values to the preview's SDR look (`hlgLutCube`), for HLG sources. */
+  hlgLut: string | null = null,
+  /** PNG path of each image index (blur-region masks). */
+  images: string[] = []
 ): DirectGraph {
   const F = exactFps(spec.fps)
   const fr = fpsRational(spec.fps)
@@ -314,11 +328,43 @@ export function buildDirectGraph(
   })
   chains.push(`${labels.join('')}concat=n=${labels.length}:v=1:a=0,setpts=N/(${fr})/TB[base]`)
   let outLabel = 'base'
+  // Blur regions, below the overlays like in the compositor (drawAdjustmentLayer): the masked
+  // picture (straight alpha = mask) is Gaussian-blurred premultiplied, so colour and alpha
+  // spread together, and laid over the base: base × (1 − blur(m)) + blur(m × picture).
+  if (spec.blurStates?.length && spec.blurs?.length) {
+    let at = 0
+    const ranges = spec.blurStates.map(() => [] as string[])
+    for (const b of spec.blurs) {
+      if (b.state >= 0) ranges[b.state]?.push(`between(n,${at},${at + b.frames - 1})`)
+      at += b.frames
+    }
+    let k = 0
+    spec.blurStates.forEach((st, si) => {
+      if (!ranges[si].length) return
+      const enable = ranges[si].join('+')
+      for (const g of st.stages) {
+        const mask = images[g.image]
+        if (!mask) throw new Error('missing blur mask')
+        const next = `bl${k}`
+        chains.push(`[${outLabel}]split[bl${k}a][bl${k}b]`)
+        chains.push(`movie=filename=${filterValue(mask)},format=rgba,alphaextract[bl${k}m]`)
+        chains.push(
+          `[bl${k}b]crop=${g.w}:${g.h}:${g.x}:${g.y},scale=in_color_matrix=bt709:in_range=tv:out_range=pc:flags=bicubic+accurate_rnd+full_chroma_int,format=gbrp[bl${k}c]`
+        )
+        chains.push(
+          `[bl${k}c][bl${k}m]alphamerge,premultiply=inplace=1,gblur=sigma=${g.sigma.toFixed(3)}:steps=3,unpremultiply=inplace=1,scale=out_color_matrix=bt709:out_range=tv:flags=bicubic+accurate_rnd,format=yuva420p[bl${k}d]`
+        )
+        chains.push(`[bl${k}a][bl${k}d]overlay=x=${g.x}:y=${g.y}:format=yuv420:eof_action=repeat:enable='${enable}'[${next}]`)
+        outLabel = next
+        k++
+      }
+    })
+  }
   if (overlayList) {
     inputArgs.push('-f', 'concat', '-safe', '0', '-i', overlayList)
     const i = input++
     chains.push(`[${i}:v]fps=${fr}:start_time=0,format=rgba,scale=${W}:${H}:out_color_matrix=bt709:out_range=tv,format=yuva420p[ov]`)
-    chains.push(`[base][ov]overlay=format=yuv420:eof_action=repeat:shortest=0:repeatlast=1,trim=end_frame=${spec.segments.reduce((n, x) => n + x.frames, 0)}[comp]`)
+    chains.push(`[${outLabel}][ov]overlay=format=yuv420:eof_action=repeat:shortest=0:repeatlast=1,trim=end_frame=${spec.segments.reduce((n, x) => n + x.frames, 0)}[comp]`)
     outLabel = 'comp'
   }
   return { inputArgs, filter: chains.join(';'), outLabel, inputCount: input }

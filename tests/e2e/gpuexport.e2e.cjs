@@ -210,6 +210,7 @@ run(['-f', 'lavfi', '-i', `testsrc2=s=${W}x${H}:r=30:d=3`, '-vf', 'format=yuv420
     const d = await exportTo(`${file}-fast.mp4`)
     assert.ok(lastJob.notes.some((n) => /^Fast export/.test(n)) && !lastJob.notes.some((n) => /Frame-by-frame/.test(n)), `HDR takes the fast path: ${JSON.stringify(lastJob.notes)}`)
     const p = psnr(d, c)
+    if (p < 36 || process.env.HLG_DIAG) await hlgDiag(file, c)
     assert.ok(p >= 36, `${file}: HDR fast export matches the CPU export (worst PSNR ${p.toFixed(1)} dB)`)
     for (let k = 0; k < 3; k++) {
       let sd = 0
@@ -219,6 +220,45 @@ run(['-f', 'lavfi', '-i', `testsrc2=s=${W}x${H}:r=30:d=3`, '-vf', 'format=yuv420
       assert.ok(Math.abs(diff) <= 1.5, `${file}: HDR fast export channel ${k} mean differs by ${diff.toFixed(2)}`)
     }
     log(`${file}: HLG fast export matches the CPU frame export (worst PSNR ${p.toFixed(1)} dB)`)
+  }
+  // Which tone-map table / chroma upsampling matches this machine's decoder for `file` (logged).
+  const hlgDiag = async (file, cpu) => {
+    const tables = { memory: Buffer.from(await P(() => window.__clExport.hlgLut()), 'base64') }
+    const pic = await P(() => window.__clExport.hlgProbePicture())
+    fs.writeFileSync(F('probe.yuv'), Buffer.from(pic.data, 'base64'))
+    const hevc = /hevc/.test(file)
+    run(['-f', 'rawvideo', '-pix_fmt', 'yuv420p10le', '-s', `${pic.width}x${pic.height}`, '-r', '30', '-i', F('probe.yuv'), '-vf', 'loop=loop=9:size=1',
+      ...(hevc ? ['-c:v', 'libx265', '-tag:v', 'hvc1', '-x265-params', 'log-level=error:lossless=1:colorprim=bt2020:transfer=arib-std-b67:colormatrix=bt2020nc'] : ['-c:v', 'libx264', '-qp', '0']),
+      '-pix_fmt', 'yuv420p10le', '-color_primaries', 'bt2020', '-color_trc', 'arib-std-b67', '-colorspace', 'bt2020nc', F(`probe-${file}`)])
+    await importFile(`probe-${file}`)
+    await P(([w, h]) => window.__clPreview.editor.getState().apply('size', (p) => { p.settings.width = w; p.settings.height = h }), [pic.width, pic.height])
+    await only(`probe-${file}`)
+    for (const [name, seq] of [['decoded', true], ['video', false]]) {
+      const img = await P((s) => window.__clExport.renderFrame(100_000, 1, s), seq)
+      const px = Buffer.from(img.rgba, 'base64')
+      const n = 33 ** 3
+      const t = Buffer.alloc(n * 3)
+      for (let i = 0; i < n; i++) {
+        const k = ((Math.floor(i / 192) * 6 + 3) * img.width + (i % 192) * 6 + 3) * 4
+        t[3 * i] = px[k]; t[3 * i + 1] = px[k + 1]; t[3 * i + 2] = px[k + 2]
+      }
+      tables[name] = t
+    }
+    await P(([w, h]) => window.__clPreview.editor.getState().apply('size', (p) => { p.settings.width = w; p.settings.height = h }), [W, H])
+    await only(file)
+    const res = []
+    for (const [name, t] of Object.entries(tables)) {
+      const lines = ['LUT_3D_SIZE 33']
+      for (let i = 0; i < 33 ** 3; i++) lines.push(`${(t[3 * i] / 255).toFixed(6)} ${(t[3 * i + 1] / 255).toFixed(6)} ${(t[3 * i + 2] / 255).toFixed(6)}`)
+      fs.writeFileSync(F(`${name}.cube`), lines.join('\n') + '\n')
+      for (const chroma of ['neighbor', 'bilinear', 'bicubic']) {
+        const raw = execFileSync(ff, ['-v', 'error', '-i', F(file), '-vf', `scale=flags=${chroma}+full_chroma_int,format=yuv444p16le,mergeplanes=0x000102:gbrp16le,lut3d=file=${F(`${name}.cube`)}:interp=tetrahedral,format=rgb24`, '-f', 'rawvideo', '-'], { maxBuffer: 1 << 30 })
+        res.push(`${name}/${chroma} ${psnr({ raw }, cpu).toFixed(1)} dB`)
+      }
+    }
+    let same = 0
+    for (let i = 0; i < tables.memory.length; i++) if (Math.abs(tables.memory[i] - tables.decoded[i]) <= 2) same++
+    log(`HLG DIAG ${file}: ${res.join(', ')}; memory vs decoded table entries within ±2: ${(100 * same / tables.memory.length).toFixed(1)}%`)
   }
   const hlgReal = (codec, file) => run(['-f', 'lavfi', '-i', `testsrc2=s=${W}x${H}:r=30:d=3`, '-vf', 'format=gbrp10le,scale=out_color_matrix=bt2020:out_range=tv,format=yuv420p10le', ...codec, '-pix_fmt', 'yuv420p10le', '-color_primaries', 'bt2020', '-color_trc', 'arib-std-b67', '-colorspace', 'bt2020nc', F(file)])
   const importFile = async (file) => {
