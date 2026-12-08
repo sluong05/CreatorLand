@@ -291,7 +291,8 @@ export function buildDirectGraph(
       ? (() => {
           if (src.probe.transfer !== 'hlg' || src.probe.matrix !== 'bt2020' || src.probe.fullRange || !hlgLut) throw new Error('HDR footage')
           return [
-            `scale=flags=neighbor`,
+            // CREATORLAND_HLG_UPSAMPLE: test-only override of the chroma upsampling (e2e diagnostics).
+            `scale=${process.env.CREATORLAND_HLG_UPSAMPLE || 'flags=neighbor'}`,
             `format=yuv444p16le`,
             `mergeplanes=0x000102:gbrp16le`,
             `lut3d=file=${filterValue(hlgLut)}:interp=tetrahedral`,
