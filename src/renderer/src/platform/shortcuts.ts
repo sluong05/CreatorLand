@@ -15,6 +15,7 @@ export type CommandId =
   | 'cut'
   | 'duplicate'
   | 'split'
+  | 'freezeFrame'
   | 'delete'
   | 'rippleDelete'
   | 'selectAll'
@@ -51,6 +52,7 @@ export const DEFAULT_SHORTCUTS: ShortcutMap = {
   cut: ['Mod+X'],
   duplicate: ['Mod+D'],
   split: ['Mod+B'],
+  freezeFrame: ['Mod+Shift+F'],
   delete: ['Delete', 'Backspace'],
   rippleDelete: ['Shift+Delete', 'Shift+Backspace'],
   selectAll: ['Mod+A'],
@@ -97,6 +99,7 @@ export const MENU_RESERVED: Readonly<Record<string, CommandId | MenuOnlyItem>> =
   'mod+x': 'cut',
   'mod+d': 'duplicate',
   'mod+b': 'split',
+  'mod+shift+f': 'freezeFrame',
   'mod+a': 'selectAll',
   'mod+s': 'save',
   'mod+e': 'export',
