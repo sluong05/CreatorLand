@@ -208,6 +208,19 @@ const OUT = process.env.CREATORLAND_SHOTS || SP
   assert.equal((await clip(videoId)).visual.color.hsl.yellow.lightness, -0.8)
   await check('video HSL', S(1.5), 'vbase', { minChange: 0.3 })
 
+  // ---- 6b. Adjustment layer: the Color section grades everything below it.
+  await setPlayhead(S(0))
+  await snap('abase', S(1.5), 'auto')
+  await win.click('[data-testid="add-adjustment-layer"]')
+  const adjId = await P(() => Object.values(window.__clPreview.editor.getState().project.clips).find((c) => c.type === 'adjustment').id)
+  await win.click('[data-testid="adjustment-cover-all"]')
+  await win.waitForSelector('[data-testid="color-section"]')
+  await win.click('[data-testid="color-tab-wheels"]')
+  await typeField('[data-testid="wheel-gamma"]', 'Bright', -60)
+  assert.equal((await clip(adjId)).visual.color.wheels.gamma.luma, -0.6)
+  await check('adjustment layer wheels', S(1.5), 'abase')
+  await editClip(adjId, (c) => { c.enabled = false })
+
   // ---- 7. Saved in the .cland file.
   await P(() => window.__clPreview.editor.getState().apply('name', (p) => { p.name = 'Color Test' }))
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('menu:command', 'save'))

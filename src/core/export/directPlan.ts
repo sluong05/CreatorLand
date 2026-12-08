@@ -150,6 +150,7 @@ export function planDirect(
     for (const L of above) {
       if (problem) break
       if (L.type === 'video') problem = 'video above another layer (picture-in-picture)'
+      else if (L.type === 'adjustment') problem = 'adjustment layer'
       else if (L.blendMode !== 'normal') problem = 'blend mode on a title or image'
     }
     if (!problem && !base && f.background.type === 'blur' && above.some((l) => l.type === 'image')) problem = 'blurred background behind an image'
