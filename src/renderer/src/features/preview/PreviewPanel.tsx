@@ -19,6 +19,7 @@ import { usePreviewSettings, type PreviewQuality, type PreviewZoom } from './pre
 import { AudioMeter } from './AudioMeter'
 import { MixerButton } from '../audio/Mixer'
 import { onLutLoaded } from '../effects/lutStore'
+import { hoverFrameHook, hoverPreviewAnimating, onHoverPreviewChange, previewProject } from '../effects/hoverPreview'
 import { CanvasOverlay } from './CanvasOverlay'
 
 const ASPECTS: AspectPreset[] = ['16:9', '9:16', '1:1', '4:3', '21:9']
@@ -98,12 +99,16 @@ export function PreviewPanel() {
     })
     playback.prefetch(editorStore.getState().project)
     const unsubLut = onLutLoaded(() => (dirtyRef.current = true))
+    const unsubHover = onHoverPreviewChange(() => (dirtyRef.current = true))
     let raf = 0
     const loop = () => {
       const t = playback.tick()
-      if (dirtyRef.current || playback.playing) {
+      if (dirtyRef.current || playback.playing || hoverPreviewAnimating()) {
         dirtyRef.current = false
-        renderer.drawLive(ctx, editorStore.getState().project, t, scaleRef.current, playback.playing)
+        // Hover previews draw a derived project (no undo step, never exported).
+        const project = previewProject(editorStore.getState().project)
+        const playing = playback.playing
+        renderer.drawLive(ctx, project, t, scaleRef.current, playing, (f) => hoverFrameHook(f, project, playing))
       }
       raf = requestAnimationFrame(loop)
     }
@@ -223,6 +228,7 @@ export function PreviewPanel() {
       cancelAnimationFrame(raf)
       unsub()
       unsubLut()
+      unsubHover()
       renderer.dispose()
       rendererRef.current = null
     }

@@ -163,8 +163,17 @@ export class FrameRenderer {
    * Live preview: sync decoders to time `t` and draw what they currently hold.
    * Returns the resolved frame (used for hit testing / overlays).
    */
-  drawLive(c: CanvasRenderingContext2D, project: Project, t: Micros, scale: number, playing: boolean): ResolvedFrame {
-    const frame = this.resolve(project, t)
+  drawLive(
+    c: CanvasRenderingContext2D,
+    project: Project,
+    t: Micros,
+    scale: number,
+    playing: boolean,
+    /** Optional tweak of the resolved frame before drawing (hover previews). */
+    adjust?: (frame: ResolvedFrame) => ResolvedFrame
+  ): ResolvedFrame {
+    const resolved = this.resolve(project, t)
+    const frame = adjust ? adjust(resolved) : resolved
     const reqs = videoRequests(project, frame, t, playing ? PREROLL : 0)
     const mixes = new Map(frame.layers.filter((l) => l.frameMix).map((l) => [l.clipId, l.frameMix!]))
     this.mixMode = playing ? 'history' : 'exact'
