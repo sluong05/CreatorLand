@@ -23,6 +23,7 @@ import { CpuProcessor } from './cpuProcessor'
 import { drawShapeLayer, drawTextLayer } from './drawText'
 import { pixelEffects, type Look } from '@core/effects/look'
 import { getLut } from '../../effects/lutStore'
+import { Scratch } from './temporalDraw'
 import { getTransitionBlender, transitionBlendStats } from './transitionBlender'
 import { isShaderTransition } from '@core/effects/shaderTransitions'
 
@@ -306,6 +307,84 @@ function drawLayer(c: CanvasRenderingContext2D, L: VisualLayer, frame: ResolvedF
   }
 }
 
+const blurScratch = new Scratch()
+
+/** Device-px rectangle a layer can paint into (its box plus room for shadow, border, blur, text overhang). */
+function layerBounds(L: VisualLayer, frame: ResolvedFrame, scale: number): { x0: number; y0: number; x1: number; y1: number } {
+  const H = frame.height
+  if (L.transition?.tintColor && L.transition.tintAmount > 0) return { x0: 0, y0: 0, x1: frame.width * scale, y1: H * scale }
+  const b = L.box
+  const r = (b.rotation * Math.PI) / 180
+  const hw = Math.abs(b.width) / 2
+  const hh = Math.abs(b.height) / 2
+  const ex = Math.abs(hw * Math.cos(r)) + Math.abs(hh * Math.sin(r))
+  const ey = Math.abs(hw * Math.sin(r)) + Math.abs(hh * Math.cos(r))
+  let pad = 0.03 * H + (L.border.enabled ? L.border.width * H : 0)
+  if (L.shadow.enabled) pad += (L.shadow.blur * 2.5 + Math.max(Math.abs(L.shadow.offsetX), Math.abs(L.shadow.offsetY))) * H
+  pad += ((L.transition?.blur ?? 0) * H + (L.adjustments.blur ?? 0) * 0.02 * H) * 3
+  return { x0: (b.cx - ex - pad) * scale, y0: (b.cy - ey - pad) * scale, x1: (b.cx + ex + pad) * scale, y1: (b.cy + ey + pad) * scale }
+}
+
+/**
+ * Motion blur: draw the layer once (as at time t) into a scratch canvas, then
+ * average that over the shutter samples, each moved by its relative transform,
+ * and composite the result with the layer's opacity and blend mode.
+ */
+function drawMotionBlurredLayer(c: CanvasRenderingContext2D, L: VisualLayer, frame: ResolvedFrame, o: RenderOptions) {
+  const mb = L.motionBlur!
+  if (L.box.width === 0 || L.box.height === 0 || L.opacity <= 0) return
+  const W = c.canvas.width
+  const H = c.canvas.height
+  const s = o.scale
+  const b = layerBounds(L, frame, s)
+  const x0 = Math.max(0, Math.floor(b.x0))
+  const y0 = Math.max(0, Math.floor(b.y0))
+  const x1 = Math.min(W, Math.ceil(b.x1))
+  const y1 = Math.min(H, Math.ceil(b.y1))
+  if (x1 <= x0 || y1 <= y0) return
+  // 1. The layer alone, fully opaque, normal blend.
+  const lay = blurScratch.get('layer', W, H, false) as unknown as CanvasRenderingContext2D
+  lay.clearRect(0, 0, W, H)
+  lay.setTransform(s, 0, 0, s, 0, 0)
+  drawLayer(lay, { ...L, opacity: 1, blendMode: 'normal', motionBlur: undefined }, frame, o)
+  // 2. Average of the moved copies (float16, exact integer weights).
+  const acc = blurScratch.get('acc', W, H, true)
+  acc.clearRect(0, 0, W, H)
+  acc.globalCompositeOperation = 'lighter'
+  let ux0 = W
+  let uy0 = H
+  let ux1 = 0
+  let uy1 = 0
+  mb.matrices.forEach((m, j) => {
+    const w = mb.weights[j]
+    if (!w) return
+    acc.setTransform(m[0], m[1], m[2], m[3], m[4] * s, m[5] * s)
+    acc.globalAlpha = w / 255
+    acc.drawImage(lay.canvas, x0, y0, x1 - x0, y1 - y0, x0, y0, x1 - x0, y1 - y0)
+    for (const [px, py] of [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]) {
+      const qx = m[0] * px + m[2] * py + m[4] * s
+      const qy = m[1] * px + m[3] * py + m[5] * s
+      ux0 = Math.min(ux0, qx)
+      uy0 = Math.min(uy0, qy)
+      ux1 = Math.max(ux1, qx)
+      uy1 = Math.max(uy1, qy)
+    }
+  })
+  ux0 = Math.max(0, Math.floor(ux0))
+  uy0 = Math.max(0, Math.floor(uy0))
+  ux1 = Math.min(W, Math.ceil(ux1))
+  uy1 = Math.min(H, Math.ceil(uy1))
+  if (ux1 <= ux0 || uy1 <= uy0) return
+  // 3. Composite like an ordinary layer.
+  c.save()
+  c.setTransform(1, 0, 0, 1, 0, 0)
+  c.globalAlpha = L.opacity
+  c.globalCompositeOperation = BLEND_OPS[L.blendMode] ?? 'source-over'
+  c.filter = 'none'
+  c.drawImage(acc.canvas, ux0, uy0, ux1 - ux0, uy1 - uy0, ux0, uy0, ux1 - ux0, uy1 - uy0)
+  c.restore()
+}
+
 type Ctx2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
 let pairBuffers: [Ctx2D, Ctx2D] | null = null
 
@@ -502,7 +581,8 @@ export function renderFrame(c: CanvasRenderingContext2D, frame: ResolvedFrame, o
     }
     if (layer.type === 'adjustment') {
       if (layer.opacity > 0) drawAdjustmentLayer(c, layer, frame, opts)
-    } else drawLayer(c, layer, frame, opts)
+    } else if (layer.motionBlur) drawMotionBlurredLayer(c, layer, frame, opts)
+    else drawLayer(c, layer, frame, opts)
   }
   c.setTransform(1, 0, 0, 1, 0, 0)
 }

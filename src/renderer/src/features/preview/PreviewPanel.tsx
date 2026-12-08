@@ -111,7 +111,7 @@ export function PreviewPanel() {
     // Test/diagnostic hooks (renderer-only; no privileged access).
     const snapshots = new Map<string, Uint8ClampedArray>()
     const hooks = {
-      debug: () => ({ ...playback.debug(), videoElements: renderer.pool.size, processor: getSharedProcessor().kind, gpuError: LayerProcessor.lastError, ...effectDiagnostics() }),
+      debug: () => ({ ...playback.debug(), videoElements: renderer.pool.size, blendedLive: renderer.stats.blendedLive, processor: getSharedProcessor().kind, gpuError: LayerProcessor.lastError, ...effectDiagnostics() }),
       /** Frame-accurate render of time t (µs) at project resolution; returns RGBA of pixel (x, y). */
       async pixelAt(t: number, x: number, y: number, processor: 'auto' | 'cpu' = 'auto') {
         const p = editorStore.getState().project
