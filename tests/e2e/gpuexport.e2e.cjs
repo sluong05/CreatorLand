@@ -74,16 +74,16 @@ run(['-f', 'lavfi', '-i', `testsrc2=s=${W}x${H}:r=30:d=3`, '-vf', 'format=gbrp10
   }))
 
   let lastJob = null
-  const exportTo = async (name) => {
+  const exportTo = async (name, sw = false) => {
     const out = path.join(SP, name)
     await app.evaluate(({ dialog }, p) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: p }) }, out)
     const t0 = Date.now()
-    const r = await P(async (name) => {
+    const r = await P(async ([name, sw]) => {
       const p = window.__clExport.project()
-      const s = { ...window.__clExport.defaults(0, 3_000_000), fps: 30, quality: 'best', includeAudio: true }
+      const s = { ...window.__clExport.defaults(0, 3_000_000), fps: 30, quality: 'best', includeAudio: true, ...(sw ? { hardware: false } : {}) }
       const outPath = await window.creatorland.export.chooseOutput(name.replace(/\.[^.]+$/, ''), s.format)
       return window.creatorland.export.start(p, { ...s, outputPath: outPath })
-    }, name)
+    }, [name, sw])
     assert.ok(r.ok, r.error)
     for (;;) {
       const job = await P((n) => window.creatorland.export.list().then((r) => r.history.find((j) => j.name === n) ?? null), name)
@@ -187,22 +187,23 @@ run(['-f', 'lavfi', '-i', `testsrc2=s=${W}x${H}:r=30:d=3`, '-vf', 'format=gbrp10
     await P(() => window.__clPreview.editor.getState().apply('clear', (p) => { p.clips = {}; p.transitions = {} }))
     await win.dblclick(`.media-card:has-text("${name}")`)
   }
-  const exportWith = async (name, keys) => {
+  const exportWith = async (name, keys, sw = false) => {
     await P((k) => k.forEach((x) => localStorage.setItem(x, '1')), keys)
     try {
-      return await exportTo(name)
+      return await exportTo(name, sw)
     } finally {
       await P((k) => k.forEach((x) => localStorage.removeItem(x)), keys)
     }
   }
   // The frame-by-frame CPU export is the reference (same pixels as the preview).
-  const cpuRef = (name) => exportWith(name, ['creatorland.export.directOff', 'creatorland.export.gpuOff'])
+  const cpuRef = (name, sw = false) => exportWith(name, ['creatorland.export.directOff', 'creatorland.export.gpuOff'], sw)
   // Camera-like HLG (in-gamut codes: the test pattern's RGB taken as HLG R'G'B'), H.264 and, where
-  // this Chromium decodes it (Mac: VideoToolbox), HEVC like iPhone footage.
+  // this Chromium decodes it (Mac: VideoToolbox), HEVC like iPhone footage. Both encoded with libx264:
+  // two VideoToolbox encodes of this busy pattern differ by 30-34 dB on their own.
   const fastHdr = async (file) => {
     await only(file)
-    const c = await cpuRef(`${file}-cpu.mp4`)
-    const d = await exportTo(`${file}-fast.mp4`)
+    const c = await cpuRef(`${file}-cpu.mp4`, true)
+    const d = await exportTo(`${file}-fast.mp4`, true)
     assert.ok(lastJob.notes.some((n) => /^Fast export/.test(n)) && !lastJob.notes.some((n) => /Frame-by-frame/.test(n)), `HDR takes the fast path: ${JSON.stringify(lastJob.notes)}`)
     const p = psnr(d, c)
     assert.ok(p >= 36, `${file}: HDR fast export matches the CPU export (worst PSNR ${p.toFixed(1)} dB)`)
