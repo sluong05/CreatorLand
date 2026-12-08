@@ -168,8 +168,10 @@ resolveFrame (core) ──► FrameRenderer (features/preview/render/frameRender
 - `renderFrame(ctx2d, frame, { scale, sources, processor })` draws one `ResolvedFrame`.
   Per layer: crop, chroma key, colour adjustments, sharpen, vignette, mask (rectangle/ellipse/
   linear/mirror, feather, invert) and rounded corners run in the pixel pass at on-screen
-  resolution; then Canvas2D applies transition reveal/blur, transform, flips, opacity, blend
-  mode, shadow, background fill, border and fade tints. Text/shapes call
+  resolution; then Canvas2D applies transition reveal, transform, flips, opacity, blend
+  mode, shadow, background fill, border and fade tints. Layer blur (Adjust > Blur and blur
+  transitions) is a Gaussian pass appended to the media layer's look (`layerLook(L, true, H)`,
+  edges clamp so the frame stays filled); text and shapes still use a canvas blur filter. Text/shapes call
   `drawTextLayer`/`drawShapeLayer` (text module) with the context at the layer centre.
 - `FrameRenderer.drawLive(ctx, project, t, scale, playing)`: preview. Syncs decoders to `t`
   (`core/playback/videoSync.ts`: rate nudges while playing, exact seeks while paused) and draws.
@@ -476,10 +478,21 @@ Everything is bundled or generated locally; nothing is downloaded.
   effects. Transition styles can append effects too (`TransitionStyle.effects`).
 - **Twin kernels** (`core/effects/kernels.ts`): every pixel effect is written twice, GLSL and
   TS, side by side, with the same PCG hash, bilinear clamp-to-edge sampling and texel-centre
-  convention. GPU: `features/preview/render/effectChain.ts` (ping-pong RGBA8 FBOs sharing the
-  LayerProcessor context; base pass writes straight alpha, last pass premultiplies; LUT is an
-  RGB16F 3D texture). CPU: `applyLookCpu` in CpuProcessor. **Adding an effect = catalog entry
-  (`catalog.ts`) + both kernels**; the e2e test then checks GPU = CPU automatically.
+  convention. GPU: `features/preview/render/effectChain.ts` (ping-pong FBOs sharing the
+  LayerProcessor context, RGBA16F when `EXT_color_buffer_float` renders, else RGBA8 —
+  `__clPreview.debug().effectPrecision`; base pass writes straight alpha, last pass
+  premultiplies; LUT is an RGB16F 3D texture). CPU: `applyLookCpu` in CpuProcessor (float32).
+  **Adding an effect = catalog entry (`catalog.ts`) + both kernels**; the e2e test then checks
+  GPU = CPU automatically.
+- **Multi-pass effects** (`core/effects/passes.ts` + `blur.ts`): Blur, Glow, Zoom Blur and
+  Directional Blur are lists of passes over pooled temp buffers of any size, each pass a
+  GLSL/TS twin kernel (`PassKernel`); `MULTIPASS[type](P, w, h, t)` builds them. Primitives
+  for reuse (e.g. motion blur from movement): `gaussianBlurPasses` (separable Gaussian on a
+  downsampled pyramid, exact sigma, ≤25 taps/pass), `directionalBlurPasses` /
+  `zoomBlurPasses` (up to three chained 8-tap comb passes = 512 taps), `bloomPasses`
+  (soft-knee bright pass + 3 summed Gaussians through a 1 - e^-3x curve, may spill onto
+  transparent pixels). All blur premultiplied colour. Looks containing them dither the final
+  8-bit write with `hash3(x, y, 0)` on both paths (`lookDithers`). e2e: tests/e2e/blur.e2e.cjs.
 - **Transform effects** (shake, zoom pulse) and **loop animations** (`core/effects/animations.ts`)
   are motion, applied in the resolver (`animationAt`) like in/out animations.
 - **Transitions**: `core/effects/transitions.ts` maps the 30 style types to `TransitionStyle`

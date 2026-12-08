@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { addClip, createClipForMedia, createTextClip, resolveFrame, transitionStyle, validateProject, type ImageClip, type TransitionType } from '@core/index'
 import { EFFECTS, createEffect, effectDef, paramValue } from '@core/effects/catalog'
 import { KERNELS, hash3, pcg } from '@core/effects/kernels'
-import { applyLookCpu, lookIsEmpty, pixelEffects, type Look } from '@core/effects/look'
+import { applyLookCpu, hasPixelKernel, lookIsEmpty, pixelEffects, type Look } from '@core/effects/look'
 import { buildLut, identityLut, parseCube, sampleLut, serializeCube, LutParseError } from '@core/effects/lut'
 import { FILTER_PRESETS, gradeColor, presetLut } from '@core/effects/filters'
 import { TRANSITIONS, extendedTransitionStyle } from '@core/effects/transitions'
@@ -41,7 +41,7 @@ describe('effect catalog', () => {
   it('has a kernel for every pixel effect and valid parameter ranges', () => {
     expect(EFFECTS.length).toBeGreaterThanOrEqual(30)
     for (const d of EFFECTS) {
-      if (!d.transform) expect(KERNELS[d.type], d.type).toBeDefined()
+      if (!d.transform) expect(hasPixelKernel(d.type), d.type).toBe(true)
       expect(d.params.length).toBeLessThanOrEqual(4) // the GPU passes 4 params
       for (const p of d.params) {
         expect(p.min).toBeLessThan(p.max)

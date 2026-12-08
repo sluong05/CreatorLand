@@ -243,6 +243,11 @@ export class LayerProcessor implements PixelProcessor {
     this.chain = new EffectChain(gl, VERT)
   }
 
+  /** Effect chain buffer precision and shader errors (diagnostics). */
+  get effectInfo(): { precision: string; errors: Record<string, string> } {
+    return { precision: this.chain.precision, errors: Object.fromEntries(this.chain.errors) }
+  }
+
   private u(name: string): WebGLUniformLocation | null {
     if (!this.loc.has(name)) this.loc.set(name, this.gl.getUniformLocation(this.prog, name))
     return this.loc.get(name)!

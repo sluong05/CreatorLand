@@ -10,7 +10,7 @@ import { toast, useUi } from '../../state/ui'
 import { runCommand } from '../../app/commands'
 import { IconButton } from '../../ui/IconButton'
 import { FrameRenderer } from './render/frameRenderer'
-import { getSharedProcessor } from './render/compositor'
+import { effectDiagnostics, getSharedProcessor } from './render/compositor'
 import { LayerProcessor } from './render/layerProcessor'
 import { transitionBlendStats } from './render/transitionBlender'
 import { mixAudioOffline } from '../audio/audioEngine'
@@ -116,7 +116,7 @@ export function PreviewPanel() {
     // Test/diagnostic hooks (renderer-only; no privileged access).
     const snapshots = new Map<string, Uint8ClampedArray>()
     const hooks = {
-      debug: () => ({ ...playback.debug(), videoElements: renderer.pool.size, blendedLive: renderer.stats.blendedLive, processor: getSharedProcessor().kind, gpuError: LayerProcessor.lastError }),
+      debug: () => ({ ...playback.debug(), videoElements: renderer.pool.size, blendedLive: renderer.stats.blendedLive, processor: getSharedProcessor().kind, gpuError: LayerProcessor.lastError, ...effectDiagnostics() }),
       /** Frame-accurate render of time t (µs) at project resolution; returns RGBA of pixel (x, y). */
       async pixelAt(t: number, x: number, y: number, processor: 'auto' | 'cpu' = 'auto') {
         const p = editorStore.getState().project
@@ -178,6 +178,26 @@ export function PreviewPanel() {
         }
       },
       /** Per-channel |a-b| stats over RGB (0..255): mean, 99th percentile, max. */
+      /** Red channel of row y, x0..x1-1, of a stored snapshot. */
+      snapshotRow(name: string, y: number, x0: number, x1: number) {
+        const d = snapshots.get(name)
+        const w = editorStore.getState().project.settings.width
+        if (!d) return null
+        const out: number[] = []
+        for (let x = x0; x < x1; x++) out.push(d[(y * w + x) * 4])
+        return out
+      },
+      /** A stored snapshot as a PNG data URL (visual checks in e2e). */
+      snapshotPng(name: string) {
+        const d = snapshots.get(name)
+        const p = editorStore.getState().project
+        if (!d) return null
+        const c = document.createElement('canvas')
+        c.width = p.settings.width
+        c.height = p.settings.height
+        c.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(d), c.width, c.height), 0, 0)
+        return c.toDataURL('image/png')
+      },
       diffSnapshots(a: string, b: string) {
         const x = snapshots.get(a)
         const y = snapshots.get(b)

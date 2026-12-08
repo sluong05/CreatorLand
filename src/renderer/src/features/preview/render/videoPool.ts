@@ -37,6 +37,9 @@ interface HistoryFrame {
   canvas: HTMLCanvasElement
 }
 
+/** Longest wait for a seeked frame to be presented before drawing it anyway (ms). */
+const PRESENT_WAIT_MS = 120
+
 /** Frames kept per element for live blending. */
 const HISTORY_FRAMES = 10
 /** Copies are at most this wide (preview only). */
@@ -241,6 +244,25 @@ export class VideoPool {
     // Wait for THIS seek to land. A fresh element fires 'loadeddata' for its first frame
     // after metadata, which can arrive mid-seek: returning then would draw frame 0.
     while ((e.el.seeking || e.seekTarget != null || e.el.readyState < 2) && !e.error && !timedOut()) await wait()
+    // 'seeked' can fire before the decoded frame reaches the element: drawing it then gives a
+    // black frame (seen in the transitions e2e as a fully black paused-preview frame). Wait for
+    // the frame to be presented (requestVideoFrameCallback), briefly: hidden windows may never
+    // present, and the frame is usually there already.
+    if (!e.error && !document.hidden && 'requestVideoFrameCallback' in e.el) await this.presentedAfterSeek(e, PRESENT_WAIT_MS)
+  }
+
+  private presentedAfterSeek(e: Entry, ms: number): Promise<void> {
+    return new Promise<void>((resolve) => {
+      let done = false
+      const finish = () => {
+        if (done) return
+        done = true
+        clearTimeout(timer)
+        resolve()
+      }
+      const timer = setTimeout(finish, ms)
+      e.el.requestVideoFrameCallback(finish)
+    })
   }
 
   /**
