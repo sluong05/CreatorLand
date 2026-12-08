@@ -4,6 +4,8 @@
  * through `runCommand`.
  */
 import { addMarker } from '@core/timeline/operations'
+import { freezeTarget, insertFreezeFrame } from '@core/timeline/freezeFrame'
+import { freezeDurationPref } from '../features/timeline/freezePref'
 import { editPoints, markerTimes, nextPoint, prevPoint } from '@core/timeline/navigation'
 import { projectDuration } from '@core/model/queries'
 import { secondsToUs, snapToFrame, stepFrames } from '@core/model/time'
@@ -32,6 +34,7 @@ export const commandLabels: Record<CommandId, string> = {
   cut: 'Cut',
   duplicate: 'Duplicate',
   split: 'Split at playhead',
+  freezeFrame: 'Freeze frame',
   delete: 'Delete',
   rippleDelete: 'Ripple delete',
   selectAll: 'Select all',
@@ -104,6 +107,14 @@ export function runCommand(cmd: CommandId): void {
     case 'split': {
       const r = st.splitAtPlayhead()
       if (r.ok && r.value.length === 0) toast('Nothing under the playhead to split')
+      return report(r)
+    }
+    case 'freezeFrame': {
+      st.setPlaying(false)
+      const target = freezeTarget(st.project, st.playhead, st.selection.clipIds)
+      if (!target) return toast('Put the playhead over a video clip to freeze a frame')
+      const r = st.apply('Freeze frame', (p) => insertFreezeFrame(p, target.id, st.playhead, freezeDurationPref()))
+      if (r.ok) st.select([r.value.freezeId])
       return report(r)
     }
     case 'delete':

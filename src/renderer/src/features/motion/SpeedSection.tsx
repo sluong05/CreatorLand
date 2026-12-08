@@ -3,6 +3,8 @@ import { useRef, useState } from 'react'
 import { clearSpeedCurve, setSpeedCurve } from '@core/speed/speedOps'
 import { curveSpeedAt, MAX_CURVE_SPEED, MIN_CURVE_SPEED, normalizeCurve, SPEED_PRESETS } from '@core/speed/speedCurve'
 import { setClipSpeed } from '@core/timeline/operations'
+import { MAX_FREEZE_DURATION, setFreezeDuration } from '@core/timeline/freezeFrame'
+import { setFreezeDurationPref } from '../timeline/freezePref'
 import { formatTimecode } from '@core/model/time'
 import type { AudibleClip, Project, SpeedPoint } from '@core/model/types'
 import { editorStore } from '../../state/editor'
@@ -105,11 +107,36 @@ function CurveEditor({ clip }: { clip: AudibleClip }) {
   )
 }
 
+/** A freeze-frame clip has no speed; it shows its hold length instead. Changing it ripples the rest of the track. */
+function FreezeSection({ clip, project }: { clip: AudibleClip; project: Project }) {
+  const fps = project.settings.fps
+  return (
+    <div className="prop-section" data-testid="freeze-section">
+      <div className="prop-section__title">Freeze frame</div>
+      <div className="prop-grid">
+        <NumberField
+          label="Length"
+          value={clip.duration / 1e6}
+          suffix="s"
+          precision={2}
+          min={Math.max(0.1, 1 / fps)}
+          max={MAX_FREEZE_DURATION / 1e6}
+          step={0.1}
+          onChange={(v, k) => {
+            if (apply('Change freeze length', (p) => setFreezeDuration(p, clip.id, Math.round(v * 1e6)), k)) setFreezeDurationPref(Math.round(v * 1e6))
+          }}
+        />
+      </div>
+      <p className="library-note">Holds source frame {formatTimecode(clip.sourceIn, fps)}. Later clips on this track move with the length.</p>
+    </div>
+  )
+}
+
 export function SpeedSection({ clip, project }: { clip: AudibleClip; project: Project }) {
   const curved = !!clip.speedCurve
   const [mode, setMode] = useState<'normal' | 'curve'>(curved ? 'curve' : 'normal')
   const frozen = clip.type === 'video' && clip.freezeFrame
-  if (frozen) return null
+  if (frozen) return <FreezeSection clip={clip} project={project} />
   const fps = project.settings.fps
   return (
     <div className="prop-section" data-testid="speed-section">
