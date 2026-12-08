@@ -448,9 +448,20 @@ Everything is bundled or generated locally; nothing is downloaded.
   (`catalog.ts`) + both kernels**; the e2e test then checks GPU = CPU automatically.
 - **Transform effects** (shake, zoom pulse) and **loop animations** (`core/effects/animations.ts`)
   are motion, applied in the resolver (`animationAt`) like in/out animations.
-- **Transitions**: `core/effects/transitions.ts` maps the 30 types to `TransitionStyle`
+- **Transitions**: `core/effects/transitions.ts` maps the 30 style types to `TransitionStyle`
   (offset, scale, rotation, blur, rect reveal, `shape` reveal circle/clock/diagonal/blinds,
   tint, effects); the compositor clips shapes with `shapeRevealPath`.
+- **Shader transitions** (15: film burn, light leak/flash, ink, burn away, luma fade, wind,
+  liquid, ripple, swirl, morph, zoom punch, chromatic split, block glitch, mosaic) blend BOTH
+  clips per pixel. `core/effects/shaderTransitions.ts` holds each kernel twice (GLSL body of
+  `vec4 tr(vec2 uv)` + the same math in TS, premultiplied colours, `A()`/`B()` samplers,
+  `PR` progress, shared value noise/fbm on the PCG hash). Their `TransitionStyle` has
+  `shader: true` and full opacity; `renderFrame` pairs the outgoing/incoming layers (same
+  type + progress), draws each into a canvas-sized buffer and blends them with
+  `render/transitionBlender.ts` (WebGL2, or the TS kernels when the layer pass is on the CPU),
+  then draws the result in the incoming layer's place. A lone side falls back to a crossfade.
+  New shader transition = TransitionType + catalog entry + kernel (GLSL AND TS); the effects
+  e2e checks GPU = CPU and that each blend ran on both paths.
 - **User LUTs** load through `features/effects/lutStore.ts` (`library:readLut`);
   `FrameRenderer.prepare` awaits `ensureLuts(project)` so exact/export renders never miss one.
 - **Stickers** (`core/library/stickers.ts`): original SVGs, rasterized to 512 px PNG in the
@@ -467,6 +478,16 @@ Everything is bundled or generated locally; nothing is downloaded.
   `~/Movies/CreatorLand/Library/{Stickers,Sounds,LUTs}/<pack>/` (projects keep working if the
   originals move); `.cube` files are validated on import.
 - E2E: `tests/e2e/effects.e2e.cjs`.
+- **Color tools** (`core/effects/colorGrade.ts`, UI `features/color/ColorSection.tsx`):
+  `VisualProps.color` = HSL per hue (8 hues, tent-weighted between hue centres, faded out
+  below 0.1 chroma), tone curves (master then R/G/B, monotone cubic, baked into a 256-entry
+  RGBA32F table) and lift/gamma/gain wheels (puck x/y in the unit disk + luma). Runs in the
+  base LayerProcessor pass after the basic adjustments and before vignette; the GLSL
+  (`GRADE_GLSL`) and TS (`applyGradePixel`) are twins fed by the same `gradeUniforms()`.
+  HSL and wheel values are keyframable (`visual.color.…`), curves are not. New clips get a
+  neutral grade; clips from older projects have none (resolver treats it as neutral,
+  `keyframeOps.requirePath` and the UI create it on first edit). A graded video is never the
+  plain GPU-export base (`plainBaseProblem`). E2E: `tests/e2e/color.e2e.cjs`.
 - **Adjustment layers** (`AdjustmentClip`, type `'adjustment'`, `core/timeline/adjustment.ts`):
   a visual clip that draws nothing itself. The resolver emits it as a full-canvas layer (stretch
   fit) at its track's z position, with keyframed opacity, adjustments, mask, filter, effects and

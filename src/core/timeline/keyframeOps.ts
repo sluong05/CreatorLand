@@ -10,6 +10,7 @@
  */
 import { bezierPiece, clampHandles, easingAsBezier } from '../animation/bezier'
 import { createId } from '../model/ids'
+import { createColorGrade } from '../effects/colorGrade'
 import { evaluateProperty, getPath, keyframeAt, setPath, KEYFRAME_TIME_TOLERANCE } from '../model/keyframes'
 import { getTrack } from '../model/queries'
 import type { Micros } from '../model/time'
@@ -38,6 +39,8 @@ function editableClip(p: Project, clipId: Id): Clip {
 }
 
 function requirePath(c: Clip, path: string): void {
+  // Clips from projects saved before the color tools have no grade yet.
+  if (path.startsWith('visual.color.') && 'visual' in c && !c.visual.color) c.visual.color = createColorGrade()
   if (getPath(c, path) === undefined) throw new TimelineError(`"${path}" cannot be animated on this clip`)
 }
 

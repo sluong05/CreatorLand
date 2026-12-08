@@ -15,6 +15,7 @@
  */
 import type { ChromaKey, ColorAdjustments, Crop, Mask } from '@core/model/types'
 import { lookIsEmpty, type Look } from '@core/effects/look'
+import { CURVE_LUT_SIZE, GRADE_GLSL, gradeUniforms, type GradeUniforms } from '@core/effects/colorGrade'
 import { EffectChain } from './effectChain'
 
 const VERT = `#version 300 es
@@ -53,6 +54,8 @@ uniform float u_maskRound;   // 0..1
 uniform int u_maskInvert;
 uniform float u_radius;    // corner radius px
 uniform int u_straight;    // 1: output straight alpha (an effect chain follows)
+uniform int u_gradeOn;     // HSL / curves / wheels (core/effects/colorGrade.ts)
+${GRADE_GLSL}
 
 vec2 rgbToCbCr(vec3 c) {
   return vec2(-0.168736 * c.r - 0.331264 * c.g + 0.5 * c.b, 0.5 * c.r - 0.418688 * c.g - 0.081312 * c.b);
@@ -100,6 +103,7 @@ void main() {
   y = luma(clamp(c, 0.0, 1.0));
   c += u_highlights * 0.25 * smoothstep(0.5, 1.0, y);
   c += u_shadows * 0.25 * (1.0 - smoothstep(0.0, 0.5, y));
+  if (u_gradeOn == 1) c = colorGrade(clamp(c, 0.0, 1.0));
   if (u_vignette > 0.0) {
     float r = length((v_uv - 0.5) * 1.4142);
     c *= 1.0 - u_vignette * smoothstep(0.35, 1.0, r);
@@ -136,6 +140,8 @@ export interface ProcessParams {
   radiusPx: number
   /** Filter LUT + effect chain run after the base pass (null/empty = none). */
   look?: Look | null
+  /** HSL / curves / wheels, precomputed by `gradeUniforms` (null = neutral). */
+  grade?: GradeUniforms | null
 }
 
 export interface ProcessResult {
@@ -158,6 +164,7 @@ const ADJ_KEYS = ['exposure', 'brightness', 'contrast', 'saturation', 'temperatu
 export function needsProcessing(p: ProcessParams): boolean {
   if (p.chromaKey.enabled || p.mask.shape !== 'none' || p.radiusPx > 0.5) return true
   if (!lookIsEmpty(p.look)) return true
+  if (p.grade) return true
   return ADJ_KEYS.some((k) => Math.abs(p.adjustments[k] ?? 0) > 1e-4)
 }
 
@@ -177,6 +184,8 @@ export class LayerProcessor implements PixelProcessor {
   private loc = new Map<string, WebGLUniformLocation | null>()
   private lastStatic: unknown = null
   private chain: EffectChain
+  private curveTex: WebGLTexture | null = null
+  private curveKey: string | null = null
   /** Set when the WebGL context is lost; the compositor then creates a new processor. */
   lost = false
 
@@ -306,8 +315,42 @@ export class LayerProcessor implements PixelProcessor {
     gl.uniform1i(this.u('u_maskInvert'), m.invert ? 1 : 0)
     gl.uniform1f(this.u('u_radius'), p.radiusPx)
     gl.uniform1i(this.u('u_straight'), withLook ? 1 : 0)
+    this.setGrade(p.grade ?? null)
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
     if (withLook) this.chain.run(p.look!, w, h, this.canvas.height)
     return { canvas: this.canvas, sx: 0, sy: 0, sw: w, sh: h }
+  }
+
+  /** Set the color-grade uniforms; uploads the curve table when it changed (texture unit 2). */
+  private setGrade(g: GradeUniforms | null): void {
+    const gl = this.gl
+    gl.uniform1i(this.u('u_gradeOn'), g ? 1 : 0)
+    gl.uniform1i(this.u('u_gradeWheels'), g?.wheels ? 1 : 0)
+    gl.uniform1i(this.u('u_gradeCurves'), g?.curves ? 1 : 0)
+    gl.uniform1i(this.u('u_gradeHsl'), g?.hsl ? 1 : 0)
+    gl.uniform1i(this.u('u_gradeCurve'), 2)
+    if (!g) return
+    if (g.wheels) {
+      gl.uniform3f(this.u('u_lift'), ...g.wheels.lift)
+      gl.uniform3f(this.u('u_gain'), ...g.wheels.gain)
+      gl.uniform3f(this.u('u_gammaExp'), ...g.wheels.gammaExp)
+    }
+    if (g.hsl) gl.uniform3fv(this.u('u_hsl[0]') ?? this.u('u_hsl'), g.hsl)
+    if (g.curves) {
+      gl.activeTexture(gl.TEXTURE2)
+      if (!this.curveTex) {
+        this.curveTex = gl.createTexture()
+        gl.bindTexture(gl.TEXTURE_2D, this.curveTex)
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+      } else gl.bindTexture(gl.TEXTURE_2D, this.curveTex)
+      if (this.curveKey !== g.curves.key) {
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, CURVE_LUT_SIZE, 1, 0, gl.RGBA, gl.FLOAT, g.curves.data)
+        this.curveKey = g.curves.key
+      }
+      gl.activeTexture(gl.TEXTURE0)
+    }
   }
 }
