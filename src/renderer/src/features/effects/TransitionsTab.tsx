@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { transitionStyle } from '@core/composition/resolve'
 import { TRANSITIONS, TRANSITION_CATEGORIES, type TransitionCategory } from '@core/effects/transitions'
 import type { TransitionType } from '@core/model/types'
@@ -6,6 +6,7 @@ import { useEditor } from '../../state/editor'
 import { shapeRevealPath } from '../preview/render/compositor'
 import { applyTransitionHere } from './apply'
 import { CategoryChips, useCategory } from './LibraryGrid'
+import { useTransitionFrames } from './liveThumbs'
 
 const TW = 112
 const TH = 63
@@ -28,11 +29,17 @@ function tile(label: string, c1: string, c2: string): HTMLCanvasElement {
   return c
 }
 
-let tiles: [HTMLCanvasElement, HTMLCanvasElement] | null = null
+let abTiles: [HTMLCanvasElement, HTMLCanvasElement] | null = null
+type Tiles = [HTMLCanvasElement, HTMLCanvasElement]
 
-/** Draws a transition preview with the same style values the real compositor uses (pixel effects approximated). */
-function drawPreview(g: CanvasRenderingContext2D, type: TransitionType, p: number) {
-  tiles ??= [tile('A', '#1e3c72', '#2a5298'), tile('B', '#f7971e', '#ffd200')]
+/**
+ * Draws a transition preview with the same style values the real compositor
+ * uses (pixel effects approximated), between the user's two clips at the cut
+ * near the playhead when there is one, else A/B sample tiles.
+ */
+function drawPreview(g: CanvasRenderingContext2D, type: TransitionType, p: number, real: Tiles | null) {
+  abTiles ??= [tile('A', '#1e3c72', '#2a5298'), tile('B', '#f7971e', '#ffd200')]
+  const tiles = real ?? abTiles
   g.setTransform(1, 0, 0, 1, 0, 0)
   g.clearRect(0, 0, TW, TH)
   g.fillStyle = '#000'
@@ -69,9 +76,9 @@ function drawPreview(g: CanvasRenderingContext2D, type: TransitionType, p: numbe
       const tmp = document.createElement('canvas')
       tmp.width = k
       tmp.height = Math.max(1, Math.round((k * TH) / TW))
-      tmp.getContext('2d')!.drawImage(tiles![i], 0, 0, tmp.width, tmp.height)
+      tmp.getContext('2d')!.drawImage(tiles[i], 0, 0, tmp.width, tmp.height)
       g.drawImage(tmp, -TW / 2, -TH / 2, TW, TH)
-    } else g.drawImage(tiles![i], -TW / 2, -TH / 2)
+    } else g.drawImage(tiles[i], -TW / 2, -TH / 2, TW, TH)
     g.restore()
     if (s.tintColor && s.tintAmount > 0) {
       g.globalAlpha = Math.min(1, s.tintAmount)
@@ -82,26 +89,26 @@ function drawPreview(g: CanvasRenderingContext2D, type: TransitionType, p: numbe
   })
 }
 
-function TransitionCard({ type, name, onPick, active }: { type: TransitionType; name: string; onPick(): void; active: boolean }) {
+function TransitionCard({ type, name, onPick, active, tiles }: { type: TransitionType; name: string; onPick(): void; active: boolean; tiles: Tiles | null }) {
   const ref = useRef<HTMLCanvasElement>(null)
   const [hover, setHover] = useState(false)
   useEffect(() => {
     const g = ref.current?.getContext('2d')
     if (!g) return
     if (!hover) {
-      drawPreview(g, type, 0.5)
+      drawPreview(g, type, 0.5, tiles)
       return
     }
     let raf = 0
     const t0 = performance.now()
     const loop = () => {
       const t = ((performance.now() - t0) / 1600) % 1.25
-      drawPreview(g, type, Math.min(1, t))
+      drawPreview(g, type, Math.min(1, t), tiles)
       raf = requestAnimationFrame(loop)
     }
     raf = requestAnimationFrame(loop)
     return () => cancelAnimationFrame(raf)
-  }, [hover, type])
+  }, [hover, type, tiles])
   return (
     <button
       type="button"
@@ -123,6 +130,8 @@ function TransitionCard({ type, name, onPick, active }: { type: TransitionType; 
 export function TransitionsTab() {
   const [cat, setCat] = useCategory<TransitionCategory>()
   const [dur, setDur] = useState(0.8)
+  const frames = useTransitionFrames()
+  const tiles = useMemo<Tiles | null>(() => (frames ? [frames.a, frames.b] : null), [frames])
   const used = useEditor((s) => {
     const id = s.selection.clipIds[0]
     if (!id) return null
@@ -136,10 +145,10 @@ export function TransitionsTab() {
         <input type="range" min={0.2} max={3} step={0.1} value={dur} onChange={(e) => setDur(Number(e.target.value))} aria-label="Transition duration" />
         <span>{dur.toFixed(1)}s</span>
       </label>
-      <p className="fx-hint">Put two clips back to back, move the playhead near the cut (or select one of the clips), then click a transition. Hover to preview.</p>
+      <p className="fx-hint">Put two clips back to back, move the playhead near the cut (or select one of the clips), then click a transition. Hover to preview it between your two clips.</p>
       <div className="fx-grid">
         {TRANSITIONS.filter((t) => cat === 'all' || t.category === cat).map((t) => (
-          <TransitionCard key={t.type} type={t.type} name={t.name} active={used === t.type} onPick={() => applyTransitionHere(t.type, Math.round(dur * 1e6))} />
+          <TransitionCard key={t.type} type={t.type} name={t.name} active={used === t.type} tiles={tiles} onPick={() => applyTransitionHere(t.type, Math.round(dur * 1e6))} />
         ))}
       </div>
     </div>
