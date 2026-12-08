@@ -16,6 +16,7 @@ export type CommandId =
   | 'duplicate'
   | 'split'
   | 'freezeFrame'
+  | 'insertAtPlayhead'
   | 'delete'
   | 'rippleDelete'
   | 'selectAll'
@@ -53,6 +54,7 @@ export const DEFAULT_SHORTCUTS: ShortcutMap = {
   duplicate: ['Mod+D'],
   split: ['Mod+B'],
   freezeFrame: ['Mod+Shift+F'],
+  insertAtPlayhead: [','],
   delete: ['Delete', 'Backspace'],
   rippleDelete: ['Shift+Delete', 'Shift+Backspace'],
   selectAll: ['Mod+A'],

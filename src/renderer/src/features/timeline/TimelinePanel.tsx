@@ -4,7 +4,9 @@
  * - Track headers: lock / hide / mute / solo / rename / reorder (grip drag or menu) / delete.
  * - Clips: click, shift/cmd-click and marquee (box) selection; drag to move in
  *   time and across tracks (or into a new track above/below); trim by edges
- *   (ripple when ripple mode is on); all positions land on frame boundaries
+ *   (ripple when ripple mode is on); dropping on a taken spot on another
+ *   track ripple-inserts there (everything after moves right on all tracks,
+ *   see core/timeline/rippleInsert.ts); all positions land on frame boundaries
  *   unless snapped to an edit point. Snapping (N) to clip edges, markers and
  *   the playhead; hold Alt while dragging to bypass it.
  * - Ruler: scrub (frame-accurate), markers (drag to move, double-click to
@@ -13,9 +15,9 @@
  * - Performance: only clips and ticks inside (or one viewport around) the
  *   visible window are rendered; clip views are memoized.
  */
-import { Magnet, Maximize2, MapPin, Scissors, Snowflake, Trash2, Film, Type, Music, ZoomIn, ZoomOut, WrapText, SlidersHorizontal } from 'lucide-react'
+import { BetweenVerticalStart, Magnet, Maximize2, MapPin, Scissors, Snowflake, Trash2, Film, Type, Music, ZoomIn, ZoomOut, WrapText, SlidersHorizontal } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { clipEnd, projectDuration, trackIndex } from '@core/model/queries'
+import { clipEnd, projectDuration, trackAcceptsClip, trackIndex } from '@core/model/queries'
 import { formatTimecode, snapToFrame, type Micros } from '@core/model/time'
 import type { Clip, Id, Marker, Track } from '@core/model/types'
 import { addTrack, groupClips, moveClips, moveTrack, removeMarker, setClipsEnabled, trimClipEnd, trimClipStart, ungroupClips, updateMarker } from '@core/timeline/operations'
@@ -23,9 +25,10 @@ import { clipsInBox, visibleRange } from '@core/timeline/navigation'
 import { addAdjustmentLayer, adjustmentSpan } from '@core/timeline/adjustment'
 import { newTrackIndex, placeMediaSequence, trackKindForClipType } from '@core/timeline/placement'
 import { collectSnapPoints, snapEdges } from '@core/timeline/snapping'
+import { insertPointFor, rippleInsertClips, type RippleInsertResult } from '@core/timeline/rippleInsert'
 import { MAX_ZOOM, MIN_ZOOM } from '@core/store/editorStore'
 import { editorStore, useEditor } from '../../state/editor'
-import { TIMELINE_ZOOM_FIT_EVENT, runCommand } from '../../app/commands'
+import { TIMELINE_ZOOM_FIT_EVENT, runCommand, toastInserted } from '../../app/commands'
 import { IconButton } from '../../ui/IconButton'
 import { openContextMenu } from '../../ui/ContextMenu'
 import { formatCombo, getShortcuts } from '../../platform/shortcuts'
@@ -73,6 +76,17 @@ interface DragState {
   moved: boolean
   /** Pointer is above the first / below the last track: drop creates a new track there. */
   newTrack: 'above' | 'below' | null
+  /** Earliest start of the dragged clips at gesture start. */
+  anchorStart: Micros
+  /** Pointer is over an occupied spot on another track: dropping ripple-inserts there. */
+  insert: InsertHint | null
+}
+
+interface InsertHint {
+  trackId: Id
+  at: Micros
+  /** Length of the dragged clips (the room the insert makes). */
+  length: Micros
 }
 
 interface Marquee {
@@ -96,6 +110,7 @@ export function TimelinePanel() {
   const drag = useRef<DragState | null>(null)
   const [snapLine, setSnapLine] = useState<Micros | null>(null)
   const [newTrackHint, setNewTrackHint] = useState<'above' | 'below' | null>(null)
+  const [insertHint, setInsertHint] = useState<InsertHint | null>(null)
   const [marquee, setMarquee] = useState<Marquee | null>(null)
   const [view, setView] = useState({ left: 0, width: 1200, top: 0, height: 300 })
   const [renamingMarker, setRenamingMarker] = useState<Id | null>(null)
@@ -329,7 +344,9 @@ export function TimelinePanel() {
         edges: kind === 'move' ? clips.flatMap((c) => [c.start, clipEnd(c)]) : kind === 'trim-start' ? [clip.start] : [clipEnd(clip)],
         snapPoints: collectSnapPoints(p, { playhead: st.playhead, exclude: new Set(ids) }),
         moved: false,
-        newTrack: null
+        newTrack: null,
+        anchorStart: clips.length ? Math.min(...clips.map((c) => c.start)) : clip.start,
+        insert: null
       }
       const target = e.currentTarget as HTMLElement
       target.setPointerCapture(e.pointerId)
@@ -356,18 +373,47 @@ export function TimelinePanel() {
           const sameTrack = new Set(d.ids.map((id) => s.project.clips[id]?.trackId)).size === 1
           d.newTrack = sameTrack && raw < 0 ? 'above' : sameTrack && raw >= s.project.tracks.length ? 'below' : null
           setNewTrackHint(d.newTrack)
-          const trackDelta = Math.min(Math.max(raw, 0), s.project.tracks.length - 1) - d.originTrackIndex
+          const targetIndex = Math.min(Math.max(raw, 0), s.project.tracks.length - 1)
+          const trackDelta = targetIndex - d.originTrackIndex
           const dd = delta - d.appliedDelta
           const dt = d.newTrack ? 0 : trackDelta - d.appliedTrackDelta
+          // Back on the clips' own track (or heading for a new one): no insert.
+          if (dt === 0 && d.insert) {
+            d.insert = null
+            setInsertHint(null)
+          }
           if (dd === 0 && dt === 0) return
           const r = s.apply('Move clips', (pr) => moveClips(pr, d.ids, dd, dt), { mergeKey: d.key })
           if (r.ok) {
             d.appliedDelta = delta
             d.appliedTrackDelta += dt
-          } else if (dd !== 0) {
-            // Track change blocked: try horizontal only.
-            const r2 = s.apply('Move clips', (pr) => moveClips(pr, d.ids, dd, 0), { mergeKey: d.key })
-            if (r2.ok) d.appliedDelta = delta
+            if (d.insert) {
+              d.insert = null
+              setInsertHint(null)
+            }
+          } else {
+            if (dd !== 0) {
+              // Track change blocked: try horizontal only.
+              const r2 = s.apply('Move clips', (pr) => moveClips(pr, d.ids, dd, 0), { mergeKey: d.key })
+              if (r2.ok) d.appliedDelta = delta
+            }
+            // The spot on the other track is taken: dropping there inserts and pushes everything after it right.
+            const pr = editorStore.getState().project
+            const target = pr.tracks[targetIndex]
+            const sameTrack = new Set(d.ids.map((id) => pr.clips[id]?.trackId)).size === 1
+            const fits = target && !target.locked && d.ids.every((id) => pr.clips[id] && trackAcceptsClip(target.kind, pr.clips[id].type))
+            if (dt !== 0 && sameTrack && fits) {
+              const at = insertPointFor(pr, target.id, d.anchorStart + delta, new Set(d.ids))
+              if (d.insert?.trackId !== target.id || d.insert.at !== at) {
+                const moving = d.ids.map((id) => pr.clips[id])
+                const length = Math.max(...moving.map(clipEnd)) - Math.min(...moving.map((c) => c.start))
+                d.insert = { trackId: target.id, at, length }
+                setInsertHint(d.insert)
+              }
+            } else if (d.insert) {
+              d.insert = null
+              setInsertHint(null)
+            }
           }
         } else if (d.kind === 'trim-start') {
           s.apply('Trim clip', (pr) => trimClipStart(pr, d.ids[0], d.clipStart + delta, { ripple: s.rippleMode }), { mergeKey: d.key })
@@ -380,11 +426,17 @@ export function TimelinePanel() {
         drag.current = null
         setSnapLine(null)
         setNewTrackHint(null)
+        setInsertHint(null)
         target.removeEventListener('pointermove', move)
         target.removeEventListener('pointerup', up)
         target.removeEventListener('pointercancel', up)
         // A plain click on a clip (no drag) also seeks to the clicked time.
         if (d && !d.moved && d.kind === 'move') seekToClientX(d.originX)
+        if (d?.kind === 'move' && d.moved && d.insert) {
+          const ins = d.insert
+          const r = applyOrToast('Insert clip', (pr) => rippleInsertClips(pr, d.ids, ins.trackId, ins.at), d.key)
+          if (r.ok) toastInserted(r.value as RippleInsertResult, fpsNow)
+        }
         if (d?.kind === 'move' && d.newTrack) {
           const where = d.newTrack
           applyOrToast(
@@ -416,6 +468,7 @@ export function TimelinePanel() {
     openContextMenu(e, [
       { label: 'Split at playhead', shortcut: sc('split'), onSelect: () => runCommand('split') },
       ...(clip.type === 'video' ? [{ label: 'Freeze frame', shortcut: sc('freezeFrame'), onSelect: () => runCommand('freezeFrame') }] : []),
+      { label: 'Insert at playhead', shortcut: sc('insertAtPlayhead'), onSelect: () => runCommand('insertAtPlayhead') },
       { label: 'Duplicate', shortcut: sc('duplicate'), onSelect: () => runCommand('duplicate') },
       { label: 'Copy', shortcut: sc('copy'), onSelect: () => runCommand('copy') },
       { label: 'Cut', shortcut: sc('cut'), onSelect: () => runCommand('cut') },
@@ -558,6 +611,14 @@ export function TimelinePanel() {
       <div className="timeline__toolbar">
         <IconButton icon={<Scissors size={15} />} label="Split" shortcut={sc('split')} onClick={() => runCommand('split')} />
         <IconButton icon={<Snowflake size={15} />} label="Freeze frame" shortcut={sc('freezeFrame')} className="timeline__freeze" onClick={() => runCommand('freezeFrame')} />
+        <IconButton
+          icon={<BetweenVerticalStart size={15} />}
+          label="Insert at playhead: put the selected clip here and push everything after it right (or drag a clip onto a taken spot on another track)"
+          shortcut={sc('insertAtPlayhead')}
+          className="timeline__insert"
+          onClick={() => runCommand('insertAtPlayhead')}
+          disabled={!selection.length}
+        />
         <IconButton icon={<Trash2 size={15} />} label={rippleMode ? 'Delete (ripple)' : 'Delete'} shortcut={sc('delete')} onClick={() => runCommand('delete')} disabled={!selection.length} />
         <IconButton icon={<MapPin size={15} />} label="Add marker" shortcut={sc('addMarker')} onClick={() => runCommand('addMarker')} />
         <span className="toolbar__divider" />
@@ -709,6 +770,18 @@ export function TimelinePanel() {
                 />
               )}
               {newTrackHint && <div className="new-track-hint" style={{ top: newTrackHint === 'above' ? 0 : totalTracksH }} />}
+              {insertHint && (() => {
+                const ti = project.tracks.findIndex((t) => t.id === insertHint.trackId)
+                if (ti < 0) return null
+                return (
+                  <>
+                    <div className="insert-ghost" style={{ left: toX(insertHint.at, pps), top: trackTops[ti].top + 2, height: trackTops[ti].height - 4, width: Math.max(4, toX(insertHint.length, pps)) }}>
+                      <span>Insert here</span>
+                    </div>
+                    <div className="insert-hint" data-testid="insert-hint" data-at={insertHint.at} style={{ left: toX(insertHint.at, pps), top: trackTops[ti].top, height: trackTops[ti].height }} />
+                  </>
+                )
+              })()}
             </div>
           </div>
           {reorder && (

@@ -5,10 +5,11 @@
  */
 import { addMarker } from '@core/timeline/operations'
 import { freezeTarget, insertFreezeFrame } from '@core/timeline/freezeFrame'
+import { mainTrack, rippleInsertClips, type RippleInsertResult } from '@core/timeline/rippleInsert'
 import { freezeDurationPref } from '../features/timeline/freezePref'
 import { editPoints, markerTimes, nextPoint, prevPoint } from '@core/timeline/navigation'
-import { projectDuration } from '@core/model/queries'
-import { secondsToUs, snapToFrame, stepFrames } from '@core/model/time'
+import { projectDuration, trackAcceptsClip } from '@core/model/queries'
+import { formatTimecode, secondsToUs, snapToFrame, stepFrames } from '@core/model/time'
 import type { MenuCommand } from '@shared/ipc'
 import { editorStore } from '../state/editor'
 import { toast } from '../state/ui'
@@ -20,6 +21,32 @@ import { deleteSelectedKeyframes } from '../features/keyframes/keyframeState'
 import { goHome, newProject, openProject, packageProject, saveAsTemplate, saveProject, saveProjectAs, useSession } from '../state/session'
 
 const s = () => editorStore.getState()
+
+/** Tell the user what a ripple insert did (everything after the insert point moved right). */
+export function toastInserted(r: RippleInsertResult, fps: number): void {
+  toast(`Inserted at ${formatTimecode(r.at, fps)}: everything after it moved right by ${formatTimecode(r.length, fps)}`)
+}
+
+/**
+ * Insert the selected clips at the playhead, pushing everything after it right
+ * on every track. Video/photo clips go on the main track; others stay on their
+ * own track. A clip under the playhead there is split.
+ */
+function insertSelectionAtPlayhead(): void {
+  const st = s()
+  const ids = st.selection.clipIds.filter((id) => st.project.clips[id])
+  if (!ids.length) return toast('Select the clip to insert, then put the playhead where it should go')
+  const clips = ids.map((id) => st.project.clips[id])
+  const main = mainTrack(st.project)
+  const visual = clips.every((c) => c.type === 'video' || c.type === 'image')
+  const ownTracks = new Set(clips.map((c) => c.trackId))
+  const trackId = visual && main && clips.every((c) => trackAcceptsClip(main.kind, c.type)) ? main.id : ownTracks.size === 1 ? clips[0].trackId : null
+  if (!trackId) return toast('Insert clips from one track at a time', 'error')
+  st.setPlaying(false)
+  const r = st.apply('Insert at playhead', (p) => rippleInsertClips(p, ids, trackId, st.playhead, { inside: 'split' }))
+  if (r.ok) toastInserted(r.value, st.project.settings.fps)
+  else report(r)
+}
 
 function report(r: { ok: boolean; error?: string }): void {
   if (!r.ok && r.error) toast(r.error, 'error')
@@ -35,6 +62,7 @@ export const commandLabels: Record<CommandId, string> = {
   duplicate: 'Duplicate',
   split: 'Split at playhead',
   freezeFrame: 'Freeze frame',
+  insertAtPlayhead: 'Insert at playhead (push the rest right)',
   delete: 'Delete',
   rippleDelete: 'Ripple delete',
   selectAll: 'Select all',
@@ -117,6 +145,8 @@ export function runCommand(cmd: CommandId): void {
       if (r.ok) st.select([r.value.freezeId])
       return report(r)
     }
+    case 'insertAtPlayhead':
+      return insertSelectionAtPlayhead()
     case 'delete':
       if (deleteSelectedKeyframes()) return
       // In ripple mode a plain delete closes the gap too.
