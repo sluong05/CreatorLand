@@ -451,8 +451,9 @@ Everything is bundled or generated locally; nothing is downloaded.
 - **Stickers** (`core/library/stickers.ts`): original SVGs, rasterized to 512 px PNG in the
   renderer once, stored via `library:storeSticker` in `<cache>/library-stickers`, then imported
   as normal image media on a free overlay track with the sticker's default loop.
-- **Sound effects** (`resources/sfx`, `main/library/sfx.ts`): bundled catalog + Opus files, empty
-  since Dec 2026; the hand-over format for new sounds is in `resources/sfx/README.md`.
+- **Sound effects** (`resources/sfx`, `main/library/sfx.ts`): bundled catalog + Opus files
+  (12 sounds supplied by Steven, Dec 2026). New sounds: hand-over format in `resources/sfx/README.md`,
+  added with `scripts/sfx/add_sounds.py` (merges into catalog.json, rewrites LICENSES.md).
 - **Music loops** (`core/audio/synth.ts`): deterministic synthesis (seeded), loudness-normalized,
   written as 44.1 kHz stereo WAV to `<cache>/library-sounds` by `library:soundPath`, then
   imported as normal audio media. Bump `BUILTIN_VERSION` in `main/library/library.ts` when a

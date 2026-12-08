@@ -224,7 +224,7 @@ export function SoundsTab() {
         name: s.name,
         cat: s.cat,
         meta: fmtDur(s.dur),
-        title: `${s.name}${s.desc ? `\n${s.desc}` : ''}\n${src ? `${src.title} by ${src.author}` : ''} · CC0`,
+        title: `${s.name}${s.desc ? `\n${s.desc}` : ''}\n${src ? `${src.title} by ${src.author} · ${src.license}` : ''}`,
         text: sfxSearchText(s, s.cat)
       })
     }
@@ -277,14 +277,14 @@ export function SoundsTab() {
           </button>
         )}
       </div>
-      <p className="fx-hint">Drag a sound onto the timeline, or press + to add it at the playhead. Built-in sounds work offline and are free to use anywhere.</p>
+      <p className="fx-hint">Drag a sound onto the timeline, or press + to add it at the playhead. Built-in sounds work offline.</p>
       {sources.length > 0 && (
         <details className="fx-credits">
-          <summary>Sound library credits (all CC0 public domain)</summary>
+          <summary>Sound library credits</summary>
           <ul>
             {sources.map((s) => (
               <li key={s.url}>
-                {s.title} by {s.author}
+                {s.title} by {s.author} ({s.license})
               </li>
             ))}
           </ul>
