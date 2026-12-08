@@ -102,6 +102,8 @@ export function plainBaseProblem(L: VisualLayer, frame: ResolvedFrame): string |
   if (L.effects.length) return 'video effects'
   if (L.transition) return 'transition'
   if (L.stabilize) return 'stabilized video'
+  if (L.frameMix) return 'smooth slow-mo or speed blur'
+  if (L.motionBlur) return 'motion blur'
   for (const v of Object.values(L.adjustments ?? {})) if (typeof v === 'number' && Math.abs(v) > 1e-4) return 'video colour adjustments'
   if (L.color) return 'video color grade (HSL, curves or wheels)'
   return null
@@ -153,6 +155,7 @@ export function planDirect(
       if (L.type === 'video') problem = 'video above another layer (picture-in-picture)'
       else if (L.type === 'adjustment') problem = 'adjustment layer'
       else if (L.blendMode !== 'normal') problem = 'blend mode on a title or image'
+      else if (L.motionBlur) problem = 'motion blur on a title or image'
     }
     if (!problem && !base && f.background.type === 'blur' && above.some((l) => l.type === 'image')) problem = 'blurred background behind an image'
 

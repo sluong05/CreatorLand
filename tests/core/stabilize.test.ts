@@ -10,6 +10,7 @@ import {
   MotionEstimator,
   resolveFrame,
   stabilizeAt,
+  snapToFrameGrid,
   stabilizeNeedsAnalysis,
   setStabilizeLevel,
   setStabilizeAnalysis,
@@ -162,9 +163,15 @@ describe('stabilization correction', () => {
     const c = computeCorrection(a, 'recommended')
     expect(t.x).toBeCloseTo(c.frames[30 * 4] / 320, 6)
     expect(t.scale).toBeCloseTo(c.zoom, 6)
-    // Halfway between frames 30 and 31.
+    // Halfway between frames 30 and 31 the decoder still shows frame 30: use its correction exactly.
     const mid = stabilizeAt({ level: 'recommended', analysis: a }, S(3) + Math.round(1e6 / 60))!
-    expect(mid.x).toBeCloseTo((c.frames[30 * 4] + c.frames[31 * 4]) / 2 / 320, 4)
+    expect(mid.x).toBeCloseTo(c.frames[30 * 4] / 320, 6)
+    // Just before frame 31's timestamp (within the decoders' 1 ms epsilon) it is frame 31.
+    expect(stabilizeAt({ level: 'recommended', analysis: a }, S(3) + Math.round(1e6 / 30) - 500)!.x).toBeCloseTo(c.frames[31 * 4] / 320, 6)
+    // A 120 fps source analysed at 30: interpolated between analysed frames.
+    const hi = stabilizeAt({ level: 'recommended', analysis: a }, S(3) + Math.round(1e6 / 60), 120)!
+    expect(hi.x).toBeCloseTo((c.frames[30 * 4] + c.frames[31 * 4]) / 2 / 320, 4)
+    expect(snapToFrameGrid(1.234, 30)).toBeCloseTo(37 / 30, 9)
   })
 
   it('resolve gives stabilized video layers a content transform; the fast export path renders them', () => {

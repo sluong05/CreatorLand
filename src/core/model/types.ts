@@ -255,6 +255,20 @@ export interface SpeedCurve {
   points: SpeedPoint[]
 }
 
+/** How slowed-down footage fills the frames between source frames. */
+export type SlowMoMode = 'off' | 'blend'
+
+/**
+ * Motion blur from movement: the layer is averaged over a shutter window that
+ * follows its own transform/keyframes/animations, and fast footage (speed
+ * ramps) averages the source frames it skips (core/composition/temporal.ts).
+ */
+export interface MotionBlur {
+  enabled: boolean
+  /** Shutter open time as a fraction of one timeline frame (0.5 = 180°). 0..1. */
+  shutter: number
+}
+
 export interface VideoClip extends ClipBase, MediaClipFields {
   type: 'video'
   visual: VisualProps
@@ -264,6 +278,12 @@ export interface VideoClip extends ClipBase, MediaClipFields {
   audioDetached: boolean
   /** Freeze on a single source frame (freeze-frame clip). */
   freezeFrame: boolean
+  /**
+   * Smooth slow-mo: while the clip plays slower than its source, blend the two
+   * neighbouring source frames by position instead of repeating each frame
+   * (core/composition/temporal.ts). Absent/'off' = repeat frames (default).
+   */
+  slowMo?: SlowMoMode
   /** Motion-tracking result for this clip's footage (core/tracking). */
   tracking?: TrackingData | null
   /** Video stabilization (core/stabilize): strength and the analysed camera motion. */
@@ -595,6 +615,8 @@ export interface VisualProps {
   animationOut: ClipAnimation | null
   /** Continuous animation over the whole clip (e.g. Ken Burns). */
   animationLoop: ClipAnimation | null
+  /** Motion blur from movement and speed (absent in older projects = off). */
+  motionBlur?: MotionBlur | null
 }
 
 // ---------------------------------------------------------------------------

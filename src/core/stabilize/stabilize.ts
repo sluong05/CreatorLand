@@ -261,14 +261,18 @@ export function analysisSpan(a: StabilizeAnalysis): { start: Micros; end: Micros
 
 /**
  * Content transform at source time `sourceTime` (µs), or null when off / not
- * analysed. Between analysed frames the correction is interpolated; outside
- * the analysed span it holds the nearest end.
+ * analysed. Decoders show the frame containing sourceTime + 1 ms, so the
+ * correction is that frame's own (a blend of two would leave half the shake);
+ * only when the source has more frames than were analysed (120 fps analysed at
+ * 60) is it interpolated. Outside the analysed span the nearest end holds.
  */
-export function stabilizeAt(st: Stabilization | null | undefined, sourceTime: Micros): StabilizeTransform | null {
+export function stabilizeAt(st: Stabilization | null | undefined, sourceTime: Micros, sourceFps?: number): StabilizeTransform | null {
   if (!st || st.level === 'off' || !st.analysis || st.analysis.frames < 2) return null
   const a = st.analysis
   const c = correctionFor(a, st.level)
-  const f = Math.max(0, Math.min(a.frames - 1, ((sourceTime - a.start) * a.fps) / 1e6))
+  const interpolate = !!sourceFps && sourceFps > a.fps * 1.2
+  const pos = interpolate ? ((sourceTime - a.start) * a.fps) / 1e6 : Math.floor(((sourceTime + SEEK_EPSILON_US - a.start) * a.fps) / 1e6 + 1e-6)
+  const f = Math.max(0, Math.min(a.frames - 1, pos))
   const i = Math.min(a.frames - 2, Math.floor(f))
   const u = f - i
   const v = (k: number) => c.frames[i * 4 + k] * (1 - u) + c.frames[(i + 1) * 4 + k] * u
@@ -278,4 +282,13 @@ export function stabilizeAt(st: Stabilization | null | undefined, sourceTime: Mi
     rotation: (v(2) * 180) / Math.PI,
     scale: c.zoom * Math.exp(v(3))
   }
+}
+
+/** Decoders show the frame containing t + 1 ms (core/playback/videoSync.ts). */
+const SEEK_EPSILON_US = 1000
+
+/** Start of an analysis span snapped down onto the source's frame grid, so analysis frame i = source frame k + i. */
+export function snapToFrameGrid(sec: number, fps: number): number {
+  if (!(fps > 0)) return sec
+  return Math.max(0, Math.floor(sec * fps + 1e-6) / fps)
 }

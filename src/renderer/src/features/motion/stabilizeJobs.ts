@@ -5,6 +5,7 @@
 import { create } from 'zustand'
 import { exportSourcePath } from '@core/model/mediaPaths'
 import { clipSourceSpan, setStabilizeAnalysis } from '@core/stabilize/stabilizeOps'
+import { snapToFrameGrid } from '@core/stabilize/stabilize'
 import type { Id, VideoClip } from '@core/model/types'
 import type { StabilizeEvent } from '@shared/ipc'
 import { editorStore } from '../../state/editor'
@@ -72,7 +73,9 @@ export async function startStabilizeAnalysis(clipId: Id): Promise<void> {
   const rot = media.rotation === 90 || media.rotation === 270
   const span = clipSourceSpan(clip, media)
   // A little margin so small trims don't need a new analysis.
-  const fromSec = Math.max(0, span.start / 1e6 - 0.5)
+  const fps = media.fps || p.settings.fps
+  // On the source's frame grid, so each analysed frame is exactly one decoded frame.
+  const fromSec = snapToFrameGrid(Math.max(0, span.start / 1e6 - 0.5), fps)
   const toSec = Math.min(media.duration / 1e6 || Infinity, span.end / 1e6 + 0.5)
   setJob(clipId, { id: null, progress: 0 })
   const r = await api.stabilize.start(exportSourcePath(media), {
@@ -80,7 +83,7 @@ export async function startStabilizeAnalysis(clipId: Id): Promise<void> {
     toSec: Math.max(toSec, fromSec + 0.1),
     width: (rot ? media.height : media.width) ?? 1920,
     height: (rot ? media.width : media.height) ?? 1080,
-    fps: media.fps || p.settings.fps
+    fps
   })
   if (!r.ok) {
     setJob(clipId, null)

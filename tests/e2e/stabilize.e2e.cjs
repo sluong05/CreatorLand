@@ -212,6 +212,25 @@ function decodeFrames(file, w, h) {
   assert.ok(liveOff.n >= 10 && liveOn.n >= 3, 'playback drew frames')
   assert.ok(liveOn.step < liveOff.step * 0.3, `live: ${liveOn.step.toFixed(2)} vs ${liveOff.step.toFixed(2)} px/frame`)
 
+  // ---- 5. Smooth slow-mo (frame blending) on a stabilized clip: blended frames are lined up, so the mark stays steady.
+  await P((id) => window.__clPreview.editor.getState().apply('slow', (p) => {
+    const c = p.clips[id]
+    c.duration = c.duration * 2
+    c.speed = 0.5
+    c.slowMo = 'blend'
+  }), clip.id)
+  const slowPts = []
+  for (let i = 0; i < 60; i++) {
+    const t = Math.round((40 + i) * (1e6 / 30) + 1000)
+    const f = await P(([t, s]) => window.__clExport.renderFrame(t, s), [t, scale])
+    const m = markAt(Buffer.from(f.rgba, 'base64'), f.width, f.height)
+    assert.ok(m, `mark visible in slow-mo at ${t}`)
+    slowPts.push(m)
+  }
+  const slow = shake(slowPts)
+  log('stabilized smooth slow-mo shake', slow)
+  assert.ok(slow.step < before.step * 0.15, `slow-mo: ${slow.step.toFixed(2)} vs ${before.step.toFixed(2)} px/frame`)
+
   assert.deepEqual(errors.filter((e) => !/Autofill|DevTools/.test(e)), [], 'no renderer errors')
   await app.close()
   console.log('STABILIZE E2E OK')
