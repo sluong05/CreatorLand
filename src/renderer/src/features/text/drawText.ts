@@ -9,7 +9,8 @@
  * layer's own content (fill, stroke, background box, shadow, reveal).
  */
 import type { VisualLayer } from '@core/composition/resolve'
-import { revealLines, type ArcGlyph } from '@core/text/layout'
+import { revealLines, type ArcGlyph, type TextBlockLayout } from '@core/text/layout'
+import { wordLook, type WordAnimState, type WordLook } from '@core/text/words'
 import type { Shadow } from '@core/model/types'
 import { fontString, layoutTextCanvas } from '../preview/textLayout'
 
@@ -54,6 +55,12 @@ export function drawTextLayer(c: CanvasRenderingContext2D, L: VisualLayer, H: nu
   c.save()
   // The box may be scaled by the transform; draw at natural size and scale the context.
   c.scale(L.box.width / nw, L.box.height / nh)
+  const wordAnim = t.wordStyle && t.wordStyle.animation !== 'none' ? L.wordAnim : undefined
+  if (wordAnim && t.wordStyle?.animation === 'single' && !layout.glyphs) {
+    drawSingleWord(c, t, layout, wordAnim, H)
+    c.restore()
+    return
+  }
   if (t.background.enabled && t.background.opacity > 0) {
     const pad = t.background.padding * px
     const w = nw + pad * 2
@@ -72,7 +79,12 @@ export function drawTextLayer(c: CanvasRenderingContext2D, L: VisualLayer, H: nu
   c.lineJoin = 'round'
   c.miterLimit = 2
   if (layout.glyphs) {
-    drawArcGlyphs(c, t, layout.glyphs, px, H, L.textReveal ?? 1)
+    drawArcGlyphs(c, t, layout.glyphs, px, H, L.textReveal ?? 1, wordAnim)
+    c.restore()
+    return
+  }
+  if (wordAnim) {
+    drawAnimatedWords(c, t, layout, nw, nh, wordAnim, H)
     c.restore()
     return
   }
@@ -107,9 +119,23 @@ export function drawTextLayer(c: CanvasRenderingContext2D, L: VisualLayer, H: nu
 }
 
 /** Curved text: each character placed and rotated on its arc (same two passes as straight text). */
-function drawArcGlyphs(c: CanvasRenderingContext2D, t: NonNullable<VisualLayer['text']>, glyphs: ArcGlyph[], px: number, H: number, reveal: number): void {
-  const shown = reveal >= 1 ? glyphs.length : Math.floor(Math.max(0, reveal) * glyphs.length)
-  const visible = glyphs.slice(0, shown).filter((g) => g.ch.trim() !== '')
+function drawArcGlyphs(c: CanvasRenderingContext2D, t: NonNullable<VisualLayer['text']>, glyphs: ArcGlyph[], px: number, H: number, reveal: number, wordAnim?: WordAnimState): void {
+  const shown = wordAnim ? glyphs.length : reveal >= 1 ? glyphs.length : Math.floor(Math.max(0, reveal) * glyphs.length)
+  // Animated captions on a curve: each glyph takes its word's colour / visibility (no per-word scaling).
+  const looks = new Map<ArcGlyph, WordLook>()
+  if (wordAnim && t.wordStyle) {
+    let word = -1
+    let prevSpace = true
+    let prevLine = -1
+    for (const g of glyphs) {
+      const space = g.ch.trim() === ''
+      if (!space && (prevSpace || g.line !== prevLine)) word++
+      prevSpace = space
+      prevLine = g.line
+      if (!space) looks.set(g, wordLook(t.wordStyle, word, wordAnim))
+    }
+  }
+  const visible = glyphs.slice(0, shown).filter((g) => g.ch.trim() !== '' && (looks.get(g)?.visible ?? true))
   c.letterSpacing = '0px' // advances already include letter spacing
   c.textAlign = 'center'
   const each = (draw: (g: ArcGlyph) => void) => {
@@ -134,12 +160,160 @@ function drawArcGlyphs(c: CanvasRenderingContext2D, t: NonNullable<VisualLayer['
   else clearShadow(c)
   c.fillStyle = t.color
   each((g) => {
+    const look = looks.get(g)
+    c.fillStyle = look?.color && look.colorFrac >= 0.5 ? look.color : t.color
     c.fillText(g.ch, 0, 0)
     if (t.underline) {
       const w = c.measureText(g.ch).width
       c.fillRect(-w / 2 - 0.5, px * 0.42, w + 1, Math.max(1, px * 0.06))
     }
   })
+  c.restore()
+}
+
+interface PlacedWord {
+  text: string
+  /** Left edge and width at natural size, line center y. */
+  x: number
+  w: number
+  y: number
+  look: WordLook
+}
+
+/** Every word of the (straight) layout with its position, in content order. */
+function placeWords(c: CanvasRenderingContext2D, t: NonNullable<VisualLayer['text']>, layout: TextBlockLayout, nw: number, nh: number, state: WordAnimState): PlacedWord[] {
+  const out: PlacedWord[] = []
+  let index = 0
+  layout.lines.forEach((line, li) => {
+    const x0 = t.align === 'left' ? -nw / 2 : t.align === 'right' ? nw / 2 - line.width : -line.width / 2
+    const y = -nh / 2 + layout.lineHeightPx * (li + 0.5)
+    const re = /\S+/g
+    let m: RegExpExecArray | null
+    while ((m = re.exec(line.text))) {
+      // Prefix widths, so each word sits exactly where the whole line would draw it.
+      const left = m.index ? c.measureText(line.text.slice(0, m.index)).width : 0
+      const w = c.measureText(line.text.slice(0, m.index + m[0].length)).width - left
+      out.push({ text: m[0], x: x0 + left, w, y, look: wordLook(t.wordStyle!, index++, state) })
+    }
+  })
+  // A grown word pushes the rest of its line apart (centred on it) instead of covering its neighbours.
+  for (const g of out) {
+    if (g.look.scale <= 1) continue
+    const extra = (g.look.scale - 1) * g.w * (g.look.box ? 1.3 : 1)
+    for (const o of out) {
+      if (o === g || o.y !== g.y) continue
+      o.x += o.x < g.x ? -extra / 2 : extra / 2
+    }
+  }
+  return out
+}
+
+/**
+ * Animated caption (straight text): words drawn one by one so the spoken word
+ * can change colour, grow, bounce, get a box or appear (core/text/words.ts
+ * decides the look; this only draws it). Same two passes as static text.
+ */
+function drawAnimatedWords(c: CanvasRenderingContext2D, t: NonNullable<VisualLayer['text']>, layout: TextBlockLayout, nw: number, nh: number, state: WordAnimState, H: number): void {
+  const { px } = layout
+  c.textAlign = 'left'
+  const placed = placeWords(c, t, layout, nw, nh, state).filter((w) => w.look.visible && w.look.alpha > 0)
+  // Words that grow or get a box are drawn last, on top of their neighbours.
+  const raised = (w: PlacedWord) => w.look.scale > 1 || !!w.look.box
+  const each = (words: PlacedWord[], draw: (w: PlacedWord) => void) => {
+    for (const w of words) {
+      c.save()
+      c.translate(w.x + w.w / 2, w.y + w.look.dy * px)
+      if (w.look.scale !== 1) c.scale(w.look.scale, w.look.scale)
+      if (w.look.alpha < 1) c.globalAlpha *= w.look.alpha
+      draw(w)
+      c.restore()
+    }
+  }
+  const box = (w: PlacedWord) => {
+    if (!w.look.box) return
+    const padX = px * 0.18
+    const padY = px * 0.1
+    const bw = w.w + padX * 2
+    const bh = layout.lineHeightPx * 0.92 + padY
+    c.fillStyle = w.look.box
+    c.beginPath()
+    c.roundRect(-bw / 2, -bh / 2, bw, bh, Math.min(px * 0.22, bh / 2))
+    c.fill()
+  }
+  const fill = (w: PlacedWord) => {
+    const { color, colorFrac } = w.look
+    c.fillStyle = color && colorFrac >= 1 ? color : t.color
+    c.fillText(w.text, -w.w / 2, 0)
+    if (color && colorFrac > 0 && colorFrac < 1) {
+      // Karaoke: the said part of the word in the highlight colour.
+      clearShadow(c)
+      c.beginPath()
+      c.rect(-w.w / 2 - px, -layout.lineHeightPx, w.w * colorFrac + px, layout.lineHeightPx * 2)
+      c.clip()
+      c.fillStyle = color
+      c.fillText(w.text, -w.w / 2, 0)
+    }
+  }
+  const strokeAndFill = (words: PlacedWord[]) => {
+    if (t.stroke.enabled && t.stroke.width > 0) {
+      c.save()
+      applyShadow(c, t.shadow, H)
+      c.lineWidth = t.stroke.width * px
+      c.strokeStyle = t.stroke.color
+      each(words, (w) => c.strokeText(w.text, -w.w / 2, 0))
+      c.restore()
+    }
+    c.save()
+    if (!t.stroke.enabled) applyShadow(c, t.shadow, H)
+    else clearShadow(c)
+    each(words, fill)
+    c.restore()
+  }
+  strokeAndFill(placed.filter((w) => !raised(w)))
+  const top = placed.filter(raised)
+  if (top.length) {
+    each(top, box)
+    strokeAndFill(top)
+  }
+}
+
+/** 'One word' captions: only the spoken word, centered in the caption box (with its own background). */
+function drawSingleWord(c: CanvasRenderingContext2D, t: NonNullable<VisualLayer['text']>, layout: TextBlockLayout, state: WordAnimState, H: number): void {
+  const { px } = layout
+  c.font = fontString(t, px)
+  c.letterSpacing = `${t.letterSpacing * px}px`
+  c.textBaseline = 'middle'
+  c.textAlign = 'center'
+  c.lineJoin = 'round'
+  c.miterLimit = 2
+  const all = layout.lines.flatMap((l) => l.text.split(/\s+/).filter(Boolean))
+  const text = all[state.index]
+  if (!text) return
+  const look = wordLook(t.wordStyle!, state.index, state)
+  if (!look.visible) return
+  const w = c.measureText(text).width
+  c.save()
+  if (look.scale !== 1) c.scale(look.scale, look.scale)
+  if (t.background.enabled && t.background.opacity > 0) {
+    const pad = t.background.padding * px
+    const bw = w + pad * 2
+    const bh = layout.lineHeightPx + pad * 2
+    c.fillStyle = withAlpha(t.background.color, t.background.opacity)
+    c.beginPath()
+    c.roundRect(-bw / 2, -bh / 2, bw, bh, Math.max(0, Math.min(t.background.radius * px, bw / 2, bh / 2)))
+    c.fill()
+  }
+  if (t.stroke.enabled && t.stroke.width > 0) {
+    c.save()
+    applyShadow(c, t.shadow, H)
+    c.lineWidth = t.stroke.width * px
+    c.strokeStyle = t.stroke.color
+    c.strokeText(text, 0, 0)
+    c.restore()
+  }
+  if (!t.stroke.enabled) applyShadow(c, t.shadow, H)
+  c.fillStyle = t.color
+  c.fillText(text, 0, 0)
   c.restore()
 }
 

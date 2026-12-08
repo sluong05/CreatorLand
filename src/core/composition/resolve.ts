@@ -16,12 +16,14 @@ import { applyEasing, evaluateProperty } from '../model/keyframes'
 import { createDuckEnvelope, DEFAULT_DUCKING, duckGain, type DuckEnvelope } from '../audio/ducking'
 import { activeBands } from '../audio/eq'
 import { findLoudness, normalizeGain } from '../audio/loudness'
-import { curvedSourceOffset } from '../speed/speedCurve'
+import { curvedSourceOffset, instantSpeed } from '../speed/speedCurve'
+import { DEFAULT_SHUTTER, frameMix, motionBlurSamples, shutterDuration, type FrameMixEntry, type LayerMotionBlur } from './temporal'
 import { clipEnd, isVisualTrackKind } from '../model/queries'
 import { clamp, usToSeconds, type Micros } from '../model/time'
 import { estimateMeasure, layoutText } from '../text/layout'
 import { effectMotion, loopMotion } from '../effects/animations'
 import { extendedTransitionStyle } from '../effects/transitions'
+import { COLOR_ANIMATABLE_PATHS, createColorGrade, gradeIsNeutral, HSL_HUES, WHEELS } from '../effects/colorGrade'
 import type {
   AnimationPreset,
   AudibleClip,
@@ -31,6 +33,7 @@ import type {
   ChromaKey,
   Clip,
   ColorAdjustments,
+  ColorGrade,
   Crop,
   Effect,
   EqBand,
@@ -46,6 +49,8 @@ import type {
   TransitionType,
   VisualClip
 } from '../model/types'
+import { stabilizeAt, type StabilizeTransform } from '../stabilize/stabilize'
+import { wordAnimState, type WordAnimState } from '../text/words'
 
 // ---------------------------------------------------------------------------
 // Types
@@ -89,6 +94,12 @@ export interface TransitionStyle {
   shape: { kind: 'circle' | 'clock' | 'diagonal' | 'blinds'; progress: number } | null
   /** Pixel effects applied after the clip's own (glitch, pixelate, whip blur). */
   effects: { type: Effect['type']; params: Record<string, number> }[]
+  /**
+   * Shader transition (film burn, ink, ripple, ...): the compositor draws both
+   * clips into buffers and blends them with a two-input kernel
+   * (core/effects/shaderTransitions.ts). Both layers keep full opacity here.
+   */
+  shader: boolean
 }
 
 export interface VisualLayer {
@@ -100,6 +111,15 @@ export interface VisualLayer {
   mediaId?: Id
   /** For video: the source time (µs) to display. */
   sourceTime?: Micros
+  /** For stabilized video: how the picture moves inside its box at this frame (core/stabilize). */
+  stabilize?: StabilizeTransform
+  /**
+   * Video only: blend these source frames instead of showing `sourceTime` alone
+   * (smooth slow-mo, speed blur; see temporal.ts). At least two entries.
+   */
+  frameMix?: FrameMixEntry[]
+  /** Motion blur: average the drawn layer over these shutter samples (see temporal.ts). */
+  motionBlur?: LayerMotionBlur
   /** Intrinsic source size in px (media size, or measured text/shape size). */
   sourceWidth: number
   sourceHeight: number
@@ -114,11 +134,15 @@ export interface VisualLayer {
   mask: Mask
   chromaKey: ChromaKey
   adjustments: ColorAdjustments
+  /** HSL / curves / wheels evaluated at this frame; null = neutral. */
+  color: ColorGrade | null
   filter: FilterRef | null
   effects: Effect[]
   text?: TextProps
   /** Text only: fraction (0..1) of characters visible (typewriter animation). 1 = all. */
   textReveal?: number
+  /** Text only: which caption word is being spoken (animated caption styles; see core/text/words.ts). */
+  wordAnim?: WordAnimState
   /** Text only: canvas width (px) the text was laid out against (wrapWidth is a fraction of it). */
   textCanvasWidth?: number
   shape?: ShapeProps
@@ -222,6 +246,28 @@ function ev(clip: Clip, path: string, local: Micros): number {
   return evaluateProperty(clip, path, local) ?? 0
 }
 
+/** The clip's color grade with keyframed HSL / wheel values evaluated, or null when neutral. */
+function resolveColorGrade(clip: Clip, local: Micros): ColorGrade | null {
+  if (!('visual' in clip)) return null
+  const base = clip.visual.color
+  if (!base && !COLOR_ANIMATABLE_PATHS.some((p) => clip.keyframes[p]?.length)) return null
+  const g = createColorGrade()
+  if (base?.curves) g.curves = base.curves
+  for (const h of HSL_HUES) {
+    const a = g.hsl[h.key]
+    a.hue = ev(clip, `visual.color.hsl.${h.key}.hue`, local)
+    a.saturation = ev(clip, `visual.color.hsl.${h.key}.saturation`, local)
+    a.lightness = ev(clip, `visual.color.hsl.${h.key}.lightness`, local)
+  }
+  for (const w of WHEELS) {
+    const o = g.wheels[w]
+    o.x = ev(clip, `visual.color.wheels.${w}.x`, local)
+    o.y = ev(clip, `visual.color.wheels.${w}.y`, local)
+    o.luma = ev(clip, `visual.color.wheels.${w}.luma`, local)
+  }
+  return gradeIsNeutral(g) ? null : g
+}
+
 interface AnimState {
   opacity: number
   dx: number
@@ -314,7 +360,8 @@ export function transitionStyle(type: TransitionType, progress: number, role: 'f
     tintAmount: 0,
     rotation: 0,
     shape: null,
-    effects: []
+    effects: [],
+    shader: false
   }
   const from = role === 'from'
   switch (type) {
@@ -420,12 +467,27 @@ interface ActiveTransition {
   clock: ClipClock
 }
 
-function buildLayer(p: Project, clip: VisualClip, t: Micros, z: number, opts: ResolveOptions, active?: ActiveTransition): VisualLayer {
+/** The active transition (style + clock) of a clip at time `t`, if any. */
+function transitionAt(p: Project, clip: VisualClip, t: Micros): ActiveTransition | undefined {
+  for (const tr of Object.values(p.transitions)) {
+    if (tr.fromClipId !== clip.id && tr.toClipId !== clip.id) continue
+    const w = transitionWindow(tr, p)
+    if (!w || t < w.start || t >= w.end) continue
+    const role = tr.fromClipId === clip.id ? 'from' : 'to'
+    const progress = (t - w.start) / Math.max(1, w.end - w.start)
+    return { style: transitionStyle(tr.type, progress, role), clock: transitionClock(clip, t, role, w) }
+  }
+  return undefined
+}
+
+function clockAt(clip: VisualClip, t: Micros, active: ActiveTransition | undefined): ClipClock {
+  return active ? active.clock : { local: clamp(t - clip.start, 0, Math.max(0, clip.duration - 1)), rate: 1 }
+}
+
+/** Layer crop and box at clip-local time `local` (canvas px). `src` = intrinsic size. */
+function layerGeometry(p: Project, clip: VisualClip, local: Micros, transition: TransitionStyle | undefined, src: { w: number; h: number }): { crop: Crop; box: LayerBox; reveal: number } {
   const W = p.settings.width
   const H = p.settings.height
-  const transition = active?.style
-  // Clip-local time; inside a transition window it eases instead of holding the edge frame.
-  const local = active ? active.clock.local : clamp(t - clip.start, 0, Math.max(0, clip.duration - 1))
   const v = clip.visual
   const crop: Crop = {
     left: clamp(ev(clip, 'visual.crop.left', local), 0, 1),
@@ -433,7 +495,6 @@ function buildLayer(p: Project, clip: VisualClip, t: Micros, z: number, opts: Re
     right: clamp(ev(clip, 'visual.crop.right', local), 0, 1),
     bottom: clamp(ev(clip, 'visual.crop.bottom', local), 0, 1)
   }
-  const src = intrinsicSize(p, clip, opts)
   const visW = Math.max(1, src.w * Math.max(0.001, 1 - crop.left - crop.right))
   const visH = Math.max(1, src.h * Math.max(0.001, 1 - crop.top - crop.bottom))
   const { width: bw, height: bh } = fittedSize(v.fit, visW, visH, W, H)
@@ -443,7 +504,35 @@ function buildLayer(p: Project, clip: VisualClip, t: Micros, z: number, opts: Re
   const sy = ev(clip, 'visual.transform.scaleY', local) * anim.scale * tScale
   const x = ev(clip, 'visual.transform.x', local) + anim.dx + (transition?.offsetX ?? 0)
   const y = ev(clip, 'visual.transform.y', local) + anim.dy + (transition?.offsetY ?? 0)
+  const box: LayerBox = {
+    cx: x * W,
+    cy: y * H,
+    width: bw * sx,
+    height: bh * sy,
+    rotation: ev(clip, 'visual.transform.rotation', local) + anim.rotation + (transition?.rotation ?? 0),
+    flipH: v.transform.flipH,
+    flipV: v.transform.flipV
+  }
+  // Edge anchoring: transform.x names the left/right edge for aligned text.
+  if (clip.type === 'text' && clip.text.anchor === 'align' && clip.text.align !== 'center') {
+    const half = (Math.abs(box.width) / 2) * (clip.text.align === 'left' ? 1 : -1)
+    const rad = (box.rotation * Math.PI) / 180
+    box.cx += half * Math.cos(rad)
+    box.cy += half * Math.sin(rad)
+  }
+  return { crop, box, reveal: anim.reveal }
+}
 
+function buildLayer(p: Project, clip: VisualClip, t: Micros, z: number, opts: ResolveOptions, active?: ActiveTransition): VisualLayer {
+  const W = p.settings.width
+  const H = p.settings.height
+  const transition = active?.style
+  // Clip-local time; inside a transition window it eases instead of holding the edge frame.
+  const local = active ? active.clock.local : clamp(t - clip.start, 0, Math.max(0, clip.duration - 1))
+  const v = clip.visual
+  const src = intrinsicSize(p, clip, opts)
+  const { crop, box, reveal } = layerGeometry(p, clip, local, transition, src)
+  const anim = { opacity: animationAt(clip, local).opacity, reveal }
   const layer: VisualLayer = {
     clipId: clip.id,
     trackId: clip.trackId,
@@ -451,15 +540,7 @@ function buildLayer(p: Project, clip: VisualClip, t: Micros, z: number, opts: Re
     z,
     sourceWidth: src.w,
     sourceHeight: src.h,
-    box: {
-      cx: x * W,
-      cy: y * H,
-      width: bw * sx,
-      height: bh * sy,
-      rotation: ev(clip, 'visual.transform.rotation', local) + anim.rotation + (transition?.rotation ?? 0),
-      flipH: v.transform.flipH,
-      flipV: v.transform.flipV
-    },
+    box,
     crop,
     opacity: clamp(ev(clip, 'visual.opacity', local) * anim.opacity * (transition?.opacityMul ?? 1), 0, 1),
     blendMode: v.blendMode,
@@ -484,6 +565,7 @@ function buildLayer(p: Project, clip: VisualClip, t: Micros, z: number, opts: Re
     adjustments: Object.fromEntries(
       Object.keys(v.adjustments).map((k) => [k, ev(clip, `visual.adjustments.${k}`, local)])
     ) as unknown as ColorAdjustments,
+    color: resolveColorGrade(clip, local),
     filter: v.filter,
     effects: v.effects
       .filter((e) => e.enabled)
@@ -495,24 +577,46 @@ function buildLayer(p: Project, clip: VisualClip, t: Micros, z: number, opts: Re
     time: usToSeconds(local),
     timeRate: active ? active.clock.rate : 1
   }
+  const mb = v.motionBlur?.enabled && clip.type !== 'adjustment' ? v.motionBlur : null
+  const shutter = mb ? shutterDuration(p.settings.fps, mb.shutter ?? DEFAULT_SHUTTER) : 0
   if (clip.type === 'video') {
+    const media = p.media[clip.mediaId]
     layer.mediaId = clip.mediaId
-    layer.sourceTime = sourceTimeAt(clip, clip.start + local, p.media[clip.mediaId])
+    layer.sourceTime = sourceTimeAt(clip, clip.start + local, media)
+    const stab = stabilizeAt(clip.stabilization, layer.sourceTime, media?.fps)
+    if (stab) layer.stabilize = stab
+    if (!clip.freezeFrame && (shutter > 0 || (clip.slowMo ?? 'off') !== 'off')) {
+      const ahead = shutter > 0 ? sourceTimeAt(clip, clip.start + clockAt(clip, t + shutter, transitionAt(p, clip, t + shutter)).local, media) : null
+      const mix = frameMix({
+        sourceTime: layer.sourceTime,
+        sourceAhead: ahead,
+        shutter,
+        rate: Math.abs(instantSpeed(clip, local) * layer.timeRate),
+        slowMo: clip.slowMo === 'blend',
+        frameDur: 1e6 / (media?.fps && media.fps > 0 ? media.fps : 30),
+        mediaMax: media ? Math.max(0, media.duration - 1) : Number.MAX_SAFE_INTEGER
+      })
+      if (mix) layer.frameMix = mix
+    }
   } else if (clip.type === 'image') {
     layer.mediaId = clip.mediaId
   } else if (clip.type === 'text') {
     layer.text = clip.text
     layer.textReveal = anim.reveal
+    const wa = wordAnimState(clip.text, local, clip.duration)
+    if (wa) layer.wordAnim = wa
     layer.textCanvasWidth = W
-    // Edge anchoring: transform.x names the left/right edge for aligned text.
-    if (clip.text.anchor === 'align' && clip.text.align !== 'center') {
-      const half = (Math.abs(layer.box.width) / 2) * (clip.text.align === 'left' ? 1 : -1)
-      const rad = (layer.box.rotation * Math.PI) / 180
-      layer.box.cx += half * Math.cos(rad)
-      layer.box.cy += half * Math.sin(rad)
-    }
   } else if (clip.type === 'shape') {
     layer.shape = clip.shape
+  }
+  if (shutter > 0) {
+    const blur = motionBlurSamples(box, (f) => {
+      // Centered on t (like a camera's shutter phase of -½ shutter): the blur trails and leads equally.
+      const ts = t + Math.round((f - 0.5) * shutter)
+      const act = transitionAt(p, clip, ts)
+      return layerGeometry(p, clip, clockAt(clip, ts, act).local, act?.style, src).box
+    })
+    if (blur) layer.motionBlur = blur
   }
   return layer
 }

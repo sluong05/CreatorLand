@@ -11,10 +11,13 @@ import { AudioProperties } from '../audio/AudioProperties'
 import { getAnimatable, setAnimatable } from '@core/composition/canvasEdit'
 import { AnimatedField } from '../keyframes/AnimatedField'
 import { AdjustSection } from '../keyframes/AdjustSection'
+import { ColorSection } from '../color/ColorSection'
 import { AnimationSection } from '../keyframes/AnimationSection'
 import { KeyframeSection } from '../keyframes/KeyframeSection'
 import { MotionSections, MultiSelectionTools } from '../motion/MotionSections'
 import { EffectsProperties } from '../effects/EffectsProperties'
+import { coverWholeTimeline } from '@core/timeline/adjustment'
+import { toast } from '../../state/ui'
 
 
 function updateClip(id: Id, label: string, key: string, fn: (c: Clip) => void) {
@@ -82,12 +85,38 @@ function VisualSection({ clip }: { clip: VisualClip }) {
   )
 }
 
+/** Adjustment layer: opacity (mix) and a one-click span over the whole video. */
+function AdjustmentLayerSection({ clip }: { clip: VisualClip }) {
+  return (
+    <div className="prop-section" data-testid="adjustment-layer-section">
+      <div className="prop-section__title">Applies to layers below</div>
+      <p className="library-note">Filters, effects, Adjust and Mask settings here apply to every layer below this track. Drag the track higher to include titles.</p>
+      <div className="prop-grid">
+        <AnimatedField clip={clip} path="visual.opacity" label="Opacity" displayScale={100} suffix="%" min={0} max={1} />
+      </div>
+      <div className="prop-row">
+        <button
+          type="button"
+          className="btn btn--small"
+          data-testid="adjustment-cover-all"
+          onClick={() => {
+            const r = editorStore.getState().apply('Cover whole video', (p) => coverWholeTimeline(p, clip.id))
+            if (!r.ok) toast(r.error, 'error')
+          }}
+        >
+          Cover whole video
+        </button>
+      </div>
+    </div>
+  )
+}
+
 function ClipProperties({ clip, project }: { clip: Clip; project: Project }) {
   const fps = project.settings.fps
   return (
     <>
       <div className="prop-section">
-        <div className="prop-section__title">{clip.type[0].toUpperCase() + clip.type.slice(1)} clip</div>
+        <div className="prop-section__title">{clip.type === 'adjustment' ? 'Adjustment layer' : `${clip.type[0].toUpperCase() + clip.type.slice(1)} clip`}</div>
         <div className="prop-kv">
           <span>Name</span>
           <span>{clip.name}</span>
@@ -107,9 +136,11 @@ function ClipProperties({ clip, project }: { clip: Clip; project: Project }) {
           Enabled
         </label>
       </div>
-      {clip.type !== 'audio' && <VisualSection clip={clip} />}
+      {clip.type === 'adjustment' && <AdjustmentLayerSection clip={clip} />}
+      {clip.type !== 'audio' && clip.type !== 'adjustment' && <VisualSection clip={clip} />}
       {clip.type !== 'audio' && <VisualStyleSections clip={clip} />}
-      {(clip.type === 'video' || clip.type === 'image') && <AdjustSection clip={clip} />}
+      {(clip.type === 'video' || clip.type === 'image' || clip.type === 'adjustment') && <AdjustSection clip={clip} />}
+      {(clip.type === 'video' || clip.type === 'image' || clip.type === 'adjustment') && <ColorSection clip={clip} />}
       {(clip.type === 'video' || clip.type === 'image' || clip.type === 'shape') && <AnimationSection clip={clip} />}
       <MotionSections clip={clip} project={project} />
       {clip.type !== 'audio' && <EffectsProperties clip={clip} />}

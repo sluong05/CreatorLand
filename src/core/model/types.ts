@@ -181,13 +181,15 @@ export interface Track {
   voiceover?: boolean
   /** Text track that holds subtitles (SRT import/export, subtitle editor). */
   subtitles?: boolean
+  /** Visual track created for adjustment layers (label/icon only; any visual track may hold them). */
+  adjustment?: boolean
 }
 
 // ---------------------------------------------------------------------------
 // Clips
 // ---------------------------------------------------------------------------
 
-export type ClipType = 'video' | 'image' | 'audio' | 'text' | 'shape'
+export type ClipType = 'video' | 'image' | 'audio' | 'text' | 'shape' | 'adjustment'
 
 /** Present on a visual clip whose position follows a motion track (keyframes are generated from it). */
 export interface TrackingLink {
@@ -253,6 +255,20 @@ export interface SpeedCurve {
   points: SpeedPoint[]
 }
 
+/** How slowed-down footage fills the frames between source frames. */
+export type SlowMoMode = 'off' | 'blend'
+
+/**
+ * Motion blur from movement: the layer is averaged over a shutter window that
+ * follows its own transform/keyframes/animations, and fast footage (speed
+ * ramps) averages the source frames it skips (core/composition/temporal.ts).
+ */
+export interface MotionBlur {
+  enabled: boolean
+  /** Shutter open time as a fraction of one timeline frame (0.5 = 180°). 0..1. */
+  shutter: number
+}
+
 export interface VideoClip extends ClipBase, MediaClipFields {
   type: 'video'
   visual: VisualProps
@@ -262,8 +278,16 @@ export interface VideoClip extends ClipBase, MediaClipFields {
   audioDetached: boolean
   /** Freeze on a single source frame (freeze-frame clip). */
   freezeFrame: boolean
+  /**
+   * Smooth slow-mo: while the clip plays slower than its source, blend the two
+   * neighbouring source frames by position instead of repeating each frame
+   * (core/composition/temporal.ts). Absent/'off' = repeat frames (default).
+   */
+  slowMo?: SlowMoMode
   /** Motion-tracking result for this clip's footage (core/tracking). */
   tracking?: TrackingData | null
+  /** Video stabilization (core/stabilize): strength and the analysed camera motion. */
+  stabilization?: Stabilization | null
   /** Set on program clips of a multi-camera edit: which multicam group and angle this clip shows. */
   multicam?: { groupId: Id; angle: number } | null
 }
@@ -293,8 +317,20 @@ export interface ShapeClip extends ClipBase {
   shape: ShapeProps
 }
 
-export type Clip = VideoClip | ImageClip | AudioClip | TextClip | ShapeClip
-export type VisualClip = VideoClip | ImageClip | TextClip | ShapeClip
+/**
+ * Adjustment layer (CapCut-style): draws nothing itself. For its duration, its
+ * colour adjustments, filter and effects are applied to everything composited
+ * BELOW it (lower tracks), mixed in by `visual.opacity` and limited by
+ * `visual.mask`. Only `opacity`, `adjustments`, `filter`, `effects`, `mask` and
+ * motion from effects/animations are used; the rest of VisualProps is ignored.
+ */
+export interface AdjustmentClip extends ClipBase {
+  type: 'adjustment'
+  visual: VisualProps
+}
+
+export type Clip = VideoClip | ImageClip | AudioClip | TextClip | ShapeClip | AdjustmentClip
+export type VisualClip = VideoClip | ImageClip | TextClip | ShapeClip | AdjustmentClip
 export type MediaClip = VideoClip | AudioClip
 export type AudibleClip = VideoClip | AudioClip
 
@@ -442,6 +478,61 @@ export interface ColorAdjustments {
   vignette: number
 }
 
+/** The eight hue ranges of the HSL tool, in hue order. */
+export type HslHue = 'red' | 'orange' | 'yellow' | 'green' | 'aqua' | 'blue' | 'purple' | 'magenta'
+
+/** Per-hue HSL change, each -1..1 (0 = unchanged). */
+export interface HslAdjust {
+  /** Shifts the hue, ±1 = ±30°. */
+  hue: number
+  /** -1 = grey, +1 = double saturation. */
+  saturation: number
+  lightness: number
+}
+
+/** A curve control point, both coordinates 0..1. */
+export interface CurvePoint {
+  x: number
+  y: number
+}
+
+/** Tone curves: `master` (RGB) applies first, then the per-channel curve. Points sorted by x. */
+export interface ColorCurves {
+  master: CurvePoint[]
+  red: CurvePoint[]
+  green: CurvePoint[]
+  blue: CurvePoint[]
+}
+
+/**
+ * One color wheel. (x, y) is the puck inside the unit disk: angle = hue
+ * (0° red at the right, counter-clockwise), radius = strength. `luma` -1..1 is
+ * the wheel's brightness slider. All 0 = neutral.
+ */
+export interface ColorWheel {
+  x: number
+  y: number
+  luma: number
+}
+
+/** Lift (shadows), gamma (midtones) and gain (highlights). */
+export interface ColorWheels {
+  lift: ColorWheel
+  gamma: ColorWheel
+  gain: ColorWheel
+}
+
+/**
+ * Color grading tools (core/effects/colorGrade.ts). Applied after the basic
+ * adjustments: wheels, then curves, then HSL. HSL values and wheels are
+ * keyframable (`visual.color.hsl.<hue>.<field>`, `visual.color.wheels.<wheel>.<x|y|luma>`); curves are not.
+ */
+export interface ColorGrade {
+  hsl: Record<HslHue, HslAdjust>
+  curves: ColorCurves
+  wheels: ColorWheels
+}
+
 /** Built-in effects. Definitions (names, params, ranges): `core/effects/catalog.ts`. */
 export type EffectType =
   | 'grayscale'
@@ -468,6 +559,7 @@ export type EffectType =
   | 'wave'
   | 'rgb-split'
   | 'glitch'
+  | 'gaussian-blur'
   | 'zoom-blur'
   | 'motion-blur'
   | 'edge-detect'
@@ -547,12 +639,16 @@ export interface VisualProps {
   mask: Mask
   chromaKey: ChromaKey
   adjustments: ColorAdjustments
+  /** HSL / curves / color wheels; absent = neutral (projects saved before color tools). */
+  color?: ColorGrade
   filter: FilterRef | null
   effects: Effect[]
   animationIn: ClipAnimation | null
   animationOut: ClipAnimation | null
   /** Continuous animation over the whole clip (e.g. Ken Burns). */
   animationLoop: ClipAnimation | null
+  /** Motion blur from movement and speed (absent in older projects = off). */
+  motionBlur?: MotionBlur | null
 }
 
 // ---------------------------------------------------------------------------
@@ -643,6 +739,32 @@ export interface TextProps {
    * ±1 wraps the widest line around 270° of a circle.
    */
   curve?: number
+  /**
+   * Word timing (auto captions): one entry per whitespace-separated word of
+   * `content`, in order, times CLIP-LOCAL (µs from the clip start). Kept in
+   * step with the content by core/text/words.ts when the text is edited.
+   */
+  words?: CaptionWord[]
+  /** Animated caption style (the spoken word highlights / pops). Needs `words` (estimated if missing). */
+  wordStyle?: WordStyle
+}
+
+export interface CaptionWord {
+  text: string
+  start: Micros
+  end: Micros
+}
+
+export type WordAnimation = 'none' | 'highlight' | 'pop' | 'box' | 'karaoke' | 'reveal' | 'bounce' | 'single'
+
+export interface WordStyle {
+  animation: WordAnimation
+  /** Colour of the spoken word (spoken words, for karaoke). */
+  color: string
+  /** Box colour behind the spoken word ('box' animation). */
+  boxColor: string
+  /** Peak size of a popped word (1 = no growth). */
+  scale: number
 }
 
 export type ShapeKind = 'rectangle' | 'ellipse' | 'line' | 'triangle' | 'star' | 'arrow'
@@ -726,6 +848,22 @@ export type TransitionType =
   | 'whip-right'
   | 'pixelate'
   | 'dissolve-zoom'
+  // Shader transitions (core/effects/shaderTransitions.ts): blend both clips per pixel
+  | 'film-burn'
+  | 'light-leak'
+  | 'light-flash'
+  | 'ink'
+  | 'burn-away'
+  | 'luma-fade'
+  | 'wind'
+  | 'liquid'
+  | 'ripple'
+  | 'swirl'
+  | 'morph'
+  | 'zoom-punch'
+  | 'chromatic-split'
+  | 'block-glitch'
+  | 'mosaic'
 
 /**
  * A transition between two ADJACENT clips on the same visual track
@@ -774,6 +912,37 @@ export interface TrackingData {
   startTime: Micros
   /** Sorted by t. Covers the clip's source span that was analysed. */
   samples: TrackSample[]
+}
+
+// ---------------------------------------------------------------------------
+// Stabilization
+// ---------------------------------------------------------------------------
+
+/** Off, or how hard to smooth the camera path (stronger = steadier but zooms in more). */
+export type StabilizeLevel = 'off' | 'minimal' | 'recommended' | 'max'
+
+/** Camera motion of a span of the source, frame to frame (core/stabilize/motion.ts). */
+export interface StabilizeAnalysis {
+  /** Layout version of `motion`. */
+  version: 1
+  /** Source time (µs) of frame 0, and the analysis frame rate. */
+  start: Micros
+  fps: number
+  frames: number
+  /** Size (px) of the frames that were analysed (displayed orientation). */
+  width: number
+  height: number
+  /**
+   * Base64 of little-endian Float32 [dx, dy, da, ds] per frame: motion of the
+   * content from the previous frame (dx/dy px of the analysis frame, da
+   * radians, ds log zoom). Frame 0 is all zero.
+   */
+  motion: string
+}
+
+export interface Stabilization {
+  level: StabilizeLevel
+  analysis: StabilizeAnalysis | null
 }
 
 // ---------------------------------------------------------------------------

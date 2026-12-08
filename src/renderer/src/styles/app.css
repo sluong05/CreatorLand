@@ -883,6 +883,10 @@
 .clip--shape {
   background: var(--clip-shape);
 }
+/* Adjustment layers: striped so they read as "applies to what's below", not footage. */
+.clip--adjustment {
+  background: repeating-linear-gradient(135deg, var(--clip-adjustment) 0 8px, color-mix(in srgb, var(--clip-adjustment) 80%, black) 8px 16px);
+}
 .clip.is-selected {
   border: 2px solid var(--accent);
   box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.4), 0 0 12px -2px var(--accent-glow);
@@ -1082,7 +1086,8 @@
   background: rgba(0, 0, 0, 0.35);
 }
 .clip--text .clip__label,
-.clip--shape .clip__label {
+.clip--shape .clip__label,
+.clip--adjustment .clip__label {
   align-self: center;
   margin-top: 0;
   background: none;

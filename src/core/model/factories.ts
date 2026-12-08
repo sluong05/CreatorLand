@@ -3,10 +3,12 @@
  * model objects through these so new optional fields get defaults in one place.
  */
 import { DEFAULT_MASK_FONT } from '../mask/shapes'
+import { createColorGrade } from '../effects/colorGrade'
 import { createId } from './ids'
 import { secondsToUs, type Micros } from './time'
 import {
   PROJECT_SCHEMA_VERSION,
+  type AdjustmentClip,
   type AspectPreset,
   type AudioClip,
   type AudioProps,
@@ -133,6 +135,7 @@ export function createVisualProps(overrides: Partial<VisualProps> = {}): VisualP
     },
     chromaKey: { enabled: false, color: '#00ff00', similarity: 0.3, smoothness: 0.1, spill: 0.1 },
     adjustments: createColorAdjustments(),
+    color: createColorGrade(),
     filter: null,
     effects: [],
     animationIn: null,
@@ -287,5 +290,25 @@ export function createShapeClip(at: PlaceArgs, kind: ShapeKind = 'rectangle', du
       transform: { x: 0.5, y: 0.5, scaleX: 0.3, scaleY: 0.3, lockAspect: false, rotation: 0, flipH: false, flipV: false }
     }),
     shape: { kind, fill: '#3b82f6', stroke: { enabled: false, color: '#ffffff', width: 0.005 }, cornerRadius: 0 }
+  }
+}
+
+/**
+ * An adjustment layer: covers the canvas and applies its adjustments, filter
+ * and effects to everything below it (see AdjustmentClip). Full-canvas box
+ * (stretch fit, scale 1) so masks are in canvas space.
+ */
+export function createAdjustmentClip(at: PlaceArgs, duration = DEFAULT_TEXT_DURATION): AdjustmentClip {
+  return {
+    id: createId('clp'),
+    type: 'adjustment',
+    trackId: at.trackId,
+    name: 'Adjustment',
+    start: at.start,
+    duration,
+    enabled: true,
+    groupId: null,
+    keyframes: {},
+    visual: createVisualProps({ fit: 'stretch' })
   }
 }

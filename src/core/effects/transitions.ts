@@ -10,8 +10,9 @@
  */
 import type { EffectType, TransitionType } from '../model/types'
 import type { TransitionStyle } from '../composition/resolve'
+import { isShaderTransition } from './shaderTransitions'
 
-export type TransitionCategory = 'basic' | 'slide' | 'wipe' | 'zoom' | 'shape' | 'fx'
+export type TransitionCategory = 'basic' | 'light' | 'slide' | 'wipe' | 'zoom' | 'shape' | 'distort' | 'fx'
 
 export interface TransitionDef {
   type: TransitionType
@@ -49,15 +50,33 @@ export const TRANSITIONS: TransitionDef[] = [
   { type: 'spin', name: 'Spin', category: 'zoom' },
   { type: 'iris', name: 'Circle', category: 'shape' },
   { type: 'glitch', name: 'Glitch', category: 'fx' },
-  { type: 'pixelate', name: 'Pixelate', category: 'fx' }
+  { type: 'pixelate', name: 'Pixelate', category: 'fx' },
+  // Shader transitions (both clips blended per pixel, core/effects/shaderTransitions.ts)
+  { type: 'film-burn', name: 'Film Burn', category: 'light' },
+  { type: 'light-leak', name: 'Light Leak', category: 'light' },
+  { type: 'light-flash', name: 'Light Flash', category: 'light' },
+  { type: 'ink', name: 'Ink', category: 'shape' },
+  { type: 'burn-away', name: 'Burn Away', category: 'shape' },
+  { type: 'luma-fade', name: 'Luma Fade', category: 'wipe' },
+  { type: 'wind', name: 'Wind', category: 'wipe' },
+  { type: 'liquid', name: 'Liquid', category: 'distort' },
+  { type: 'ripple', name: 'Ripple', category: 'distort' },
+  { type: 'swirl', name: 'Swirl', category: 'distort' },
+  { type: 'morph', name: 'Morph', category: 'distort' },
+  { type: 'zoom-punch', name: 'Zoom Punch', category: 'zoom' },
+  { type: 'chromatic-split', name: 'Chromatic Split', category: 'fx' },
+  { type: 'block-glitch', name: 'Block Glitch', category: 'fx' },
+  { type: 'mosaic', name: 'Mosaic', category: 'fx' }
 ]
 
 export const TRANSITION_CATEGORIES: { id: TransitionCategory; label: string }[] = [
   { id: 'basic', label: 'Basic' },
+  { id: 'light', label: 'Light' },
   { id: 'slide', label: 'Slide' },
   { id: 'wipe', label: 'Wipe' },
   { id: 'zoom', label: 'Zoom' },
   { id: 'shape', label: 'Shape' },
+  { id: 'distort', label: 'Distort' },
   { id: 'fx', label: 'Effects' }
 ]
 
@@ -74,6 +93,8 @@ const fx = (type: EffectType, params: Record<string, number>) => ({ type, params
  */
 export function extendedTransitionStyle(base: TransitionStyle, type: TransitionType, p: number, from: boolean): TransitionStyle | null {
   const cutHalf = (b: TransitionStyle): TransitionStyle => ({ ...b, opacityMul: from ? (p < 0.5 ? 1 : 0) : p < 0.5 ? 0 : 1 })
+  // Both clips stay fully visible: the compositor blends them with the shader.
+  if (isShaderTransition(type)) return { ...base, shader: true }
   const bump = Math.sin(Math.PI * p)
   switch (type) {
     case 'slide-up':

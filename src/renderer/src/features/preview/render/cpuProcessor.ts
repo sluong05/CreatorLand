@@ -5,6 +5,7 @@
  * the layer's on-screen pixels) but keeps every feature working.
  */
 import { applyLookCpu, lookIsEmpty } from '@core/effects/look'
+import { applyGradePixel } from '@core/effects/colorGrade'
 import { MASK_SHADER_ID, type PixelProcessor, type ProcessParams, type ProcessResult } from './layerProcessor'
 import { effectiveMaskShape, rasterMaskCoverage } from './maskRaster'
 
@@ -87,6 +88,8 @@ export class CpuProcessor implements PixelProcessor {
     const feather = m.feather * Math.min(w, h)
     const radius = Math.min(p.radiusPx * k, Math.min(w, h) * 0.5)
     const expo = Math.pow(2, a.exposure * 2)
+    const grade = p.grade ?? null
+    const gpx = [0, 0, 0]
     for (let y = 0; y < h; y++) {
       for (let x = 0; x < w; x++) {
         const i = (y * w + x) * 4
@@ -137,6 +140,15 @@ export class CpuProcessor implements PixelProcessor {
         r += hl + sh
         g += hl + sh
         b += hl + sh
+        if (grade) {
+          gpx[0] = clamp01(r)
+          gpx[1] = clamp01(g)
+          gpx[2] = clamp01(b)
+          applyGradePixel(grade, gpx)
+          r = gpx[0]
+          g = gpx[1]
+          b = gpx[2]
+        }
         const u = (x + 0.5) / w
         const v = (y + 0.5) / h
         if (a.vignette > 0) {

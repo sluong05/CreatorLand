@@ -10,14 +10,16 @@ import { toast, useUi } from '../../state/ui'
 import { runCommand } from '../../app/commands'
 import { IconButton } from '../../ui/IconButton'
 import { FrameRenderer } from './render/frameRenderer'
-import { getSharedProcessor } from './render/compositor'
+import { effectDiagnostics, getSharedProcessor } from './render/compositor'
 import { LayerProcessor } from './render/layerProcessor'
+import { transitionBlendStats } from './render/transitionBlender'
 import { mixAudioOffline } from '../audio/audioEngine'
 import { playback } from './playback'
 import { usePreviewSettings, type PreviewQuality, type PreviewZoom } from './previewSettings'
 import { AudioMeter } from './AudioMeter'
 import { MixerButton } from '../audio/Mixer'
 import { onLutLoaded } from '../effects/lutStore'
+import { hoverFrameHook, hoverPreviewAnimating, onHoverPreviewChange, previewProject } from '../effects/hoverPreview'
 import { CanvasOverlay } from './CanvasOverlay'
 
 const ASPECTS: AspectPreset[] = ['16:9', '9:16', '1:1', '4:3', '21:9']
@@ -97,12 +99,16 @@ export function PreviewPanel() {
     })
     playback.prefetch(editorStore.getState().project)
     const unsubLut = onLutLoaded(() => (dirtyRef.current = true))
+    const unsubHover = onHoverPreviewChange(() => (dirtyRef.current = true))
     let raf = 0
     const loop = () => {
       const t = playback.tick()
-      if (dirtyRef.current || playback.playing) {
+      if (dirtyRef.current || playback.playing || hoverPreviewAnimating()) {
         dirtyRef.current = false
-        renderer.drawLive(ctx, editorStore.getState().project, t, scaleRef.current, playback.playing)
+        // Hover previews draw a derived project (no undo step, never exported).
+        const project = previewProject(editorStore.getState().project)
+        const playing = playback.playing
+        renderer.drawLive(ctx, project, t, scaleRef.current, playing, (f) => hoverFrameHook(f, project, playing))
       }
       raf = requestAnimationFrame(loop)
     }
@@ -110,7 +116,7 @@ export function PreviewPanel() {
     // Test/diagnostic hooks (renderer-only; no privileged access).
     const snapshots = new Map<string, Uint8ClampedArray>()
     const hooks = {
-      debug: () => ({ ...playback.debug(), videoElements: renderer.pool.size, processor: getSharedProcessor().kind, gpuError: LayerProcessor.lastError }),
+      debug: () => ({ ...playback.debug(), videoElements: renderer.pool.size, blendedLive: renderer.stats.blendedLive, processor: getSharedProcessor().kind, gpuError: LayerProcessor.lastError, ...effectDiagnostics() }),
       /** Frame-accurate render of time t (µs) at project resolution; returns RGBA of pixel (x, y). */
       async pixelAt(t: number, x: number, y: number, processor: 'auto' | 'cpu' = 'auto') {
         const p = editorStore.getState().project
@@ -172,6 +178,26 @@ export function PreviewPanel() {
         }
       },
       /** Per-channel |a-b| stats over RGB (0..255): mean, 99th percentile, max. */
+      /** Red channel of row y, x0..x1-1, of a stored snapshot. */
+      snapshotRow(name: string, y: number, x0: number, x1: number) {
+        const d = snapshots.get(name)
+        const w = editorStore.getState().project.settings.width
+        if (!d) return null
+        const out: number[] = []
+        for (let x = x0; x < x1; x++) out.push(d[(y * w + x) * 4])
+        return out
+      },
+      /** A stored snapshot as a PNG data URL (visual checks in e2e). */
+      snapshotPng(name: string) {
+        const d = snapshots.get(name)
+        const p = editorStore.getState().project
+        if (!d) return null
+        const c = document.createElement('canvas')
+        c.width = p.settings.width
+        c.height = p.settings.height
+        c.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(d), c.width, c.height), 0, 0)
+        return c.toDataURL('image/png')
+      },
       diffSnapshots(a: string, b: string) {
         const x = snapshots.get(a)
         const y = snapshots.get(b)
@@ -193,6 +219,8 @@ export function PreviewPanel() {
         while (max > 0 && !hist[max]) max--
         return { mean: sum / n, p99, max }
       },
+      /** How many shader-transition blends ran on each path (e2e checks the GPU one is used). */
+      blendStats: () => ({ ...transitionBlendStats }),
       editor: editorStore
     }
     ;(window as unknown as { __clPreview: typeof hooks }).__clPreview = hooks
@@ -200,6 +228,7 @@ export function PreviewPanel() {
       cancelAnimationFrame(raf)
       unsub()
       unsubLut()
+      unsubHover()
       renderer.dispose()
       rendererRef.current = null
     }

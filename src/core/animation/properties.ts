@@ -7,11 +7,12 @@
  */
 import type { Clip } from '../model/types'
 import { MAX_CLIP_GAIN } from '../audio/limiter'
+import { HSL_HUES, WHEELS } from '../effects/colorGrade'
 
 export interface AnimatablePropertyDef {
   path: string
   label: string
-  group: 'Transform' | 'Opacity' | 'Crop' | 'Mask' | 'Adjust' | 'Audio' | 'Effects'
+  group: 'Transform' | 'Opacity' | 'Crop' | 'Mask' | 'Adjust' | 'Color' | 'Audio' | 'Effects'
   /** Displayed value = value × displayScale. */
   displayScale: number
   suffix: string
@@ -63,6 +64,26 @@ export const ANIMATABLE_PROPERTIES: AnimatablePropertyDef[] = [
   { path: 'visual.mask.roundness', label: 'Mask round', group: 'Mask', ...pct, min: 0, max: 1 },
   { path: 'visual.mask.innerRadius', label: 'Star inner', group: 'Mask', ...pct, min: 0.05, max: 1 },
   ...ADJUSTMENTS.map((a) => ({ path: `visual.adjustments.${a.key}`, label: a.label, group: 'Adjust' as const, ...pct, min: a.min, max: a.max })),
+  ...HSL_HUES.flatMap((h) =>
+    (['hue', 'saturation', 'lightness'] as const).map((f) => ({
+      path: `visual.color.hsl.${h.key}.${f}`,
+      label: `HSL ${h.label} ${f}`,
+      group: 'Color' as const,
+      ...pct,
+      min: -1,
+      max: 1
+    }))
+  ),
+  ...WHEELS.flatMap((w) =>
+    (['x', 'y', 'luma'] as const).map((f) => ({
+      path: `visual.color.wheels.${w}.${f}`,
+      label: `${w[0].toUpperCase()}${w.slice(1)} ${f === 'luma' ? 'brightness' : `wheel ${f}`}`,
+      group: 'Color' as const,
+      ...pct,
+      min: -1,
+      max: 1
+    }))
+  ),
   { path: 'audio.volume', label: 'Volume', group: 'Audio', ...pct, min: 0, max: MAX_CLIP_GAIN }
 ]
 

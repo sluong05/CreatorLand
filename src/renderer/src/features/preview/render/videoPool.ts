@@ -24,7 +24,26 @@ export interface VideoItem {
   canPlay: boolean
   /** Source frame duration (s). */
   frameDur: number
+  /**
+   * Keep copies of the last few presented frames (live smooth slow-mo / speed
+   * blur blends them; see `historyFrame`).
+   */
+  history?: boolean
 }
+
+/** A presented frame copied for blending. */
+interface HistoryFrame {
+  mediaTime: number
+  canvas: HTMLCanvasElement
+}
+
+/** Longest wait for a seeked frame to be presented before drawing it anyway (ms). */
+const PRESENT_WAIT_MS = 120
+
+/** Frames kept per element for live blending. */
+const HISTORY_FRAMES = 10
+/** Copies are at most this wide (preview only). */
+const HISTORY_MAX_WIDTH = 1920
 
 interface Entry {
   el: HTMLVideoElement
@@ -35,6 +54,8 @@ interface Entry {
   waiters: (() => void)[]
   /** Media time of the last frame actually presented (requestVideoFrameCallback), and when (performance.now ms). */
   presented: { mediaTime: number; at: number } | null
+  keepHistory: boolean
+  history: HistoryFrame[]
 }
 
 const MAX_IDLE_MS = 15_000
@@ -78,7 +99,7 @@ export class VideoPool {
       el.disableRemotePlayback = true
       el.width = 2
       el.height = 2
-      const entry: Entry = { el, url, seekTarget: null, lastUsed: performance.now(), error: null, waiters: [], presented: null }
+      const entry: Entry = { el, url, seekTarget: null, lastUsed: performance.now(), error: null, waiters: [], presented: null, keepHistory: false, history: [] }
       const settle = () => {
         const ws = entry.waiters
         entry.waiters = []
@@ -102,6 +123,7 @@ export class VideoPool {
       // by the decode/compositor pipeline, which would otherwise show up as a constant lag.
       const onVideoFrame = (now: number, meta: VideoFrameCallbackMetadata) => {
         entry.presented = { mediaTime: meta.mediaTime, at: now }
+        if (entry.keepHistory) this.capture(entry, meta.mediaTime)
         if (this.entries.get(key) === entry) el.requestVideoFrameCallback(onVideoFrame)
       }
       if ('requestVideoFrameCallback' in el) el.requestVideoFrameCallback(onVideoFrame)
@@ -115,7 +137,38 @@ export class VideoPool {
     return e
   }
 
+  /** Copy the frame the element just presented into its history ring. */
+  private capture(e: Entry, mediaTime: number): void {
+    const vw = e.el.videoWidth
+    const vh = e.el.videoHeight
+    if (!vw || !vh) return
+    const k = Math.min(1, HISTORY_MAX_WIDTH / vw)
+    const w = Math.round(vw * k)
+    const h = Math.round(vh * k)
+    const reuse = e.history.length >= HISTORY_FRAMES ? e.history.shift()! : null
+    const canvas = reuse?.canvas ?? document.createElement('canvas')
+    if (canvas.width !== w || canvas.height !== h) Object.assign(canvas, { width: w, height: h })
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+    ctx.drawImage(e.el, 0, 0, w, h)
+    e.history = e.history.filter((f) => f.mediaTime < mediaTime)
+    e.history.push({ mediaTime, canvas })
+  }
+
+  /**
+   * The newest kept frame at or before source time `time` (s), or null. Live
+   * playback only (elements driven with `history: true`).
+   */
+  historyFrame(key: string, time: number): { image: HTMLCanvasElement; width: number; height: number } | null {
+    const e = this.entries.get(key)
+    if (!e) return null
+    let best: HistoryFrame | null = null
+    for (const f of e.history) if (f.mediaTime <= time + 0.002 && (!best || f.mediaTime > best.mediaTime)) best = f
+    return best ? { image: best.canvas, width: e.el.videoWidth, height: e.el.videoHeight } : null
+  }
+
   private seek(e: Entry, to: number) {
+    e.history = []
     e.seekTarget = to
     // fastSeek snaps to keyframes; we need exact frames, so always set currentTime.
     e.el.currentTime = to
@@ -125,6 +178,8 @@ export class VideoPool {
   sync(items: readonly VideoItem[], playing: boolean): void {
     for (const it of items) {
       const e = this.ensure(it.key, it.url)
+      e.keepHistory = !!it.history && playing
+      if (!e.keepHistory && e.history.length) e.history = []
       if (e.error || e.el.readyState < 1) continue // wait for metadata
       const dur = Number.isFinite(e.el.duration) ? e.el.duration : Infinity
       const desired = Math.min(it.desired, Math.max(0, dur - it.frameDur / 2))
@@ -189,6 +244,41 @@ export class VideoPool {
     // Wait for THIS seek to land. A fresh element fires 'loadeddata' for its first frame
     // after metadata, which can arrive mid-seek: returning then would draw frame 0.
     while ((e.el.seeking || e.seekTarget != null || e.el.readyState < 2) && !e.error && !timedOut()) await wait()
+    // 'seeked' can fire before the decoded frame reaches the element: drawing it then gives a
+    // black frame (seen in the transitions e2e as a fully black paused-preview frame). Wait for
+    // the frame to be presented (requestVideoFrameCallback), briefly: hidden windows may never
+    // present, and the frame is usually there already.
+    if (!e.error && !document.hidden && 'requestVideoFrameCallback' in e.el) await this.presentedAfterSeek(e, PRESENT_WAIT_MS)
+  }
+
+  private presentedAfterSeek(e: Entry, ms: number): Promise<void> {
+    return new Promise<void>((resolve) => {
+      let done = false
+      const finish = () => {
+        if (done) return
+        done = true
+        clearTimeout(timer)
+        resolve()
+      }
+      const timer = setTimeout(finish, ms)
+      e.el.requestVideoFrameCallback(finish)
+    })
+  }
+
+  /**
+   * The element's current frame as a VideoFrame (its timestamp = that frame's
+   * media time, µs) while playing, or null. Lets a caller draw exactly the
+   * frame it computed something for; the caller closes it.
+   */
+  snapshot(key: string): VideoFrame | null {
+    const e = this.entries.get(key)
+    if (!e || e.error || e.el.paused || e.el.seeking || e.seekTarget != null || e.el.readyState < 2 || e.el.videoWidth === 0) return null
+    if (typeof VideoFrame === 'undefined') return null
+    try {
+      return new VideoFrame(e.el)
+    } catch {
+      return null
+    }
   }
 
   /** Drawable frame for a clip, or null (not loaded / error). */

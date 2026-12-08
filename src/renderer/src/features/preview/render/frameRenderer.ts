@@ -13,6 +13,7 @@
  */
 import { resolveFrame, type ResolvedFrame, type VisualLayer } from '@core/composition/resolve'
 import { videoRequests } from '@core/playback/videoSync'
+import { stabilizeAt } from '@core/stabilize/stabilize'
 import { usToSeconds, type Micros } from '@core/model/time'
 import type { Project } from '@core/model/types'
 import { measureText } from '../textLayout'
@@ -21,6 +22,7 @@ import { exportPath, imageSourceFor, loadImage, mediaUrlFor, previewPath } from 
 import { VideoPool } from './videoPool'
 import { SequentialVideoSource } from './sequentialVideo'
 import { ensureLuts } from '../../effects/lutStore'
+import { blendFrames, Scratch, type MixImage } from './temporalDraw'
 
 export interface FrameRendererOptions {
   /** 'preview' may use proxies and draws placeholders for frames not yet decoded; 'export' never does. */
@@ -42,6 +44,20 @@ interface SeqEntry {
   source: Promise<SequentialVideoSource | null>
   frame: VideoFrame | null
   lastUsed: number
+  /** Copies of recently decoded frames by timestamp (µs), for blended layers (the decoder only moves forward). */
+  kept: Map<number, ImageBitmap>
+  /** The frame to show when it comes from `kept` instead of `frame`. */
+  keptFrame: ImageBitmap | null
+  /** Frames of the current blended layer (same order as its frameMix), or null. */
+  mix: (ImageBitmap | null)[] | null
+}
+
+/** Kept decoded frames per clip (blending needs the last few again). */
+const KEPT_FRAMES = 12
+
+/** Pool key of the i-th frame of a blended layer (0 = the clip's own element). */
+function mixKey(clipId: string, i: number): string {
+  return i === 0 ? clipId : `${clipId}~mix${i}`
 }
 
 /** Sequential decoders not used for this many rendered frames are closed. */
@@ -56,12 +72,17 @@ export class FrameRenderer {
   private seq = new Map<string, SeqEntry>()
   private seqTick = 0
   /** How many video frames came from sequential decoding vs. exact seeks (for tests/diagnostics). */
-  readonly stats = { sequential: 0, seeked: 0 }
+  readonly stats = { sequential: 0, seeked: 0, blendedLive: 0 }
   /** Why files could not be decoded sequentially (deduplicated, for export notes). */
   readonly seqProblems: string[] = []
   /** True when the last `prepare` used an exact <video> seek for any layer. */
   lastPrepareSeeked = false
   private preparedProject: Project | null = null
+  /** How blended layers find their frames: live playback history, or exact per-frame elements / decoded copies. */
+  private mixMode: 'history' | 'exact' = 'exact'
+  /** Frames grabbed from playing elements for this draw (stabilized layers), by clip. */
+  private liveFrames = new Map<string, VideoFrame>()
+  private scratch = new Scratch()
 
   constructor(opts: FrameRendererOptions) {
     this.opts = opts
@@ -93,7 +114,15 @@ export class FrameRenderer {
           return img ? { ...img, isStatic: true } : null
         }
         if (layer.type === 'video') {
-          const sf = this.seq.get(layer.clipId)?.frame
+          if (layer.frameMix) {
+            const mixed = this.mixedSource(layer, project)
+            if (mixed) return mixed
+          }
+          const live = this.liveFrames.get(layer.clipId)
+          if (live) return { image: live, width: live.displayWidth, height: live.displayHeight, isStatic: false }
+          const se = this.seq.get(layer.clipId)
+          if (se?.keptFrame) return { image: se.keptFrame, width: se.keptFrame.width, height: se.keptFrame.height, isStatic: false }
+          const sf = se?.frame
           if (sf) return { image: sf, width: sf.displayWidth, height: sf.displayHeight, isStatic: false }
           const f = this.pool.frame(layer.clipId)
           return f ? { ...f, isStatic: false } : null
@@ -101,6 +130,38 @@ export class FrameRenderer {
         return null
       }
     }
+  }
+
+  /** Blend of a layer's frameMix, from whichever frames are available. */
+  private mixedSource(layer: VisualLayer, project: Project): LayerSource | null {
+    const mix = layer.frameMix!
+    // Stabilized: line every blended frame up with the one the layer's correction is for.
+    const clip = layer.stabilize ? project.clips[layer.clipId] : undefined
+    const fps = layer.mediaId ? project.media[layer.mediaId]?.fps : undefined
+    const main = clip?.type === 'video' && layer.sourceTime != null ? stabilizeAt(clip.stabilization, layer.sourceTime, fps) : null
+    const images: MixImage[] = []
+    let w = 0
+    let h = 0
+    const se = this.seq.get(layer.clipId)
+    mix.forEach((m, i) => {
+      let img: { image: CanvasImageSource; width: number; height: number } | null = null
+      const bm = se?.mix?.[i]
+      if (bm) img = { image: bm, width: bm.width, height: bm.height }
+      else if (this.mixMode === 'history') img = this.pool.historyFrame(layer.clipId, usToSeconds(m.time))
+      else img = this.pool.frame(mixKey(layer.clipId, i))
+      if (!img) return
+      if (!w) {
+        w = img.width
+        h = img.height
+      }
+      const own = main && clip?.type === 'video' ? stabilizeAt(clip.stabilization, m.time, fps) : null
+      images.push({ image: img.image, weight: m.weight, offset: own && main ? { x: own.x - main.x, y: own.y - main.y } : undefined })
+    })
+    if (images.length < 2 && this.mixMode === 'history') return null
+    if (this.mixMode === 'history') this.stats.blendedLive++
+    const canvas = blendFrames(this.scratch, layer.clipId, w, h, images)
+    if (!canvas) return null
+    return { image: canvas as unknown as LayerSource['image'], width: w, height: h, isStatic: false }
   }
 
   private frameDur(project: Project, mediaId: string): number {
@@ -112,33 +173,71 @@ export class FrameRenderer {
    * Live preview: sync decoders to time `t` and draw what they currently hold.
    * Returns the resolved frame (used for hit testing / overlays).
    */
-  drawLive(c: CanvasRenderingContext2D, project: Project, t: Micros, scale: number, playing: boolean): ResolvedFrame {
-    const frame = this.resolve(project, t)
+  drawLive(
+    c: CanvasRenderingContext2D,
+    project: Project,
+    t: Micros,
+    scale: number,
+    playing: boolean,
+    /** Optional tweak of the resolved frame before drawing (hover previews). */
+    adjust?: (frame: ResolvedFrame) => ResolvedFrame
+  ): ResolvedFrame {
+    const resolved = this.resolve(project, t)
+    const frame = adjust ? adjust(resolved) : resolved
     const reqs = videoRequests(project, frame, t, playing ? PREROLL : 0)
+    const mixes = new Map(frame.layers.filter((l) => l.frameMix).map((l) => [l.clipId, l.frameMix!]))
+    this.mixMode = playing ? 'history' : 'exact'
+    this.scratch.prune()
     this.pool.sync(
       reqs.flatMap((r) => {
         const url = this.urlFor(project, r.mediaId)
         if (!url) return []
-        return [
-          {
-            key: r.clipId,
-            url,
-            desired: usToSeconds(r.sourceTime),
-            speed: r.speed,
-            canPlay: r.canPlay && !r.upcoming,
-            frameDur: this.frameDur(project, r.mediaId)
-          }
-        ]
+        const frameDur = this.frameDur(project, r.mediaId)
+        const item = { key: r.clipId, url, desired: usToSeconds(r.sourceTime), speed: r.speed, canPlay: r.canPlay && !r.upcoming, frameDur }
+        const mix = mixes.get(r.clipId)
+        if (!mix) return [item]
+        if (playing && item.canPlay) {
+          // Play slightly ahead of the newest frame needed and blend the frames the element just showed.
+          return [{ ...item, desired: usToSeconds(mix[mix.length - 1].time) + frameDur / 2, history: true }]
+        }
+        // Paused / scrubbing / reversed: one element per blended frame, each seeked exactly.
+        return mix.map((m, i) => ({ ...item, key: mixKey(r.clipId, i), desired: usToSeconds(m.time), canPlay: false }))
       }),
       playing
     )
-    renderFrame(c, frame, { scale, sources: this.sources(project), processor: getSharedProcessor(), placeholders: this.opts.purpose === 'preview' })
+    // While playing, the element can be a frame (or more, on a busy machine) off the resolved source
+    // time: grab the frame it holds and steady THAT frame, or the correction would add shake.
+    let drawn = frame
+    const grabbed: VideoFrame[] = []
+    if (playing && frame.layers.some((l) => l.stabilize && !l.frameMix)) {
+      drawn = {
+        ...frame,
+        layers: frame.layers.map((l) => {
+          if (!l.stabilize || l.frameMix) return l
+          const clip = project.clips[l.clipId]
+          const vf = clip?.type === 'video' ? this.pool.snapshot(l.clipId) : null
+          if (!vf || clip?.type !== 'video') return l
+          grabbed.push(vf)
+          this.liveFrames.set(l.clipId, vf)
+          const st = stabilizeAt(clip.stabilization, vf.timestamp, project.media[clip.mediaId]?.fps)
+          return st ? { ...l, stabilize: st } : l
+        })
+      }
+    }
+    try {
+      renderFrame(c, drawn, { scale, sources: this.sources(project), processor: getSharedProcessor(), placeholders: this.opts.purpose === 'preview' })
+    } finally {
+      this.liveFrames.clear()
+      for (const vf of grabbed) vf.close()
+    }
     return frame
   }
 
   /** Wait until every source needed for time `t` holds the exact frame. */
   async prepare(project: Project, t: Micros): Promise<ResolvedFrame> {
     this.preparedProject = project
+    this.mixMode = 'exact'
+    this.scratch.prune()
     const frame = this.resolve(project, t)
     const jobs: Promise<unknown>[] = [ensureLuts(project)]
     this.lastPrepareSeeked = false
@@ -147,7 +246,14 @@ export class FrameRenderer {
       const url = this.urlFor(project, l.mediaId)
       if (!url) continue
       if (l.type === 'image') jobs.push(loadImage(url).ready)
-      else if (l.type === 'video' && l.sourceTime != null) {
+      else if (l.type === 'video' && l.frameMix) {
+        const mix = l.frameMix
+        if (this.opts.sequentialVideo) jobs.push(this.prepareSequentialMix(l.clipId, url, mix.map((m) => usToSeconds(m.time))))
+        else {
+          this.lastPrepareSeeked = true
+          mix.forEach((m, i) => jobs.push(this.pool.seekExact(mixKey(l.clipId, i), url, usToSeconds(m.time))))
+        }
+      } else if (l.type === 'video' && l.sourceTime != null) {
         const time = usToSeconds(l.sourceTime)
         if (this.opts.sequentialVideo) jobs.push(this.prepareSequential(l.clipId, url, time))
         else {
@@ -161,22 +267,94 @@ export class FrameRenderer {
     return frame
   }
 
-  private async prepareSequential(clipId: string, url: string, time: number): Promise<void> {
+  private seqEntry(clipId: string, url: string): SeqEntry {
     let e = this.seq.get(clipId)
     if (e && e.url !== url) {
-      void e.source.then((s) => s?.close())
+      this.closeSeq(e)
       this.seq.delete(clipId)
       e = undefined
     }
     if (!e) {
-      e = { url, source: SequentialVideoSource.open(url, (why) => {
+      e = {
+        url,
+        source: SequentialVideoSource.open(url, (why) => {
           if (!this.seqProblems.includes(why) && this.seqProblems.length < 4) this.seqProblems.push(why)
-        }), frame: null, lastUsed: this.seqTick }
+        }),
+        frame: null,
+        lastUsed: this.seqTick,
+        kept: new Map(),
+        keptFrame: null,
+        mix: null
+      }
       this.seq.set(clipId, e)
     }
     e.lastUsed = this.seqTick
+    return e
+  }
+
+  private closeSeq(e: SeqEntry): void {
+    void e.source.then((s) => s?.close())
+    for (const b of e.kept.values()) b.close()
+    e.kept.clear()
+    e.keptFrame = null
+    e.mix = null
+  }
+
+  /** Decode (or reuse) every frame of a blended layer, in timestamp order, keeping copies. */
+  private async prepareSequentialMix(clipId: string, url: string, times: number[]): Promise<void> {
+    const e = this.seqEntry(clipId, url)
+    e.frame = null
+    e.keptFrame = null
+    e.mix = null
     const src = await e.source
     if (src) {
+      try {
+        const want = times.map((t) => src.timestampAt(t))
+        const order = times.map((_, i) => i).sort((a, b) => want[a] - want[b])
+        for (const i of order) {
+          if (e.kept.has(want[i])) continue
+          const f = await src.frameAt(times[i])
+          e.kept.set(want[i], await createImageBitmap(f))
+          this.stats.sequential++
+        }
+        e.mix = want.map((ts) => e.kept.get(ts) ?? null)
+        // Time moves forward: drop the oldest copies beyond the cap.
+        const needed = new Set(want)
+        const old = [...e.kept.keys()].filter((k) => !needed.has(k)).sort((a, b) => a - b)
+        while (e.kept.size > KEPT_FRAMES && old.length) {
+          const k = old.shift()!
+          e.kept.get(k)!.close()
+          e.kept.delete(k)
+        }
+        return
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err)
+        console.warn('[export] sequential decode failed, using seeks:', msg)
+        if (this.seqProblems.length < 4) this.seqProblems.push(`decode error: ${msg}`)
+        src.close()
+        e.source = Promise.resolve(null)
+      }
+    }
+    this.lastPrepareSeeked = true
+    await Promise.all(times.map((t, i) => this.pool.seekExact(mixKey(clipId, i), url, t)))
+  }
+
+  private async prepareSequential(clipId: string, url: string, time: number): Promise<void> {
+    const e = this.seqEntry(clipId, url)
+    e.mix = null
+    e.keptFrame = null
+    const src = await e.source
+    if (src) {
+      // A frame the decoder already passed but a blended layer kept (speed ramp leaving slow-mo).
+      const ts = src.timestampAt(time)
+      const cur = src.currentTimestamp
+      const kept = e.kept.get(ts)
+      if (kept && cur != null && ts < cur) {
+        e.frame = null
+        e.keptFrame = kept
+        this.stats.sequential++
+        return
+      }
       try {
         e.frame = await src.frameAt(time)
         this.stats.sequential++
@@ -199,7 +377,7 @@ export class FrameRenderer {
     const tick = ++this.seqTick
     for (const [k, e] of this.seq) {
       if (tick - e.lastUsed > SEQ_IDLE_FRAMES) {
-        void e.source.then((s) => s?.close())
+        this.closeSeq(e)
         this.seq.delete(k)
       }
     }
@@ -242,8 +420,9 @@ export class FrameRenderer {
   }
 
   dispose(): void {
-    for (const e of this.seq.values()) void e.source.then((s) => s?.close())
+    for (const e of this.seq.values()) this.closeSeq(e)
     this.seq.clear()
+    this.scratch.clear()
     this.pool.dispose()
   }
 }

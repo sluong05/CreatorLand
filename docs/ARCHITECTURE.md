@@ -169,8 +169,10 @@ resolveFrame (core) ──► FrameRenderer (features/preview/render/frameRender
   Per layer: crop, chroma key, colour adjustments, sharpen, vignette, mask (rectangle/ellipse/
   linear/mirror analytically; star/polygon/heart/text/pen through a coverage texture, with
   feather, expand, invert) and rounded corners run in the pixel pass at on-screen
-  resolution; then Canvas2D applies transition reveal/blur, transform, flips, opacity, blend
-  mode, shadow, background fill, border and fade tints. Text/shapes call
+  resolution; then Canvas2D applies transition reveal, transform, flips, opacity, blend
+  mode, shadow, background fill, border and fade tints. Layer blur (Adjust > Blur and blur
+  transitions) is a Gaussian pass appended to the media layer's look (`layerLook(L, true, H)`,
+  edges clamp so the frame stays filled); text and shapes still use a canvas blur filter. Text/shapes call
   `drawTextLayer`/`drawShapeLayer` (text module) with the context at the layer centre.
 - Masks (core/mask): shapes live in a unit box mapped through the mask's center/size/
   rotation (`shapes.ts`). Raster shapes (star, polygon, heart, text, pen) are filled with
@@ -348,6 +350,18 @@ Hardware encoders for export: `h264_videotoolbox`/`hevc_videotoolbox` (Apple Sil
 - `src/core/text/srt.ts` parse/serialize SRT; `subtitles.ts`: a subtitle track is a text track with
   `subtitles: true`, one text clip per cue (`importSubtitleCues`, `addSubtitleCue`,
   `subtitleCuesFromTrack`, `applySubtitleStyleToTrack`).
+- **Word-by-word captions** (`src/core/text/words.ts`): `TextProps.words` holds one
+  `{ text, start, end }` per whitespace-separated word of `content`, times CLIP-LOCAL µs.
+  `setTextContent` (all text edits) re-aligns them with a word diff (`retimeWords`: kept words keep
+  their time, replacements take the replaced span, insertions split a neighbour); trim-start
+  shifts them and split divides them (`timeline/operations.ts`). `TextProps.wordStyle` picks the
+  animation (highlight, pop, box, karaoke, reveal, bounce, single). The resolver puts a small,
+  quantized `wordAnim` state on the layer (`wordAnimState`: spoken word, seconds into its pop
+  capped at 0.18 s, karaoke fraction), and `drawText.ts` draws words one by one asking `wordLook`
+  how each looks; a grown word pushes its line apart and draws on top. Because the state is a
+  value on the layer, the direct-export planner's layer key sees every visual change and reuses
+  frames once a pop settles. Presets (`CAPTION_STYLE_PRESETS`) = text look + word style;
+  `applyCaptionStyleToTrack` restyles a whole caption track (UI: `features/text/CaptionAnimation.tsx`).
 - `src/core/text/templates.ts`: `GraphicTemplate` = text/shape clips with a `row` (0 = top) and an
   `offset`. `insertTemplate` places rows on text tracks above whatever is visible then, in order,
   and groups the clips; `templateFromClips` saves a selection; built-ins in `BUILT_IN_TEMPLATES`.
@@ -376,6 +390,13 @@ All run on the Mac; no cloud APIs.
     `segmentsToCues` (≤42 chars, ≤5 s) → `cuesForClip` (clip start/speed/reverse) →
     `insertCaptionTrack` → `importSubtitleCues` (new top subtitle track "Captions", one text clip
     per cue, so the subtitle tools and SRT export work on captions).
+  - Word timestamps: speech models are the `onnx-community/whisper-*_timestamped` exports (they
+    output cross-attentions). Each block is transcribed in ≤28 s windows cut in pauses with
+    `return_timestamps: 'word'` (`transcribeWordWindows`; transformers.js's own `chunk_length_s`
+    chunking breaks word times, transformers.js#1358). Windows whose word times look broken, and
+    installs of the older non-timestamped repos (the marker's `repo`, shown as "outdated" with an
+    Update button), fall back to sentence timestamps; captions then get estimated word timing.
+    With words, `segmentsToCues` groups words into cues (breaks at sentence ends and pauses > 0.6 s).
   - Voice changer: FFmpeg filter preset (`voice.ts`, pitch via asetrate+atempo) → FLAC of the clip
     span. Audio clip: media swapped (`sourceIn` 0). Video clip: processed sound goes on an audio
     clip linked to it and the video gets `audioDetached`.
@@ -411,6 +432,18 @@ All run on the Mac; no cloud APIs.
   time-stretch of the piece's PCM (fetched with 4096-frame margins) so that played at
   `playbackRate` (= pitch factor) it fills its timeline span. Tape mode on a ramp → short
   constant-rate pieces at the curve's speed. Live preview and `mixAudioOffline` share `renderPiece`.
+- **Smooth slow-mo and motion blur** (`core/composition/temporal.ts`, decided in `resolve.ts`):
+  `VideoClip.slowMo = 'blend'` and `VisualProps.motionBlur = {enabled, shutter}` (shutter = fraction of a
+  timeline frame). Layers carry `frameMix` (source frames + integer weights summing to 255: slow-mo lerps
+  frame k/k+1 by position; with motion blur, footage faster than 1× box-averages the frames skipped over
+  the extra travel, forward from the shown frame so 1× is untouched) and `motionBlur` (relative affine
+  per shutter sample, centred on t, sample count from the distance travelled). Renderer:
+  `render/temporalDraw.ts` blends frames into float16 canvases with `'lighter'` + weight/255 (exact
+  sums); the compositor draws a blurred layer once into a scratch canvas and accumulates moved copies.
+  Frame sources: export = kept ImageBitmaps of the sequential decoder (it only moves forward), paused
+  preview/seek path = one <video> per blended frame (`clipId~mixN`), live playback = the element's
+  history ring of presented frames (`VideoPool.historyFrame`, element runs ½ frame ahead). Such frames
+  are `render` segments in the fast export path. e2e: `tests/e2e/smoothmotion.e2e.cjs`.
 - **Motion tracking** (`core/tracking/tracker.ts`, `attach.ts`; main `analysis/tracking.ts`): FFmpeg decodes
   grey frames (≤480 px, constant fps) and `RegionTracker` (NCC template matching, coarse-to-fine,
   velocity prediction, scale, anchored template update) runs forward and backward from the picked
@@ -428,6 +461,22 @@ All run on the Mac; no cloud APIs.
   ordinary muted video clips on a program track tagged `multicam {groupId, angle}`, plus one audio
   clip from the audio angle. `switchAngleAt` splits at the playhead and changes media + in-point.
 
+- **Stabilization** (`core/stabilize/{motion,stabilize,stabilizeOps}.ts`; main `analysis/stabilize.ts` +
+  worker thread `stabilizeWorker.ts` → `out/main/stabilize-worker.js`): FFmpeg decodes the clip's source
+  span (±0.5 s) as grey frames ≤320 px at ≤60 fps; `MotionEstimator` measures frame-to-frame camera
+  motion (textured blocks, 3-level SAD search, RANSAC similarity → shift/rotation/zoom, moving players
+  ignored). Cached on disk (`<cache>/stabilize`, key = file version + span + fps) and stored on
+  `clip.stabilization = {level, analysis}` (motion as base64 Float32, ~21 B/frame; split clips share it).
+  `stabilizeAt` (memoised per analysis + level) smooths the camera path with a Gaussian (σ 0.25/0.8/2.5 s
+  for Minimal crop/Recommended/Most stable, ends point-reflected about a fitted line), picks one zoom per
+  clip (capped 8/15/30 %) so edges never show, and shrinks corrections of frames that would still
+  exceed it. `resolve.ts` puts it on video layers as `layer.stabilize`; the compositor draws the picture
+  `scale·R·(p + shift)` inside the clipped box. Live playback grabs the playing element's current frame as a VideoFrame
+  (`VideoPool.snapshot`), draws that and uses its timestamp for the correction. Each decoded frame gets its own frame's correction (span snapped to
+  the source frame grid; interpolated only when the source has more fps than analysed); smooth slow-mo
+  blends shift each blended frame into line first (`MixImage.offset`). `planDirect` renders stabilized
+  clips (not FFmpeg-cut).
+
 ## 5e. Content library: effects, filters, LUTs, transitions, stickers, sounds
 
 Everything is bundled or generated locally; nothing is downloaded.
@@ -439,15 +488,37 @@ Everything is bundled or generated locally; nothing is downloaded.
   effects. Transition styles can append effects too (`TransitionStyle.effects`).
 - **Twin kernels** (`core/effects/kernels.ts`): every pixel effect is written twice, GLSL and
   TS, side by side, with the same PCG hash, bilinear clamp-to-edge sampling and texel-centre
-  convention. GPU: `features/preview/render/effectChain.ts` (ping-pong RGBA8 FBOs sharing the
-  LayerProcessor context; base pass writes straight alpha, last pass premultiplies; LUT is an
-  RGB16F 3D texture). CPU: `applyLookCpu` in CpuProcessor. **Adding an effect = catalog entry
-  (`catalog.ts`) + both kernels**; the e2e test then checks GPU = CPU automatically.
+  convention. GPU: `features/preview/render/effectChain.ts` (ping-pong FBOs sharing the
+  LayerProcessor context, RGBA16F when `EXT_color_buffer_float` renders, else RGBA8 —
+  `__clPreview.debug().effectPrecision`; base pass writes straight alpha, last pass
+  premultiplies; LUT is an RGB16F 3D texture). CPU: `applyLookCpu` in CpuProcessor (float32).
+  **Adding an effect = catalog entry (`catalog.ts`) + both kernels**; the e2e test then checks
+  GPU = CPU automatically.
+- **Multi-pass effects** (`core/effects/passes.ts` + `blur.ts`): Blur, Glow, Zoom Blur and
+  Directional Blur are lists of passes over pooled temp buffers of any size, each pass a
+  GLSL/TS twin kernel (`PassKernel`); `MULTIPASS[type](P, w, h, t)` builds them. Primitives
+  for reuse (e.g. motion blur from movement): `gaussianBlurPasses` (separable Gaussian on a
+  downsampled pyramid, exact sigma, ≤25 taps/pass), `directionalBlurPasses` /
+  `zoomBlurPasses` (up to three chained 8-tap comb passes = 512 taps), `bloomPasses`
+  (soft-knee bright pass + 3 summed Gaussians through a 1 - e^-3x curve, may spill onto
+  transparent pixels). All blur premultiplied colour. Looks containing them dither the final
+  8-bit write with `hash3(x, y, 0)` on both paths (`lookDithers`). e2e: tests/e2e/blur.e2e.cjs.
 - **Transform effects** (shake, zoom pulse) and **loop animations** (`core/effects/animations.ts`)
   are motion, applied in the resolver (`animationAt`) like in/out animations.
-- **Transitions**: `core/effects/transitions.ts` maps the 30 types to `TransitionStyle`
+- **Transitions**: `core/effects/transitions.ts` maps the 30 style types to `TransitionStyle`
   (offset, scale, rotation, blur, rect reveal, `shape` reveal circle/clock/diagonal/blinds,
   tint, effects); the compositor clips shapes with `shapeRevealPath`.
+- **Shader transitions** (15: film burn, light leak/flash, ink, burn away, luma fade, wind,
+  liquid, ripple, swirl, morph, zoom punch, chromatic split, block glitch, mosaic) blend BOTH
+  clips per pixel. `core/effects/shaderTransitions.ts` holds each kernel twice (GLSL body of
+  `vec4 tr(vec2 uv)` + the same math in TS, premultiplied colours, `A()`/`B()` samplers,
+  `PR` progress, shared value noise/fbm on the PCG hash). Their `TransitionStyle` has
+  `shader: true` and full opacity; `renderFrame` pairs the outgoing/incoming layers (same
+  type + progress), draws each into a canvas-sized buffer and blends them with
+  `render/transitionBlender.ts` (WebGL2, or the TS kernels when the layer pass is on the CPU),
+  then draws the result in the incoming layer's place. A lone side falls back to a crossfade.
+  New shader transition = TransitionType + catalog entry + kernel (GLSL AND TS); the effects
+  e2e checks GPU = CPU and that each blend ran on both paths.
 - **User LUTs** load through `features/effects/lutStore.ts` (`library:readLut`);
   `FrameRenderer.prepare` awaits `ensureLuts(project)` so exact/export renders never miss one.
 - **Stickers** (`core/library/stickers.ts`): original SVGs, rasterized to 512 px PNG in the
@@ -464,6 +535,26 @@ Everything is bundled or generated locally; nothing is downloaded.
   `~/Movies/CreatorLand/Library/{Stickers,Sounds,LUTs}/<pack>/` (projects keep working if the
   originals move); `.cube` files are validated on import.
 - E2E: `tests/e2e/effects.e2e.cjs`.
+- **Color tools** (`core/effects/colorGrade.ts`, UI `features/color/ColorSection.tsx`):
+  `VisualProps.color` = HSL per hue (8 hues, tent-weighted between hue centres, faded out
+  below 0.1 chroma), tone curves (master then R/G/B, monotone cubic, baked into a 256-entry
+  RGBA32F table) and lift/gamma/gain wheels (puck x/y in the unit disk + luma). Runs in the
+  base LayerProcessor pass after the basic adjustments and before vignette; the GLSL
+  (`GRADE_GLSL`) and TS (`applyGradePixel`) are twins fed by the same `gradeUniforms()`.
+  HSL and wheel values are keyframable (`visual.color.…`), curves are not. New clips get a
+  neutral grade; clips from older projects have none (resolver treats it as neutral,
+  `keyframeOps.requirePath` and the UI create it on first edit). A graded video is never the
+  plain GPU-export base (`plainBaseProblem`). E2E: `tests/e2e/color.e2e.cjs`.
+- **Adjustment layers** (`AdjustmentClip`, type `'adjustment'`, `core/timeline/adjustment.ts`):
+  a visual clip that draws nothing itself. The resolver emits it as a full-canvas layer (stretch
+  fit) at its track's z position, with keyframed opacity, adjustments, mask, filter, effects and
+  effect motion like any layer. In `renderFrame`, `drawAdjustmentLayer` re-processes the canvas
+  drawn so far (everything below) through the same PixelProcessor (GPU or CPU) and draws it
+  back at the layer's opacity; a mask leaves the rest untouched; shake / zoom pulse move the
+  processed copy. New ones go on a `Track.adjustment` track inserted just above the top-most
+  footage track (titles above stay ungraded unless the track is dragged up). They take no
+  transitions, are not canvas hit/snap targets, and `planDirect` renders their frames in the
+  app (`'adjustment layer'`). E2E: `tests/e2e/adjustment.e2e.cjs`.
 
 ## 6. IPC contract (`src/shared/ipc.ts`)
 

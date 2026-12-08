@@ -33,7 +33,7 @@ export const MODEL_SPECS: readonly ModelSpec[] = [
     description: 'Fastest captions, ~100 languages. Good for clear speech; makes more mistakes than Base.',
     sizeMb: 75,
     license: 'MIT (OpenAI Whisper)',
-    repo: 'onnx-community/whisper-tiny',
+    repo: 'onnx-community/whisper-tiny_timestamped',
     dtype: { encoder_model: 'fp32', decoder_model_merged: 'q8' }
   },
   {
@@ -43,7 +43,7 @@ export const MODEL_SPECS: readonly ModelSpec[] = [
     description: 'Balanced speed and accuracy for auto captions, ~100 languages.',
     sizeMb: 140,
     license: 'MIT (OpenAI Whisper)',
-    repo: 'onnx-community/whisper-base',
+    repo: 'onnx-community/whisper-base_timestamped',
     dtype: { encoder_model: 'fp32', decoder_model_merged: 'q8' }
   },
   {
@@ -53,7 +53,7 @@ export const MODEL_SPECS: readonly ModelSpec[] = [
     description: 'Most accurate captions here, about 3x slower than Base.',
     sizeMb: 510,
     license: 'MIT (OpenAI Whisper)',
-    repo: 'onnx-community/whisper-small',
+    repo: 'onnx-community/whisper-small_timestamped',
     dtype: { encoder_model: 'fp32', decoder_model_merged: 'q8' }
   },
   {
@@ -96,6 +96,16 @@ async function dirSize(dir: string): Promise<number> {
   return total
 }
 
+/**
+ * Repository the installed files came from (the marker records it). Speech
+ * models moved to the "_timestamped" exports for word timing; an install of the
+ * older repo keeps working from its own files.
+ */
+export async function installedRepo(id: AiModelId): Promise<string> {
+  const info = (await installedInfo(id)) as { repo?: string } | null
+  return typeof info?.repo === 'string' && info.repo ? info.repo : modelSpec(id).repo
+}
+
 export async function isInstalled(id: AiModelId): Promise<boolean> {
   return !!(await stat(markerPath(id)).catch(() => null))
 }
@@ -104,6 +114,7 @@ export async function listModels(): Promise<AiModelInfo[]> {
   const out: AiModelInfo[] = []
   for (const s of MODEL_SPECS) {
     const installed = await isInstalled(s.id)
+    const repo = installed ? await installedRepo(s.id) : s.repo
     out.push({
       id: s.id,
       purpose: s.purpose,
@@ -113,7 +124,8 @@ export async function listModels(): Promise<AiModelInfo[]> {
       license: s.license,
       repo: s.repo,
       installed,
-      ...(installed ? { bytesOnDisk: await dirSize(join(modelsDir(), ...s.repo.split('/'))) } : {})
+      ...(installed && repo !== s.repo ? { outdated: true } : {}),
+      ...(installed ? { bytesOnDisk: await dirSize(join(modelsDir(), ...repo.split('/'))) } : {})
     })
   }
   return out
@@ -135,6 +147,7 @@ export async function installedInfo(id: AiModelId): Promise<{ installedAt: strin
 /** Remove a model's files and its marker. */
 export async function deleteModel(id: AiModelId): Promise<void> {
   const s = modelSpec(id)
+  const repo = await installedRepo(id)
   await rm(markerPath(id), { force: true })
-  await rm(join(modelsDir(), ...s.repo.split('/')), { recursive: true, force: true })
+  for (const r of new Set([repo, s.repo])) await rm(join(modelsDir(), ...r.split('/')), { recursive: true, force: true })
 }
