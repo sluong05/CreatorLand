@@ -80,7 +80,7 @@ export function visualCuts(p: Project): Cut[] {
   for (const track of p.tracks) {
     if (!isVisualTrackKind(track.kind)) continue
     const clips = Object.values(p.clips)
-      .filter((c) => c.trackId === track.id && c.type !== 'audio')
+      .filter((c) => c.trackId === track.id && c.type !== 'audio' && c.type !== 'adjustment')
       .sort((a, b) => a.start - b.start)
     for (let i = 1; i < clips.length; i++) {
       if (clipEnd(clips[i - 1]) === clips[i].start) cuts.push({ fromClipId: clips[i - 1].id, toClipId: clips[i].id, time: clips[i].start })

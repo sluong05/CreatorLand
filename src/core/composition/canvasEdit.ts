@@ -53,7 +53,7 @@ export function snapTargets(frame: ResolvedFrame, excludeClipIds: ReadonlySet<st
   const xs = [0, frame.width / 2, frame.width]
   const ys = [0, frame.height / 2, frame.height]
   for (const l of frame.layers) {
-    if (excludeClipIds.has(l.clipId)) continue
+    if (excludeClipIds.has(l.clipId) || l.type === 'adjustment') continue
     const b = boxBounds(l.box)
     xs.push(b.left, (b.left + b.right) / 2, b.right)
     ys.push(b.top, (b.top + b.bottom) / 2, b.bottom)

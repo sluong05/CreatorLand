@@ -454,6 +454,16 @@ Everything is bundled or generated locally; nothing is downloaded.
   `~/Movies/CreatorLand/Library/{Stickers,Sounds,LUTs}/<pack>/` (projects keep working if the
   originals move); `.cube` files are validated on import.
 - E2E: `tests/e2e/effects.e2e.cjs`.
+- **Adjustment layers** (`AdjustmentClip`, type `'adjustment'`, `core/timeline/adjustment.ts`):
+  a visual clip that draws nothing itself. The resolver emits it as a full-canvas layer (stretch
+  fit) at its track's z position, with keyframed opacity, adjustments, mask, filter, effects and
+  effect motion like any layer. In `renderFrame`, `drawAdjustmentLayer` re-processes the canvas
+  drawn so far (everything below) through the same PixelProcessor (GPU or CPU) and draws it
+  back at the layer's opacity; a mask leaves the rest untouched; shake / zoom pulse move the
+  processed copy. New ones go on a `Track.adjustment` track inserted just above the top-most
+  footage track (titles above stay ungraded unless the track is dragged up). They take no
+  transitions, are not canvas hit/snap targets, and `planDirect` renders their frames in the
+  app (`'adjustment layer'`). E2E: `tests/e2e/adjustment.e2e.cjs`.
 
 ## 6. IPC contract (`src/shared/ipc.ts`)
 
