@@ -5,7 +5,9 @@
  * frame-by-frame CPU export (the preview's pixels): outside the region the
  * frames match like any fast export, inside it the blur looks the same
  * (FFmpeg's Gaussian vs the app's pyramid). Then the same with HLG footage
- * (Steven's iPhone tennis: HDR + scoreboard blur).
+ * (Steven's iPhone tennis: HDR + scoreboard blur). Both exports use libx264
+ * (hardware: false): two VideoToolbox encodes of this busy pattern differ by
+ * ~30 dB on their own, which would hide what this test is about.
  *
  * Usage: npm run build && xvfb-run -a node tests/e2e/blurfast.e2e.cjs
  */
@@ -69,7 +71,7 @@ run(['-f', 'lavfi', '-i', `testsrc2=s=${W}x${H}:r=30:d=3`, '-vf', 'format=gbrp10
     const t0 = Date.now()
     const r = await P(async (name) => {
       const p = window.__clExport.project()
-      const s = { ...window.__clExport.defaults(0, 3_000_000), fps: 30, quality: 'best', includeAudio: false }
+      const s = { ...window.__clExport.defaults(0, 3_000_000), fps: 30, quality: 'best', includeAudio: false, hardware: false }
       const outPath = await window.creatorland.export.chooseOutput(name.replace(/\.[^.]+$/, ''), s.format)
       return window.creatorland.export.start(p, { ...s, outputPath: outPath })
     }, name)

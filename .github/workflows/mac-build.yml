@@ -31,9 +31,9 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
-      # GPU export path (WebCodecs hardware encoder) against the CPU frame export, on real macOS.
       # Fast export of a blur region (and HLG footage) with the Mac's bundled FFmpeg.
       - run: npm run build && node tests/e2e/blurfast.e2e.cjs
+      # GPU export path (WebCodecs hardware encoder) against the CPU frame export, on real macOS.
       - run: node tests/e2e/gpuexport.e2e.cjs
         env:
           GPU_BENCH: '1'
