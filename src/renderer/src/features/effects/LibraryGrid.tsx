@@ -31,6 +31,8 @@ export function Card({
   active,
   testId,
   badge,
+  onHover,
+  thumbNode,
   children
 }: {
   title: string
@@ -39,12 +41,24 @@ export function Card({
   active?: boolean
   testId?: string
   badge?: string
+  /** Pointer entered (true) / left (false) the card: drives the live preview. */
+  onHover?(on: boolean): void
+  /** Replaces the image (e.g. an animated canvas while hovered). */
+  thumbNode?: React.ReactNode
   children?: React.ReactNode
 }) {
   return (
-    <button type="button" className={`fx-card${active ? ' is-active' : ''}`} onClick={onClick} data-testid={testId} title={title}>
+    <button
+      type="button"
+      className={`fx-card${active ? ' is-active' : ''}`}
+      onClick={onClick}
+      onMouseEnter={onHover && (() => onHover(true))}
+      onMouseLeave={onHover && (() => onHover(false))}
+      data-testid={testId}
+      title={title}
+    >
       <span className="fx-card__thumb">
-        {thumb ? <img src={thumb} alt="" draggable={false} /> : children}
+        {thumbNode ?? (thumb ? <img src={thumb} alt="" draggable={false} /> : children)}
         {badge && <span className="fx-card__badge">{badge}</span>}
       </span>
       <span className="fx-card__name">{title}</span>
