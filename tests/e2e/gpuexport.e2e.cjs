@@ -270,16 +270,17 @@ run(['-f', 'lavfi', '-i', `testsrc2=s=${W}x${H}:r=30:d=3`, '-vf', 'format=gbrp10
   assert.ok(lastJob.notes.some((n) => /^GPU export/.test(n)), `HDR goes to the GPU path: ${JSON.stringify(lastJob.notes)}`)
   const hc = await cpuRef('hdr-cpu.mp4')
   const hdrGpu = psnr(hg, hc)
-  if (hdrGpu < 35) {
-    diagnose('hdr gpu/cpu', hg, hc)
-    // Same pair with software encoders on both sides: drawing differences only.
-    const hgs = await exportWith('hdr-gpu-sw.mp4', ['creatorland.export.directOff', 'creatorland.export.gpuSoftware'], true)
-    const hcs = await cpuRef('hdr-cpu-sw.mp4', true)
-    log(`DIAG hdr software encoders: ${JSON.stringify(lastJob.notes)} worst PSNR ${psnr(hgs, hcs).toFixed(1)} dB; gpu hw vs gpu sw ${psnr(hg, hgs).toFixed(1)} dB; cpu vt vs cpu x264 ${psnr(hc, hcs).toFixed(1)} dB`)
-    diagnose('hdr gpu/cpu sw', hgs, hcs)
-  }
+  if (hdrGpu < 35) diagnose('hdr gpu/cpu', hg, hc)
   assert.ok(hdrGpu >= 35, `HDR GPU export matches the CPU export (worst PSNR ${hdrGpu.toFixed(1)} dB)`)
   log(`HDR (HLG) footage: GPU export matches the CPU export (worst PSNR ${hdrGpu.toFixed(1)} dB)`)
+  if (!hw) {
+    // The hardware encoders' chroma pre-filter (chromaPrefilter.ts), here in front of the software encoder.
+    const hp = await exportWith('hdr-gpu-prefilter.mp4', ['creatorland.export.directOff', 'creatorland.export.gpuSoftware', 'creatorland.export.chromaPrefilter'])
+    const pre = psnr(hp, hc)
+    if (pre < 35) diagnose('hdr prefilter/cpu', hp, hc)
+    assert.ok(pre >= 35, `HDR GPU export with the chroma pre-filter matches the CPU export (worst PSNR ${pre.toFixed(1)} dB)`)
+    log(`chroma pre-filter: GPU export still matches the CPU export (worst PSNR ${pre.toFixed(1)} dB)`)
+  }
 
 
   if (process.env.GPU_BENCH) {
