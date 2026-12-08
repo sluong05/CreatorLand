@@ -90,6 +90,7 @@ export function registerExportIpc(): void {
   ipcMain.handle(IPC.exportWorkerFail, (e, id: unknown, msg: unknown) => m.workerFail(e.sender, id, msg))
   ipcMain.handle(IPC.exportWorkerOverlay, (e, id: unknown, index: unknown, png: unknown) => m.workerOverlay(e.sender, id, index, png))
   ipcMain.handle(IPC.exportWorkerDirect, (e, id: unknown, spec: unknown) => m.workerDirect(e.sender, id, spec))
+  ipcMain.handle(IPC.exportWorkerHlgProbe, (e, id: unknown, mediaId: unknown) => m.workerHlgProbe(e.sender, id, mediaId))
   ipcMain.handle(IPC.exportWorkerRenderBegin, (e, id: unknown, index: unknown, frames: unknown, total: unknown, size: unknown) => m.workerRenderBegin(e.sender, id, index, frames, total, size))
   ipcMain.handle(IPC.exportWorkerRenderFrame, (e, id: unknown, data: unknown) => m.workerRenderFrame(e.sender, id, data))
   ipcMain.handle(IPC.exportWorkerRenderEnd, (e, id: unknown) => m.workerRenderEnd(e.sender, id))

@@ -10,7 +10,9 @@
  * see preview/render/sequentialVideo.ts) and up to FRAMES_IN_FLIGHT frames are
  * on their way to FFmpeg while the next one renders.
  */
-import { HDR_LUT_SIZE, sampleHlgLut } from './hdrLut'
+import { sampleHlgLutFromFile } from './hdrLut'
+import { HLG_LUT_SIZE } from '@core/export/hlgProbe'
+import { mediaUrlFor } from '../preview/render/mediaSource'
 import type { Project } from '@core/model/types'
 import { AUDIO_CHUNK_US, frameOffsetUs, MIX_SAMPLE_RATE, type ExportWorkerInit } from '@shared/export'
 import { api } from '../../platform/api'
@@ -174,10 +176,23 @@ async function tryDirect(init: ExportWorkerInit, project: Project): Promise<'don
       const n = blurStates.reduce((k, s) => k + s.stages.length, 0)
       if (n) note += ` ${n} blur region${n === 1 ? '' : 's'} blurred by FFmpeg.`
     }
-    // HLG footage: how Chromium tone-maps it, so FFmpeg can match the preview (a few ms).
-    const lut = dp.segments.some((s) => s.kind === 'video') ? sampleHlgLut() : null
-    const hdrLut = lut ? { transfer: 'hlg' as const, size: HDR_LUT_SIZE, data: lut } : undefined
-    return await w.direct(init.jobId, { width, height, fps: plan.fps, segments: dp.segments, overlays, note, hdrLut, blurStates, blurs })
+    // HLG footage: how Chromium tone-maps it through its own decoder, so FFmpeg can match the preview.
+    const hdrLuts: { size: number; data: Uint8Array }[] = []
+    const hdrLutOf: Record<string, number> = {}
+    const lutOfProbe = new Map<string, number>()
+    for (const mediaId of new Set(dp.segments.flatMap((s) => (s.kind === 'video' ? [s.mediaId] : [])))) {
+      const probe = await w.hlgProbe(init.jobId, mediaId)
+      if (!probe) continue
+      let li = lutOfProbe.get(probe)
+      if (li == null) {
+        const data = await sampleHlgLutFromFile(mediaUrlFor(probe))
+        if (!data) continue
+        li = hdrLuts.push({ size: HLG_LUT_SIZE, data }) - 1
+        lutOfProbe.set(probe, li)
+      }
+      hdrLutOf[mediaId] = li
+    }
+    return await w.direct(init.jobId, { width, height, fps: plan.fps, segments: dp.segments, overlays, note, hdrLuts, hdrLutOf, blurStates, blurs })
   } finally {
     r.dispose()
   }

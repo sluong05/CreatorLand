@@ -7,7 +7,6 @@
 import { defaultExportSettings } from '@shared/export'
 import { editorStore } from '../../state/editor'
 import { createExportRenderer } from '../preview/render/frameRenderer'
-import { HDR_LUT_SIZE, lutProbePicture, sampleHlgLut } from './hdrLut'
 
 function toBase64(bytes: Uint8Array): string {
   let s = ''
@@ -17,17 +16,6 @@ function toBase64(bytes: Uint8Array): string {
 
 export function installExportTestHooks(): void {
   const hooks = {
-    /** The HLG tone-map LUT the export worker samples (base64 size³×3 bytes), or null. */
-    hlgLut() {
-      const l = sampleHlgLut()
-      return l ? toBase64(l) : null
-    },
-    /** The I420P10 picture it samples from (base64 little-endian 16-bit), for decode-path checks. */
-    hlgProbePicture() {
-      const pic = lutProbePicture(HDR_LUT_SIZE)
-      return { width: pic.width, height: pic.height, data: toBase64(new Uint8Array(pic.data.buffer)) }
-    },
-    /** RGBA (base64) of time t rendered at `scale` × project size, plus its size. */
     async renderFrame(t: number, scale = 1, sequentialVideo = false) {
       const p = editorStore.getState().project
       // The reference is the paused preview: exact <video> seeks, unless the export's sequential decoder is asked for.
