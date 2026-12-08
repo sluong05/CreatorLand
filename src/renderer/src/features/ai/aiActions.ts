@@ -6,6 +6,7 @@
  */
 import { create } from 'zustand'
 import { cuesForClip, insertCaptionTrack, segmentsToCues, type CaptionCue } from '@core/ai/captions'
+import { CAPTION_STYLE_PRESETS } from '@core/text/words'
 import { applyReframe, planReframe } from '@core/ai/reframe'
 import { BODY_EFFECTS, applyBodyEffect, type BodyEffectId, type BodyEffectOptions } from '@core/effects/bodyEffects'
 import { ASPECT_PRESETS, createAudioClip, createAudioProps } from '@core/model/factories'
@@ -151,7 +152,7 @@ export function captionScope(): { count: number; selected: boolean } {
 // Auto captions
 // ---------------------------------------------------------------------------
 
-export async function generateCaptions(opts: { modelId: AiModelId; language?: string; translate?: boolean }): Promise<void> {
+export async function generateCaptions(opts: { modelId: AiModelId; language?: string; translate?: boolean; styleId?: string }): Promise<void> {
   const targets = audibleTargets()
   if (!targets.length) {
     toast('Add a video or audio clip with sound first (or select the clips to caption)', 'error')
@@ -169,7 +170,8 @@ export async function generateCaptions(opts: { modelId: AiModelId; language?: st
     return
   }
   const st = editorStore.getState()
-  const res = st.apply('Auto captions', (p) => insertCaptionTrack(p, cues))
+  const style = CAPTION_STYLE_PRESETS.find((p) => p.id === opts.styleId) ?? null
+  const res = st.apply('Auto captions', (p) => insertCaptionTrack(p, cues, 'Captions', style))
   if (res.ok) {
     st.select(res.value.clipIds.slice(0, 1))
     toast(`Added ${res.value.clipIds.length} captions. Click one to edit its text.`, 'success')

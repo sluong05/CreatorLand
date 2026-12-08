@@ -12,18 +12,38 @@ import { secondsToUs, type Micros } from '../model/time'
 import type { Id, MediaClip, Project } from '../model/types'
 import { TimelineError } from '../timeline/operations'
 import { importSubtitleCues } from '../text/subtitles'
+import { applyCaptionStyle, contentWords, estimateWords, sanitizeWords, type CaptionStylePreset } from '../text/words'
+
+/** One recognized word (seconds, like its segment). */
+export interface SpeechWord {
+  text: string
+  start: number
+  end: number
+}
 
 /** One recognized segment. `end` may be null for the last segment of a chunk. */
 export interface SpeechSegment {
   text: string
   start: number
   end: number | null
+  /** Word timestamps, when the model provides them (Whisper "_timestamped" exports). */
+  words?: SpeechWord[]
 }
 
 export interface CaptionCue {
   start: Micros
   end: Micros
   text: string
+  /** Word timing on the TIMELINE (µs); converted to clip-local when the caption clip is made. */
+  words?: { text: string; start: Micros; end: Micros }[]
+}
+
+/** Seconds-based cue as produced from the recognizer output. */
+export interface SecondsCue {
+  start: number
+  end: number
+  text: string
+  words?: SpeechWord[]
 }
 
 export interface CueOptions {
@@ -55,7 +75,9 @@ export function cleanSegmentText(text: string, keepAnnotations = false): string 
  * inside a segment is shared out in proportion to the characters of each
  * piece, which tracks speech closely enough for captions.
  */
-export function segmentsToCues(segments: readonly SpeechSegment[], totalSeconds: number, opts: CueOptions = {}): { start: number; end: number; text: string }[] {
+export function segmentsToCues(segments: readonly SpeechSegment[], totalSeconds: number, opts: CueOptions = {}): SecondsCue[] {
+  const withText = segments.filter((s) => cleanSegmentText(s.text, opts.keepAnnotations))
+  if (withText.length && withText.every((s) => s.words?.length)) return wordsToCues(withText, totalSeconds, opts)
   const maxChars = opts.maxChars ?? 42
   const maxSeconds = opts.maxSeconds ?? 5
   const minSeconds = opts.minSeconds ?? 0.5
@@ -86,6 +108,65 @@ export function segmentsToCues(segments: readonly SpeechSegment[], totalSeconds:
       const limit = out[i + 1]?.start ?? totalSeconds
       c.end = Math.max(c.end, Math.min(c.start + minSeconds, limit))
     }
+    if (i > 0 && c.start < out[i - 1].end) c.start = out[i - 1].end
+  }
+  return out.filter((c) => c.end > c.start)
+}
+
+/** Words that are only punctuation / annotations are dropped; text is cleaned like segments. */
+function cleanWords(words: readonly SpeechWord[], keepAnnotations?: boolean): SpeechWord[] {
+  const out: SpeechWord[] = []
+  for (const w of words) {
+    const text = cleanSegmentText(w.text, keepAnnotations)
+    if (!text) continue
+    if (!/[\p{L}\p{N}]/u.test(text) && out.length) {
+      // Stray punctuation token: glue it to the previous word.
+      out[out.length - 1] = { ...out[out.length - 1], text: out[out.length - 1].text + text }
+      continue
+    }
+    const start = Math.max(0, w.start)
+    out.push({ text, start, end: Math.max(start, w.end) })
+  }
+  return out
+}
+
+/**
+ * Cues from word timestamps: words are grouped into lines of at most
+ * `maxChars` / `maxSeconds`, breaking early after sentence punctuation or at a
+ * pause; every word keeps its recognized time.
+ */
+function wordsToCues(segments: readonly SpeechSegment[], totalSeconds: number, opts: CueOptions): SecondsCue[] {
+  const maxChars = opts.maxChars ?? 42
+  const maxSeconds = opts.maxSeconds ?? 5
+  const minSeconds = opts.minSeconds ?? 0.5
+  const all = cleanWords(
+    [...segments].sort((a, b) => a.start - b.start).flatMap((s) => s.words ?? []),
+    opts.keepAnnotations
+  ).sort((a, b) => a.start - b.start)
+  const out: SecondsCue[] = []
+  let cur: SpeechWord[] = []
+  const flush = () => {
+    if (!cur.length) return
+    out.push({ start: cur[0].start, end: cur[cur.length - 1].end, text: cur.map((w) => w.text).join(' '), words: cur })
+    cur = []
+  }
+  for (const w of all) {
+    if (cur.length) {
+      const len = cur.reduce((n, x) => n + x.text.length + 1, 0) + w.text.length
+      const last = cur[cur.length - 1]
+      const pause = w.start - last.end > 0.6
+      const sentence = /[.!?…]$/.test(last.text) && len > maxChars * 0.4
+      if (len > maxChars || w.end - cur[0].start > maxSeconds || pause || sentence) flush()
+    }
+    cur.push(w)
+  }
+  flush()
+  // Same minimum-duration / no-overlap rules as segment cues.
+  for (let i = 0; i < out.length; i++) {
+    const c = out[i]
+    const limit = out[i + 1]?.start ?? totalSeconds
+    if (c.end - c.start < minSeconds) c.end = Math.max(c.end, Math.min(c.start + minSeconds, limit))
+    c.end = Math.min(c.end, Math.max(limit, c.start))
     if (i > 0 && c.start < out[i - 1].end) c.start = out[i - 1].end
   }
   return out.filter((c) => c.end > c.start)
@@ -130,24 +211,32 @@ export function splitText(text: string, maxChars: number, minPieces = 1): string
  * `clip.sourceIn` and runs at 1x) onto the timeline: shift by the clip start,
  * divide by the clip's speed, and drop/clip anything outside the clip.
  */
-export function cuesForClip(cues: readonly { start: number; end: number; text: string }[], clip: Pick<MediaClip, 'start' | 'duration' | 'speed' | 'reverse'>): CaptionCue[] {
+export function cuesForClip(cues: readonly SecondsCue[], clip: Pick<MediaClip, 'start' | 'duration' | 'speed' | 'reverse'>): CaptionCue[] {
   const speed = clip.speed > 0 ? clip.speed : 1
   const end = clipEnd(clip)
+  const map = (a: number, b: number): [Micros, Micros] =>
+    clip.reverse
+      ? // Reversed playback: source time runs backwards from the clip's end.
+        [end - Math.round(secondsToUs(b) / speed), end - Math.round(secondsToUs(a) / speed)]
+      : [clip.start + Math.round(secondsToUs(a) / speed), clip.start + Math.round(secondsToUs(b) / speed)]
   const out: CaptionCue[] = []
   for (const c of cues) {
-    let s: Micros
-    let e: Micros
-    if (clip.reverse) {
-      // Reversed playback: source time runs backwards from the clip's end.
-      s = end - Math.round(secondsToUs(c.end) / speed)
-      e = end - Math.round(secondsToUs(c.start) / speed)
-    } else {
-      s = clip.start + Math.round(secondsToUs(c.start) / speed)
-      e = clip.start + Math.round(secondsToUs(c.end) / speed)
-    }
+    let [s, e] = map(c.start, c.end)
     s = Math.max(clip.start, s)
     e = Math.min(end, e)
-    if (e > s) out.push({ start: s, end: e, text: c.text })
+    if (!(e > s)) continue
+    const cue: CaptionCue = { start: s, end: e, text: c.text }
+    if (c.words?.length) {
+      let words = c.words.map((w) => {
+        const [ws, we] = map(w.start, w.end)
+        return { text: w.text, start: Math.max(s, Math.min(e, ws)), end: Math.max(s, Math.min(e, we)) }
+      })
+      if (clip.reverse) words = words.reverse()
+      // Reversed clips play the words backwards; keep them in time order with the text to match.
+      cue.words = words
+      if (clip.reverse) cue.text = words.map((w) => w.text).join(' ')
+    }
+    out.push(cue)
   }
   return out.sort((a, b) => a.start - b.start)
 }
@@ -177,9 +266,21 @@ export const CAPTION_LANGUAGES: { code: string; label: string }[] = [
  * timeline: one editable text clip per cue in the subtitle style, so they can
  * be restyled together, edited in the subtitle tools and exported as SRT.
  */
-export function insertCaptionTrack(p: Project, cues: readonly CaptionCue[], name = 'Captions'): { trackId: Id; clipIds: Id[] } {
+export function insertCaptionTrack(p: Project, cues: readonly CaptionCue[], name = 'Captions', style?: CaptionStylePreset | null): { trackId: Id; clipIds: Id[] } {
   const usable = cues.filter((c) => c.text.trim())
   if (!usable.length) throw new TimelineError('No speech was found')
   const r = importSubtitleCues(p, usable, { name })
+  // Word timing on every caption (recognized, or estimated when the model gave none), clip-local.
+  for (const id of r.clipIds) {
+    const clip = p.clips[id]
+    if (clip?.type !== 'text') continue
+    const end = clip.start + clip.duration
+    const cue = usable.find((c) => c.start < end && c.end > clip.start && c.words?.length && c.text === clip.text.content)
+    const words = cue?.words
+      ? sanitizeWords(cue.words.map((w) => ({ text: w.text, start: Math.max(0, w.start - clip.start), end: Math.min(clip.duration, w.end - clip.start) })))
+      : []
+    clip.text.words = words.length === contentWords(clip.text.content).length ? words : estimateWords(clip.text.content, 0, clip.duration)
+    if (style) applyCaptionStyle(clip.text, style)
+  }
   return { trackId: r.trackId, clipIds: r.clipIds }
 }

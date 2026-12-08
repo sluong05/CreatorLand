@@ -15,6 +15,7 @@
  */
 import { cloneModel, createId } from '../model/ids'
 import { sliceKeyframes } from '../model/keyframes'
+import { shiftWords, splitCaptionWords } from '../text/words'
 import { createTrack } from '../model/factories'
 import { adjustmentTrackFor } from './adjustment'
 import { retimeCurvedClip } from '../speed/speedOps'
@@ -210,6 +211,7 @@ export function trimClipStart(p: Project, id: Id, newStart: Micros, opts: TrimOp
     if (isMediaClip(c) && c.speedCurve) delta = Math.max(delta, 0) // a ramp can't be extended past its start
     if (delta === 0) return
     c.keyframes = sliceKeyframes(c.keyframes, delta, c.duration)
+    if (c.type === 'text') shiftWords(c.text, delta)
     if (isMediaClip(c) && c.speedCurve) retimeCurvedClip(c, delta, c.duration)
     else {
       if (media) c.sourceIn = Math.max(0, c.sourceIn + Math.round(delta * c.speed))
@@ -235,6 +237,7 @@ export function trimClipStart(p: Project, id: Id, newStart: Micros, opts: TrimOp
   if (isMediaClip(c) && c.speedCurve) retimeCurvedClip(c, delta, c.duration)
   else if (isMediaClip(c)) c.sourceIn = Math.max(0, c.sourceIn + Math.round(delta * c.speed))
   c.keyframes = sliceKeyframes(c.keyframes, delta, c.duration)
+  if (c.type === 'text') shiftWords(c.text, delta)
   c.start = start
   c.duration = end - start
   pruneTransitions(p)
@@ -301,6 +304,7 @@ export function splitClip(p: Project, id: Id, t: Micros): [Id, Id] | null {
     c.visual.animationOut = null
     right.visual.animationIn = null
   }
+  if (c.type === 'text' && right.type === 'text') splitCaptionWords(c, right, offset)
   c.keyframes = sliceKeyframes(c.keyframes, 0, offset)
   c.duration = offset
   p.clips[right.id] = right

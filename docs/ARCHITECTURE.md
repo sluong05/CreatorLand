@@ -338,6 +338,18 @@ Hardware encoders for export: `h264_videotoolbox`/`hevc_videotoolbox` (Apple Sil
 - `src/core/text/srt.ts` parse/serialize SRT; `subtitles.ts`: a subtitle track is a text track with
   `subtitles: true`, one text clip per cue (`importSubtitleCues`, `addSubtitleCue`,
   `subtitleCuesFromTrack`, `applySubtitleStyleToTrack`).
+- **Word-by-word captions** (`src/core/text/words.ts`): `TextProps.words` holds one
+  `{ text, start, end }` per whitespace-separated word of `content`, times CLIP-LOCAL µs.
+  `setTextContent` (all text edits) re-aligns them with a word diff (`retimeWords`: kept words keep
+  their time, replacements take the replaced span, insertions split a neighbour); trim-start
+  shifts them and split divides them (`timeline/operations.ts`). `TextProps.wordStyle` picks the
+  animation (highlight, pop, box, karaoke, reveal, bounce, single). The resolver puts a small,
+  quantized `wordAnim` state on the layer (`wordAnimState`: spoken word, seconds into its pop
+  capped at 0.18 s, karaoke fraction), and `drawText.ts` draws words one by one asking `wordLook`
+  how each looks; a grown word pushes its line apart and draws on top. Because the state is a
+  value on the layer, the direct-export planner's layer key sees every visual change and reuses
+  frames once a pop settles. Presets (`CAPTION_STYLE_PRESETS`) = text look + word style;
+  `applyCaptionStyleToTrack` restyles a whole caption track (UI: `features/text/CaptionAnimation.tsx`).
 - `src/core/text/templates.ts`: `GraphicTemplate` = text/shape clips with a `row` (0 = top) and an
   `offset`. `insertTemplate` places rows on text tracks above whatever is visible then, in order,
   and groups the clips; `templateFromClips` saves a selection; built-ins in `BUILT_IN_TEMPLATES`.
@@ -366,6 +378,13 @@ All run on the Mac; no cloud APIs.
     `segmentsToCues` (≤42 chars, ≤5 s) → `cuesForClip` (clip start/speed/reverse) →
     `insertCaptionTrack` → `importSubtitleCues` (new top subtitle track "Captions", one text clip
     per cue, so the subtitle tools and SRT export work on captions).
+  - Word timestamps: speech models are the `onnx-community/whisper-*_timestamped` exports (they
+    output cross-attentions). Each block is transcribed in ≤28 s windows cut in pauses with
+    `return_timestamps: 'word'` (`transcribeWordWindows`; transformers.js's own `chunk_length_s`
+    chunking breaks word times, transformers.js#1358). Windows whose word times look broken, and
+    installs of the older non-timestamped repos (the marker's `repo`, shown as "outdated" with an
+    Update button), fall back to sentence timestamps; captions then get estimated word timing.
+    With words, `segmentsToCues` groups words into cues (breaks at sentence ends and pauses > 0.6 s).
   - Voice changer: FFmpeg filter preset (`voice.ts`, pitch via asetrate+atempo) → FLAC of the clip
     span. Audio clip: media swapped (`sourceIn` 0). Video clip: processed sound goes on an audio
     clip linked to it and the video gets `audioDetached`.

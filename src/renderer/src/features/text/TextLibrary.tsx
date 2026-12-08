@@ -10,6 +10,7 @@ import { clipEnd, clipsOnTrack } from '@core/model/queries'
 import { addClip, findOrCreateTrackFor } from '@core/timeline/operations'
 import { parseSrt, serializeSrt } from '@core/text/srt'
 import { addSubtitleCue, importSubtitleCues, subtitleCuesFromTrack, subtitleTracks } from '@core/text/subtitles'
+import { setTextContent } from '@core/text/words'
 import { BUILT_IN_TEMPLATES, insertTemplate, templateFromClips, type GraphicTemplate } from '@core/text/templates'
 import type { Id, ShapeKind, TextClip, TextProps } from '@core/model/types'
 import { editorStore, useEditor } from '../../state/editor'
@@ -208,7 +209,7 @@ function SubtitlesSection() {
       (p) => {
         const c = p.clips[id]
         if (c?.type === 'text') {
-          c.text.content = content
+          setTextContent(c, content)
           c.name = content.slice(0, 40) || 'Subtitle'
         }
       },
