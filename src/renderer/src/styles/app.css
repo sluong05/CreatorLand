@@ -1299,6 +1299,54 @@
   min-width: 0;
 }
 
+/* Ripple insert: where a dragged clip will be inserted (everything after moves right). */
+.insert-hint {
+  position: absolute;
+  width: 3px;
+  margin-left: -1.5px;
+  background: var(--accent);
+  border-radius: 2px;
+  box-shadow: 0 0 0 1px var(--bg-0), 0 0 8px var(--accent);
+  z-index: 6;
+  pointer-events: none;
+}
+.insert-hint::before,
+.insert-hint::after {
+  content: '';
+  position: absolute;
+  left: -4px;
+  width: 11px;
+  height: 3px;
+  background: var(--accent);
+  border-radius: 2px;
+}
+.insert-hint::before {
+  top: 0;
+}
+.insert-hint::after {
+  bottom: 0;
+}
+.insert-ghost {
+  position: absolute;
+  z-index: 6;
+  pointer-events: none;
+  border: 2px dashed var(--accent);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--bg-0) 45%, color-mix(in srgb, var(--accent) 40%, transparent));
+  overflow: hidden;
+  display: flex;
+  align-items: flex-end;
+}
+.insert-ghost span {
+  margin: 0 0 4px 8px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 10px;
+  white-space: nowrap;
+  color: var(--on-accent);
+  background: var(--accent);
+}
+
 /* Blur region box editor (features/mask/BlurRegionOverlay.tsx) */
 .blur-region__outline {
   fill: none;
