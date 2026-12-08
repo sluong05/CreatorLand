@@ -197,14 +197,6 @@ run(['-f', 'lavfi', '-i', `testsrc2=s=${W}x${H}:r=30:d=3`, '-vf', 'format=gbrp10
   }
   // The frame-by-frame CPU export is the reference (same pixels as the preview).
   const cpuRef = (name) => exportWith(name, ['creatorland.export.directOff', 'creatorland.export.gpuOff'])
-  await only('hlg.mov')
-  const hg = await exportWith('hdr-gpu.mp4', ['creatorland.export.directOff', ...(hw ? [] : ['creatorland.export.gpuSoftware'])])
-  assert.ok(lastJob.notes.some((n) => /^GPU export/.test(n)), `HDR goes to the GPU path: ${JSON.stringify(lastJob.notes)}`)
-  const hc = await cpuRef('hdr-cpu.mp4')
-  const hdrGpu = psnr(hg, hc)
-  assert.ok(hdrGpu >= 35, `HDR GPU export matches the CPU export (worst PSNR ${hdrGpu.toFixed(1)} dB)`)
-  log(`HDR (HLG) footage: GPU export matches the CPU export (worst PSNR ${hdrGpu.toFixed(1)} dB)`)
-
   // Camera-like HLG (in-gamut codes: the test pattern's RGB taken as HLG R'G'B'), H.264 and, where
   // this Chromium decodes it (Mac: VideoToolbox), HEVC like iPhone footage.
   const fastHdr = async (file) => {
@@ -242,6 +234,14 @@ run(['-f', 'lavfi', '-i', `testsrc2=s=${W}x${H}:r=30:d=3`, '-vf', 'format=gbrp10
     await importFile('hlg-hevc.mov')
     await fastHdr('hlg-hevc.mov')
   } else log(`HEVC HLG check skipped (libx265: ${hasX265}, HEVC decoder: ${hevcDecode})`)
+  await only('hlg.mov')
+  const hg = await exportWith('hdr-gpu.mp4', ['creatorland.export.directOff', ...(hw ? [] : ['creatorland.export.gpuSoftware'])])
+  assert.ok(lastJob.notes.some((n) => /^GPU export/.test(n)), `HDR goes to the GPU path: ${JSON.stringify(lastJob.notes)}`)
+  const hc = await cpuRef('hdr-cpu.mp4')
+  const hdrGpu = psnr(hg, hc)
+  assert.ok(hdrGpu >= 35, `HDR GPU export matches the CPU export (worst PSNR ${hdrGpu.toFixed(1)} dB)`)
+  log(`HDR (HLG) footage: GPU export matches the CPU export (worst PSNR ${hdrGpu.toFixed(1)} dB)`)
+
 
   if (process.env.GPU_BENCH) {
     // 1080p, the 3 s HLG clip upscaled: CPU frame export vs GPU export (timed, logged).
