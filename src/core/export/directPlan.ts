@@ -104,6 +104,7 @@ export function plainBaseProblem(L: VisualLayer, frame: ResolvedFrame): string |
   if (L.frameMix) return 'smooth slow-mo or speed blur'
   if (L.motionBlur) return 'motion blur'
   for (const v of Object.values(L.adjustments ?? {})) if (typeof v === 'number' && Math.abs(v) > 1e-4) return 'video colour adjustments'
+  if (L.color) return 'video color grade (HSL, curves or wheels)'
   return null
 }
 

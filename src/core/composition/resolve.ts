@@ -21,6 +21,7 @@ import { clamp, usToSeconds, type Micros } from '../model/time'
 import { estimateMeasure, layoutText } from '../text/layout'
 import { effectMotion, loopMotion } from '../effects/animations'
 import { extendedTransitionStyle } from '../effects/transitions'
+import { COLOR_ANIMATABLE_PATHS, createColorGrade, gradeIsNeutral, HSL_HUES, WHEELS } from '../effects/colorGrade'
 import type {
   AnimationPreset,
   AudibleClip,
@@ -30,6 +31,7 @@ import type {
   ChromaKey,
   Clip,
   ColorAdjustments,
+  ColorGrade,
   Crop,
   Effect,
   EqBand,
@@ -88,6 +90,12 @@ export interface TransitionStyle {
   shape: { kind: 'circle' | 'clock' | 'diagonal' | 'blinds'; progress: number } | null
   /** Pixel effects applied after the clip's own (glitch, pixelate, whip blur). */
   effects: { type: Effect['type']; params: Record<string, number> }[]
+  /**
+   * Shader transition (film burn, ink, ripple, ...): the compositor draws both
+   * clips into buffers and blends them with a two-input kernel
+   * (core/effects/shaderTransitions.ts). Both layers keep full opacity here.
+   */
+  shader: boolean
 }
 
 export interface VisualLayer {
@@ -120,6 +128,8 @@ export interface VisualLayer {
   mask: Mask
   chromaKey: ChromaKey
   adjustments: ColorAdjustments
+  /** HSL / curves / wheels evaluated at this frame; null = neutral. */
+  color: ColorGrade | null
   filter: FilterRef | null
   effects: Effect[]
   text?: TextProps
@@ -228,6 +238,28 @@ function ev(clip: Clip, path: string, local: Micros): number {
   return evaluateProperty(clip, path, local) ?? 0
 }
 
+/** The clip's color grade with keyframed HSL / wheel values evaluated, or null when neutral. */
+function resolveColorGrade(clip: Clip, local: Micros): ColorGrade | null {
+  if (!('visual' in clip)) return null
+  const base = clip.visual.color
+  if (!base && !COLOR_ANIMATABLE_PATHS.some((p) => clip.keyframes[p]?.length)) return null
+  const g = createColorGrade()
+  if (base?.curves) g.curves = base.curves
+  for (const h of HSL_HUES) {
+    const a = g.hsl[h.key]
+    a.hue = ev(clip, `visual.color.hsl.${h.key}.hue`, local)
+    a.saturation = ev(clip, `visual.color.hsl.${h.key}.saturation`, local)
+    a.lightness = ev(clip, `visual.color.hsl.${h.key}.lightness`, local)
+  }
+  for (const w of WHEELS) {
+    const o = g.wheels[w]
+    o.x = ev(clip, `visual.color.wheels.${w}.x`, local)
+    o.y = ev(clip, `visual.color.wheels.${w}.y`, local)
+    o.luma = ev(clip, `visual.color.wheels.${w}.luma`, local)
+  }
+  return gradeIsNeutral(g) ? null : g
+}
+
 interface AnimState {
   opacity: number
   dx: number
@@ -320,7 +352,8 @@ export function transitionStyle(type: TransitionType, progress: number, role: 'f
     tintAmount: 0,
     rotation: 0,
     shape: null,
-    effects: []
+    effects: [],
+    shader: false
   }
   const from = role === 'from'
   switch (type) {
@@ -520,6 +553,7 @@ function buildLayer(p: Project, clip: VisualClip, t: Micros, z: number, opts: Re
     adjustments: Object.fromEntries(
       Object.keys(v.adjustments).map((k) => [k, ev(clip, `visual.adjustments.${k}`, local)])
     ) as unknown as ColorAdjustments,
+    color: resolveColorGrade(clip, local),
     filter: v.filter,
     effects: v.effects
       .filter((e) => e.enabled)
