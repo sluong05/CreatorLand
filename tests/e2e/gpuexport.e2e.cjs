@@ -74,16 +74,16 @@ run(['-f', 'lavfi', '-i', `testsrc2=s=${W}x${H}:r=30:d=3`, '-vf', 'format=gbrp10
   }))
 
   let lastJob = null
-  const exportTo = async (name, sw = false) => {
+  const exportTo = async (name, sw = false, extra = {}) => {
     const out = path.join(SP, name)
     await app.evaluate(({ dialog }, p) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: p }) }, out)
     const t0 = Date.now()
-    const r = await P(async ([name, sw]) => {
+    const r = await P(async ([name, sw, extra]) => {
       const p = window.__clExport.project()
-      const s = { ...window.__clExport.defaults(0, 3_000_000), fps: 30, quality: 'best', includeAudio: true, ...(sw ? { hardware: false } : {}) }
+      const s = { ...window.__clExport.defaults(0, 3_000_000), fps: 30, quality: 'best', includeAudio: true, ...(sw ? { hardware: false } : {}), ...extra }
       const outPath = await window.creatorland.export.chooseOutput(name.replace(/\.[^.]+$/, ''), s.format)
       return window.creatorland.export.start(p, { ...s, outputPath: outPath })
-    }, [name, sw])
+    }, [name, sw, extra])
     assert.ok(r.ok, r.error)
     for (;;) {
       const job = await P((n) => window.creatorland.export.list().then((r) => r.history.find((j) => j.name === n) ?? null), name)
@@ -270,7 +270,14 @@ run(['-f', 'lavfi', '-i', `testsrc2=s=${W}x${H}:r=30:d=3`, '-vf', 'format=gbrp10
   assert.ok(lastJob.notes.some((n) => /^GPU export/.test(n)), `HDR goes to the GPU path: ${JSON.stringify(lastJob.notes)}`)
   const hc = await cpuRef('hdr-cpu.mp4')
   const hdrGpu = psnr(hg, hc)
-  if (hdrGpu < 35) diagnose('hdr gpu/cpu', hg, hc)
+  if (hdrGpu < 35) {
+    diagnose('hdr gpu/cpu', hg, hc)
+    const size = (n) => fs.statSync(path.join(SP, n)).size
+    await P(() => localStorage.setItem('creatorland.export.directOff', '1'))
+    const hb = await exportTo('hdr-gpu-12m.mp4', false, { rateControl: 'bitrate', videoBitrateKbps: 12000 })
+    await P(() => localStorage.removeItem('creatorland.export.directOff'))
+    log(`DIAG hdr sizes gpu ${size('hdr-gpu.mp4')} cpu ${size('hdr-cpu.mp4')} gpu@12M ${size('hdr-gpu-12m.mp4')}; gpu@12M vs cpu ${psnr(hb, hc).toFixed(1)} dB ${JSON.stringify(lastJob.notes)}`)
+  }
   assert.ok(hdrGpu >= 35, `HDR GPU export matches the CPU export (worst PSNR ${hdrGpu.toFixed(1)} dB)`)
   log(`HDR (HLG) footage: GPU export matches the CPU export (worst PSNR ${hdrGpu.toFixed(1)} dB)`)
   if (!hw) {
