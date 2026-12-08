@@ -13,7 +13,7 @@
 import type { Effect, EffectType } from '../model/types'
 import { createId } from '../model/ids'
 
-export type EffectCategory = 'color' | 'retro' | 'light' | 'distort' | 'blur' | 'stylize' | 'motion'
+export type EffectCategory = 'color' | 'retro' | 'light' | 'distort' | 'blur' | 'stylize' | 'motion' | 'body'
 
 export interface EffectParamDef {
   key: string
@@ -292,6 +292,42 @@ export const EFFECTS: EffectDef[] = [
       { key: 'amount', label: 'Amount', min: 0, max: 0.3, default: 0.08, step: 0.01 },
       { key: 'frequency', label: 'Frequency', min: 0.2, max: 5, default: 2, step: 0.1, unit: 'hz' }
     ]
+  },
+  // ---- body (draw around the transparent edge of a layer: player cutouts, stickers, text)
+  {
+    type: 'body-outline',
+    name: 'Body Outline',
+    category: 'body',
+    description: 'Neon outline around a cut-out person (AI tab → Body effects), sticker or text.',
+    params: [
+      { key: 'hue', label: 'Color', min: 0, max: 360, default: 190, step: 1, unit: 'deg' },
+      { key: 'width', label: 'Width', min: 0.001, max: 0.03, default: 0.006, step: 0.001 },
+      { key: 'glow', label: 'Glow', min: 0, max: 1, default: 0.6, step: 0.01 }
+    ]
+  },
+  {
+    type: 'body-aura',
+    name: 'Body Aura',
+    category: 'body',
+    description: 'Soft glowing aura around a cut-out person, sticker or text.',
+    animated: true,
+    params: [
+      { key: 'hue', label: 'Color', min: 0, max: 360, default: 45, step: 1, unit: 'deg' },
+      { key: 'size', label: 'Size', min: 0.005, max: 0.1, default: 0.035, step: 0.001 },
+      { key: 'intensity', label: 'Intensity', min: 0, max: 3, default: 1.6, step: 0.01 },
+      { key: 'pulse', label: 'Pulse', min: 0, max: 5, default: 1, step: 0.1, unit: 'hz' }
+    ]
+  },
+  {
+    type: 'silhouette',
+    name: 'Silhouette',
+    category: 'body',
+    description: 'Fills a layer with one color, keeping its shape.',
+    params: [
+      { key: 'hue', label: 'Color', min: 0, max: 360, default: 200, step: 1, unit: 'deg' },
+      { key: 'brightness', label: 'Brightness', min: 0, max: 1, default: 1, step: 0.01 },
+      amount(1)
+    ]
   }
 ]
 
@@ -302,7 +338,8 @@ export const EFFECT_CATEGORIES: { id: EffectCategory; label: string }[] = [
   { id: 'distort', label: 'Distort' },
   { id: 'blur', label: 'Blur' },
   { id: 'stylize', label: 'Stylize' },
-  { id: 'motion', label: 'Motion' }
+  { id: 'motion', label: 'Motion' },
+  { id: 'body', label: 'Body' }
 ]
 
 const BY_TYPE = new Map(EFFECTS.map((e) => [e.type, e]))

@@ -117,18 +117,21 @@ changing meaning requires bumping `PROJECT_SCHEMA_VERSION` and a step in `migrat
 
 - Data: `clip.keyframes[path] = Keyframe[]` (`{ id, time, value, easing }`), sorted, times clip-local µs in
   `[0, clip.duration]`; `easing` is the curve from that key to the next (linear, ease-in, ease-out,
-  ease-in-out, hold). Any numeric dot path works (`getPath`/`setPath`), including
+  ease-in-out, hold, bezier). `easing: 'bezier'` uses `key.bezier = [x1, y1, x2, y2]` (CSS
+  cubic-bezier handles, x in 0..1, y in -0.6..1.6 for overshoot; math in `core/animation/bezier.ts`).
+  Splitting a clip, trimming, or adding a key inside a bezier segment cuts the curve exactly
+  (`bezierPiece`), so motion never changes shape. Any numeric dot path works (`getPath`/`setPath`), including
   `visual.effects.<effectId>.<param>`. `core/animation/properties.ts` names/formats the known paths
   (`ANIMATABLE_PROPERTIES`, `describeProperty`, `ADJUSTMENTS`).
 - Edits (all undoable, throw `TimelineError`): `addKeyframes(p, clipId, paths, local, {values?, easing?})`,
   `toggleKeyframes` (the ◇ button; a group such as position = x+y toggles together), `removeKeyframes`,
   `clearKeyframes`, `moveKeyframes` (clamped, replaces keys it lands on), `setKeyframeEasing`,
-  `updateKeyframe`. Removing the last key of a property writes the animated value into the static field,
+  `updateKeyframe`, `setKeyframeCurve` (graph editor). Removing the last key of a property writes the animated value into the static field,
   so nothing jumps. New keys inherit the easing of the segment they split.
 - UI rule: never write an animated property's static field. Use `setAnimatable(clip, path, value, local)`
   (canvas, properties) which keys at the playhead when the property is animated. Renderer helpers:
   `features/keyframes/{AnimatedField,KeyframeButton}` (field + ◇ with prev/next), `KeyframeSection`
-  (key list: value, interpolation, delete), `timeline/ClipKeyframes` (diamonds on the selected clip:
+  (key list: value, interpolation, curve editor `CurveEditor` with draggable handles + presets, delete), `timeline/ClipKeyframes` (diamonds on the selected clip:
   click, drag, right-click interpolation/delete, Delete key via `deleteSelectedKeyframes`).
 - Bulk writers (motion tracking, beat sync): `replaceKeyframeRange(map, path, from, to, samples, easing)`
   replaces keys inside a window and keeps the rest.
@@ -369,6 +372,14 @@ All run on the Mac; no cloud APIs.
   - Cutout: RGBA frames → MODNet matte (stabilized against flicker) → VP9 WebM with alpha
     (`yuva420p`) + original audio, or PNG for photos. Chromium decodes VP9 alpha, so the preview
     and export composite it with transparency like any clip. Clip's media swapped, `sourceIn` 0.
+  - Body effects (`core/effects/bodyEffects.ts`, AI tab → Body effects): run the cutout for the
+    clip's span (cached), then `applyBodyEffect` builds grouped ordinary layers: a muted cutout
+    copy on a new track right above the clip (+ Body Outline / Body Aura effect), spotlight
+    (grayscale + exposure + vignette on the original), background blur (original's blur
+    adjustment), afterimage trail (cutout copies starting `g × delay` later with the same in-point,
+    keyframes sliced by the lag, faded + Silhouette tint, one track each, under the player).
+    The Body effect kernels (`body-outline`, `body-aura`, `silhouette`) only draw where a layer is
+    transparent, so they also work on stickers and text.
   - Reframe: subject centre per sample (MODNet matte if installed, else frame-difference motion)
     → `planReframe` (zero-phase smoothing, clamped so the layer covers the canvas, RDP
     simplification) → Fill + `visual.transform.x/y` keyframes, which preview/export follow.
