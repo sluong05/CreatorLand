@@ -51,14 +51,16 @@ describe('buildDirectGraph', () => {
 
   it('tone-maps HLG footage through the sampled LUT, and refuses HDR it cannot match', () => {
     const hlg = probe(pts5994(3600), { matrix: 'bt2020', hdr: true, transfer: 'hlg', rotate: 'transpose=clock' })
-    const g = buildDirectGraph(spec({ segments: [seg({ sourceTimeUs: 0 })] }), { m: { path: '/v/iphone.mov', probe: hlg } }, null, [], { m: '/c/hlg.cube' })
+    const g = buildDirectGraph(spec({ segments: [seg({ sourceTimeUs: 0 })] }), { m: { path: '/v/iphone.mov', probe: hlg } }, null, [], { m: { file: '/c/hlg.cube', smoothChroma: false } })
     expect(g.filter).toContain(
       ',transpose=clock,scale=flags=neighbor,format=yuv444p16le,mergeplanes=0x000102:gbrp16le,lut3d=file=/c/hlg.cube:interp=tetrahedral,scale=1920:1080:flags=bicubic:out_color_matrix=bt709:out_range=tv,format=yuv420p,setsar=1[s0]'
     )
+    const smooth = buildDirectGraph(spec({ segments: [seg({ sourceTimeUs: 0 })] }), { m: { path: '/v/iphone.mov', probe: hlg } }, null, [], { m: { file: '/c/hlg.cube', smoothChroma: true } })
+    expect(smooth.filter).toContain(',transpose=clock,scale=flags=bilinear,format=yuv444p16le,')
     const s = spec({ segments: [seg({ sourceTimeUs: 0 })] })
     expect(() => buildDirectGraph(s, { m: { path: '/v/a.mov', probe: hlg } }, null)).toThrow('HDR footage')
-    expect(() => buildDirectGraph(s, { m: { path: '/v/a.mov', probe: { ...hlg, transfer: 'pq' } } }, null, [], { m: '/c/hlg.cube' })).toThrow('HDR footage')
-    expect(() => buildDirectGraph(s, { m: { path: '/v/a.mov', probe: { ...hlg, fullRange: true } } }, null, [], { m: '/c/hlg.cube' })).toThrow('HDR footage')
+    expect(() => buildDirectGraph(s, { m: { path: '/v/a.mov', probe: { ...hlg, transfer: 'pq' } } }, null, [], { m: { file: '/c/hlg.cube', smoothChroma: false } })).toThrow('HDR footage')
+    expect(() => buildDirectGraph(s, { m: { path: '/v/a.mov', probe: { ...hlg, fullRange: true } } }, null, [], { m: { file: '/c/hlg.cube', smoothChroma: false } })).toThrow('HDR footage')
   })
 
   it('blurs regions on the base, below the overlays, only in their frames', () => {

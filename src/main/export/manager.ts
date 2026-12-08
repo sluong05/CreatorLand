@@ -40,7 +40,7 @@ import { allowPath, isAllowed } from '../media/pathPolicy'
 import { cacheSubdir } from '../services/appPaths'
 import { runTool, spawnFfmpeg } from '../services/ffmpeg'
 import { buildEncodeArgs, queuedEncodeInputs, type EncodedVideo } from './ffmpegArgs'
-import { buildDirectGraph, overlayConcatList, probeSource, refineSegments, renderPartArgs, type DirectSpec, type SourceProbe, hlgLutCube, hlgProbeArgs } from './direct'
+import { buildDirectGraph, overlayConcatList, probeSource, refineSegments, renderPartArgs, type DirectSpec, type SourceProbe, type HlgLut, hlgLutCube, hlgProbeArgs } from './direct'
 import { lutProbePicture } from '../../core/export/hlgProbe'
 import { exportCapabilities } from './encoders'
 import { EtaEstimator } from './eta'
@@ -751,7 +751,7 @@ export class ExportManager {
       const luts = spec.hdrLuts
       if (!Array.isArray(luts) || luts.length > 16 || !spec.hdrLutOf || typeof spec.hdrLutOf !== 'object') throw bad('tone-map table')
       for (const l of luts) {
-        if (!l || !Number.isInteger(l.size) || l.size < 2 || l.size > 65 || !(l.data instanceof Uint8Array) || l.data.byteLength !== l.size ** 3 * 3) throw bad('tone-map table')
+        if (!l || !Number.isInteger(l.size) || l.size < 2 || l.size > 65 || !(l.data instanceof Uint8Array) || l.data.byteLength !== l.size ** 3 * 3 || (l.smoothChroma != null && typeof l.smoothChroma !== 'boolean')) throw bad('tone-map table')
       }
       for (const v of Object.values(spec.hdrLutOf)) if (!Number.isInteger(v) || v < 0 || v >= luts.length) throw bad('tone-map table')
     }
@@ -795,7 +795,7 @@ export class ExportManager {
       listPath = join(rt.overlayDir, 'overlays.ffconcat')
       writeFileSync(listPath, overlayConcatList(spec, rt.overlayFiles))
     }
-    const hlgLuts: Record<string, string> = {}
+    const hlgLuts: Record<string, HlgLut> = {}
     for (const [mediaId, { probe }] of Object.entries(sources)) {
       const li = spec.hdrLutOf?.[mediaId]
       const lut = li != null ? spec.hdrLuts?.[li] : undefined
@@ -803,7 +803,7 @@ export class ExportManager {
       const dir = this.jobDir(rt)
       const file = join(dir, `hlg_${li}.cube`)
       if (!existsSync(file)) writeFileSync(file, hlgLutCube(lut.size, lut.data))
-      hlgLuts[mediaId] = file
+      hlgLuts[mediaId] = { file, smoothChroma: lut.smoothChroma === true }
     }
     this.closeAudio(rt)
     let graph: ReturnType<typeof buildDirectGraph>

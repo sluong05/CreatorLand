@@ -71,3 +71,25 @@ export function lutFromProbe(rgba: Uint8ClampedArray | Uint8Array, width: number
   if (at(64, 512, 512).some((v) => v > 12) || at(940, 512, 512).some((v) => v < 180)) return null
   return out
 }
+
+/**
+ * Whether the decoder path upsamples chroma smoothly (bilinear, like a GPU
+ * sampling VideoToolbox's frames) rather than nearest (Chromium's software
+ * path). Neighbouring probe blocks differ in Cr, so a block's last column
+ * matches its centre only under nearest upsampling.
+ */
+export function probeChromaSmooth(rgba: Uint8ClampedArray | Uint8Array, width: number, size = HLG_LUT_SIZE): boolean {
+  const mid = PROBE_BLOCK >> 1
+  let diff = 0
+  let n = 0
+  for (let i = 0; i < size ** 3; i++) {
+    if (i % PROBE_COLS === PROBE_COLS - 1 || i % size === size - 1) continue
+    const row = (Math.floor(i / PROBE_COLS) * PROBE_BLOCK + mid) * width
+    const x = (i % PROBE_COLS) * PROBE_BLOCK
+    const c = (row + x + mid) * 4
+    const e = (row + x + PROBE_BLOCK - 1) * 4
+    for (let k = 0; k < 3; k++) diff += Math.abs(rgba[c + k] - rgba[e + k])
+    n += 3
+  }
+  return diff / n > 1
+}

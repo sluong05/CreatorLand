@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { gridYuv10, lutFromProbe, lutProbePicture } from '../../src/core/export/hlgProbe'
+import { gridYuv10, lutFromProbe, lutProbePicture, probeChromaSmooth } from '../../src/core/export/hlgProbe'
 
 describe('HLG tone-map sampling picture', () => {
   it('maps grid points to code values (red = Cr, green = Y, blue = Cb)', () => {
@@ -51,5 +51,29 @@ describe('HLG tone-map sampling picture', () => {
     expect(t).not.toBeNull()
     // Grid point 5 = (Cr 1023, Y 512, Cb 0).
     expect([t[15], t[16], t[17]]).toEqual([255, 128, 0])
+  })
+
+  it('tells nearest from bilinear chroma upsampling', () => {
+    const size = 9
+    const pic = lutProbePicture(size)
+    const W = pic.width
+    const cw = W / 2
+    const U = W * pic.height
+    const V = U + cw * (pic.height / 2)
+    // Draw Cr as red with nearest or (horizontal, left-sited) bilinear upsampling.
+    const draw = (smooth: boolean) => {
+      const rgba = new Uint8Array(W * pic.height * 4)
+      for (let y = 0; y < pic.height; y++) {
+        for (let x = 0; x < W; x++) {
+          const row = V + (y >> 1) * cw
+          const a = pic.data[row + (x >> 1)]
+          const b = pic.data[row + Math.min(cw - 1, (x >> 1) + 1)]
+          rgba[(y * W + x) * 4] = (smooth && x % 2 ? (a + b) / 2 : a) >> 2
+        }
+      }
+      return rgba
+    }
+    expect(probeChromaSmooth(draw(false), W, size)).toBe(false)
+    expect(probeChromaSmooth(draw(true), W, size)).toBe(true)
   })
 })

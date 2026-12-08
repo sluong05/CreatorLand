@@ -177,7 +177,7 @@ async function tryDirect(init: ExportWorkerInit, project: Project): Promise<'don
       if (n) note += ` ${n} blur region${n === 1 ? '' : 's'} blurred by FFmpeg.`
     }
     // HLG footage: how Chromium tone-maps it through its own decoder, so FFmpeg can match the preview.
-    const hdrLuts: { size: number; data: Uint8Array }[] = []
+    const hdrLuts: { size: number; data: Uint8Array; smoothChroma?: boolean }[] = []
     const hdrLutOf: Record<string, number> = {}
     const lutOfProbe = new Map<string, number>()
     for (const mediaId of new Set(dp.segments.flatMap((s) => (s.kind === 'video' ? [s.mediaId] : [])))) {
@@ -185,9 +185,9 @@ async function tryDirect(init: ExportWorkerInit, project: Project): Promise<'don
       if (!probe) continue
       let li = lutOfProbe.get(probe)
       if (li == null) {
-        const data = await sampleHlgLutFromFile(mediaUrlFor(probe))
-        if (!data) continue
-        li = hdrLuts.push({ size: HLG_LUT_SIZE, data }) - 1
+        const lut = await sampleHlgLutFromFile(mediaUrlFor(probe))
+        if (!lut) continue
+        li = hdrLuts.push({ size: HLG_LUT_SIZE, ...lut }) - 1
         lutOfProbe.set(probe, li)
       }
       hdrLutOf[mediaId] = li

@@ -235,16 +235,7 @@ run(['-f', 'lavfi', '-i', `testsrc2=s=${W}x${H}:r=30:d=3`, '-vf', 'format=gbrp10
     const d = await exportTo(`${file}-fast.mp4`, true)
     assert.ok(lastJob.notes.some((n) => /^Fast export/.test(n)) && !lastJob.notes.some((n) => /Frame-by-frame/.test(n)), `HDR takes the fast path: ${JSON.stringify(lastJob.notes)}`)
     const p = psnr(d, c)
-    if (p < 36) {
-      diagnose(file, d, c)
-      for (const up of ['flags=bilinear', 'flags=bilinear:in_h_chr_pos=128:in_v_chr_pos=128', 'flags=bicubic', 'flags=neighbor:in_h_chr_pos=128:in_v_chr_pos=128']) {
-        await app.evaluate((_, v) => { process.env.CREATORLAND_HLG_UPSAMPLE = v }, up)
-        const e = await exportTo(`${file}-fast-${up.replace(/[^a-z0-9]+/g, '_')}.mp4`, true)
-        log(`DIAG ${file} upsampling ${up}: worst PSNR ${psnr(e, c).toFixed(1)} dB`)
-        diagnose(`${file} ${up}`, e, c)
-      }
-      await app.evaluate(() => { delete process.env.CREATORLAND_HLG_UPSAMPLE })
-    }
+    if (p < 36) diagnose(file, d, c)
     assert.ok(p >= 36, `${file}: HDR fast export matches the CPU export (worst PSNR ${p.toFixed(1)} dB)`)
     for (let k = 0; k < 3; k++) {
       let sd = 0

@@ -44,7 +44,7 @@ export interface DirectSpec {
    * over the 10-bit code values (red = Cr fastest, green = Y, blue = Cb).
    * `hdrLutOf[mediaId]` = index into `hdrLuts`.
    */
-  hdrLuts?: { size: number; data: Uint8Array }[]
+  hdrLuts?: { size: number; data: Uint8Array; smoothChroma?: boolean }[]
   hdrLutOf?: Record<string, number>
   /**
    * Blur regions FFmpeg applies on the base (core/export/directPlan.ts
@@ -58,6 +58,12 @@ export interface DirectSpec {
   blurs?: { frames: number; state: number }[]
 }
 
+
+/** An HLG tone-map table written as .cube, and how the decoder path upsamples chroma. */
+export interface HlgLut {
+  file: string
+  smoothChroma: boolean
+}
 
 export interface SourceProbe {
   /** Video frame presentation times (µs), ascending. */
@@ -236,7 +242,7 @@ export function buildDirectGraph(
   /** File of each `render` segment, in order. */
   renders: string[] = [],
   /** .cube file per HLG source (mediaId) mapping its code values to the preview's SDR look (`hlgLutCube`). */
-  hlgLuts: Record<string, string> = {},
+  hlgLuts: Record<string, HlgLut> = {},
   /** PNG path of each image index (blur-region masks). */
   images: string[] = []
 ): DirectGraph {
@@ -283,19 +289,18 @@ export function buildDirectGraph(
     // accurate as its slow exact one (which would halve the export speed).
     const size = `scale=${W}:${H}:flags=bicubic:in_color_matrix=bt709:out_color_matrix=bt709:in_range=tv:out_range=tv`
     // HLG: Chromium's own tone mapping, sampled by the worker as a 3D LUT indexed by the
-    // code values (core/export/hlgProbe.ts): chroma upsampled nearest (like Chromium's software
-    // path), the YUV planes relabelled as G/B/R for lut3d (nothing clipped before the table),
+    // code values (core/export/hlgProbe.ts): chroma upsampled like the decoder path does it
+    // (nearest in Chromium's software path, bilinear for VideoToolbox frames), the YUV planes relabelled as G/B/R for lut3d (nothing clipped before the table),
     // then scaled and converted to BT.709 limited like the frame-by-frame export.
     const hlgLut = hlgLuts[s.mediaId]
     const hlg = src.probe.hdr
       ? (() => {
           if (src.probe.transfer !== 'hlg' || src.probe.matrix !== 'bt2020' || src.probe.fullRange || !hlgLut) throw new Error('HDR footage')
           return [
-            // CREATORLAND_HLG_UPSAMPLE: test-only override of the chroma upsampling (e2e diagnostics).
-            `scale=${process.env.CREATORLAND_HLG_UPSAMPLE || 'flags=neighbor'}`,
+            `scale=flags=${hlgLut.smoothChroma ? 'bilinear' : 'neighbor'}`,
             `format=yuv444p16le`,
             `mergeplanes=0x000102:gbrp16le`,
-            `lut3d=file=${filterValue(hlgLut)}:interp=tetrahedral`,
+            `lut3d=file=${filterValue(hlgLut.file)}:interp=tetrahedral`,
             `scale=${W}:${H}:flags=bicubic:out_color_matrix=bt709:out_range=tv`,
             `format=yuv420p`
           ]
