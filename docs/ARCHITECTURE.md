@@ -555,6 +555,17 @@ Everything is bundled or generated locally; nothing is downloaded.
   footage track (titles above stay ungraded unless the track is dragged up). They take no
   transitions, are not canvas hit/snap targets, and `planDirect` renders their frames in the
   app (`'adjustment layer'`). E2E: `tests/e2e/adjustment.e2e.cjs`.
+- **Blur region** (`core/timeline/blurRegion.ts`): an adjustment clip flagged `blurRegion: { style }`
+  with one Blur (`gaussian-blur`) or Pixelate effect, limited by its mask (canvas fractions, since an
+  adjustment layer's box is the canvas). Timeline "Blur region" button: covers the selected clips,
+  else the whole video, then the preview enters draw mode (`features/mask/BlurRegionOverlay.tsx`:
+  drag to draw, drag inside to move, 8 handles; writes mask center/size through `setAnimatable`).
+  Following a motion track writes mask keys: `TrackingLink.target = 'mask'` for adjustment clips
+  (`core/tracking/attach.ts`). E2E: `tests/e2e/blurregion.e2e.cjs`.
+- **Mask order**: when a layer has a filter/effects, its mask is applied AFTER them (GPU: the effect
+  chain defers its final write and LayerProcessor runs a mask-only pass; CPU: coverage is multiplied
+  into alpha after `applyLookCpu`). Masking first let blur/pixelate pull in transparent pixels and
+  fade the masked area back to the picture underneath.
 
 ## 6. IPC contract (`src/shared/ipc.ts`)
 

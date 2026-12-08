@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildEncodeArgs, chooseVideoEncoder } from '../../src/main/export/ffmpegArgs'
+import { buildEncodeArgs, chooseVideoEncoder, queuedEncodeInputs } from '../../src/main/export/ffmpegArgs'
 import { parseEncoders } from '../../src/main/export/encoders'
 import { EtaEstimator } from '../../src/main/export/eta'
 import { addToHistory } from '../../src/main/export/history'
@@ -267,5 +267,22 @@ describe('GPU export muxing', () => {
     const hevc = buildEncodeArgs(base({ videoCodec: 'hevc', format: 'mov' }), mac, { renderWidth: 1920, renderHeight: 1080, encoded: { codec: 'hevc', hardware: true, color: { primaries: 1, transfer: 1, matrix: 1, fullRange: false } } }, '/tmp/out.mov').args
     expect(after(hevc, '-bsf:v')).toMatch(/^hevc_metadata=/)
     expect(after(hevc, '-tag:v')).toBe('hvc1')
+  })
+})
+
+describe('queued job summary', () => {
+  // The queue showed "no audio" for exports that had audio: the summary was built before the mix existed.
+  const queued = (s: ExportSettings, caps = mac) => buildEncodeArgs(s, caps, queuedEncodeInputs(buildPlan(s, 1920, 1080), s), '/tmp/out.mp4').summary
+  it('says the export has audio when audio is included', () => {
+    expect(queued(base({ includeAudio: true, fps: 60 }))).toContain('AAC 48 kHz')
+    expect(queued(base({ includeAudio: true }))).not.toContain('no audio')
+  })
+  it('says no audio only when audio is off', () => {
+    expect(queued(base({ includeAudio: false }))).toContain('no audio')
+  })
+  it('re-enabling audio after turning it off is reflected', () => {
+    const off = base({ includeAudio: false })
+    const on = normalizeSettings({ ...off, includeAudio: true })
+    expect(queued(on)).toContain('AAC')
   })
 })

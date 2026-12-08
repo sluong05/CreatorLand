@@ -15,7 +15,7 @@
  * - Performance: only clips and ticks inside (or one viewport around) the
  *   visible window are rendered; clip views are memoized.
  */
-import { BetweenVerticalStart, Magnet, Maximize2, MapPin, Scissors, Snowflake, Trash2, Film, Type, Music, ZoomIn, ZoomOut, WrapText, SlidersHorizontal } from 'lucide-react'
+import { BetweenVerticalStart, Magnet, Maximize2, MapPin, Scissors, Snowflake, Trash2, Film, Type, Music, ZoomIn, ZoomOut, WrapText, SlidersHorizontal, ScanFace } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { clipEnd, projectDuration, trackAcceptsClip, trackIndex } from '@core/model/queries'
 import { formatTimecode, snapToFrame, type Micros } from '@core/model/time'
@@ -23,6 +23,8 @@ import type { Clip, Id, Marker, Track } from '@core/model/types'
 import { addTrack, groupClips, moveClips, moveTrack, removeMarker, setClipsEnabled, trimClipEnd, trimClipStart, ungroupClips, updateMarker } from '@core/timeline/operations'
 import { clipsInBox, visibleRange } from '@core/timeline/navigation'
 import { addAdjustmentLayer, adjustmentSpan } from '@core/timeline/adjustment'
+import { addBlurRegion, blurRegionSpan } from '@core/timeline/blurRegion'
+import { useBlurDraw } from '../mask/BlurRegionOverlay'
 import { newTrackIndex, placeMediaSequence, trackKindForClipType } from '@core/timeline/placement'
 import { collectSnapPoints, snapEdges } from '@core/timeline/snapping'
 import { insertPointFor, rippleInsertClips, type RippleInsertResult } from '@core/timeline/rippleInsert'
@@ -649,6 +651,22 @@ export function TimelinePanel() {
           data-tooltip="Add an adjustment layer: its filters, effects and colour changes apply to everything below it (covers the selected clips, else 5 s from the playhead)"
         >
           <SlidersHorizontal size={13} /> Adjustment
+        </button>
+        <button
+          type="button"
+          className="btn"
+          data-testid="add-blur-region"
+          onClick={() => {
+            const st = editorStore.getState()
+            const r = applyOrToast('Add blur region', (p) => addBlurRegion(p, blurRegionSpan(p, st.selection.clipIds, st.playhead)))
+            if (r.ok) {
+              st.select([r.value as Id])
+              useBlurDraw.getState().set(r.value as Id)
+            }
+          }}
+          data-tooltip="Blur part of the picture (a scoreboard, a face): then drag a box over it on the preview. Covers the selected clips, else the whole video"
+        >
+          <ScanFace size={13} /> Blur region
         </button>
         <span className="timeline__spacer" />
         <span className="timeline__time mono">{formatTimecode(playhead, fps)}</span>

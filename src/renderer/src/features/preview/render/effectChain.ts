@@ -347,8 +347,11 @@ export class EffectChain {
   /**
    * Run the look on buffer 0 (filled by the base pass) and draw the result into
    * the default framebuffer's top-left w×h (canvas height `canvasH`).
+   * With `deferFinal` the result stays in a ping-pong buffer (straight alpha)
+   * and its index is returned, for a caller's own final pass (the mask, which
+   * applies AFTER the effects; see LayerProcessor.process).
    */
-  run(look: Look, w: number, h: number, canvasH: number): void {
+  run(look: Look, w: number, h: number, canvasH: number, deferFinal = false): number {
     const gl = this.gl
     type Step = { kind: 'lut' } | { kind: 'fx'; i: number } | { kind: 'multi'; i: number }
     const steps: Step[] = []
@@ -359,9 +362,9 @@ export class EffectChain {
     })
     const dither = lookDithers(look)
     let src = 0
-    if (!steps.length) steps.push({ kind: 'fx', i: -1 }) // copy
+    if (!steps.length && !deferFinal) steps.push({ kind: 'fx', i: -1 }) // copy
     steps.forEach((step, n) => {
-      const last = n === steps.length - 1
+      const last = !deferFinal && n === steps.length - 1
       if (step.kind === 'multi') {
         const e = look.effects[step.i]
         try {
@@ -416,6 +419,12 @@ export class EffectChain {
       src = 1 - src
     })
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+    return src
+  }
+
+  /** Ping-pong buffer `i` and the fraction of it a w×h image occupies (for sampling a deferred result). */
+  buffer(i: number, w: number, h: number): { tex: WebGLTexture; rx: number; ry: number } {
+    return { tex: this.texs[i], rx: w / this.fw, ry: h / this.fh }
   }
 
   /** Bind the next ping-pong buffer (or the canvas region when last) and clear it. */
