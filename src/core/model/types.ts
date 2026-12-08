@@ -609,6 +609,32 @@ export interface TextProps {
    * ±1 wraps the widest line around 270° of a circle.
    */
   curve?: number
+  /**
+   * Word timing (auto captions): one entry per whitespace-separated word of
+   * `content`, in order, times CLIP-LOCAL (µs from the clip start). Kept in
+   * step with the content by core/text/words.ts when the text is edited.
+   */
+  words?: CaptionWord[]
+  /** Animated caption style (the spoken word highlights / pops). Needs `words` (estimated if missing). */
+  wordStyle?: WordStyle
+}
+
+export interface CaptionWord {
+  text: string
+  start: Micros
+  end: Micros
+}
+
+export type WordAnimation = 'none' | 'highlight' | 'pop' | 'box' | 'karaoke' | 'reveal' | 'bounce' | 'single'
+
+export interface WordStyle {
+  animation: WordAnimation
+  /** Colour of the spoken word (spoken words, for karaoke). */
+  color: string
+  /** Box colour behind the spoken word ('box' animation). */
+  boxColor: string
+  /** Peak size of a popped word (1 = no growth). */
+  scale: number
 }
 
 export type ShapeKind = 'rectangle' | 'ellipse' | 'line' | 'triangle' | 'star' | 'arrow'

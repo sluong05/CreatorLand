@@ -6,6 +6,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Captions, Crop, Download, FolderOpen, Mic, Scissors, Trash2, Wand2, X } from 'lucide-react'
 import { CAPTION_LANGUAGES } from '@core/ai/captions'
+import { CAPTION_STYLE_PRESETS } from '@core/text/words'
 import type { AspectPreset } from '@core/model/types'
 import { VOICE_PRESETS, type AiJob, type AiModelId, type AiModelInfo } from '@shared/ai'
 import { useEditor } from '../../state/editor'
@@ -70,6 +71,14 @@ function ModelRow({ m, busy }: { m: AiModelInfo; busy: boolean }) {
           {m.label} {m.installed && <span className="ai-badge">Installed</span>}
         </div>
         <div className="ai-model__desc">{m.description}</div>
+        {m.outdated && (
+          <div className="ai-model__desc" data-testid={`ai-model-outdated-${m.id}`}>
+            This download has no word timing, so animated captions estimate when each word is said.{' '}
+            <button type="button" className="ai-link" disabled={busy} onClick={() => void downloadModel(m.id)}>
+              {busy ? 'Updating…' : 'Update for exact word timing'}
+            </button>
+          </div>
+        )}
         <div className="ai-model__meta">
           {mb(m.bytesOnDisk, m.sizeMb)} · {m.license}
         </div>
@@ -97,6 +106,7 @@ export function AiPanel() {
   const [speechModel, setSpeechModel] = useState<AiModelId | ''>('')
   const [language, setLanguage] = useState('')
   const [translate, setTranslate] = useState(false)
+  const [captionStyle, setCaptionStyle] = useState(CAPTION_STYLE_PRESETS[0].id)
   const [voice, setVoice] = useState('')
   const [rate, setRate] = useState(1)
   const [ttsText, setTtsText] = useState('')
@@ -154,13 +164,24 @@ export function AiPanel() {
                 ))}
               </select>
             </label>
+            <label className="ai-field">
+              <span>Caption style</span>
+              <select value={captionStyle} onChange={(e) => setCaptionStyle(e.target.value)} data-testid="ai-caption-style">
+                {CAPTION_STYLE_PRESETS.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.label} (animated)
+                  </option>
+                ))}
+                <option value="plain">Plain subtitles</option>
+              </select>
+            </label>
             <label className="ai-check">
               <input type="checkbox" checked={translate} onChange={(e) => setTranslate(e.target.checked)} /> Translate captions to English
             </label>
-            <button type="button" className="ai-btn ai-btn--primary" data-testid="ai-generate-captions" disabled={!scope.count} onClick={() => chosenSpeech && void generateCaptions({ modelId: chosenSpeech, language, translate })}>
+            <button type="button" className="ai-btn ai-btn--primary" data-testid="ai-generate-captions" disabled={!scope.count} onClick={() => chosenSpeech && void generateCaptions({ modelId: chosenSpeech, language, translate, styleId: captionStyle })}>
               Generate captions
             </button>
-            <p className="ai-hint">{scope.count ? (scope.selected ? `Captions the ${scope.count} selected clip${scope.count > 1 ? 's' : ''}.` : `Captions all ${scope.count} clip${scope.count > 1 ? 's' : ''} with sound. Select clips to caption only those.`) : 'Add a clip with speech to the timeline.'} Captions land on a new text track where you can edit each one.</p>
+            <p className="ai-hint">{scope.count ? (scope.selected ? `Captions the ${scope.count} selected clip${scope.count > 1 ? 's' : ''}.` : `Captions all ${scope.count} clip${scope.count > 1 ? 's' : ''} with sound. Select clips to caption only those.`) : 'Add a clip with speech to the timeline.'} Captions land on a new text track where you can edit each one; change the animation or word timing in the caption's properties.</p>
           </>
         ) : (
           <p className="ai-hint">Download a speech model below (Whisper Base is a good start). It turns speech into editable captions without the internet.</p>

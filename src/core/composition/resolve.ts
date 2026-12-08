@@ -44,6 +44,7 @@ import type {
   TransitionType,
   VisualClip
 } from '../model/types'
+import { wordAnimState, type WordAnimState } from '../text/words'
 
 // ---------------------------------------------------------------------------
 // Types
@@ -117,6 +118,8 @@ export interface VisualLayer {
   text?: TextProps
   /** Text only: fraction (0..1) of characters visible (typewriter animation). 1 = all. */
   textReveal?: number
+  /** Text only: which caption word is being spoken (animated caption styles; see core/text/words.ts). */
+  wordAnim?: WordAnimState
   /** Text only: canvas width (px) the text was laid out against (wrapWidth is a fraction of it). */
   textCanvasWidth?: number
   shape?: ShapeProps
@@ -497,6 +500,8 @@ function buildLayer(p: Project, clip: VisualClip, t: Micros, z: number, opts: Re
   } else if (clip.type === 'text') {
     layer.text = clip.text
     layer.textReveal = anim.reveal
+    const wa = wordAnimState(clip.text, local, clip.duration)
+    if (wa) layer.wordAnim = wa
     layer.textCanvasWidth = W
     // Edge anchoring: transform.x names the left/right edge for aligned text.
     if (clip.text.anchor === 'align' && clip.text.align !== 'center') {

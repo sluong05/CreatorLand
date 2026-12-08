@@ -7,11 +7,55 @@
  * `downloadModel` (an explicit user action) turns it on.
  */
 import type { AiModelId, CaptionSegment } from '../../shared/ai'
-import { modelSpec, modelsDir } from './models'
+import { installedRepo, modelSpec, modelsDir } from './models'
+import { quietestCut } from './pcmCuts'
 
 export interface SpeechEngine {
-  /** 16 kHz mono PCM in, segments with times (seconds) relative to the PCM start. */
-  transcribe(pcm: Float32Array, opts: { language?: string; translate?: boolean }): Promise<{ segments: CaptionSegment[]; language?: string }>
+  /**
+   * 16 kHz mono PCM in, segments with times (seconds) relative to the PCM
+   * start. With `words`, segments also carry word timestamps when the model
+   * can give them (otherwise they are left out and estimated later).
+   */
+  transcribe(pcm: Float32Array, opts: { language?: string; translate?: boolean; words?: boolean }): Promise<{ segments: CaptionSegment[]; language?: string }>
+}
+
+type WordChunk = { text: string; timestamp: [number | null, number | null] }
+
+/** Whisper sees at most 30 s at once; word windows stay under it and are cut in pauses. */
+const WORD_WINDOW_MAX = 28
+const WORD_WINDOW_MIN = 18
+
+/**
+ * Word timestamps over ≤28 s windows cut in pauses. transformers.js's own
+ * long-audio chunking (chunk_length_s) is known to produce broken word times
+ * (huggingface/transformers.js#1358), so each window is a single Whisper pass.
+ * A window whose word times look broken (most words zero-length) keeps only
+ * its text, and the app estimates its word timing instead.
+ */
+export async function transcribeWordWindows(pcm: Float32Array, run: (window: Float32Array) => Promise<{ text?: string; chunks?: WordChunk[] }>, rate = 16000): Promise<CaptionSegment[]> {
+  const out: CaptionSegment[] = []
+  let pos = 0
+  while (pcm.length - pos >= rate * 0.1) {
+    const rest = pcm.length - pos
+    const len = rest <= rate * (WORD_WINDOW_MAX + 1) ? rest : Math.max(rate, quietestCut(pcm, pos + rate * WORD_WINDOW_MIN, pos + rate * WORD_WINDOW_MAX, rate) - pos)
+    const winLen = len / rate
+    const off = pos / rate
+    const r = await run(pcm.subarray(pos, pos + len))
+    const words = (r.chunks ?? [])
+      .filter((c) => c.text.trim())
+      .map((c) => {
+        const s = Math.max(0, Math.min(winLen, c.timestamp[0] ?? 0))
+        const e = Math.max(s, Math.min(winLen, c.timestamp[1] ?? winLen))
+        return { text: c.text.trim(), start: off + s, end: off + e }
+      })
+    if (words.length) {
+      const text = (r.text ?? '').trim() || words.map((w) => w.text).join(' ')
+      const broken = words.filter((w) => w.end - w.start < 0.005).length > words.length / 2
+      out.push({ text, start: words[0].start, end: Math.max(words[words.length - 1].end, words[0].start), ...(broken ? {} : { words }) })
+    }
+    pos += len
+  }
+  return out
 }
 
 export interface MattingEngine {
@@ -42,16 +86,34 @@ export function transformersEngines(): Engines {
       const spec = modelSpec(id)
       if (spec.purpose !== 'speech') throw new Error('Not a speech model')
       const tf = await loadTf(false)
+      // An install from before word timing used the plain export; load what is on disk.
+      const repo = await installedRepo(id)
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const asr: any = await tf.pipeline('automatic-speech-recognition', spec.repo, { dtype: spec.dtype as never, device: 'cpu' })
+      const asr: any = await tf.pipeline('automatic-speech-recognition', repo, { dtype: spec.dtype as never, device: 'cpu' })
+      // Word timestamps need the cross-attention outputs only the "_timestamped" exports have.
+      let wordCapable = repo.endsWith('_timestamped')
       return {
         async transcribe(pcm, opts) {
+          const task = opts.translate ? 'translate' : 'transcribe'
+          if (opts.words && wordCapable) {
+            try {
+              const segments = await transcribeWordWindows(pcm, async (win) => {
+                const r = await asr(win, { return_timestamps: 'word', ...(opts.language ? { language: opts.language } : {}), task })
+                return Array.isArray(r) ? r[0] : r
+              })
+              return { segments, language: opts.language }
+            } catch (err) {
+              // Fall back to sentence timestamps (word timing gets estimated in the app).
+              wordCapable = false
+              console.warn('[ai] word timestamps failed, using segment timestamps:', err instanceof Error ? err.message : err)
+            }
+          }
           const out = await asr(pcm, {
             chunk_length_s: 30,
             stride_length_s: 5,
             return_timestamps: true,
             ...(opts.language ? { language: opts.language } : {}),
-            task: opts.translate ? 'translate' : 'transcribe'
+            task
           })
           const chunks: { text: string; timestamp: [number, number | null] }[] = Array.isArray(out) ? out[0]?.chunks ?? [] : out.chunks ?? []
           return { segments: chunks.map((c) => ({ text: c.text, start: c.timestamp[0] ?? 0, end: c.timestamp[1] ?? null })), language: opts.language }

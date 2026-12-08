@@ -9,12 +9,14 @@ import { AlignCenter, AlignLeft, AlignRight, CaseUpper, Italic, Underline } from
 import { secondsToUs, usToSeconds } from '@core/model/time'
 import { getTrack } from '@core/model/queries'
 import { applySubtitleStyleToTrack, isSubtitleTrack } from '@core/text/subtitles'
+import { setTextContent } from '@core/text/words'
 import type { AnimationPreset, ClipAnimation, Id, Project, ShapeClip, ShapeKind, TextClip, TextProps, VisualClip } from '@core/model/types'
 import { editorStore } from '../../state/editor'
 import { toast } from '../../state/ui'
 import { NumberField } from '../../ui/NumberField'
 import { IconButton } from '../../ui/IconButton'
 import { useFonts } from './fonts'
+import { CaptionAnimationSection } from './CaptionAnimation'
 import './text.css'
 
 let seq = 0
@@ -108,7 +110,7 @@ function TextStyleSection({ clip, project }: { clip: TextClip; project: Project 
           data-testid="text-content"
           onChange={(e) =>
             editText(clip.id, 'Edit text', `text-${clip.id}`, (tp, c) => {
-              tp.content = e.target.value
+              setTextContent(c, e.target.value)
               c.name = e.target.value.slice(0, 40) || 'Text'
             })
           }
@@ -319,6 +321,7 @@ export function TextProperties({ clip, project }: { clip: VisualClip; project: P
         <AnimationRow clip={clip} which="animationIn" />
         <AnimationRow clip={clip} which="animationOut" />
       </div>
+      {clip.type === 'text' && <CaptionAnimationSection clip={clip} project={project} />}
       {clip.type === 'text' && <SubtitleTools clip={clip} project={project} />}
     </>
   )
