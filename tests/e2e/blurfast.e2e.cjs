@@ -2,9 +2,9 @@
  * Fast export with a blur region (an adjustment layer with one Gaussian blur
  * and a mask, e.g. over a burned-in scoreboard): FFmpeg blurs the region itself
  * instead of the whole export going frame by frame. Checks against the
- * frame-by-frame CPU export (the preview's pixels): outside the region the
- * frames match like any fast export, inside it the blur looks the same
- * (FFmpeg's Gaussian vs the app's pyramid). Then the same with HLG footage
+ * frame-by-frame CPU export (the preview's pixels): inside the region the blur looks the same
+ * (FFmpeg's Gaussian vs the app's pyramid); outside it the footage is
+ * untouched (same as a fast export without the region). Then the same with HLG footage
  * (Steven's iPhone tennis: HDR + scoreboard blur). Both exports use libx264
  * (hardware: false): two VideoToolbox encodes of this busy pattern differ by
  * ~30 dB on their own, which would hide what this test is about.
@@ -64,17 +64,22 @@ run(['-f', 'lavfi', '-i', `testsrc2=s=${W}x${H}:r=30:d=3`, '-vf', 'format=gbrp10
   }), adjId)
 
   let lastJob = null
-  const exportTo = async (name, keys = []) => {
+  const exportTo = async (name, keys = [], plain = false) => {
     await P((k) => k.forEach((x) => localStorage.setItem(x, '1')), keys)
     const out = path.join(SP, name)
     await app.evaluate(({ dialog }, p) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: p }) }, out)
     const t0 = Date.now()
-    const r = await P(async (name) => {
+    // plain: the same footage without the blur region (its track hidden).
+    const hide = (on) => P((on) => window.__clPreview.editor.getState().apply('hide', (p) => {
+      for (const c of Object.values(p.clips)) if (c.type === 'adjustment') p.tracks.find((t) => t.id === c.trackId).hidden = on
+    }), on)
+    if (plain) await hide(true)
+    const r = await P(async ([name]) => {
       const p = window.__clExport.project()
       const s = { ...window.__clExport.defaults(0, 3_000_000), fps: 30, quality: 'best', includeAudio: false, hardware: false }
       const outPath = await window.creatorland.export.chooseOutput(name.replace(/\.[^.]+$/, ''), s.format)
       return window.creatorland.export.start(p, { ...s, outputPath: outPath })
-    }, name)
+    }, [name, plain])
     assert.ok(r.ok, r.error)
     for (;;) {
       const job = await P((n) => window.creatorland.export.list().then((r) => r.history.find((j) => j.name === n) ?? null), name)
@@ -87,6 +92,7 @@ run(['-f', 'lavfi', '-i', `testsrc2=s=${W}x${H}:r=30:d=3`, '-vf', 'format=gbrp10
       await new Promise((r) => setTimeout(r, 250))
     }
     await P((k) => k.forEach((x) => localStorage.removeItem(x)), keys)
+    if (plain) await hide(false)
     log(name, `${((Date.now() - t0) / 1000).toFixed(1)} s`, JSON.stringify(lastJob.notes))
     return execFileSync(ff, ['-v', 'error', '-i', out, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 1 << 30 })
   }
@@ -124,16 +130,23 @@ run(['-f', 'lavfi', '-i', `testsrc2=s=${W}x${H}:r=30:d=3`, '-vf', 'format=gbrp10
     const fast = await exportTo(`${tag}-fast.mp4`)
     assert.ok(lastJob.notes.some((n) => /^Fast export.*1 blur region blurred by FFmpeg/.test(n)) && !lastJob.notes.some((n) => /Frame-by-frame|rendered by the app/.test(n)), `${tag}: blur region on the fast path: ${JSON.stringify(lastJob.notes)}`)
     const inside = psnr(fast, cpu, ...R)
-    const outside = psnr(fast, cpu, 0, Math.round(0.45 * H), W, H)
+    // Outside the region the fast export must be the footage untouched: compare it with a fast export without the region.
+    // (Against the frame export the whole picture differs ~30 dB on the macOS runners, blur or not: VideoToolbox decode +
+    // canvas chroma upsampling vs FFmpeg's on this busy pattern; tests/e2e/gpuexport covers that parity.)
+    const plain = await exportTo(`${tag}-plain.mp4`, [], true)
+    assert.ok(!lastJob.notes.some((n) => /blur region/.test(n)), `${tag}: plain export has no blur region: ${JSON.stringify(lastJob.notes)}`)
+    const outside = psnr(fast, plain, 0, Math.round(0.45 * H), W, H)
+    const outsideCpu = psnr(fast, cpu, 0, Math.round(0.45 * H), W, H)
     const whole = psnr(fast, cpu, 0, 0, W, H)
     const dc = detail(cpu, 30, ...R)
     const df = detail(fast, 30, ...R)
     const sharp = detail(source, 30, ...R)
-    log(`${tag}: PSNR inside the region ${inside.toFixed(1)} dB, outside ${outside.toFixed(1)} dB, whole ${whole.toFixed(1)} dB; detail inside fast ${df.toFixed(2)} / frame export ${dc.toFixed(2)} (unblurred ${sharp.toFixed(2)})`)
+    log(`${tag}: PSNR inside the region ${inside.toFixed(1)} dB, outside ${outside.toFixed(1)} dB (vs frame export ${outsideCpu.toFixed(1)} dB), whole ${whole.toFixed(1)} dB; detail inside fast ${df.toFixed(2)} / frame export ${dc.toFixed(2)} (unblurred ${sharp.toFixed(2)})`)
     assert.ok(dc < sharp / 2, 'the frame export blurs the region')
     assert.ok(df < sharp / 2 && Math.abs(df - dc) < dc * 0.3 + 1, 'the fast export blurs it as much')
     assert.ok(inside >= 30, `${tag}: region looks the same (worst PSNR ${inside.toFixed(1)} dB)`)
-    assert.ok(outside >= 36, `${tag}: rest of the picture matches (worst PSNR ${outside.toFixed(1)} dB)`)
+    assert.ok(outside >= 38, `${tag}: rest of the picture untouched (worst PSNR ${outside.toFixed(1)} dB)`)
+    assert.ok(outsideCpu >= (process.platform === 'darwin' ? 28 : 36), `${tag}: rest of the picture matches the frame export (worst PSNR ${outsideCpu.toFixed(1)} dB)`)
   }
   await check('sdr')
 
