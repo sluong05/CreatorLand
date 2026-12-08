@@ -4,13 +4,15 @@
  * Everything runs on this computer.
  */
 import { useEffect, useMemo, useState } from 'react'
-import { Captions, Crop, Download, FolderOpen, Mic, Scissors, Trash2, Wand2, X } from 'lucide-react'
+import { Captions, Crop, Download, FolderOpen, Mic, PersonStanding, Scissors, Trash2, Wand2, X } from 'lucide-react'
 import { CAPTION_LANGUAGES } from '@core/ai/captions'
+import { BODY_EFFECTS } from '@core/effects/bodyEffects'
 import type { AspectPreset } from '@core/model/types'
 import { VOICE_PRESETS, type AiJob, type AiModelId, type AiModelInfo } from '@shared/ai'
 import { useEditor } from '../../state/editor'
 import { api } from '../../platform/api'
 import {
+  applyBodyEffectToSelection,
   applyVoiceEffect,
   autoReframe,
   cancelAiJob,
@@ -102,6 +104,7 @@ export function AiPanel() {
   const [ttsText, setTtsText] = useState('')
   const [aspect, setAspect] = useState<Exclude<AspectPreset, 'custom'>>('9:16')
   const [smoothing, setSmoothing] = useState(0.6)
+  const [bodyHue, setBodyHue] = useState(190)
 
   useEffect(() => {
     void refreshStatus()
@@ -217,6 +220,33 @@ export function AiPanel() {
           Remove background from selected clip
         </button>
         <p className="ai-hint">{cutoutReady ? 'Keeps the people in a video or photo and makes the rest transparent. Clips below it on the timeline show through.' : 'Download the person cutout model below to use this.'}</p>
+      </Section>
+
+      <Section icon={<PersonStanding size={16} />} title="Body effects" testId="ai-body">
+        <div className="ai-grid">
+          {BODY_EFFECTS.map((b) => (
+            <button
+              key={b.id}
+              type="button"
+              className="ai-chip"
+              data-testid={`ai-body-${b.id}`}
+              data-tooltip={b.description}
+              disabled={!cutoutReady}
+              onClick={() => void applyBodyEffectToSelection(b.id, b.id === 'spotlight' || b.id === 'background-blur' ? {} : { hue: bodyHue })}
+            >
+              {b.name}
+            </button>
+          ))}
+        </div>
+        <label className="ai-field">
+          <span>Color</span>
+          <input type="range" min={0} max={360} step={1} value={bodyHue} aria-label="Body effect color" data-testid="ai-body-hue" onChange={(e) => setBodyHue(Number(e.target.value))} style={{ accentColor: `hsl(${bodyHue} 90% 60%)` }} />
+        </label>
+        <p className="ai-hint">
+          {cutoutReady
+            ? 'Select a clip with a player, then pick an effect. The player is cut out once (cached) and the effect is built from grouped layers you can tweak. Outline, Aura and Silhouette are also in Effects → Body.'
+            : 'Download the person cutout model below to use these.'}
+        </p>
       </Section>
 
       <Section icon={<Crop size={16} />} title="Auto reframe" testId="ai-reframe">

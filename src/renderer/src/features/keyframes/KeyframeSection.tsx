@@ -4,7 +4,8 @@
  * interpolation (linear / ease in / ease out / ease in-out / hold), moved to the
  * playhead, or deleted. Keys selected on the timeline are highlighted.
  */
-import { Trash2, X } from 'lucide-react'
+import { Fragment, useState } from 'react'
+import { Spline, Trash2, X } from 'lucide-react'
 import { describeProperty } from '@core/animation/properties'
 import { formatTimecode } from '@core/model/time'
 import { EASINGS, clearKeyframes, moveKeyframes, removeKeyframes, setKeyframeEasing, updateKeyframe, type KeyframeRef } from '@core/timeline/keyframeOps'
@@ -14,6 +15,7 @@ import { KEYFRAME_TIME_TOLERANCE } from '@core/model/keyframes'
 import { editorStore, useEditor } from '../../state/editor'
 import { NumberField } from '../../ui/NumberField'
 import { IconButton } from '../../ui/IconButton'
+import { CurveEditor } from './CurveEditor'
 import { KeyframeButton } from './KeyframeButton'
 import { applyKf, clipLocal, useKeyframeSelection } from './keyframeState'
 
@@ -30,6 +32,7 @@ export function KeyframeSection({ clip }: { clip: Clip }) {
   const penTimes = penPaths.length && 'visual' in clip ? pathKeyTimes(clip as VisualClip) : []
   const tracking = (clip as { trackingLink?: unknown }).trackingLink != null
   const { local, inside } = clipLocal(clip, playhead)
+  const [curveKey, setCurveKey] = useState<string | null>(null)
   return (
     <div className="prop-section" data-testid="keyframe-section">
       <div className="prop-section__title">Keyframes</div>
@@ -76,6 +79,7 @@ export function KeyframeSection({ clip }: { clip: Clip }) {
       ) : (
         paths.map((path) => {
           const def = describeProperty(path, clip)
+          const fmt = (v: number) => `${(v * def.displayScale).toFixed(def.precision)}${def.suffix}`
           return (
             <div className="kf-prop" key={path} data-kf-path={path}>
               <div className="kf-prop__head">
@@ -86,35 +90,48 @@ export function KeyframeSection({ clip }: { clip: Clip }) {
               {clip.keyframes[path].map((k, i) => {
                 const isSel = selected.some((r) => r.id === k.id)
                 const last = i === clip.keyframes[path].length - 1
+                const next = clip.keyframes[path][i + 1]
+                const curveOpen = curveKey === k.id && !!next
                 return (
-                  <div className={`kf-key${isSel ? ' is-selected' : ''}`} key={k.id} data-kf-id={k.id}>
-                    <button type="button" className="kf-key__time mono" data-tooltip="Go to keyframe" onClick={() => editorStore.getState().setPlayhead(clip.start + k.time)}>
-                      {formatTimecode(k.time, fps)}
-                    </button>
-                    <NumberField
-                      label="="
-                      value={k.value}
-                      displayScale={def.displayScale}
-                      precision={def.precision}
-                      min={def.min}
-                      max={def.max}
-                      suffix={def.suffix}
-                      onChange={(v, g) => applyKf('Edit keyframe', (p) => updateKeyframe(p, clip.id, { path, id: k.id }, { value: v }), g)}
-                    />
-                    <select
-                      value={k.easing}
-                      aria-label="Interpolation to next keyframe"
-                      data-tooltip={last ? 'Interpolation (used when a later key is added)' : 'Interpolation to the next keyframe'}
-                      onChange={(e) => applyKf('Keyframe interpolation', (p) => setKeyframeEasing(p, clip.id, [{ path, id: k.id }], e.target.value as Easing))}
-                    >
-                      {EASINGS.map((e) => (
-                        <option key={e.id} value={e.id}>
-                          {e.label}
-                        </option>
-                      ))}
-                    </select>
-                    <IconButton icon={<Trash2 size={12} />} label="Delete keyframe" onClick={() => applyKf('Delete keyframe', (p) => removeKeyframes(p, clip.id, [{ path, id: k.id }]))} />
-                  </div>
+                  <Fragment key={k.id}>
+                    <div className={`kf-key${isSel ? ' is-selected' : ''}`} data-kf-id={k.id}>
+                      <button type="button" className="kf-key__time mono" data-tooltip="Go to keyframe" onClick={() => editorStore.getState().setPlayhead(clip.start + k.time)}>
+                        {formatTimecode(k.time, fps)}
+                      </button>
+                      <NumberField
+                        label="="
+                        value={k.value}
+                        displayScale={def.displayScale}
+                        precision={def.precision}
+                        min={def.min}
+                        max={def.max}
+                        suffix={def.suffix}
+                        onChange={(v, g) => applyKf('Edit keyframe', (p) => updateKeyframe(p, clip.id, { path, id: k.id }, { value: v }), g)}
+                      />
+                      <select
+                        value={k.easing}
+                        aria-label="Interpolation to next keyframe"
+                        data-tooltip={last ? 'Interpolation (used when a later key is added)' : 'Interpolation to the next keyframe'}
+                        onChange={(e) => applyKf('Keyframe interpolation', (p) => setKeyframeEasing(p, clip.id, [{ path, id: k.id }], e.target.value as Easing))}
+                      >
+                        {EASINGS.map((e) => (
+                          <option key={e.id} value={e.id}>
+                            {e.label}
+                          </option>
+                        ))}
+                      </select>
+                      <IconButton
+                        icon={<Spline size={12} />}
+                        label={last ? 'Curve editor (add a later keyframe first)' : 'Edit the curve to the next keyframe'}
+                        disabled={last}
+                        active={curveOpen}
+                        className="kf-key__curve-btn"
+                        onClick={() => setCurveKey(curveOpen ? null : k.id)}
+                      />
+                      <IconButton icon={<Trash2 size={12} />} label="Delete keyframe" onClick={() => applyKf('Delete keyframe', (p) => removeKeyframes(p, clip.id, [{ path, id: k.id }]))} />
+                    </div>
+                    {curveOpen && <CurveEditor clip={clip} path={path} keyframe={k} next={next} format={fmt} />}
+                  </Fragment>
                 )
               })}
             </div>

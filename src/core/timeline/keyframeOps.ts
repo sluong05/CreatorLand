@@ -8,11 +8,12 @@
  * animation had at that moment, so removing a keyframe never makes the layer
  * jump somewhere unexpected.
  */
+import { bezierPiece, clampHandles, easingAsBezier } from '../animation/bezier'
 import { createId } from '../model/ids'
 import { evaluateProperty, getPath, keyframeAt, setPath, KEYFRAME_TIME_TOLERANCE } from '../model/keyframes'
 import { getTrack } from '../model/queries'
 import type { Micros } from '../model/time'
-import type { Clip, Easing, Id, Keyframe, Project } from '../model/types'
+import type { BezierHandles, Clip, Easing, Id, Keyframe, Project } from '../model/types'
 import { TimelineError } from './operations'
 
 export interface KeyframeRef {
@@ -25,7 +26,8 @@ export const EASINGS: { id: Easing; label: string }[] = [
   { id: 'ease-in', label: 'Ease in' },
   { id: 'ease-out', label: 'Ease out' },
   { id: 'ease-in-out', label: 'Ease in-out' },
-  { id: 'hold', label: 'Hold' }
+  { id: 'hold', label: 'Hold' },
+  { id: 'bezier', label: 'Custom curve' }
 ]
 
 function editableClip(p: Project, clipId: Id): Clip {
@@ -75,7 +77,25 @@ export function addKeyframes(p: Project, clipId: Id, paths: readonly string[], l
     }
     // New keys inherit the easing of the segment they split, so inserting a key keeps the feel of the curve.
     const before = list.filter((k) => k.time < t).pop()
-    const key: Keyframe = { id: createId('kf'), time: t, value, easing: opts.easing ?? before?.easing ?? 'linear' }
+    const after = list.find((k) => k.time > t)
+    const key: Keyframe = {
+      id: createId('kf'),
+      time: t,
+      value,
+      easing: opts.easing ?? before?.easing ?? 'linear'
+    }
+    if (key.easing === 'bezier') key.bezier = opts.easing === 'bezier' ? undefined : before?.bezier && ([...before.bezier] as BezierHandles)
+    // A key dropped onto a custom curve without changing the value splits the curve exactly: the motion stays the same.
+    if (!opts.easing && before?.easing === 'bezier' && before.bezier && after && opts.values?.[path] === undefined) {
+      const p0 = (t - before.time) / (after.time - before.time)
+      const left = bezierPiece(before.bezier, 0, p0)
+      const right = bezierPiece(before.bezier, p0, 1)
+      if (left && right) {
+        before.bezier = left
+        key.bezier = right
+      }
+    }
+    if (key.easing === 'bezier' && !key.bezier) key.bezier = easingAsBezier('bezier')
     list.push(key)
     sortKeys(list)
     out.push(key)
@@ -152,12 +172,30 @@ export function moveKeyframes(p: Project, clipId: Id, refs: readonly KeyframeRef
   }
 }
 
-/** Set the interpolation used from each referenced key to the next one. */
+/**
+ * Set the interpolation used from each referenced key to the next one.
+ * Switching to 'bezier' starts from the curve closest to the current easing.
+ */
 export function setKeyframeEasing(p: Project, clipId: Id, refs: readonly KeyframeRef[], easing: Easing): void {
   const c = editableClip(p, clipId)
   for (const { path, id } of refs) {
     const key = c.keyframes[path]?.find((k) => k.id === id)
-    if (key) key.easing = easing
+    if (!key) continue
+    if (easing === 'bezier' && key.easing !== 'bezier') key.bezier = easingAsBezier(key.easing, key.bezier)
+    key.easing = easing
+  }
+}
+
+/** Give each referenced key a custom curve (graph editor). Handles are clamped to the editable range. */
+export function setKeyframeCurve(p: Project, clipId: Id, refs: readonly KeyframeRef[], handles: readonly number[]): void {
+  if (handles.length !== 4 || !handles.every(Number.isFinite)) throw new TimelineError('Invalid curve')
+  const c = editableClip(p, clipId)
+  const h = clampHandles(handles)
+  for (const { path, id } of refs) {
+    const key = c.keyframes[path]?.find((k) => k.id === id)
+    if (!key) continue
+    key.easing = 'bezier'
+    key.bezier = [...h] as BezierHandles
   }
 }
 
