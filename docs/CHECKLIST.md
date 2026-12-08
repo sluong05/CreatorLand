@@ -118,6 +118,7 @@ integration) is gathered into one ~20 minute script: [MAC-TEST.md](MAC-TEST.md).
 | Photo/video animation presets: In/Out (fade, slide ×4, zoom in/out) with length, Ken Burns loop | 🟡 | Animation section UI; Out-fade set via UI in e2e; procedural presets rendered by the resolver but only the keyframe versions below are pixel-tested |
 | Keyframe presets (fade in/out, slide in/out, zoom, pan ×4, Ken Burns push in / pull out / drift left / right) | ✅ | unit (every preset on video, relative to layer size, re-apply replaces) + e2e (fade-in and Ken Burns pixels in export and live preview) |
 | Color adjustments (exposure, brightness, contrast, saturation, temperature, tint, highlights, shadows), blur, sharpen, vignette | 🟡 | Adjust section, every slider keyframable; e2e pixel-checks keyframed brightness (GPU = CPU = live preview); the other sliders render through the same pixel pass but are not individually pixel-tested |
+| Color tools: HSL (8 hues × hue/saturation/lightness), curves (RGB + R/G/B with point editor), lift/gamma/gain color wheels | ✅ | unit (curve monotonicity, per-hue isolation, wheel math, keyframed resolve, old projects) + e2e `color.e2e.cjs` (each tool driven through the UI, GPU = CPU pixel parity, keyframed HSL animates, exported PNG = preview render, graded video clip, saved in .cland). Tested on SwiftShader, not a real Mac GPU |
 | Background removal | 🟡 | People only, video and photos, via the optional MODNet model (AI tab). Pipeline e2e-tested with a stand-in model; real model untested here, see §18 |
 
 ## 7. Keyframes

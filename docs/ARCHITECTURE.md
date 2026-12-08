@@ -465,6 +465,16 @@ Everything is bundled or generated locally; nothing is downloaded.
   `~/Movies/CreatorLand/Library/{Stickers,Sounds,LUTs}/<pack>/` (projects keep working if the
   originals move); `.cube` files are validated on import.
 - E2E: `tests/e2e/effects.e2e.cjs`.
+- **Color tools** (`core/effects/colorGrade.ts`, UI `features/color/ColorSection.tsx`):
+  `VisualProps.color` = HSL per hue (8 hues, tent-weighted between hue centres, faded out
+  below 0.1 chroma), tone curves (master then R/G/B, monotone cubic, baked into a 256-entry
+  RGBA32F table) and lift/gamma/gain wheels (puck x/y in the unit disk + luma). Runs in the
+  base LayerProcessor pass after the basic adjustments and before vignette; the GLSL
+  (`GRADE_GLSL`) and TS (`applyGradePixel`) are twins fed by the same `gradeUniforms()`.
+  HSL and wheel values are keyframable (`visual.color.…`), curves are not. New clips get a
+  neutral grade; clips from older projects have none (resolver treats it as neutral,
+  `keyframeOps.requirePath` and the UI create it on first edit). A graded video is never the
+  plain GPU-export base (`plainBaseProblem`). E2E: `tests/e2e/color.e2e.cjs`.
 - **Adjustment layers** (`AdjustmentClip`, type `'adjustment'`, `core/timeline/adjustment.ts`):
   a visual clip that draws nothing itself. The resolver emits it as a full-canvas layer (stretch
   fit) at its track's z position, with keyframed opacity, adjustments, mask, filter, effects and

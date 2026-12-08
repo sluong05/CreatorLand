@@ -15,6 +15,7 @@
  * per pixel (transitionBlender.ts: WebGL2, or the CPU kernels when the layer
  * pass runs on the CPU), then draw the result in their place.
  */
+import { gradeUniforms } from '@core/effects/colorGrade'
 import type { ResolvedFrame, VisualLayer } from '@core/composition/resolve'
 import type { BlendMode, Shadow } from '@core/model/types'
 import { LayerProcessor, needsProcessing, type PixelProcessor, type ProcessParams } from './layerProcessor'
@@ -145,7 +146,8 @@ function drawMediaLayer(c: CanvasRenderingContext2D, L: VisualLayer, H: number, 
     adjustments: L.adjustments,
     mask: L.mask,
     radiusPx: radius * o.scale,
-    look: layerLook(L)
+    look: layerLook(L),
+    grade: gradeUniforms(L.color)
   }
   if (o.processor && needsProcessing(params)) {
     // Process at on-screen resolution (box size in device px).
@@ -373,7 +375,8 @@ function drawAdjustmentLayer(c: CanvasRenderingContext2D, L: VisualLayer, frame:
     adjustments: L.adjustments,
     mask: L.mask,
     radiusPx: 0,
-    look: layerLook(L)
+    look: layerLook(L),
+    grade: gradeUniforms(L.color)
   }
   const blurPx = (L.adjustments.blur ?? 0) * 0.02 * frame.height * o.scale
   const b = L.box
