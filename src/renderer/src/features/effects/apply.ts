@@ -2,9 +2,10 @@
 import { addEffect, applyTransitionNear, setFilter } from '@core/effects/operations'
 import { effectDef } from '@core/effects/catalog'
 import { transitionName } from '@core/effects/transitions'
-import type { EffectType, TransitionType } from '@core/model/types'
+import type { EffectType, Id, Project, TransitionType } from '@core/model/types'
 import { editorStore } from '../../state/editor'
 import { toast } from '../../state/ui'
+import { clearHoverPreview, targetClipIds } from './hoverPreview'
 
 /** Selected clips that can take effects (not audio). */
 export function selectedVisualClipIds(): string[] {
@@ -16,7 +17,9 @@ export function selectedVisualClipIds(): string[] {
 }
 
 function needSelection(what: string): string[] | null {
-  const ids = selectedVisualClipIds()
+  // The selection, else the clip showing under the playhead (same clips the hover preview used).
+  clearHoverPreview()
+  const ids = targetClipIds()
   if (!ids.length) {
     toast(`Select a video, photo, sticker or text clip to add ${what}`, 'error')
     return null
@@ -24,13 +27,24 @@ function needSelection(what: string): string[] | null {
   return ids
 }
 
+/** The edits behind the library buttons, shared with the hover preview. */
+export function addEffectRecipe(p: Project, ids: Id[], type: EffectType): void {
+  for (const id of ids) addEffect(p, id, type)
+}
+
+export function setFilterRecipe(p: Project, ids: Id[], presetId: string | null, intensity = 0.8): void {
+  for (const id of ids) {
+    const c = p.clips[id]
+    const keep = c && c.type !== 'audio' && c.visual.filter ? c.visual.filter.intensity : intensity
+    setFilter(p, id, presetId, keep)
+  }
+}
+
 export function addEffectToSelection(type: EffectType): void {
   const ids = needSelection('an effect')
   if (!ids) return
   const name = effectDef(type)?.name ?? type
-  const r = editorStore.getState().apply(`Add ${name}`, (p) => {
-    for (const id of ids) addEffect(p, id, type)
-  })
+  const r = editorStore.getState().apply(`Add ${name}`, (p) => addEffectRecipe(p, ids, type))
   if (!r.ok) toast(r.error, 'error')
   else toast(`${name} added`, 'success')
 }
@@ -38,13 +52,7 @@ export function addEffectToSelection(type: EffectType): void {
 export function setFilterOnSelection(presetId: string | null, name: string, intensity = 0.8): void {
   const ids = needSelection('a filter')
   if (!ids) return
-  const r = editorStore.getState().apply(presetId ? `Filter: ${name}` : 'Remove filter', (p) => {
-    for (const id of ids) {
-      const c = p.clips[id]
-      const keep = c && c.type !== 'audio' && c.visual.filter ? c.visual.filter.intensity : intensity
-      setFilter(p, id, presetId, keep)
-    }
-  })
+  const r = editorStore.getState().apply(presetId ? `Filter: ${name}` : 'Remove filter', (p) => setFilterRecipe(p, ids, presetId, intensity))
   if (!r.ok) toast(r.error, 'error')
 }
 
