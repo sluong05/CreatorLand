@@ -183,6 +183,35 @@ run(['-f', 'lavfi', '-i', `testsrc2=s=${W}x${H}:r=30:d=3`, '-vf', 'format=gbrp10
     }
     return w
   }
+  // Where a fast/frame export pair differs: per frame (and against the neighbouring frames), per
+  // channel mean, luma only, and after 4×4 box averaging (insensitive to chroma upsampling).
+  const diagnose = (tag, a, b) => {
+    const fp = (fa, fb, mode) => {
+      let se = 0
+      let n = 0
+      const px = (r, f, x, y) => { const i = ((f * H + y) * W + x) * 3; return [r[i], r[i + 1], r[i + 2]] }
+      if (mode === 'box') {
+        for (let y = 0; y + 4 <= H; y += 4) for (let x = 0; x + 4 <= W; x += 4) for (let k = 0; k < 3; k++) {
+          let sa = 0
+          let sb = 0
+          for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) { sa += px(a.raw, fa, x + i, y + j)[k]; sb += px(b.raw, fb, x + i, y + j)[k] }
+          se += ((sa - sb) / 16) ** 2
+          n++
+        }
+      } else {
+        for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+          const u = px(a.raw, fa, x, y)
+          const v = px(b.raw, fb, x, y)
+          if (mode === 'luma') { se += (0.2126 * (u[0] - v[0]) + 0.7152 * (u[1] - v[1]) + 0.0722 * (u[2] - v[2])) ** 2; n++ } else for (let k = 0; k < 3; k++) { se += (u[k] - v[k]) ** 2; n++ }
+        }
+      }
+      return se === 0 ? 99 : 10 * Math.log10((255 * 255) / (se / n))
+    }
+    for (const f of [0, 14, 42, 84]) {
+      const m = [0, 1, 2].map((k) => { let s = 0; for (let i = f * W * H * 3 + k; i < (f + 1) * W * H * 3; i += 3) s += a.raw[i] - b.raw[i]; return (s / (W * H)).toFixed(2) })
+      log(`DIAG ${tag} frame ${f}: rgb ${fp(f, f).toFixed(1)} dB (vs frame ${f - 1}: ${f > 0 ? fp(f, f - 1).toFixed(1) : '-'}, ${f + 1}: ${fp(f, f + 1).toFixed(1)}), luma ${fp(f, f, 'luma').toFixed(1)}, 4x4 box ${fp(f, f, 'box').toFixed(1)}, mean diff ${m.join('/')}`)
+    }
+  }
   const only = async (name) => {
     await P(() => window.__clPreview.editor.getState().apply('clear', (p) => { p.clips = {}; p.transitions = {} }))
     await win.dblclick(`.media-card:has-text("${name}")`)
@@ -206,6 +235,7 @@ run(['-f', 'lavfi', '-i', `testsrc2=s=${W}x${H}:r=30:d=3`, '-vf', 'format=gbrp10
     const d = await exportTo(`${file}-fast.mp4`, true)
     assert.ok(lastJob.notes.some((n) => /^Fast export/.test(n)) && !lastJob.notes.some((n) => /Frame-by-frame/.test(n)), `HDR takes the fast path: ${JSON.stringify(lastJob.notes)}`)
     const p = psnr(d, c)
+    if (p < 36) diagnose(file, d, c)
     assert.ok(p >= 36, `${file}: HDR fast export matches the CPU export (worst PSNR ${p.toFixed(1)} dB)`)
     for (let k = 0; k < 3; k++) {
       let sd = 0
