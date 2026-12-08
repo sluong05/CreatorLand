@@ -420,6 +420,18 @@ All run on the Mac; no cloud APIs.
   time-stretch of the piece's PCM (fetched with 4096-frame margins) so that played at
   `playbackRate` (= pitch factor) it fills its timeline span. Tape mode on a ramp → short
   constant-rate pieces at the curve's speed. Live preview and `mixAudioOffline` share `renderPiece`.
+- **Smooth slow-mo and motion blur** (`core/composition/temporal.ts`, decided in `resolve.ts`):
+  `VideoClip.slowMo = 'blend'` and `VisualProps.motionBlur = {enabled, shutter}` (shutter = fraction of a
+  timeline frame). Layers carry `frameMix` (source frames + integer weights summing to 255: slow-mo lerps
+  frame k/k+1 by position; with motion blur, footage faster than 1× box-averages the frames skipped over
+  the extra travel, forward from the shown frame so 1× is untouched) and `motionBlur` (relative affine
+  per shutter sample, centred on t, sample count from the distance travelled). Renderer:
+  `render/temporalDraw.ts` blends frames into float16 canvases with `'lighter'` + weight/255 (exact
+  sums); the compositor draws a blurred layer once into a scratch canvas and accumulates moved copies.
+  Frame sources: export = kept ImageBitmaps of the sequential decoder (it only moves forward), paused
+  preview/seek path = one <video> per blended frame (`clipId~mixN`), live playback = the element's
+  history ring of presented frames (`VideoPool.historyFrame`, element runs ½ frame ahead). Such frames
+  are `render` segments in the fast export path. e2e: `tests/e2e/smoothmotion.e2e.cjs`.
 - **Motion tracking** (`core/tracking/tracker.ts`, `attach.ts`; main `analysis/tracking.ts`): FFmpeg decodes
   grey frames (≤480 px, constant fps) and `RegionTracker` (NCC template matching, coarse-to-fine,
   velocity prediction, scale, anchored template update) runs forward and backward from the picked

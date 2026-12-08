@@ -325,6 +325,11 @@ export read the same thing. E2E: `tests/e2e/motion.e2e.cjs` drives each feature 
 | Feature | Status | Notes / evidence |
 | --- | --- | --- |
 | Speed curves: 8 presets (Hero, Montage, Bullet time, Flash in/out, Ramp up/down, Pulse) | ✅ | unit (monotone mapping, exact ends) + e2e (Hero via UI; export renderer shows 1× and 0.25× sections at the right source frames) |
+| Smooth slow-mo (per clip): blends the two neighbouring source frames by position wherever the clip plays slower than 1× (constant speed or curve) | ✅ | unit (weights, ramps, freeze frames excluded) + e2e `smoothmotion.e2e.cjs` (0.25×: exported frames ramp evenly instead of repeating 4×; export = paused preview; WebCodecs export decode = seeks). Frame blending, not optical flow: fast objects show a soft double image between frames |
+| Smooth slow-mo during live playback | 🟡 | blends the frames the decoder just showed (e2e: blended frames drawn while playing); approximate near drift corrections, exact when paused and in export |
+| Motion blur (per clip, Amount = shutter, 50% = 180°): follows the clip's own movement (position/scale/rotation keyframes, in/out/loop animations, shake effects, transitions); samples adapt to the distance travelled | ✅ | unit (relative transforms, sample count) + e2e (keyframed box: edges smear ~12 px at 15 px/frame, none once it stops, export = preview 55 dB). Averaged in float16 canvases with exact weights (no darkening/banding) |
+| Speed blur: with motion blur on, footage faster than 1× (speed or ramps) averages the source frames it skips | ✅ | unit + e2e (4×: frames blended with the expected weights; export = preview) |
+| Motion blur / smooth slow-mo on Apple GPUs | ⬜ | float16 canvas accumulation tested on SwiftShader only; check on the Mac (MAC-TEST) |
 | Custom curve editor (drag points, double-click to add, Alt-click to remove, Reset) | 🟡 | implemented; preset path e2e-tested, point dragging not e2e-tested |
 | Split / trim / constant speed on a ramped clip | ✅ | unit: frames under the playhead are unchanged by split and trim; ramps can't be extended past their ends |
 | Video decoder follows the instantaneous ramp speed during playback | 🟡 | implemented (`videoRequests` uses `instantSpeed`); drift correction covers it; live playback of ramps not e2e-measured |
