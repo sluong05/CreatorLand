@@ -7,6 +7,7 @@
 import { create } from 'zustand'
 import { cuesForClip, insertCaptionTrack, segmentsToCues, type CaptionCue } from '@core/ai/captions'
 import { applyReframe, planReframe } from '@core/ai/reframe'
+import { BODY_EFFECTS, applyBodyEffect, type BodyEffectId, type BodyEffectOptions } from '@core/effects/bodyEffects'
 import { ASPECT_PRESETS, createAudioClip, createAudioProps } from '@core/model/factories'
 import { exportSourcePath } from '@core/model/mediaPaths'
 import { addClip, findOrCreateTrackFor } from '@core/timeline/operations'
@@ -309,6 +310,34 @@ export async function removeBackground(): Promise<void> {
     if (res.ok) toast('Background removed. Put another clip on a lower track to show behind it.', 'success')
     else toast(res.error, 'error')
   }
+}
+
+// ---------------------------------------------------------------------------
+// Body effects (built on the person cutout)
+// ---------------------------------------------------------------------------
+
+/** Cut out the player in the selected clip (cached per clip span) and build body effect `id` on top of it. */
+export async function applyBodyEffectToSelection(id: BodyEffectId, opts: BodyEffectOptions = {}): Promise<void> {
+  const def = BODY_EFFECTS.find((d) => d.id === id)!
+  const clip = selectedClips().find((c) => (c.type === 'video' || c.type === 'image') && mediaOf(c)?.hasVideo !== false)
+  if (!clip) {
+    toast('Select a video or photo clip with a person in it', 'error')
+    return
+  }
+  const asset = mediaOf(clip)!
+  const image = clip.type === 'image'
+  const span: SourceSpan = image ? { path: exportSourcePath(asset), start: 0, duration: 0 } : spanOf(clip as MediaClip, asset)
+  const r = await runJob({ kind: 'cutout', span, image }, `${def.name}: ${asset.name}`)
+  if (!r || r.kind !== 'cutout') return
+  const out = await mediaForPath(r.path)
+  if (!out) return
+  const res = editorStore.getState().apply(def.name, (p) => {
+    const c = p.clips[clip.id]
+    if (!c || (c.type !== 'video' && c.type !== 'image') || c.mediaId !== asset.id) throw new Error('The clip changed while the player was being cut out. Try again.')
+    return applyBodyEffect(p, clip.id, out.id, id, opts)
+  })
+  if (res.ok) toast(`${def.name} added. Its layers are grouped with the clip; select a layer to fine-tune it.`, 'success')
+  else toast(res.error, 'error')
 }
 
 // ---------------------------------------------------------------------------

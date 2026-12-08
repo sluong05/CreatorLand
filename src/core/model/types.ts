@@ -181,13 +181,15 @@ export interface Track {
   voiceover?: boolean
   /** Text track that holds subtitles (SRT import/export, subtitle editor). */
   subtitles?: boolean
+  /** Visual track created for adjustment layers (label/icon only; any visual track may hold them). */
+  adjustment?: boolean
 }
 
 // ---------------------------------------------------------------------------
 // Clips
 // ---------------------------------------------------------------------------
 
-export type ClipType = 'video' | 'image' | 'audio' | 'text' | 'shape'
+export type ClipType = 'video' | 'image' | 'audio' | 'text' | 'shape' | 'adjustment'
 
 /** Present on a visual clip whose position follows a motion track (keyframes are generated from it). */
 export interface TrackingLink {
@@ -293,8 +295,20 @@ export interface ShapeClip extends ClipBase {
   shape: ShapeProps
 }
 
-export type Clip = VideoClip | ImageClip | AudioClip | TextClip | ShapeClip
-export type VisualClip = VideoClip | ImageClip | TextClip | ShapeClip
+/**
+ * Adjustment layer (CapCut-style): draws nothing itself. For its duration, its
+ * colour adjustments, filter and effects are applied to everything composited
+ * BELOW it (lower tracks), mixed in by `visual.opacity` and limited by
+ * `visual.mask`. Only `opacity`, `adjustments`, `filter`, `effects`, `mask` and
+ * motion from effects/animations are used; the rest of VisualProps is ignored.
+ */
+export interface AdjustmentClip extends ClipBase {
+  type: 'adjustment'
+  visual: VisualProps
+}
+
+export type Clip = VideoClip | ImageClip | AudioClip | TextClip | ShapeClip | AdjustmentClip
+export type VisualClip = VideoClip | ImageClip | TextClip | ShapeClip | AdjustmentClip
 export type MediaClip = VideoClip | AudioClip
 export type AudibleClip = VideoClip | AudioClip
 
@@ -445,6 +459,9 @@ export type EffectType =
   | 'tv-static'
   | 'shake'
   | 'zoom-pulse'
+  | 'body-outline'
+  | 'body-aura'
+  | 'silhouette'
   /** Legacy placeholder from the first schema; renders nothing. Use `VisualProps.filter` for LUTs. */
   | 'lut'
 
@@ -625,7 +642,15 @@ export interface ShapeProps {
 // Keyframes
 // ---------------------------------------------------------------------------
 
-export type Easing = 'linear' | 'ease-in' | 'ease-out' | 'ease-in-out' | 'hold'
+export type Easing = 'linear' | 'ease-in' | 'ease-out' | 'ease-in-out' | 'hold' | 'bezier'
+
+/**
+ * Custom easing curve for `easing: 'bezier'`, CSS cubic-bezier style:
+ * [x1, y1, x2, y2] are the two handles of a curve from (0,0) to (1,1) where x
+ * is the fraction of time between this key and the next and y the fraction of
+ * the value change. x1/x2 are kept in 0..1; y may leave 0..1 for overshoot.
+ */
+export type BezierHandles = [number, number, number, number]
 
 export interface Keyframe {
   id: Id
@@ -634,6 +659,8 @@ export interface Keyframe {
   value: number
   /** Interpolation used from THIS keyframe to the next one. */
   easing: Easing
+  /** Curve handles, used when `easing` is 'bezier' (graph editor). */
+  bezier?: BezierHandles
 }
 
 /**
