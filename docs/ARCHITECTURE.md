@@ -289,15 +289,21 @@ worker window (#export-worker=<id>, same renderer bundle) ◄──┘
   main stores each as a short lossless FFV1 file after the frame renderer's own RGB → BT.709
   conversion (`renderPartArgs`), and the graph splices them between the cuts (`movie` source per
   window). If more than half the frames would need rendering (`MAX_RENDERED_SHARE`), or for
-  speed/reverse, animated titles, HDR, > 200 segments, `planDirect`/main return a reason, which is
+  speed/reverse, animated titles, PQ HDR, > 200 segments, `planDirect`/main return a reason, which is
   shown as a note on the job, and the frame renderer below is used for everything. Switch off for A/B:
   `localStorage['creatorland.export.directOff']='1'`; `CREATORLAND_DEBUG_EXPORT=1` logs the
   FFmpeg command. Measured (4-core container, libx264, 1080p 59.94, 20 cuts + title): 27 → ~70 fps;
   one minute with 10 cuts and 9 transitions (0.5 s each): 190 s frame by frame → ~100 s (cuts only: 71 s).
+  HLG (iPhone HDR) footage takes the fast path too: the worker samples how Chromium draws HLG
+  frames on an SDR canvas into a 33³ LUT over the 10-bit code values (`features/export/hdrLut.ts`,
+  a VideoFrame built from memory), main writes it as a .cube and the graph runs
+  nearest chroma upsampling → YUV planes relabelled as GBR (`mergeplanes`) → `lut3d` → BT.709.
+  e2e (gpuexport) checks it against the frame-by-frame export (≈38 dB through two encodes).
+  Out-of-gamut codes (naively converted test patterns) differ; camera footage doesn't have them.
 - Frame renderer speed: sequential WebCodecs decode (§5.1), up to 3 frames in flight over IPC while the next
   renders. 1080p60 H.264 → 1080p60 libx264 in the 4-core cloud container: 4.9 → ~30 fps.
 - GPU export path (`features/export/gpuEncode.ts`, CapCut-style): when the fast path can't take
-  a timeline (HDR footage, speed changes, animated titles, mostly PiP/effects, FFmpeg failing),
+  a timeline (PQ HDR footage, speed changes, animated titles, mostly PiP/effects, FFmpeg failing),
   the worker draws each frame with the same export renderer on a GPU-backed canvas
   (`createExportRenderer().renderGpu`) and encodes it with WebCodecs `VideoEncoder` (H.264/HEVC,
   `prefer-hardware` = VideoToolbox on a Mac), no pixel readback or RGBA IPC. Annex B chunks go to
