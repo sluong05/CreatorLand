@@ -5,13 +5,16 @@
  * engines, so this file has no Electron imports.
  */
 import { createHash } from 'node:crypto'
-import { stat } from 'node:fs/promises'
+import { rm, stat } from 'node:fs/promises'
 import { basename, extname, join } from 'node:path'
 import type { AiJobResult, AiJobSpec, AiModelId, CaptionSegment, ReframeSampleOut } from '../../shared/ai'
 import { produceAtomically } from '../media/cache'
 import { probeMedia } from '../media/probe'
 import type { Engines, MattingEngine } from './engine'
-import { isInstalled, markInstalled, modelSpec } from './models'
+import { installedRepo, isInstalled, markInstalled, modelSpec, modelsDir } from './models'
+import { quietestCut } from './pcmCuts'
+
+export { quietestCut }
 import { CancelledError, generatedDir, readFrames, readPcm16k, workingSize, writeFrames } from './streams'
 
 export interface TaskContext {
@@ -41,30 +44,17 @@ export async function runTask(spec: AiJobSpec, ctx: TaskContext): Promise<AiJobR
 async function downloadTask(modelId: AiModelId, ctx: TaskContext): Promise<AiJobResult> {
   const spec = modelSpec(modelId)
   ctx.progress(0, `Connecting to huggingface.co for ${spec.label}`)
+  const previous = (await isInstalled(spec.id)) ? await installedRepo(spec.id) : null
   await ctx.engines.download(spec.id, (f, d) => ctx.progress(f, d))
   if (ctx.signal.aborted) throw new CancelledError()
   await markInstalled(spec.id)
+  // Updating an outdated speech model: the old export's files are no longer used.
+  if (previous && previous !== spec.repo) await rm(join(modelsDir(), ...previous.split('/')), { recursive: true, force: true }).catch(() => undefined)
   return { kind: 'download', modelId: spec.id }
 }
 
 async function requireModel(id: AiModelId): Promise<void> {
   if (!(await isInstalled(id))) throw new Error(`${modelSpec(id).label} is not downloaded yet. Download it in the AI panel first.`)
-}
-
-/** Index (in samples) of the quietest 0.4 s window in pcm[from..to), for cutting blocks between words. */
-export function quietestCut(pcm: Float32Array, from: number, to: number, rate = 16000): number {
-  const win = Math.round(rate * 0.4)
-  let best = to
-  let bestE = Infinity
-  for (let i = Math.max(0, from); i + win <= Math.min(pcm.length, to); i += Math.round(win / 4)) {
-    let e = 0
-    for (let j = i; j < i + win; j++) e += pcm[j] * pcm[j]
-    if (e < bestE) {
-      bestE = e
-      best = i + Math.round(win / 2)
-    }
-  }
-  return best
 }
 
 async function captionsTask(spec: Extract<AiJobSpec, { kind: 'captions' }>, ctx: TaskContext): Promise<AiJobResult> {
@@ -87,19 +77,21 @@ async function captionsTask(spec: Extract<AiJobSpec, { kind: 'captions' }>, ctx:
     const cut = last ? pcm.length : quietestCut(pcm, (CAPTION_BLOCK_SECONDS - 10) * 16000, pcm.length)
     const block = pcm.subarray(0, cut)
     ctx.progress(0.03 + 0.95 * (pos / total), `Transcribing ${fmt(pos)}–${fmt(pos + cut / 16000)} of ${fmt(total)}`)
-    const r = await engine.transcribe(block, { language: spec.language, translate: spec.translate })
+    const r = await engine.transcribe(block, { language: spec.language, translate: spec.translate, words: true })
     language ??= r.language
     const blockLen = cut / 16000
     for (const s of r.segments) {
       if (!s.text.trim()) continue
       const start = Math.min(blockLen, s.start)
       const end = s.end === null ? null : Math.min(blockLen, s.end)
-      segments.push({ text: s.text, start: pos + start, end: end === null ? null : pos + end })
+      const seg: CaptionSegment = { text: s.text, start: pos + start, end: end === null ? null : pos + end }
+      if (s.words?.length) seg.words = s.words.map((w) => ({ text: w.text, start: pos + Math.min(blockLen, w.start), end: pos + Math.min(blockLen, w.end) }))
+      segments.push(seg)
     }
     if (last || cut <= 0) break
     pos += blockLen
   }
-  return { kind: 'captions', segments, seconds: total, language }
+  return { kind: 'captions', segments, seconds: total, language, wordTimes: segments.length > 0 && segments.every((s) => s.words?.length) }
 }
 
 function fmt(s: number): string {

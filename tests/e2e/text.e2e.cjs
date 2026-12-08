@@ -69,6 +69,8 @@ const log = (...a) => console.log('STEP', ...a)
   assert.ok((await canvasColorCount([255, 255, 255], 20)) < whiteBefore / 4, 'typewriter hides text at the start')
   // Undo restores one step at a time (animation choice).
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('menu:command', 'undo'))
+  // The undo lands on the next render: wait for it (on a slow CI runner an immediate read can beat it).
+  await win.waitForFunction(() => document.querySelector('[data-testid="anim-in"]')?.value === 'none', null, { timeout: 5000 }).catch(() => undefined)
   assert.equal(await win.locator('[data-testid="anim-in"]').inputValue(), 'none', 'undo animation')
 
   // --- Curve: bends the text into an arc (box grows taller, text still drawn) ---

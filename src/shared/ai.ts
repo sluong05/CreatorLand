@@ -23,6 +23,11 @@ export interface AiModelInfo {
   installed: boolean
   /** Bytes on disk when installed. */
   bytesOnDisk?: number
+  /**
+   * Installed from an older download that has no word timestamps (speech
+   * models before word-by-word captions). Still works; word timing is estimated.
+   */
+  outdated?: boolean
 }
 
 export type AiJobKind = 'download' | 'captions' | 'cutout' | 'reframe' | 'tts' | 'voice'
@@ -80,6 +85,8 @@ export interface CaptionSegment {
   /** Seconds relative to the span start. */
   start: number
   end: number | null
+  /** Word timestamps (seconds relative to the span start) when the model gives them. */
+  words?: { text: string; start: number; end: number }[]
 }
 
 export interface ReframeSampleOut {
@@ -91,7 +98,7 @@ export interface ReframeSampleOut {
 
 export type AiJobResult =
   | { kind: 'download'; modelId: AiModelId }
-  | { kind: 'captions'; segments: CaptionSegment[]; seconds: number; language?: string }
+  | { kind: 'captions'; segments: CaptionSegment[]; seconds: number; language?: string; /** Word times came from the model (false = estimated later). */ wordTimes?: boolean }
   /** A new media file (cutout video/PNG, TTS speech, processed voice) in the Generated folder. */
   | { kind: 'cutout' | 'tts' | 'voice'; path: string }
   | { kind: 'reframe'; samples: ReframeSampleOut[]; width: number; height: number; method: 'person' | 'motion' }

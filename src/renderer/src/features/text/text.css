@@ -162,3 +162,109 @@
   width: 100%;
   accent-color: var(--accent);
 }
+
+/* Caption animation (word-by-word captions) */
+.caption-presets {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: 6px;
+}
+.caption-preset {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--bg-2);
+  color: var(--text-2);
+  font: inherit;
+  cursor: pointer;
+}
+.caption-preset:hover,
+.caption-preset.is-active {
+  border-color: var(--accent);
+  color: var(--text-0);
+}
+.caption-preset__sample {
+  display: flex;
+  justify-content: center;
+  gap: 3px;
+  padding: 6px 2px;
+  border-radius: 4px;
+  background: var(--bg-0);
+  font-size: 11px;
+  text-shadow: 0 1px 2px #000;
+  white-space: nowrap;
+}
+.caption-preset__word {
+  display: inline-block;
+  padding: 0 2px;
+  border-radius: 3px;
+}
+.caption-preset__label {
+  font-size: 11px;
+  text-align: center;
+}
+.caption-hint {
+  margin: 0;
+  font-size: 11px;
+  color: var(--text-2);
+}
+.caption-words {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 260px;
+  overflow: auto;
+}
+.caption-words__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11px;
+  color: var(--text-2);
+}
+.caption-word {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 84px 84px;
+  gap: 4px;
+  align-items: center;
+  padding: 2px 4px;
+  border-radius: 4px;
+}
+.caption-word.is-current {
+  background: var(--bg-2);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+.caption-word__text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--text-0);
+  font: inherit;
+  cursor: pointer;
+}
+.caption-link {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+}
+.caption-link:hover {
+  text-decoration: underline;
+}
+.caption-anim-grid select {
+  width: 100%;
+  min-width: 0;
+}
+.caption-word .num-field__label {
+  width: auto;
+}
