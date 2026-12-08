@@ -6,6 +6,7 @@ import { applyLookCpu, lookIsEmpty, pixelEffects, type Look } from '@core/effect
 import { buildLut, identityLut, parseCube, sampleLut, serializeCube, LutParseError } from '@core/effects/lut'
 import { FILTER_PRESETS, gradeColor, presetLut } from '@core/effects/filters'
 import { TRANSITIONS, extendedTransitionStyle } from '@core/effects/transitions'
+import { SHADER_TRANSITION_TYPES, TRANSITION_KERNELS, TRANSITION_GLSL_HEADER, blendTransitionCpu, fbm, isShaderTransition, premultiply, vnoise } from '@core/effects/shaderTransitions'
 import { LOOP_PRESETS, effectMotion, loopMotion } from '@core/effects/animations'
 import { addEffect, applyTransitionNear, cutNear, moveEffect, removeEffect, setEffectParam, setFilter, setLoopAnimation, visualCuts } from '@core/effects/operations'
 import { S, baseProject, videoTrack } from './fixtures'
@@ -198,7 +199,7 @@ describe('transitions', () => {
   const ALL = TRANSITIONS.map((t) => t.type)
   it('lists every transition type once', () => {
     expect(new Set(ALL).size).toBe(ALL.length)
-    expect(ALL.length).toBe(30)
+    expect(ALL.length).toBe(45)
   })
   it('starts showing only the outgoing clip and ends showing only the incoming clip', () => {
     for (const type of ALL as TransitionType[]) {
@@ -217,6 +218,8 @@ describe('transitions', () => {
       expect(start.scaleMul, type).toBeCloseTo(1, 5)
       expect(start.tintAmount, type).toBeCloseTo(0, 5)
       const startTo = transitionStyle(type, 0, 'to')
+      // Shader transitions keep both clips opaque; the kernel shows only A at 0 (tested below).
+      if (startTo.shader) continue
       const hidden = startTo.opacityMul === 0 || Math.abs(startTo.offsetX) >= 1 || Math.abs(startTo.offsetY) >= 1 || startTo.reveal.left >= 1 || startTo.reveal.top >= 1 || startTo.reveal.right <= 0 || startTo.reveal.bottom <= 0 || startTo.shape?.progress === 0 || startTo.tintAmount >= 1
       expect(hidden, `${type}: incoming clip hidden at start`).toBe(true)
     }
@@ -226,6 +229,65 @@ describe('transitions', () => {
     expect(extendedTransitionStyle(base, 'cross-dissolve', 0.5, true)).toBeNull()
     expect(extendedTransitionStyle(base, 'iris', 0.5, false)?.shape).toEqual({ kind: 'circle', progress: 0.5 })
     expect(transitionStyle('glitch', 0.5, 'to').effects.map((e) => e.type)).toEqual(['glitch', 'rgb-split'])
+  })
+})
+
+describe('shader transitions', () => {
+  const W = 48
+  const H = 32
+  const a = premultiply(testImage(W, H))
+  // B: a different picture (inverted ramps).
+  const bBytes = testImage(W, H)
+  for (let i = 0; i < bBytes.length; i += 4) {
+    bBytes[i] = 255 - bBytes[i]
+    bBytes[i + 1] = 255 - bBytes[i + 1]
+  }
+  const b = premultiply(bBytes)
+  const run = (type: (typeof SHADER_TRANSITION_TYPES)[number], p: number) => {
+    const out = new Uint8ClampedArray(W * H * 4)
+    blendTransitionCpu(type, a, b, W, H, p, out)
+    return out
+  }
+  const meanDiff = (x: Uint8ClampedArray, y: Uint8ClampedArray) => {
+    let s = 0
+    for (let i = 0; i < x.length; i++) s += Math.abs(x[i] - y[i])
+    return s / x.length
+  }
+  it('are listed, styled as shader blends, and have a kernel each', () => {
+    expect(SHADER_TRANSITION_TYPES.length).toBeGreaterThanOrEqual(12)
+    for (const type of SHADER_TRANSITION_TYPES) {
+      expect(TRANSITIONS.some((t) => t.type === type), type).toBe(true)
+      expect(TRANSITION_KERNELS[type].glsl, type).toContain('return')
+      const s = transitionStyle(type, 0.3, 'to')
+      expect(s.shader, type).toBe(true)
+      expect(s.opacityMul).toBe(1)
+    }
+    expect(isShaderTransition('cross-dissolve')).toBe(false)
+    expect(transitionStyle('cross-dissolve', 0.3, 'to').shader).toBe(false)
+  })
+  it('show exactly the outgoing clip at 0 and the incoming clip at 1', () => {
+    for (const type of SHADER_TRANSITION_TYPES) {
+      expect(meanDiff(run(type, 0), testImage(W, H)), `${type} at 0`).toBeLessThan(0.6)
+      expect(meanDiff(run(type, 1), bBytes), `${type} at 1`).toBeLessThan(0.6)
+    }
+  })
+  it('change the picture in the middle and keep it opaque', () => {
+    for (const type of SHADER_TRANSITION_TYPES) {
+      const mid = run(type, 0.5)
+      expect(meanDiff(mid, testImage(W, H)), `${type} differs from A`).toBeGreaterThan(2)
+      expect(meanDiff(mid, bBytes), `${type} differs from B`).toBeGreaterThan(2)
+      for (let i = 3; i < mid.length; i += 4) expect(mid[i]).toBe(255)
+    }
+  })
+  it('noise is smooth, deterministic and in range', () => {
+    expect(vnoise(70.5, 66.25)).toBe(vnoise(70.5, 66.25))
+    expect(Math.abs(vnoise(70.999999, 66) - vnoise(71, 66))).toBeLessThan(1e-4)
+    for (let i = 0; i < 200; i++) {
+      const n = fbm(64 + i * 0.37, 64 + i * 0.11)
+      expect(n).toBeGreaterThanOrEqual(0)
+      expect(n).toBeLessThanOrEqual(1)
+    }
+    expect(TRANSITION_GLSL_HEADER).toContain('float fbm(vec2 q)')
   })
 })
 

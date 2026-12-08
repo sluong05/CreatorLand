@@ -87,6 +87,12 @@ export interface TransitionStyle {
   shape: { kind: 'circle' | 'clock' | 'diagonal' | 'blinds'; progress: number } | null
   /** Pixel effects applied after the clip's own (glitch, pixelate, whip blur). */
   effects: { type: Effect['type']; params: Record<string, number> }[]
+  /**
+   * Shader transition (film burn, ink, ripple, ...): the compositor draws both
+   * clips into buffers and blends them with a two-input kernel
+   * (core/effects/shaderTransitions.ts). Both layers keep full opacity here.
+   */
+  shader: boolean
 }
 
 export interface VisualLayer {
@@ -312,7 +318,8 @@ export function transitionStyle(type: TransitionType, progress: number, role: 'f
     tintAmount: 0,
     rotation: 0,
     shape: null,
-    effects: []
+    effects: [],
+    shader: false
   }
   const from = role === 'from'
   switch (type) {

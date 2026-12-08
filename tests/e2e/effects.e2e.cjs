@@ -1,6 +1,6 @@
 /**
  * End-to-end test of the content library in the built app: every effect,
- * built-in filter samples, an imported .cube LUT, all 30 transitions,
+ * built-in filter samples, an imported .cube LUT, all 45 transitions (15 of them shader blends),
  * stickers (built-in + imported pack), synthesized sounds and a PNG export.
  *
  * Every look is rendered through BOTH pixel paths (WebGL2 effect chain and
@@ -150,7 +150,7 @@ const S = (s) => Math.round(s * 1e6)
   assert.deepEqual(px.slice(0, 3).map((v, i) => Math.abs(v - pb[i]) <= 3), [true, true, true])
   log('filters and imported .cube LUT ok')
 
-  // ---- 3. Transitions: put the bars clip right after the photo, try all 30 at the cut.
+  // ---- 3. Transitions: put the bars clip right after the photo, try all 45 at the cut.
   const imgEnd = (await state()).clips.find((x) => x.id === imageId)
   const cut = imgEnd.start + imgEnd.duration
   await setPlayhead(cut)
@@ -161,20 +161,33 @@ const S = (s) => Math.round(s * 1e6)
   assert.equal(vid.start, cut, 'back to back')
   await win.click('.library__tab:has-text("Transitions")')
   const trTypes = await win.$$eval('[data-testid^="transition-"]', (els) => els.map((e) => e.dataset.testid.slice(11)))
-  assert.equal(trTypes.length, 30)
+  assert.equal(trTypes.length, 45)
   await P(() => window.__clPreview.editor.getState().select([]))
   await setPlayhead(cut + 200000)
   const tMid = cut + 100000 // 0.8 s transition centered on the cut → 62.5% through
   await snap('cut-none', tMid, 'auto')
+  const shaderTypes = new Set(['film-burn', 'light-leak', 'light-flash', 'ink', 'burn-away', 'luma-fade', 'wind', 'liquid', 'ripple', 'swirl', 'morph', 'zoom-punch', 'chromatic-split', 'block-glitch', 'mosaic'])
+  const worstShader = { mean: 0, p99: 0 }
   for (const type of trTypes) {
     await win.click(`[data-testid="transition-${type}"]`)
     const trs = await P(() => Object.values(window.__clPreview.editor.getState().project.transitions))
     assert.equal(trs.length, 1, `${type}: one transition at the cut`)
     assert.equal(trs[0].type, type)
     // Compare against the hard cut (bars frame) and both pixel paths.
-    await check(`transition ${type}`, tMid, 'cut-none', { minChange: 0.3 })
+    const before = await P(() => window.__clPreview.blendStats())
+    const r = await check(`transition ${type}`, tMid, 'cut-none', { minChange: 0.3 })
+    const after = await P(() => window.__clPreview.blendStats())
+    if (shaderTypes.has(type)) {
+      // Shader transitions: the GPU snapshot must have blended on the GPU, the CPU one on the CPU.
+      assert.ok(after.gpu > before.gpu && after.cpu > before.cpu, `${type}: blended on both paths ${JSON.stringify([before, after])}`)
+      worstShader.mean = Math.max(worstShader.mean, r.par.mean)
+      worstShader.p99 = Math.max(worstShader.p99, r.par.p99)
+    }
   }
-  log('30 transitions render and match on GPU and CPU')
+  const stats = await P(() => window.__clPreview.blendStats())
+  assert.equal(stats.gpuError, null, `GPU blender error: ${stats.gpuError}`)
+  log(`shader transitions: GPU and CPU agree (worst mean ${worstShader.mean.toFixed(2)}, worst p99 ${worstShader.p99})`)
+  log(`${trTypes.length} transitions render and match on GPU and CPU`)
   await P(() => window.__clPreview.editor.getState().apply('clear', (p) => { p.transitions = {} }))
 
   // ---- 4. Stickers: built-in (rasterized → image clip on an overlay track) and an imported pack.
