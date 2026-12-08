@@ -663,8 +663,8 @@ Planned additions per work stream (names are suggestions; keep them in this file
   checklist item done once it has a test or a recorded manual check.
 - Packaged build: `npm run dist:mac && npm run test:packaged` launches the real `.app` and checks the
   bundled FFmpeg/ffprobe run from `app.asar.unpacked`. Things only a Mac can verify are listed in
-  `docs/MAC-TEST.md` (manual script). CI: `.github/workflows/ci.yml` (Linux; every PR runs typecheck/unit/build/smoke, the full e2e suite only by hand) and
-  `mac-build.yml` (Apple Silicon DMG, by hand or on v* tags only).
+  `docs/MAC-TEST.md` (manual script). CI: `.github/workflows/ci.yml` (Linux, every PR) and
+  `mac-build.yml` (Apple Silicon DMG, on packaging changes / tags / by hand).
 
 ## 9. macOS packaging (`electron-builder.yml`, `scripts/after-pack.cjs`, `src/main/openFiles.ts`)
 

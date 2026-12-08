@@ -1,18 +1,22 @@
 name: macOS build
 # Builds the Apple Silicon .dmg on a GitHub-hosted M-series runner and uploads it as a
 # workflow artifact (Actions tab > "macOS build" > run > Artifacts > CreatorLand-mac-arm64).
-# macOS minutes count 10x against a private repo's Actions allowance (one ~5 minute build = ~50
-# minutes), so this runs ONLY when started by hand (Actions tab > "macOS build" > Run workflow,
-# or `gh api -X POST repos/sluong05/creatorland/actions/workflows/mac-build.yml/dispatches
-# -f ref=<branch>`) or when a v* tag is pushed. Do not start it unless a Mac build is needed.
+# macOS runners are limited (5 at a time on Free), so this does NOT run on
+# every PR: start it by hand (Run workflow), push a v* tag, or change the packaging files.
 on:
   workflow_dispatch:
   push:
     tags: ['v*']
+  pull_request:
+    paths:
+      - electron-builder.yml
+      - scripts/after-pack.cjs
+      - tests/e2e/packaged.e2e.cjs
+      - .github/workflows/mac-build.yml
 permissions:
   contents: read
 concurrency:
-  group: mac-${{ github.ref }}
+  group: mac-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 jobs:
   dmg:
@@ -39,7 +43,8 @@ jobs:
       # bundled ffmpeg/ffprobe are not arm64 Mach-O binaries.
       - run: npm run dist:mac
         env:
-          # Ad-hoc signature only (no certificate or secret); keep it if this ever runs on PRs again.
+          # electron-builder skips signing on pull-request builds by default. Ours is only an ad-hoc
+          # signature (no certificate or secret involved), and without it the app won't launch.
           CSC_FOR_PULL_REQUEST: 'true'
       - name: Inspect the app bundle
         run: |
