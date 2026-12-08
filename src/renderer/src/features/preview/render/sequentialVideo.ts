@@ -202,6 +202,16 @@ export class SequentialVideoSource {
     }
   }
 
+  /** Presentation timestamp (µs) of the frame `frameAt(seconds)` would return (no decoding). */
+  timestampAt(seconds: number): number {
+    return this.index.ptsUs[sampleAt(this.index, this.byPts, Math.trunc((seconds + SEEK_EPSILON) * 1e6))]
+  }
+
+  /** Timestamp of the frame last returned by `frameAt`, or null. */
+  get currentTimestamp(): number | null {
+    return this.current?.ts ?? null
+  }
+
   /**
    * The frame a paused <video> shows at source time `seconds`. The returned
    * frame stays valid until the next call or `close()`.
