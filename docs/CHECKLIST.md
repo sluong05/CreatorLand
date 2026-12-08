@@ -171,6 +171,7 @@ node graph and gain curves as live playback (`features/audio/mixGraph.ts`). e2e 
 | Feature | Status | Notes / evidence |
 | --- | --- | --- |
 | Speed change (duration rescales), reverse, freeze-frame source mapping | ✅ | unit (ops + `sourceTimeAt`) |
+| One-click freeze frame: timeline ❄ button, Edit > Freeze Frame (⌘⇧F) and clip right-click split the video under the playhead and insert a held frame (3 s default; the Length field in Properties changes it, ripples the track and becomes the next default). Keyframed values are baked at the frozen moment, separated audio is split and rippled too, the hold is silent | ✅ | unit `tests/core/freezeFrame.test.ts` + e2e `tests/e2e/freeze.e2e.cjs` (button, length field, menu command, preview pixels, fast and frame-by-frame exports hold the exact source frame) |
 | Add text clips, edit content/size/color | ✅ | e2e adds a title and edits text |
 | Locally installed fonts (scans system font folders, reads font names) | ✅ | unit (`tests/main/text.test.ts` reads real font files); e2e font picker lists installed fonts. macOS folders (`/System/Library/Fonts`, `/Library/Fonts`, `~/Library/Fonts`) need a manual check on a Mac |
 | Font size, weight, italic, underline, all caps, color, alignment | 🟡 | properties UI for all; e2e changes font family and color; weight/italic/underline/caps not asserted |

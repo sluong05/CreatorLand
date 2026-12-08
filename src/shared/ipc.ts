@@ -141,6 +141,7 @@ export type MenuCommand =
   | 'selectAll'
   | 'duplicate'
   | 'split'
+  | 'freezeFrame'
   | 'delete'
   | 'save'
   | 'saveAs'
