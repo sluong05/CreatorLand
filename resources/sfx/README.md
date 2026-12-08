@@ -1,10 +1,21 @@
 # Bundled sound-effects library
 
 `catalog.json` lists what the Sounds panel shows; each sound lives at
-`<category>/<id>.ogg` next to it. The library is empty for now: the Sounds panel
-shows an empty notice, and projects that used a removed effect keep their own copy
-under `~/Movies/CreatorLand/Library/Sound Effects/` (or show the clip as missing
-media if that copy is gone).
+`<category>/<id>.ogg` next to it. The 2,137 CC0 sounds that used to ship were
+removed in Dec 2026; projects that used one keep their own copy under
+`~/Movies/CreatorLand/Library/Sound Effects/` (or show the clip as missing media if
+that copy is gone). The library now holds sounds supplied by the project owner.
+
+## Adding sounds
+
+Put the files in one folder per category (folder name = label in the app, file name
+= sound name, optional `sounds.csv` with `file,tags,description`), then run:
+
+    python3 scripts/sfx/add_sounds.py --in /path/to/folder --out resources/sfx
+
+It trims silence at both ends, levels each file, encodes Opus, merges the sounds into
+`catalog.json` (a sound with the same category and name is replaced) and rewrites
+`LICENSES.md`.
 
 ## Format for new sound effects (what to hand over)
 

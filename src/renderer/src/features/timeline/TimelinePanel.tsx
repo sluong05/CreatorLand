@@ -13,7 +13,7 @@
  * - Performance: only clips and ticks inside (or one viewport around) the
  *   visible window are rendered; clip views are memoized.
  */
-import { Magnet, Maximize2, MapPin, Scissors, Trash2, Film, Type, Music, ZoomIn, ZoomOut, WrapText, SlidersHorizontal } from 'lucide-react'
+import { Magnet, Maximize2, MapPin, Scissors, Snowflake, Trash2, Film, Type, Music, ZoomIn, ZoomOut, WrapText, SlidersHorizontal } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { clipEnd, projectDuration, trackIndex } from '@core/model/queries'
 import { formatTimecode, snapToFrame, type Micros } from '@core/model/time'
@@ -415,6 +415,7 @@ export function TimelinePanel() {
     const grouped = ids.some((id) => p.clips[id]?.groupId)
     openContextMenu(e, [
       { label: 'Split at playhead', shortcut: sc('split'), onSelect: () => runCommand('split') },
+      ...(clip.type === 'video' ? [{ label: 'Freeze frame', shortcut: sc('freezeFrame'), onSelect: () => runCommand('freezeFrame') }] : []),
       { label: 'Duplicate', shortcut: sc('duplicate'), onSelect: () => runCommand('duplicate') },
       { label: 'Copy', shortcut: sc('copy'), onSelect: () => runCommand('copy') },
       { label: 'Cut', shortcut: sc('cut'), onSelect: () => runCommand('cut') },
@@ -556,6 +557,7 @@ export function TimelinePanel() {
     <section className="panel timeline" aria-label="Timeline">
       <div className="timeline__toolbar">
         <IconButton icon={<Scissors size={15} />} label="Split" shortcut={sc('split')} onClick={() => runCommand('split')} />
+        <IconButton icon={<Snowflake size={15} />} label="Freeze frame" shortcut={sc('freezeFrame')} className="timeline__freeze" onClick={() => runCommand('freezeFrame')} />
         <IconButton icon={<Trash2 size={15} />} label={rippleMode ? 'Delete (ripple)' : 'Delete'} shortcut={sc('delete')} onClick={() => runCommand('delete')} disabled={!selection.length} />
         <IconButton icon={<MapPin size={15} />} label="Add marker" shortcut={sc('addMarker')} onClick={() => runCommand('addMarker')} />
         <span className="toolbar__divider" />
