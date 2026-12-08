@@ -80,6 +80,8 @@ export class FrameRenderer {
   private preparedProject: Project | null = null
   /** How blended layers find their frames: live playback history, or exact per-frame elements / decoded copies. */
   private mixMode: 'history' | 'exact' = 'exact'
+  /** Frames grabbed from playing elements for this draw (stabilized layers), by clip. */
+  private liveFrames = new Map<string, VideoFrame>()
   private scratch = new Scratch()
 
   constructor(opts: FrameRendererOptions) {
@@ -116,6 +118,8 @@ export class FrameRenderer {
             const mixed = this.mixedSource(layer, project)
             if (mixed) return mixed
           }
+          const live = this.liveFrames.get(layer.clipId)
+          if (live) return { image: live, width: live.displayWidth, height: live.displayHeight, isStatic: false }
           const se = this.seq.get(layer.clipId)
           if (se?.keptFrame) return { image: se.keptFrame, width: se.keptFrame.width, height: se.keptFrame.height, isStatic: false }
           const sf = se?.frame
@@ -201,21 +205,31 @@ export class FrameRenderer {
       }),
       playing
     )
-    // While playing, the decoder can be a frame off the resolved source time: steady the frame
-    // that is really on screen, or the correction would add shake instead of removing it.
+    // While playing, the element can be a frame (or more, on a busy machine) off the resolved source
+    // time: grab the frame it holds and steady THAT frame, or the correction would add shake.
     let drawn = frame
-    if (playing && frame.layers.some((l) => l.stabilize)) {
+    const grabbed: VideoFrame[] = []
+    if (playing && frame.layers.some((l) => l.stabilize && !l.frameMix)) {
       drawn = {
         ...frame,
         layers: frame.layers.map((l) => {
-          const shown = l.stabilize ? this.pool.presentedTime(l.clipId) : null
-          const clip = shown != null ? project.clips[l.clipId] : undefined
-          const st = clip?.type === 'video' ? stabilizeAt(clip.stabilization, Math.round(shown! * 1e6), project.media[clip.mediaId]?.fps) : null
+          if (!l.stabilize || l.frameMix) return l
+          const clip = project.clips[l.clipId]
+          const vf = clip?.type === 'video' ? this.pool.snapshot(l.clipId) : null
+          if (!vf || clip?.type !== 'video') return l
+          grabbed.push(vf)
+          this.liveFrames.set(l.clipId, vf)
+          const st = stabilizeAt(clip.stabilization, vf.timestamp, project.media[clip.mediaId]?.fps)
           return st ? { ...l, stabilize: st } : l
         })
       }
     }
-    renderFrame(c, drawn, { scale, sources: this.sources(project), processor: getSharedProcessor(), placeholders: this.opts.purpose === 'preview' })
+    try {
+      renderFrame(c, drawn, { scale, sources: this.sources(project), processor: getSharedProcessor(), placeholders: this.opts.purpose === 'preview' })
+    } finally {
+      this.liveFrames.clear()
+      for (const vf of grabbed) vf.close()
+    }
     return frame
   }
 

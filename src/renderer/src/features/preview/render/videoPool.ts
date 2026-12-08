@@ -243,11 +243,20 @@ export class VideoPool {
     while ((e.el.seeking || e.seekTarget != null || e.el.readyState < 2) && !e.error && !timedOut()) await wait()
   }
 
-  /** Media time (s) of the frame on screen while playing (requestVideoFrameCallback), or null. */
-  presentedTime(key: string): number | null {
+  /**
+   * The element's current frame as a VideoFrame (its timestamp = that frame's
+   * media time, µs) while playing, or null. Lets a caller draw exactly the
+   * frame it computed something for; the caller closes it.
+   */
+  snapshot(key: string): VideoFrame | null {
     const e = this.entries.get(key)
-    if (!e || e.error || e.el.paused || e.el.seeking || e.seekTarget != null) return null
-    return e.presented?.mediaTime ?? null
+    if (!e || e.error || e.el.paused || e.el.seeking || e.seekTarget != null || e.el.readyState < 2 || e.el.videoWidth === 0) return null
+    if (typeof VideoFrame === 'undefined') return null
+    try {
+      return new VideoFrame(e.el)
+    } catch {
+      return null
+    }
   }
 
   /** Drawable frame for a clip, or null (not loaded / error). */

@@ -210,7 +210,7 @@ function decodeFrames(file, w, h) {
   const liveOn = await livePlay()
   log('live playback (320 px wide)', { off: liveOff, on: liveOn })
   assert.ok(liveOff.n >= 10 && liveOn.n >= 3, 'playback drew frames')
-  assert.ok(liveOn.step < liveOff.step * 0.3, `live: ${liveOn.step.toFixed(2)} vs ${liveOff.step.toFixed(2)} px/frame`)
+  assert.ok(liveOn.step < liveOff.step * 0.15, `live: ${liveOn.step.toFixed(2)} vs ${liveOff.step.toFixed(2)} px/frame`)
 
   // ---- 5. Smooth slow-mo (frame blending) on a stabilized clip: blended frames are lined up, so the mark stays steady.
   await P((id) => window.__clPreview.editor.getState().apply('slow', (p) => {

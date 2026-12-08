@@ -440,8 +440,8 @@ All run on the Mac; no cloud APIs.
   for Minimal crop/Recommended/Most stable, ends point-reflected about a fitted line), picks one zoom per
   clip (capped 8/15/30 %) so edges never show, and shrinks corrections of frames that would still
   exceed it. `resolve.ts` puts it on video layers as `layer.stabilize`; the compositor draws the picture
-  `scale·R·(p + shift)` inside the clipped box. Live playback recomputes it for the frame actually on
-  screen (`VideoPool.presentedTime`). Each decoded frame gets its own frame's correction (span snapped to
+  `scale·R·(p + shift)` inside the clipped box. Live playback grabs the playing element's current frame as a VideoFrame
+  (`VideoPool.snapshot`), draws that and uses its timestamp for the correction. Each decoded frame gets its own frame's correction (span snapped to
   the source frame grid; interpolated only when the source has more fps than analysed); smooth slow-mo
   blends shift each blended frame into line first (`MixImage.offset`). `planDirect` renders stabilized
   clips (not FFmpeg-cut).
