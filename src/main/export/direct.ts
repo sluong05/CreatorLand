@@ -49,7 +49,7 @@ export interface DirectSpec {
   /**
    * Blur regions FFmpeg applies on the base (core/export/directPlan.ts
    * `DirectBlurGroup`): each state is a list of stages, applied in order; a
-   * stage Gaussian-blurs the masked part of the w×h crop at (x, y), with the
+   * stage Gaussian-blurs the w×h crop at (x, y) and lays it back through the
    * mask (image index, alpha = coverage × opacity, drawn by the app's own
    * compositor) covering the same crop.
    */
@@ -332,9 +332,10 @@ export function buildDirectGraph(
   })
   chains.push(`${labels.join('')}concat=n=${labels.length}:v=1:a=0,setpts=N/(${fr})/TB[base]`)
   let outLabel = 'base'
-  // Blur regions, below the overlays like in the compositor (drawAdjustmentLayer): the masked
-  // picture (straight alpha = mask) is Gaussian-blurred premultiplied, so colour and alpha
-  // spread together, and laid over the base: base × (1 − blur(m)) + blur(m × picture).
+  // Blur regions, below the overlays like in the compositor (drawAdjustmentLayer, mask applied
+  // after the effects): the crop around the region (+3σ, so the blur sees the real picture
+  // around it) is Gaussian-blurred, given the mask as alpha and laid over the base:
+  // base × (1 − m) + blur(picture) × m.
   if (spec.blurStates?.length && spec.blurs?.length) {
     let at = 0
     const ranges = spec.blurStates.map(() => [] as string[])
@@ -356,7 +357,7 @@ export function buildDirectGraph(
           `[bl${k}b]crop=${g.w}:${g.h}:${g.x}:${g.y},scale=in_color_matrix=bt709:in_range=tv:out_range=pc:flags=bicubic+accurate_rnd+full_chroma_int,format=gbrp[bl${k}c]`
         )
         chains.push(
-          `[bl${k}c][bl${k}m]alphamerge,premultiply=inplace=1,gblur=sigma=${g.sigma.toFixed(3)}:steps=3,unpremultiply=inplace=1,scale=out_color_matrix=bt709:out_range=tv:flags=bicubic+accurate_rnd,format=yuva420p[bl${k}d]`
+          `[bl${k}c]gblur=sigma=${g.sigma.toFixed(3)}:steps=6[bl${k}g];[bl${k}g][bl${k}m]alphamerge,scale=out_color_matrix=bt709:out_range=tv:flags=bicubic+accurate_rnd,format=yuva420p[bl${k}d]`
         )
         chains.push(`[bl${k}a][bl${k}d]overlay=x=${g.x}:y=${g.y}:format=yuv420:eof_action=repeat:enable='${enable}'[${next}]`)
         outLabel = next

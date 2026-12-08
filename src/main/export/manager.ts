@@ -39,7 +39,7 @@ import { IPC } from '../../shared/ipc'
 import { allowPath, isAllowed } from '../media/pathPolicy'
 import { cacheSubdir } from '../services/appPaths'
 import { runTool, spawnFfmpeg } from '../services/ffmpeg'
-import { buildEncodeArgs, type EncodedVideo } from './ffmpegArgs'
+import { buildEncodeArgs, queuedEncodeInputs, type EncodedVideo } from './ffmpegArgs'
 import { buildDirectGraph, overlayConcatList, probeSource, refineSegments, renderPartArgs, type DirectSpec, type SourceProbe, hlgLutCube, hlgProbeArgs } from './direct'
 import { lutProbePicture } from '../../core/export/hlgProbe'
 import { exportCapabilities } from './encoders'
@@ -210,7 +210,9 @@ export class ExportManager {
     const plan = buildPlan(settings, project.settings.width, project.settings.height)
     const caps = await exportCapabilities()
     const sequence = formatKind(settings.format) === 'image' && settings.frameMode === 'sequence'
-    const preview = buildEncodeArgs(settings, caps, plan.hasVideo ? { renderWidth: settings.width, renderHeight: settings.height } : {}, out)
+    // The audio mix is only written once the job runs; a placeholder path makes the queued
+    // summary say what the export will contain (it said "no audio" until encoding began).
+    const preview = buildEncodeArgs(settings, caps, queuedEncodeInputs(plan, settings), out)
     const job: ExportJob = {
       id: randomUUID(),
       name: basename(out),

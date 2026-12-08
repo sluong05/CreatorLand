@@ -306,9 +306,9 @@ worker window (#export-worker=<id>, same renderer bundle) ◄──┘
   Blur regions (an adjustment layer with only a Gaussian blur and a mask, directly above the
   footage; `isDirectBlur`) stay on the fast path too: the worker draws each distinct mask once with
   the compositor itself (layer drawn black over white without its blur → 255 − red = coverage ×
-  opacity), and FFmpeg crops the region (+3σ), alphamerges the mask, premultiplies, `gblur`s,
-  unpremultiplies and overlays it (`enable` = the frames of that state) below the title overlays:
-  base × (1 − blur(m)) + blur(m × picture), like drawAdjustmentLayer. ≈38–40 dB inside the region
+  opacity), and FFmpeg crops the region (+3σ), `gblur`s it, alphamerges the mask and overlays it
+  (`enable` = the frames of that state) below the title overlays: base × (1 − m) + blur(picture) × m,
+  like drawAdjustmentLayer (mask after effects, PR 49). ≈38–40 dB inside the region
   vs the app's pyramid blur. Moving/animated regions (> `MAX_BLUR_STATES`) and pixelate are
   rendered by the app.
 - Frame renderer speed: sequential WebCodecs decode (§5.1), up to 3 frames in flight over IPC while the next
@@ -572,6 +572,17 @@ Everything is bundled or generated locally; nothing is downloaded.
   footage track (titles above stay ungraded unless the track is dragged up). They take no
   transitions, are not canvas hit/snap targets, and `planDirect` renders their frames in the
   app (`'adjustment layer'`). E2E: `tests/e2e/adjustment.e2e.cjs`.
+- **Blur region** (`core/timeline/blurRegion.ts`): an adjustment clip flagged `blurRegion: { style }`
+  with one Blur (`gaussian-blur`) or Pixelate effect, limited by its mask (canvas fractions, since an
+  adjustment layer's box is the canvas). Timeline "Blur region" button: covers the selected clips,
+  else the whole video, then the preview enters draw mode (`features/mask/BlurRegionOverlay.tsx`:
+  drag to draw, drag inside to move, 8 handles; writes mask center/size through `setAnimatable`).
+  Following a motion track writes mask keys: `TrackingLink.target = 'mask'` for adjustment clips
+  (`core/tracking/attach.ts`). E2E: `tests/e2e/blurregion.e2e.cjs`.
+- **Mask order**: when a layer has a filter/effects, its mask is applied AFTER them (GPU: the effect
+  chain defers its final write and LayerProcessor runs a mask-only pass; CPU: coverage is multiplied
+  into alpha after `applyLookCpu`). Masking first let blur/pixelate pull in transparent pixels and
+  fade the masked area back to the picture underneath.
 
 ## 6. IPC contract (`src/shared/ipc.ts`)
 

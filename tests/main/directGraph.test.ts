@@ -73,9 +73,8 @@ describe('buildDirectGraph', () => {
     expect(chains).toContain('[base]split[bl0a][bl0b]')
     expect(chains).toContain('movie=filename=/c/ov_1.png,format=rgba,alphaextract[bl0m]')
     expect(chains.find((c) => c.startsWith('[bl0b]'))).toMatch(/^\[bl0b\]crop=300:160:10:20,scale=in_color_matrix=bt709:in_range=tv:out_range=pc.*,format=gbrp\[bl0c\]$/)
-    expect(chains).toContain(
-      '[bl0c][bl0m]alphamerge,premultiply=inplace=1,gblur=sigma=32.400:steps=3,unpremultiply=inplace=1,scale=out_color_matrix=bt709:out_range=tv:flags=bicubic+accurate_rnd,format=yuva420p[bl0d]'
-    )
+    expect(chains).toContain('[bl0c]gblur=sigma=32.400:steps=6[bl0g]')
+    expect(chains).toContain('[bl0g][bl0m]alphamerge,scale=out_color_matrix=bt709:out_range=tv:flags=bicubic+accurate_rnd,format=yuva420p[bl0d]')
     expect(chains).toContain("[bl0a][bl0d]overlay=x=10:y=20:format=yuv420:eof_action=repeat:enable='between(n,0,29)+between(n,60,89)'[bl0]")
     expect(chains.find((c) => c.includes('[ov]overlay'))).toMatch(/^\[bl0\]\[ov\]overlay=/)
   })

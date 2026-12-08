@@ -235,7 +235,7 @@ async function blurStage(
     }
   }
   if (x1 < 0) return null
-  // The blur spreads the masked picture ~3σ outward; crops must be even for 4:2:0.
+  // The blur inside the mask reads the picture ~3σ around it; crops must be even for 4:2:0.
   const pad = Math.ceil(3 * sigma) + 2
   const x = Math.max(0, (x0 - pad) & ~1)
   const y = Math.max(0, (y0 - pad) & ~1)

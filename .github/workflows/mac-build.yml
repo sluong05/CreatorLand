@@ -1,7 +1,7 @@
 name: macOS build
 # Builds the Apple Silicon .dmg on a GitHub-hosted M-series runner and uploads it as a
 # workflow artifact (Actions tab > "macOS build" > run > Artifacts > CreatorLand-mac-arm64).
-# macOS minutes count 10x against a private repo's Actions quota, so this does NOT run on
+# macOS runners are limited (5 at a time on Free), so this does NOT run on
 # every PR: start it by hand (Run workflow), push a v* tag, or change the packaging files.
 on:
   workflow_dispatch:
