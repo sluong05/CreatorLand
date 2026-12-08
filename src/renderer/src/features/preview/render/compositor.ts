@@ -7,8 +7,9 @@
  * synced <video> elements vs. exact seeks) and the output scale.
  *
  * Pipeline per layer (bottom to top):
- *   source -> [LayerProcessor (WebGL2): crop, chroma key, adjustments, mask,
- *   rounded corners] -> Canvas2D: transition reveal/blur, transform (translate,
+ *   source -> [LayerProcessor (WebGL2): crop, chroma key, adjustments, rounded
+ *   corners, filter/effects, then mask (after the effects, so a masked blur or
+ *   pixelate covers the whole masked area)] -> Canvas2D: transition reveal/blur, transform (translate,
  *   rotate, flip), opacity, blend mode, shadow, background fill, border, tint.
  *   Stabilized video moves (shift, rotate, zoom) inside its box, clipped to it.
  * Text and shapes are drawn with Canvas2D by the text module's functions.

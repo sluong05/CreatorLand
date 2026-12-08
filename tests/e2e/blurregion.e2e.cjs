@@ -217,6 +217,73 @@ function boxDiff(a, b, x0, y0, x1, y1) {
   await win.click('[data-testid="blur-style-blur"]')
   log('pixelate', JSON.stringify(par2))
 
+  // ---- 5b. Strong settings still hide the whole box (regression: the mask used to be applied
+  // BEFORE the effects, so a strong blur / big pixelate blocks pulled in the transparent
+  // pixels outside it and the box faded back to the sharp picture underneath).
+  // Inside the box the result must equal the same effect over the whole frame.
+  const INNER = [52, 34, 204, 92]
+  const insideMatchesUnmasked = async (id, label) => {
+    const masked = await render(T)
+    const shape = await P((id) => window.__clPreview.editor.getState().project.clips[id].visual.mask.shape, id)
+    await editClip(id, (c) => { c.visual.mask.shape = 'none' })
+    const whole = await render(T)
+    await P(([id, shape]) => window.__clPreview.editor.getState().apply('test', (p) => { p.clips[id].visual.mask.shape = shape }), [id, shape])
+    const err = boxDiff(masked, whole, ...INNER)
+    const fromSharp = boxDiff(masked, base, ...INNER)
+    assert.ok(err < 1, `${label}: inside the box matches the unmasked effect (mean diff ${err.toFixed(2)}, ${fromSharp.toFixed(1)} from the sharp source)`)
+    assert.ok(boxDiff(masked, base, ...OUT) < 1, `${label}: outside untouched`)
+    return err
+  }
+  {
+    const fx = (await region()).visual.effects[0].id
+    await editClip(rc.id, (c) => { c.visual.effects[0].params.radius = 0.06 })
+    const e1 = await insideMatchesUnmasked(rc.id, 'strong blur region')
+    await win.click('[data-testid="blur-style-pixelate"]')
+    await editClip(rc.id, (c) => { c.visual.effects[0].params.size = 0.05 })
+    const e2 = await insideMatchesUnmasked(rc.id, 'big-block pixelate region')
+    await snap('strong-gpu', T, 'auto')
+    await snap('strong-cpu', T, 'cpu')
+    const par3 = await diff('strong-gpu', 'strong-cpu')
+    assert.ok(par3.mean <= 1.5 && par3.p99 <= 20, `strong pixelate GPU vs CPU agree ${JSON.stringify(par3)}`)
+    await win.click('[data-testid="blur-style-blur"]')
+    void fx
+    log('strong settings cover the box', e1.toFixed(2), e2.toFixed(2), JSON.stringify(par3))
+  }
+  // Same on an ordinary masked video clip (the "duplicate the clip" way), with Blur + Pixelate stacked.
+  {
+    const dupId = await P(() => {
+      const ed = window.__clPreview.editor.getState()
+      const p = ed.project
+      const v = Object.values(p.clips).find((c) => c.type === 'video')
+      let id = null
+      ed.apply('dup', (d) => {
+        const top = { id: 'trk_dup', kind: 'video', name: 'Video 2', locked: false, hidden: false, muted: false }
+        const tr = d.tracks.find((t) => t.kind === 'video' && !t.adjustment)
+        Object.assign(top, Object.fromEntries(Object.entries(tr).filter(([k]) => !(k in top) && k !== 'id')))
+        d.tracks.splice(d.tracks.indexOf(tr), 0, top)
+        const c = JSON.parse(JSON.stringify(d.clips[v.id]))
+        c.id = 'clp_dup'
+        c.trackId = 'trk_dup'
+        c.audio.volume = 0
+        Object.assign(c.visual.mask, { shape: 'rectangle', centerX: 128 / 640, centerY: 63 / 360, width: 192 / 640, height: 90 / 360, feather: 0 })
+        c.visual.effects = [
+          { id: 'fx_b', type: 'gaussian-blur', enabled: true, params: { radius: 0.04 } },
+          { id: 'fx_p', type: 'pixelate', enabled: true, params: { size: 0.03 } }
+        ]
+        d.clips[c.id] = c
+        id = c.id
+      })
+      return id
+    })
+    // Hide the region so only the duplicate clip blurs.
+    await editClip(rc.id, (c) => { c.enabled = false })
+    const e3 = await insideMatchesUnmasked(dupId, 'masked duplicate clip with blur + pixelate')
+    await editClip(rc.id, (c) => { c.enabled = true })
+    await P(() => window.__clPreview.editor.getState().apply('undup', (d) => { delete d.clips.clp_dup; d.tracks = d.tracks.filter((t) => t.id !== 'trk_dup') }))
+    await P((id) => window.__clPreview.editor.getState().select([id]), rc.id)
+    log('masked duplicate clip', e3.toFixed(2))
+  }
+
   // ---- 6. Follow a motion track: the mask moves with the tracked point.
   const video = (await state()).clips.find((c) => c.type === 'video')
   await P((vid) => window.__clPreview.editor.getState().apply('track', (p) => {
