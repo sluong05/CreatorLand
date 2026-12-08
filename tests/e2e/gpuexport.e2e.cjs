@@ -272,11 +272,47 @@ run(['-f', 'lavfi', '-i', `testsrc2=s=${W}x${H}:r=30:d=3`, '-vf', 'format=gbrp10
   const hdrGpu = psnr(hg, hc)
   if (hdrGpu < 35) {
     diagnose('hdr gpu/cpu', hg, hc)
-    const size = (n) => fs.statSync(path.join(SP, n)).size
-    await P(() => localStorage.setItem('creatorland.export.directOff', '1'))
-    const hb = await exportTo('hdr-gpu-12m.mp4', false, { rateControl: 'bitrate', videoBitrateKbps: 12000 })
-    await P(() => localStorage.removeItem('creatorland.export.directOff'))
-    log(`DIAG hdr sizes gpu ${size('hdr-gpu.mp4')} cpu ${size('hdr-cpu.mp4')} gpu@12M ${size('hdr-gpu-12m.mp4')}; gpu@12M vs cpu ${psnr(hb, hc).toFixed(1)} dB ${JSON.stringify(lastJob.notes)}`)
+    // Chroma planes (BT.709) of frame 42: shifted against each other, and the CPU one blurred.
+    const f = 42
+    const plane = (r, k) => {
+      const o = new Float32Array(W * H)
+      for (let i = 0; i < W * H; i++) {
+        const j = (f * W * H + i) * 3
+        const R = r.raw[j]
+        const G = r.raw[j + 1]
+        const B = r.raw[j + 2]
+        const Y = 0.2126 * R + 0.7152 * G + 0.0722 * B
+        o[i] = k ? (R - Y) / 1.5748 : (B - Y) / 1.8556
+      }
+      return o
+    }
+    const blur = (p, n) => {
+      const o = new Float32Array(W * H)
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+        let t = 0
+        let c = 0
+        for (let j = -n; j <= n; j++) for (let i = -n; i <= n; i++) {
+          const yy = y + j
+          const xx = x + i
+          if (yy >= 0 && yy < H && xx >= 0 && xx < W) { t += p[yy * W + xx]; c++ }
+        }
+        o[y * W + x] = t / c
+      }
+      return o
+    }
+    const cmp = (u, v, dx, dy) => {
+      let se = 0
+      let n = 0
+      for (let y = 4; y < H - 4; y++) for (let x = 4; x < W - 4; x++) { se += (u[y * W + x] - v[(y + dy) * W + x + dx]) ** 2; n++ }
+      return 10 * Math.log10((255 * 255) / (se / n))
+    }
+    for (const k of [0, 1]) {
+      const g = plane(hg, k)
+      const c = plane(hc, k)
+      const shifts = []
+      for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) shifts.push(`${dx},${dy}:${cmp(g, c, dx, dy).toFixed(1)}`)
+      log(`DIAG hdr ${k ? 'Cr' : 'Cb'} gpu vs cpu shifted ${shifts.join(' ')}; cpu blurred r1 ${cmp(g, blur(c, 1), 0, 0).toFixed(1)} r2 ${cmp(g, blur(c, 2), 0, 0).toFixed(1)}; both blurred r2 ${cmp(blur(g, 2), blur(c, 2), 0, 0).toFixed(1)}`)
+    }
   }
   assert.ok(hdrGpu >= 35, `HDR GPU export matches the CPU export (worst PSNR ${hdrGpu.toFixed(1)} dB)`)
   log(`HDR (HLG) footage: GPU export matches the CPU export (worst PSNR ${hdrGpu.toFixed(1)} dB)`)

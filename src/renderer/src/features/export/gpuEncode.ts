@@ -227,7 +227,7 @@ export async function runGpuExport(init: ExportWorkerInit, project: Project, r: 
     if (begun && !(await w.encodedAbort(jobId))) return 'cancelled'
     return { fallback: failure }
   }
-  await w.note(jobId, `GPU export: frames drawn on the GPU and encoded by the ${cfg.hardware ? 'hardware' : 'software'} ${codec === 'hevc' ? 'HEVC' : 'H.264'} encoder.`)
+  await w.note(jobId, `GPU export: frames drawn on the GPU and encoded by the ${cfg.hardware ? 'hardware' : 'software'} ${codec === 'hevc' ? 'HEVC' : 'H.264'} encoder${cfg.hardware && !prefilter ? ' (chroma not pre-filtered)' : ''}.`)
   if ((await w.finish(jobId)) === 'restart') return { fallback: 'muxing failed' }
   return 'done'
 }
