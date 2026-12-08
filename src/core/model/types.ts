@@ -181,13 +181,15 @@ export interface Track {
   voiceover?: boolean
   /** Text track that holds subtitles (SRT import/export, subtitle editor). */
   subtitles?: boolean
+  /** Visual track created for adjustment layers (label/icon only; any visual track may hold them). */
+  adjustment?: boolean
 }
 
 // ---------------------------------------------------------------------------
 // Clips
 // ---------------------------------------------------------------------------
 
-export type ClipType = 'video' | 'image' | 'audio' | 'text' | 'shape'
+export type ClipType = 'video' | 'image' | 'audio' | 'text' | 'shape' | 'adjustment'
 
 /** Present on a visual clip whose position follows a motion track (keyframes are generated from it). */
 export interface TrackingLink {
@@ -295,8 +297,20 @@ export interface ShapeClip extends ClipBase {
   shape: ShapeProps
 }
 
-export type Clip = VideoClip | ImageClip | AudioClip | TextClip | ShapeClip
-export type VisualClip = VideoClip | ImageClip | TextClip | ShapeClip
+/**
+ * Adjustment layer (CapCut-style): draws nothing itself. For its duration, its
+ * colour adjustments, filter and effects are applied to everything composited
+ * BELOW it (lower tracks), mixed in by `visual.opacity` and limited by
+ * `visual.mask`. Only `opacity`, `adjustments`, `filter`, `effects`, `mask` and
+ * motion from effects/animations are used; the rest of VisualProps is ignored.
+ */
+export interface AdjustmentClip extends ClipBase {
+  type: 'adjustment'
+  visual: VisualProps
+}
+
+export type Clip = VideoClip | ImageClip | AudioClip | TextClip | ShapeClip | AdjustmentClip
+export type VisualClip = VideoClip | ImageClip | TextClip | ShapeClip | AdjustmentClip
 export type MediaClip = VideoClip | AudioClip
 export type AudibleClip = VideoClip | AudioClip
 

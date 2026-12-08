@@ -13,13 +13,14 @@
  * - Performance: only clips and ticks inside (or one viewport around) the
  *   visible window are rendered; clip views are memoized.
  */
-import { Magnet, Maximize2, MapPin, Scissors, Snowflake, Trash2, Film, Type, Music, ZoomIn, ZoomOut, WrapText } from 'lucide-react'
+import { Magnet, Maximize2, MapPin, Scissors, Snowflake, Trash2, Film, Type, Music, ZoomIn, ZoomOut, WrapText, SlidersHorizontal } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { clipEnd, projectDuration, trackIndex } from '@core/model/queries'
 import { formatTimecode, snapToFrame, type Micros } from '@core/model/time'
 import type { Clip, Id, Marker, Track } from '@core/model/types'
 import { addTrack, groupClips, moveClips, moveTrack, removeMarker, setClipsEnabled, trimClipEnd, trimClipStart, ungroupClips, updateMarker } from '@core/timeline/operations'
 import { clipsInBox, visibleRange } from '@core/timeline/navigation'
+import { addAdjustmentLayer, adjustmentSpan } from '@core/timeline/adjustment'
 import { newTrackIndex, placeMediaSequence, trackKindForClipType } from '@core/timeline/placement'
 import { collectSnapPoints, snapEdges } from '@core/timeline/snapping'
 import { MAX_ZOOM, MIN_ZOOM } from '@core/store/editorStore'
@@ -571,6 +572,22 @@ export function TimelinePanel() {
         </button>
         <button type="button" className="btn" onClick={() => applyOrToast('Add audio track', (p) => void addTrack(p, 'audio'))} data-tooltip="Add an audio track at the bottom">
           <Music size={13} /> Audio track
+        </button>
+        <button
+          type="button"
+          className="btn"
+          data-testid="add-adjustment-layer"
+          onClick={() => {
+            const st = editorStore.getState()
+            const r = applyOrToast('Add adjustment layer', (p) => {
+              const span = adjustmentSpan(p, st.selection.clipIds, st.playhead)
+              return addAdjustmentLayer(p, span.start, span.duration)
+            })
+            if (r.ok) st.select([r.value as Id])
+          }}
+          data-tooltip="Add an adjustment layer: its filters, effects and colour changes apply to everything below it (covers the selected clips, else 5 s from the playhead)"
+        >
+          <SlidersHorizontal size={13} /> Adjustment
         </button>
         <span className="timeline__spacer" />
         <span className="timeline__time mono">{formatTimecode(playhead, fps)}</span>

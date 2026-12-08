@@ -66,7 +66,7 @@ export function boxBounds(box: LayerBox): { left: number; top: number; right: nu
 export function hitTestLayers(frame: ResolvedFrame, p: Pt, exclude?: (l: VisualLayer) => boolean): VisualLayer | null {
   for (let i = frame.layers.length - 1; i >= 0; i--) {
     const l = frame.layers[i]
-    if (l.opacity <= 0.001 || exclude?.(l)) continue
+    if (l.opacity <= 0.001 || l.type === 'adjustment' || exclude?.(l)) continue
     if (pointInBox(l.box, p)) return l
   }
   return null
@@ -77,7 +77,7 @@ export function layersAt(frame: ResolvedFrame, p: Pt, exclude?: (l: VisualLayer)
   const out: VisualLayer[] = []
   for (let i = frame.layers.length - 1; i >= 0; i--) {
     const l = frame.layers[i]
-    if (l.opacity <= 0.001 || exclude?.(l)) continue
+    if (l.opacity <= 0.001 || l.type === 'adjustment' || exclude?.(l)) continue
     if (pointInBox(l.box, p)) out.push(l)
   }
   return out
