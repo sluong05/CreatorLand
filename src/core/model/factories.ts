@@ -2,6 +2,7 @@
  * Constructors with sensible defaults for every model object. Always create
  * model objects through these so new optional fields get defaults in one place.
  */
+import { createColorGrade } from '../effects/colorGrade'
 import { createId } from './ids'
 import { secondsToUs, type Micros } from './time'
 import {
@@ -125,6 +126,7 @@ export function createVisualProps(overrides: Partial<VisualProps> = {}): VisualP
     },
     chromaKey: { enabled: false, color: '#00ff00', similarity: 0.3, smoothness: 0.1, spill: 0.1 },
     adjustments: createColorAdjustments(),
+    color: createColorGrade(),
     filter: null,
     effects: [],
     animationIn: null,

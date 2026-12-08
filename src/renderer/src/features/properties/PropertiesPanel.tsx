@@ -11,6 +11,7 @@ import { AudioProperties } from '../audio/AudioProperties'
 import { getAnimatable, setAnimatable } from '@core/composition/canvasEdit'
 import { AnimatedField } from '../keyframes/AnimatedField'
 import { AdjustSection } from '../keyframes/AdjustSection'
+import { ColorSection } from '../color/ColorSection'
 import { AnimationSection } from '../keyframes/AnimationSection'
 import { KeyframeSection } from '../keyframes/KeyframeSection'
 import { MotionSections, MultiSelectionTools } from '../motion/MotionSections'
@@ -139,6 +140,7 @@ function ClipProperties({ clip, project }: { clip: Clip; project: Project }) {
       {clip.type !== 'audio' && clip.type !== 'adjustment' && <VisualSection clip={clip} />}
       {clip.type !== 'audio' && <VisualStyleSections clip={clip} />}
       {(clip.type === 'video' || clip.type === 'image' || clip.type === 'adjustment') && <AdjustSection clip={clip} />}
+      {(clip.type === 'video' || clip.type === 'image' || clip.type === 'adjustment') && <ColorSection clip={clip} />}
       {(clip.type === 'video' || clip.type === 'image' || clip.type === 'shape') && <AnimationSection clip={clip} />}
       <MotionSections clip={clip} project={project} />
       {clip.type !== 'audio' && <EffectsProperties clip={clip} />}

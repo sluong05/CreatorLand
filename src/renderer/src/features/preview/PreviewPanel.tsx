@@ -12,6 +12,7 @@ import { IconButton } from '../../ui/IconButton'
 import { FrameRenderer } from './render/frameRenderer'
 import { effectDiagnostics, getSharedProcessor } from './render/compositor'
 import { LayerProcessor } from './render/layerProcessor'
+import { transitionBlendStats } from './render/transitionBlender'
 import { mixAudioOffline } from '../audio/audioEngine'
 import { playback } from './playback'
 import { usePreviewSettings, type PreviewQuality, type PreviewZoom } from './previewSettings'
@@ -213,6 +214,8 @@ export function PreviewPanel() {
         while (max > 0 && !hist[max]) max--
         return { mean: sum / n, p99, max }
       },
+      /** How many shader-transition blends ran on each path (e2e checks the GPU one is used). */
+      blendStats: () => ({ ...transitionBlendStats }),
       editor: editorStore
     }
     ;(window as unknown as { __clPreview: typeof hooks }).__clPreview = hooks

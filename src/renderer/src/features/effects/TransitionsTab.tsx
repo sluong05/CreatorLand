@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { transitionStyle } from '@core/composition/resolve'
 import { TRANSITIONS, TRANSITION_CATEGORIES, type TransitionCategory } from '@core/effects/transitions'
+import { blendTransitionCpu, isShaderTransition, premultiply } from '@core/effects/shaderTransitions'
 import type { TransitionType } from '@core/model/types'
 import { useEditor } from '../../state/editor'
 import { shapeRevealPath } from '../preview/render/compositor'
@@ -29,10 +30,20 @@ function tile(label: string, c1: string, c2: string): HTMLCanvasElement {
 }
 
 let tiles: [HTMLCanvasElement, HTMLCanvasElement] | null = null
+let tilePixels: [Float32Array, Float32Array] | null = null
 
 /** Draws a transition preview with the same style values the real compositor uses (pixel effects approximated). */
 function drawPreview(g: CanvasRenderingContext2D, type: TransitionType, p: number) {
   tiles ??= [tile('A', '#1e3c72', '#2a5298'), tile('B', '#f7971e', '#ffd200')]
+  if (isShaderTransition(type)) {
+    // The real kernel (CPU path) on the two tiles: the thumbnail is the actual transition.
+    tilePixels ??= [0, 1].map((i) => premultiply(tiles![i].getContext('2d')!.getImageData(0, 0, TW, TH).data)) as [Float32Array, Float32Array]
+    const img = g.createImageData(TW, TH)
+    blendTransitionCpu(type, tilePixels[0], tilePixels[1], TW, TH, p, img.data)
+    g.setTransform(1, 0, 0, 1, 0, 0)
+    g.putImageData(img, 0, 0)
+    return
+  }
   g.setTransform(1, 0, 0, 1, 0, 0)
   g.clearRect(0, 0, TW, TH)
   g.fillStyle = '#000'
