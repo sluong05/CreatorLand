@@ -431,7 +431,9 @@ function drawShaderPair(c: CanvasRenderingContext2D, from: VisualLayer, to: Visu
   try {
     out = getTransitionBlender(o.processor?.kind === 'gpu' ? 'gpu' : 'cpu').blend(bufs[0], bufs[1], w, h, type, tr.progress)
   } catch (e) {
-    transitionBlendStats.gpuError = e instanceof Error ? e.message : String(e)
+    // A lost context is counted in gpuLost (the next frame makes a new one); anything else is a bug.
+    const msg = e instanceof Error ? e.message : String(e)
+    if (msg !== 'WebGL context lost') transitionBlendStats.gpuError = msg
     out = getTransitionBlender('cpu').blend(bufs[0], bufs[1], w, h, type, tr.progress)
   }
   c.save()

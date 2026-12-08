@@ -133,6 +133,11 @@ export class GpuTransitionBlender implements TransitionBlender {
 
   blend(a: Ctx2D, b: Ctx2D, w: number, h: number, type: ShaderTransitionType, p: number): AnyCanvas {
     const gl = this.gl
+    if (gl.isContextLost()) {
+      this.lost = true
+      transitionBlendStats.gpuLost++
+      throw new Error('WebGL context lost')
+    }
     if (this.canvas.width !== w || this.canvas.height !== h) {
       this.canvas.width = w
       this.canvas.height = h
@@ -155,6 +160,12 @@ export class GpuTransitionBlender implements TransitionBlender {
     gl.clearColor(0, 0, 0, 0)
     gl.clear(gl.COLOR_BUFFER_BIT)
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
+    // A context lost mid-frame draws nothing and raises no error (the event comes later).
+    if (gl.isContextLost()) {
+      this.lost = true
+      transitionBlendStats.gpuLost++
+      throw new Error('WebGL context lost')
+    }
     transitionBlendStats.gpu++
     return this.canvas
   }
@@ -183,7 +194,7 @@ export class CpuTransitionBlender implements TransitionBlender {
 }
 
 /** Counters for tests and diagnostics. */
-export const transitionBlendStats = { gpu: 0, cpu: 0, gpuError: null as string | null }
+export const transitionBlendStats = { gpu: 0, cpu: 0, gpuLost: 0, gpuError: null as string | null }
 
 let gpu: GpuTransitionBlender | null = null
 let gpuRetryAt = 0
