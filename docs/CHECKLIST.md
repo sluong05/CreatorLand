@@ -24,7 +24,7 @@ integration) is gathered into one ~20 minute script: [MAC-TEST.md](MAC-TEST.md).
 | Works offline, no telemetry/accounts | ✅ | No network code; CSP forbids remote origins |
 | Launch like a normal Mac app (.app / DMG) | 🟡 | `npm run dist:mac` → ad-hoc signed arm64 DMG (unsigned arm64 apps won't start); icon, mic usage string, macOS 12+. Bundle layout verified by packaging for darwin-arm64 from Linux; the DMG itself is built and launch-tested by the *macOS build* GitHub workflow. First launch on Steven's Mac: [MAC-TEST.md](MAC-TEST.md) steps 1–2 |
 | Open `.cland` projects from Finder / Dock / command line | 🟡 | document type + exported UTI in Info.plist (verified in the packaged plist); `open-file` and argv handling e2e-tested (`tests/e2e/openfile.e2e.cjs`); Finder double-click needs MAC-TEST step 3 |
-| CI on every PR and on main | ✅ | `.github/workflows/ci.yml` (typecheck, unit, build, e2e under xvfb). It always ran; it was red because of the tracker test and real-time playback timing on the 2-core runner (fixed in PR 14) and a video seek race in export reference renders (fixed in PR 16) |
+| CI on every PR | ✅ | `.github/workflows/ci.yml` (typecheck, unit, build, smoke e2e under xvfb; full e2e suite by hand via Run workflow, Dec 8 to save Actions minutes). It always ran; it was red because of the tracker test and real-time playback timing on the 2-core runner (fixed in PR 14) and a video seek race in export reference renders (fixed in PR 16) |
 | Never modifies original media | 🟡 | Nothing writes to media paths (by design); export refuses an imported file as output (e2e) |
 
 ## 2. User interface

@@ -1,9 +1,19 @@
 name: CI
-# Runs on every push to main and on every pull request (any branch, including claude/* threads).
+# Kept small on purpose: this repo is private, so every minute counts against the account's
+# monthly Actions allowance (2,000 min on GitHub Free).
+#
+#  - "test" runs on every pull request: typecheck + unit tests + build + one Electron smoke test
+#    (about 3 minutes). It is the check threads wait for before merging.
+#  - "e2e" (the full ~22 minute Electron suite) runs ONLY when started by hand: Actions tab >
+#    CI > Run workflow (pick the branch). Threads run the full suite in their own container
+#    (`npm run build && xvfb-run -a npm run test:e2e`) before merging instead.
+#  - Nothing runs on pushes to main (the PR already ran it), and docs-only PRs skip CI.
 on:
-  push:
-    branches: [main]
   pull_request:
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
+      - 'LICENSE'
   workflow_dispatch:
 permissions:
   contents: read
@@ -13,7 +23,7 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -23,5 +33,19 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+      - run: npm run build
+      - run: xvfb-run -a node tests/e2e/smoke.e2e.cjs
+  e2e:
+    needs: test
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
       - run: npm run build
       - run: xvfb-run -a npm run test:e2e
