@@ -35,6 +35,10 @@ jobs:
       - run: npm run build && node tests/e2e/gpuexport.e2e.cjs
         env:
           GPU_BENCH: '1'
+      # Blur/glow passes on the Mac GPU (Metal via ANGLE) must match the CPU fallback.
+      - run: node tests/e2e/blur.e2e.cjs
+        env:
+          BLUR_E2E_REAL_GPU: '1'
       # Ad-hoc signed (no Apple certificate), arm64 only. after-pack.cjs fails the build if the
       # bundled ffmpeg/ffprobe are not arm64 Mach-O binaries.
       - run: npm run dist:mac

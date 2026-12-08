@@ -1,8 +1,8 @@
 /**
  * Catalog of built-in video effects: display names, categories and parameter
- * definitions. Pure data; the pixel math lives in `cpu.ts` (reference
- * implementation, used by the CPU renderer and unit tests) and in the GLSL of
- * `renderer/.../render/effectShaders.ts` (GPU), which mirror each other.
+ * definitions. Pure data; the pixel math lives in `kernels.ts` (reference
+ * implementation, used by the CPU renderer and unit tests) and in the GLSL next
+ * to it in `kernels.ts` / `blur.ts` (GPU), which mirror each other.
  *
  * Every parameter is a number so it can be keyframed as
  * `visual.effects.<effectId>.<key>`.
@@ -159,7 +159,7 @@ export const EFFECTS: EffectDef[] = [
     params: [
       { key: 'threshold', label: 'Threshold', min: 0, max: 1, default: 0.6, step: 0.01 },
       { key: 'strength', label: 'Strength', min: 0, max: 2, default: 0.8, step: 0.01 },
-      { key: 'radius', label: 'Radius', min: 0.002, max: 0.05, default: 0.015, step: 0.001 }
+      { key: 'radius', label: 'Radius', min: 0.002, max: 0.15, default: 0.03, step: 0.001 }
     ]
   },
   // ---- distort
@@ -239,6 +239,13 @@ export const EFFECTS: EffectDef[] = [
     params: [amount(0.6), { key: 'speed', label: 'Speed', min: 1, max: 30, default: 10, step: 1, unit: 'hz' }]
   },
   // ---- blur
+  {
+    type: 'gaussian-blur',
+    name: 'Blur',
+    category: 'blur',
+    description: 'Smooth Gaussian blur; edges stay filled.',
+    params: [{ key: 'radius', label: 'Radius', min: 0, max: 0.06, default: 0.01, step: 0.001 }]
+  },
   {
     type: 'zoom-blur',
     name: 'Zoom Blur',
