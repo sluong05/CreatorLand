@@ -118,6 +118,48 @@ const isBg = (px) => px[0] < 60 && px[2] < 110
   assert.ok(isBg(e0), `ease-in: not yet at the centre (${e0})`)
   log('hold and ease-in interpolation ok')
 
+  // ---- 2b. Graph editor: open the curve of the first X key, pick "Snap", then drag a handle (one undo step).
+  const curveBtn = `[data-kf-path="visual.transform.x"] .kf-key[data-kf-id="${firstX}"] button[aria-label="Edit the curve to the next keyframe"]`
+  await win.click(curveBtn)
+  await win.waitForSelector('[data-testid="kf-curve-editor"]')
+  await win.click('[data-testid="kf-curve-preset-snap"]')
+  let k0 = (await keys(photoId, 'visual.transform.x'))[0]
+  assert.equal(k0.easing, 'bezier')
+  assert.deepEqual(k0.bezier, [0.9, 0, 0.1, 1])
+  assert.equal(await win.locator(`[data-kf-path="visual.transform.x"] .kf-key[data-kf-id="${firstX}"] select`).inputValue(), 'bezier', 'dropdown shows Custom curve')
+  // Snap is symmetric: centred at 1 s, still near the start at 0.5 s (x = 0.2 + 0.6 × y(0.25)).
+  const bez = (b, x) => {
+    const c = (a1, a2, t) => 3 * (1 - t) * (1 - t) * t * a1 + 3 * (1 - t) * t * t * a2 + t * t * t
+    let lo = 0, hi = 1, t = x
+    for (let i = 0; i < 60; i++) { if (c(b[0], b[2], t) < x) lo = t; else hi = t; t = (lo + hi) / 2 }
+    return c(b[1], b[3], t)
+  }
+  ;[e0, p0] = await both(S(1), 960, 540)
+  assert.ok(isWhite(e0) && isWhite(p0), `snap curve centred at the midpoint (export ${e0}, preview ${p0})`)
+  const xAt = (b, t) => Math.round((0.2 + 0.6 * bez(b, t / 2)) * 1920)
+  ;[e0, p0] = await both(S(0.5), xAt(k0.bezier, 0.5), 540)
+  assert.ok(isWhite(e0) && isWhite(p0), `snap curve position at 0.5 s (export ${e0}, preview ${p0})`)
+  // Drag the first handle up and left: the photo leaves fast and overshoots.
+  const undoDepth = await P(() => window.__clPreview.editor.getState().history?.past?.length ?? null)
+  const h0 = await win.locator('[data-testid="kf-curve-handle-0"]').boundingBox()
+  const box = await win.locator('.kf-curve__graph').boundingBox()
+  await win.mouse.move(h0.x + h0.width / 2, h0.y + h0.height / 2)
+  await win.mouse.down()
+  for (let i = 1; i <= 6; i++) await win.mouse.move(h0.x + h0.width / 2 - (i / 6) * (h0.x - box.x), h0.y + h0.height / 2 - (i / 6) * (h0.y - box.y - 10))
+  await win.mouse.up()
+  k0 = (await keys(photoId, 'visual.transform.x'))[0]
+  assert.ok(k0.bezier[0] < 0.15 && k0.bezier[1] > 1.2, `handle dragged to an overshoot shape: ${k0.bezier}`)
+  ;[e0, p0] = await both(S(0.5), xAt(k0.bezier, 0.5), 540)
+  assert.ok(isWhite(e0) && isWhite(p0), `dragged curve: export and preview follow it at 0.5 s (export ${e0}, preview ${p0})`)
+  if (undoDepth !== null) assert.equal(await P(() => window.__clPreview.editor.getState().history.past.length), undoDepth + 1, 'one drag = one undo step')
+  await P(() => window.__clPreview.editor.getState().undo())
+  assert.deepEqual((await keys(photoId, 'visual.transform.x'))[0].bezier, [0.9, 0, 0.1, 1], 'undo restores the preset curve')
+  await win.screenshot({ path: path.join(SP, 'curve-editor.png') })
+  if (process.env.KF_CURVE_SCREENSHOT) fs.copyFileSync(path.join(SP, 'curve-editor.png'), process.env.KF_CURVE_SCREENSHOT)
+  await win.click(curveBtn)
+  await win.selectOption(`[data-kf-path="visual.transform.x"] [data-kf-id="${firstX}"] select`, 'ease-in')
+  log('graph editor ok')
+
   // ---- 3. Timeline diamonds: two columns on the selected photo; drag the 2 s one to ~3 s, one undo step.
   const diamonds = win.locator(`.clip[data-clip-id="${photoId}"] .clip__kf`)
   assert.equal(await diamonds.count(), 2, 'two keyframe columns on the timeline clip')

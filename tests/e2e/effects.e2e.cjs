@@ -22,6 +22,8 @@ const run = (args) => execFileSync(ff, ['-v', 'error', '-y', ...args])
 const W = 640
 const H = 360
 run(['-f', 'lavfi', '-i', `testsrc2=s=${W}x${H}:r=30:d=1`, '-frames:v', '1', path.join(SP, 'scene.png')])
+// A "cutout": a picture in the middle of a transparent frame (body effects draw around its edge).
+run(['-f', 'lavfi', '-i', `color=c=black@0.0:s=${W}x${H},format=rgba`, '-f', 'lavfi', '-i', 'testsrc2=s=160x220', '-filter_complex', '[0][1]overlay=(W-w)/2:(H-h)/2:format=auto,format=rgba', '-frames:v', '1', path.join(SP, 'cutout.png')])
 run(['-f', 'lavfi', '-i', `smptebars=s=${W}x${H}:r=30:d=3`, '-pix_fmt', 'yuv420p', path.join(SP, 'bars.mp4')])
 // An inverting 3D LUT, a sticker pack and a sound pack on "the user's disk".
 const cube = ['TITLE "Invert"', 'LUT_3D_SIZE 2']
@@ -54,9 +56,9 @@ const S = (s) => Math.round(s * 1e6)
   const P = (fn, arg) => win.evaluate(fn, arg)
   const mockOpen = (files) => app.evaluate(({ dialog }, files) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: files }) }, files)
   await P(([w, h]) => window.__clPreview.editor.getState().apply('size', (p) => { p.settings.width = w; p.settings.height = h }), [W, H])
-  await mockOpen(['scene.png', 'bars.mp4'].map((f) => path.join(SP, f)))
+  await mockOpen(['scene.png', 'bars.mp4', 'cutout.png'].map((f) => path.join(SP, f)))
   await win.click('text=Import')
-  await win.waitForSelector('.media-card >> nth=1')
+  await win.waitForSelector('.media-card >> nth=2')
   const setPlayhead = (t) => P((t) => window.__clPreview.editor.getState().setPlayhead(t), t)
   await setPlayhead(0)
   await win.dblclick('.media-card:has-text("scene.png")')
@@ -91,8 +93,16 @@ const S = (s) => Math.round(s * 1e6)
   const effectTypes = await win.$$eval('[data-testid^="effect-"]', (els) => els.map((e) => e.dataset.testid.slice(7)))
   assert.ok(effectTypes.length >= 30, `effects listed: ${effectTypes.length}`)
   const worst = { mean: 0, p99: 0 }
+  const sceneMedia = (await state()).clips.find((c) => c.id === imageId).mediaId
+  const cutoutMedia = await P(() => Object.values(window.__clPreview.editor.getState().project.media).find((m) => m.name.startsWith('cutout')).id)
+  const BODY = ['body-outline', 'body-aura', 'silhouette']
   for (const type of effectTypes) {
     await editClip(imageId, (c) => { c.visual.effects = [] })
+    // Body effects need transparency: run them on the cut-out picture.
+    if (BODY.includes(type)) {
+      await P(([id, m]) => window.__clPreview.editor.getState().apply('test', (p) => { p.clips[id].mediaId = m }), [imageId, cutoutMedia])
+      await snap('base-cutout', S(0.5), 'auto')
+    }
     await select(imageId)
     await win.click(`[data-testid="effect-${type}"]`)
     const c = (await state()).clips.find((x) => x.id === imageId)
@@ -104,7 +114,8 @@ const S = (s) => Math.round(s * 1e6)
       assert.ok((await diff('fx', 'base')).mean > 1, `${type} moves the layer`)
       continue
     }
-    const r = await check(type, S(0.5), 'base', { minChange: type === 'film-grain' ? 0.5 : 0.8 })
+    const r = await check(type, S(0.5), BODY.includes(type) ? 'base-cutout' : 'base', { minChange: type === 'film-grain' ? 0.5 : 0.8 })
+    if (BODY.includes(type)) await P(([id, m]) => window.__clPreview.editor.getState().apply('test', (p) => { p.clips[id].mediaId = m }), [imageId, sceneMedia])
     worst.mean = Math.max(worst.mean, r.par.mean)
     worst.p99 = Math.max(worst.p99, r.par.p99)
   }

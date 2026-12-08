@@ -79,7 +79,8 @@ describe('CPU effect kernels', () => {
   it('every pixel effect changes the image, is deterministic and keeps it opaque', () => {
     const src = testImage(W, H)
     for (const d of EFFECTS) {
-      if (d.transform) continue
+      // Body effects only draw where the layer is transparent; tested below on a cut-out shape.
+      if (d.transform || d.type === 'body-outline' || d.type === 'body-aura') continue
       const params: Record<string, number> = {}
       if (d.type === 'old-film' || d.type === 'glitch' || d.type === 'tv-static' || d.type === 'vhs') params.amount = 1
       const a = src.slice()
@@ -95,7 +96,7 @@ describe('CPU effect kernels', () => {
   it('animated effects change over time', () => {
     const src = testImage(W, H)
     for (const d of EFFECTS) {
-      if (!d.animated || d.transform) continue
+      if (!d.animated || d.transform || d.type === 'body-aura') continue
       const a = src.slice()
       const b = src.slice()
       const params: Record<string, number> = d.type === 'glitch' ? { amount: 1 } : {}
@@ -103,6 +104,41 @@ describe('CPU effect kernels', () => {
       applyLookCpu(b, W, H, look(d.type, params, 1.33))
       expect(diff(a, b), d.type).toBeGreaterThan(0.05)
     }
+  })
+
+  it('body effects draw a halo around the transparent edge of a cut-out and leave the subject alone', () => {
+    // An opaque red disc on a fully transparent layer (like a person cutout).
+    const cut = new Uint8ClampedArray(W * H * 4)
+    for (let y = 0; y < H; y++)
+      for (let x = 0; x < W; x++) {
+        const i = (y * W + x) * 4
+        const inside = (x - 24) ** 2 + (y - 16) ** 2 < 64
+        cut.set(inside ? [220, 30, 30, 255] : [0, 255, 0, 0], i)
+      }
+    const at = (d: Uint8ClampedArray, x: number, y: number) => Array.from(d.slice((y * W + x) * 4, (y * W + x) * 4 + 4))
+    const outline = cut.slice()
+    applyLookCpu(outline, W, H, look('body-outline', { hue: 190, width: 0.03, glow: 0 }))
+    expect(at(outline, 24, 16)).toEqual([220, 30, 30, 255]) // subject untouched
+    const ring = at(outline, 24 + 8, 16) // just outside the disc
+    expect(ring[3]).toBeGreaterThan(200)
+    expect(ring[2]).toBeGreaterThan(ring[0]) // cyan-ish outline
+    expect(at(outline, 2, 2)[3]).toBe(0) // far away stays transparent
+    const aura = cut.slice()
+    applyLookCpu(aura, W, H, look('body-aura', { hue: 45, size: 0.1, intensity: 3, pulse: 0 }))
+    expect(at(aura, 24, 16)).toEqual([220, 30, 30, 255])
+    expect(at(aura, 24 + 9, 16)[3]).toBeGreaterThan(40)
+    expect(at(aura, 24 + 9, 16)[3]).toBeLessThan(255)
+    // Aura pulses over time.
+    const a1 = cut.slice()
+    const a2 = cut.slice()
+    applyLookCpu(a1, W, H, look('body-aura', { size: 0.1, pulse: 1 }, 0))
+    applyLookCpu(a2, W, H, look('body-aura', { size: 0.1, pulse: 1 }, 0.25))
+    expect(diff(a1, a2)).toBeGreaterThan(0.05)
+    // Silhouette fills the shape with the color and keeps its alpha.
+    const sil = cut.slice()
+    applyLookCpu(sil, W, H, look('silhouette', { hue: 0, brightness: 0, amount: 1 }))
+    expect(at(sil, 24, 16)).toEqual([0, 0, 0, 255])
+    expect(at(sil, 2, 2)[3]).toBe(0)
   })
 
   it('implements specific looks correctly', () => {

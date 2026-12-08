@@ -336,6 +336,77 @@ function drawShaderPair(c: CanvasRenderingContext2D, from: VisualLayer, to: Visu
   c.restore()
 }
 
+let scratch: HTMLCanvasElement | OffscreenCanvas | null = null
+
+/** A copy of `src` (device px) that stays valid while `src` is drawn over. */
+function snapshot(src: HTMLCanvasElement | OffscreenCanvas): HTMLCanvasElement | OffscreenCanvas {
+  if (!scratch) scratch = typeof document !== 'undefined' ? document.createElement('canvas') : new OffscreenCanvas(1, 1)
+  if (scratch.width !== src.width || scratch.height !== src.height) {
+    scratch.width = src.width
+    scratch.height = src.height
+  }
+  const sc = scratch.getContext('2d') as CanvasRenderingContext2D | null
+  if (!sc) return src
+  sc.setTransform(1, 0, 0, 1, 0, 0)
+  sc.globalCompositeOperation = 'copy'
+  sc.drawImage(src, 0, 0)
+  return scratch
+}
+
+const NO_CROP = { left: 0, top: 0, right: 0, bottom: 0 }
+
+/**
+ * Adjustment layer: re-process everything drawn so far (the layers below) with
+ * the layer's adjustments, mask, filter and effects, and draw the result back
+ * over it at the layer's opacity. A mask limits where the look applies (outside
+ * it the processed copy is transparent, so the untouched picture shows). Motion
+ * effects (shake, zoom pulse) move the processed copy with the layer's box.
+ */
+function drawAdjustmentLayer(c: CanvasRenderingContext2D, L: VisualLayer, frame: ResolvedFrame, o: RenderOptions) {
+  const target = c.canvas as HTMLCanvasElement | OffscreenCanvas
+  const DW = target.width
+  const DH = target.height
+  if (!DW || !DH) return
+  const params: ProcessParams = {
+    crop: NO_CROP,
+    chromaKey: L.chromaKey,
+    adjustments: L.adjustments,
+    mask: L.mask,
+    radiusPx: 0,
+    look: layerLook(L)
+  }
+  const blurPx = (L.adjustments.blur ?? 0) * 0.02 * frame.height * o.scale
+  const b = L.box
+  const moved =
+    Math.abs(b.cx - frame.width / 2) > 1e-3 ||
+    Math.abs(b.cy - frame.height / 2) > 1e-3 ||
+    Math.abs(b.width - frame.width) > 1e-3 ||
+    Math.abs(b.height - frame.height) > 1e-3 ||
+    Math.abs(b.rotation) > 1e-6 ||
+    b.flipH ||
+    b.flipV
+  const process = !!o.processor && needsProcessing(params)
+  if (!process && blurPx <= 0.1 && !moved) return
+  c.save()
+  // Draw in canvas units, like every other layer (the context is scaled by o.scale).
+  c.setTransform(o.scale, 0, 0, o.scale, 0, 0)
+  c.globalAlpha = L.opacity
+  c.globalCompositeOperation = 'source-over'
+  if (blurPx > 0.1) c.filter = `blur(${blurPx.toFixed(2)}px)`
+  c.translate(b.cx, b.cy)
+  c.rotate((b.rotation * Math.PI) / 180)
+  c.scale(b.flipH ? -1 : 1, b.flipV ? -1 : 1)
+  const x = -b.width / 2
+  const y = -b.height / 2
+  if (process) {
+    const r = o.processor!.process(target, DW, DH, DW, DH, params, false)
+    c.drawImage(r.canvas, r.sx, r.sy, r.sw, r.sh, x, y, b.width, b.height)
+  } else {
+    c.drawImage(snapshot(target), 0, 0, DW, DH, x, y, b.width, b.height)
+  }
+  c.restore()
+}
+
 /** Blurred, scaled-to-fill copy of the bottom-most media layer (CapCut "blur" canvas background). */
 function drawBlurBackground(c: CanvasRenderingContext2D, frame: ResolvedFrame, amount: number, o: RenderOptions) {
   const base = frame.layers.find((l) => l.type === 'video' || l.type === 'image')
@@ -399,7 +470,9 @@ export function renderFrame(c: CanvasRenderingContext2D, frame: ResolvedFrame, o
       drawLayer(c, tr.role === 'to' ? { ...layer, opacity: layer.opacity * tr.progress } : layer, frame, opts)
       continue
     }
-    drawLayer(c, layer, frame, opts)
+    if (layer.type === 'adjustment') {
+      if (layer.opacity > 0) drawAdjustmentLayer(c, layer, frame, opts)
+    } else drawLayer(c, layer, frame, opts)
   }
   c.setTransform(1, 0, 0, 1, 0, 0)
 }
