@@ -1,0 +1,150 @@
+/* Color section: HSL, curves, wheels (ColorSection.tsx). */
+.color-tabs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  margin: 6px 0 8px;
+  background: var(--bg-0);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+.color-tabs button {
+  flex: 1;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 11px;
+  cursor: pointer;
+}
+.color-tabs button:hover {
+  color: var(--text-0);
+  background: var(--bg-3);
+}
+.color-tabs button.is-on {
+  color: var(--text-0);
+  background: var(--bg-4);
+}
+.color-tabs--small {
+  margin-top: 0;
+}
+.color-tabs--small button {
+  flex: 0 0 auto;
+  min-width: 34px;
+  font-weight: 600;
+}
+.color-hsl__swatches {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.color-swatch {
+  position: relative;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  box-shadow: 0 0 0 1px var(--line-strong);
+  cursor: pointer;
+  padding: 0;
+}
+.color-swatch.is-on {
+  border-color: var(--bg-1);
+  box-shadow: 0 0 0 2px var(--accent);
+}
+.color-swatch.is-edited::after {
+  content: '';
+  position: absolute;
+  right: -3px;
+  top: -3px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 1px var(--bg-1);
+}
+.color-curves__graph {
+  display: block;
+  width: 100%;
+  max-width: 240px;
+  aspect-ratio: 1;
+  background: var(--bg-0);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  cursor: crosshair;
+  touch-action: none;
+}
+.color-curves__grid line,
+.color-curves__diag {
+  stroke: var(--line);
+  stroke-width: 1;
+}
+.color-curves__diag {
+  stroke-dasharray: 3 3;
+}
+.color-curves__other {
+  fill: none;
+  stroke-width: 1;
+  opacity: 0.3;
+}
+.color-curves__line {
+  fill: none;
+  stroke-width: 2;
+}
+.color-curves__pt {
+  fill: var(--bg-1);
+  stroke-width: 2;
+  cursor: grab;
+}
+.color-curves__pt:hover {
+  fill: var(--bg-4);
+}
+.color-hint {
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--text-3);
+}
+.color-wheels {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: 10px;
+}
+.color-wheel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+.color-wheel__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  font-size: 11px;
+  color: var(--text-1);
+}
+.color-wheel__disc {
+  position: relative;
+  border-radius: 50%;
+  /* Hue angle counter-clockwise from the right, matching core/effects/colorGrade.ts. */
+  background: radial-gradient(circle closest-side, rgba(128, 128, 128, 1), rgba(128, 128, 128, 0) 100%),
+    conic-gradient(from 90deg, #f33, #f3f, #36f, #3ff, #3f6, #ff3, #f33);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  cursor: crosshair;
+  touch-action: none;
+}
+.color-wheel__puck {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  margin: -5px 0 0 -5px;
+  border-radius: 50%;
+  background: var(--text-0);
+  box-shadow: 0 0 0 2px var(--bg-0);
+  pointer-events: none;
+}
+.color-wheel .kf-field {
+  width: 100%;
+}

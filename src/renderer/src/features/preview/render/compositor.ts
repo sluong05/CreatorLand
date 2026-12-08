@@ -12,6 +12,7 @@
  *   rotate, flip), opacity, blend mode, shadow, background fill, border, tint.
  * Text and shapes are drawn with Canvas2D by the text module's functions.
  */
+import { gradeUniforms } from '@core/effects/colorGrade'
 import type { ResolvedFrame, VisualLayer } from '@core/composition/resolve'
 import type { BlendMode, Shadow } from '@core/model/types'
 import { LayerProcessor, needsProcessing, type PixelProcessor, type ProcessParams } from './layerProcessor'
@@ -140,7 +141,8 @@ function drawMediaLayer(c: CanvasRenderingContext2D, L: VisualLayer, H: number, 
     adjustments: L.adjustments,
     mask: L.mask,
     radiusPx: radius * o.scale,
-    look: layerLook(L)
+    look: layerLook(L),
+    grade: gradeUniforms(L.color)
   }
   if (o.processor && needsProcessing(params)) {
     // Process at on-screen resolution (box size in device px).
