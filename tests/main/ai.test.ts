@@ -6,6 +6,7 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import { binaryPaths } from '../../src/main/services/ffmpeg'
 import { probeMedia } from '../../src/main/media/probe'
 import { registerPaths } from '../../src/main/media/pathPolicy'
+import { transcribeWordWindows } from '../../src/main/ai/engine'
 import { CAPTION_BLOCK_SECONDS, motionMap, quietestCut, runTask, stabilizeMatte, weightedCenter, type TaskContext } from '../../src/main/ai/tasks'
 import type { Engines } from '../../src/main/ai/engine'
 import { deleteModel, isInstalled, listModels, markInstalled } from '../../src/main/ai/models'
@@ -115,6 +116,48 @@ describe('auto captions (fake recognizer, real audio decoding)', () => {
     const blocks: number[] = []
     await runTask({ kind: 'captions', modelId: 'whisper-base', span: { path: speech, start: 12e6, duration: 3e6 } }, ctx(fakeEngines(blocks)))
     expect(blocks[0]).toBeCloseTo(3, 1)
+  })
+
+  it('offsets word timestamps with their block and reports exact word timing', async () => {
+    const engines = fakeEngines()
+    const base = await engines.speech('whisper-base')
+    engines.speech = async () => ({
+      async transcribe(pcm, opts) {
+        const r = await base.transcribe(pcm, opts)
+        expect(opts.words).toBe(true)
+        return { ...r, segments: [{ text: ' Hello there.', start: 0.5, end: 1.5, words: [{ text: ' Hello', start: 0.5, end: 1 }, { text: ' there.', start: 1, end: 1.5 }] }] }
+      }
+    })
+    const r = (await runTask({ kind: 'captions', modelId: 'whisper-base', span: { path: speech, start: 0, duration: 400e6 } }, ctx(engines))) as Extract<AiJobResult, { kind: 'captions' }>
+    expect(r.wordTimes).toBe(true)
+    expect(r.segments).toHaveLength(2)
+    expect(r.segments[1].words?.[1].start).toBeCloseTo(r.segments[1].start + 0.5, 3)
+  }, 60_000)
+
+  it('word windows stay under 30 s, cut in pauses, and drop broken word times', async () => {
+    // 70 s: 8 s of sound, 2 s of silence, repeating.
+    const rate = 16000
+    const pcm = new Float32Array(rate * 70).map((_, i) => ((i / rate) % 10 < 8 ? Math.sin(i / 3) * 0.5 : 0))
+    const windows: number[] = []
+    let call = 0
+    const segs = await transcribeWordWindows(pcm, async (win) => {
+      windows.push(win.length / rate)
+      call++
+      // Second window: every word at the same instant (the transformers.js chunking bug's symptom).
+      if (call === 2) return { text: ' broken words', chunks: [{ text: ' broken', timestamp: [3, 3] }, { text: ' words', timestamp: [3, 3] }] }
+      return { text: ' a b', chunks: [{ text: ' a', timestamp: [1, 1.5] }, { text: ' b', timestamp: [1.5, null] }] }
+    })
+    expect(windows.every((w) => w <= 29)).toBe(true)
+    expect(windows.reduce((a, b) => a + b, 0)).toBeCloseTo(70, 1)
+    // Cuts land in the silent stretches.
+    expect(windows[0] % 10).toBeGreaterThanOrEqual(7.9)
+    expect(segs[0].words).toEqual([
+      { text: 'a', start: 1, end: 1.5 },
+      { text: 'b', start: 1.5, end: windows[0] }
+    ])
+    expect(segs[1].words).toBeUndefined()
+    expect(segs[1].text).toBe('broken words')
+    expect(segs[2].words?.[0].start).toBeCloseTo(windows[0] + windows[1] + 1, 3)
   })
 
   it('quietestCut finds the silent window', () => {

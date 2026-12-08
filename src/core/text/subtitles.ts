@@ -46,7 +46,9 @@ function styleFor(p: Project, trackId: Id, at: Micros): { text: TextProps; visua
 }
 
 function subtitleClip(trackId: Id, start: Micros, duration: Micros, content: string, style: { text: TextProps; visual: VisualProps | null }): TextClip {
-  const clip = createTextClip({ trackId, start }, { ...style.text, content }, duration)
+  const props = { ...style.text, content }
+  delete props.words // timing belongs to the cue it was copied from
+  const clip = createTextClip({ trackId, start }, props, duration)
   if (style.visual) clip.visual = cloneModel(style.visual)
   else clip.visual.transform.y = 0.88
   // Animations/keyframes are per-cue choices; a new cue starts plain.
@@ -138,7 +140,9 @@ export function applySubtitleStyleToTrack(p: Project, sourceClipId: Id): number 
   let n = 0
   for (const c of clipsOnTrack(p, src.trackId)) {
     if (c.type !== 'text' || c.id === src.id) continue
-    c.text = { ...cloneModel(src.text), content: c.text.content }
+    // The look is shared; each cue keeps its own text and word timing.
+    c.text = { ...cloneModel(src.text), content: c.text.content, words: c.text.words }
+    if (!c.text.words) delete c.text.words
     c.visual = cloneModel(src.visual)
     n++
   }
