@@ -17,6 +17,9 @@
  *  - `P0..P3` are the effect's parameters in catalog order (clamped to range).
  *  - `T` = clip-local time in seconds, `SZ` = output size in px, `AR` = w/h.
  *  - `hash3(x, y, z)` is an integer PCG hash → 0..1, identical on GPU and CPU.
+ *
+ * Blur-type effects (Blur, Glow, Zoom Blur, Directional Blur) need wide
+ * support and are multi-pass: see blur.ts / passes.ts.
  */
 import type { EffectType } from '../model/types'
 
@@ -436,47 +439,6 @@ export const KERNELS: Partial<Record<EffectType, Kernel>> = {
       for (let i = 0; i < 3; i++) o[i] = o[i] + (1 - o[i]) * f
     }
   },
-  glow: {
-    glsl: `vec4 c = S(uv); vec3 acc = vec3(0.0);
-      float th = min(P0, 0.99);
-      vec2 rr = vec2(P2 / AR, P2);
-      for (int i = 0; i < 12; i++) {
-        float a = float(i) * PI / 6.0;
-        float rad = (i < 6) ? 1.0 : 0.5;
-        float a2 = (i < 6) ? a : a + PI / 12.0;
-        vec3 s = S(uv + vec2(cos(a2), sin(a2)) * rr * rad).rgb;
-        acc += max(s - th, 0.0) / (1.0 - th);
-      }
-      acc += max(c.rgb - th, 0.0) / (1.0 - th);
-      acc /= 13.0;
-      return vec4(clamp(c.rgb + acc * P1, 0.0, 1.0), c.a);`,
-    cpu: (e, x, y, o, tmp) => {
-      const [u, v] = center(e, x, y)
-      e.S(u, v, o)
-      const th = Math.min(e.P[0], 0.99)
-      const rx = e.P[2] / e.ar
-      const ry = e.P[2]
-      let ar = 0
-      let ag = 0
-      let ab = 0
-      const s = tmp[0]
-      for (let i = 0; i < 12; i++) {
-        const a = (i * Math.PI) / 6
-        const rad = i < 6 ? 1 : 0.5
-        const a2 = i < 6 ? a : a + Math.PI / 12
-        e.S(u + Math.cos(a2) * rx * rad, v + Math.sin(a2) * ry * rad, s)
-        ar += Math.max(s[0] - th, 0) / (1 - th)
-        ag += Math.max(s[1] - th, 0) / (1 - th)
-        ab += Math.max(s[2] - th, 0) / (1 - th)
-      }
-      ar = (ar + Math.max(o[0] - th, 0) / (1 - th)) / 13
-      ag = (ag + Math.max(o[1] - th, 0) / (1 - th)) / 13
-      ab = (ab + Math.max(o[2] - th, 0) / (1 - th)) / 13
-      o[0] = clamp01(o[0] + ar * e.P[1])
-      o[1] = clamp01(o[1] + ag * e.P[1])
-      o[2] = clamp01(o[2] + ab * e.P[1])
-    }
-  },
   pixelate: {
     glsl: `vec2 b = vec2(max(P0, 0.0005), max(P0, 0.0005) * AR); return S((floor(uv / b) + 0.5) * b);`,
     cpu: (e, x, y, o) => {
@@ -635,37 +597,6 @@ export const KERNELS: Partial<Record<EffectType, Kernel>> = {
       o[0] = r
       o[1] = g
       o[2] = b
-    }
-  },
-  'zoom-blur': {
-    glsl: `vec4 acc = vec4(0.0);
-      for (int i = 0; i < 12; i++) { float s = 1.0 - P0 * float(i) / 11.0; acc += S((uv - 0.5) * s + 0.5); }
-      return acc / 12.0;`,
-    cpu: (e, x, y, o, tmp) => {
-      const [u, v] = center(e, x, y)
-      o.fill(0)
-      for (let i = 0; i < 12; i++) {
-        const s = 1 - (e.P[0] * i) / 11
-        e.S((u - 0.5) * s + 0.5, (v - 0.5) * s + 0.5, tmp[0])
-        for (let c = 0; c < 4; c++) o[c] += tmp[0][c] / 12
-      }
-    }
-  },
-  'motion-blur': {
-    glsl: `float a = radians(P1); vec2 d = vec2(cos(a), sin(a) * AR) * P0; vec4 acc = vec4(0.0);
-      for (int i = 0; i < 12; i++) acc += S(uv + d * (float(i) / 11.0 - 0.5));
-      return acc / 12.0;`,
-    cpu: (e, x, y, o, tmp) => {
-      const [u, v] = center(e, x, y)
-      const a = (e.P[1] * Math.PI) / 180
-      const dx = Math.cos(a) * e.P[0]
-      const dy = Math.sin(a) * e.ar * e.P[0]
-      o.fill(0)
-      for (let i = 0; i < 12; i++) {
-        const k = i / 11 - 0.5
-        e.S(u + dx * k, v + dy * k, tmp[0])
-        for (let c = 0; c < 4; c++) o[c] += tmp[0][c] / 12
-      }
     }
   },
   'edge-detect': {

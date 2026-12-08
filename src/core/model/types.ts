@@ -526,6 +526,7 @@ export type EffectType =
   | 'wave'
   | 'rgb-split'
   | 'glitch'
+  | 'gaussian-blur'
   | 'zoom-blur'
   | 'motion-blur'
   | 'edge-detect'

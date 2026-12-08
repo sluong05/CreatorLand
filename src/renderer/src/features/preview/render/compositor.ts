@@ -27,13 +27,32 @@ import { Scratch } from './temporalDraw'
 import { getTransitionBlender, transitionBlendStats } from './transitionBlender'
 import { isShaderTransition } from '@core/effects/shaderTransitions'
 
-/** The layer's filter + pixel effects (+ transition effects) at its current time. */
-export function layerLook(L: VisualLayer): Look | null {
+/** Blur of a layer (Adjust > Blur + blur transitions) as a Gaussian sigma in frame px (frame height H). */
+export function layerBlurSigma(L: VisualLayer, H: number): number {
+  return (L.transition?.blur ?? 0) * H + (L.adjustments.blur ?? 0) * 0.02 * H
+}
+
+/**
+ * The layer's filter + pixel effects (+ transition effects) at its current
+ * time. For media layers `withBlur` appends the layer blur as a Gaussian pass
+ * (edges stay filled, unlike a canvas blur filter that fades them out).
+ */
+export function layerLook(L: VisualLayer, withBlur = false, H = 0): Look | null {
   const lut = L.filter && L.filter.intensity > 0 ? getLut(L.filter.presetId) : null
   const fx = L.transition?.effects.length ? [...L.effects, ...L.transition.effects] : L.effects
   const effects = fx.length ? pixelEffects(fx) : []
+  if (withBlur) {
+    const sigma = layerBlurSigma(L, H)
+    // Sigma as a fraction of the layer's height (the kernels work in layer units).
+    if (sigma > 0.1 && Math.abs(L.box.height) > 0) effects.push({ type: 'gaussian-blur', P: [sigma / Math.abs(L.box.height)] })
+  }
   if (!lut && !effects.length) return null
   return { lut, lutMix: L.filter?.intensity ?? 0, effects, time: L.time }
+}
+
+/** Media layers blur in the pixel pass; text and shapes (and no-processor renders) use a canvas filter. */
+function blursInPixelPass(L: VisualLayer, o: RenderOptions): boolean {
+  return (L.type === 'video' || L.type === 'image') && !!o.processor
 }
 
 export const BLEND_OPS: Record<BlendMode, GlobalCompositeOperation> = {
@@ -97,6 +116,13 @@ export function getSharedProcessor(prefer: 'auto' | 'cpu' = 'auto'): PixelProces
   return (cpu ??= new CpuProcessor())
 }
 
+/** GPU effect chain precision + shader errors, for the debug hook. */
+export function effectDiagnostics(): { effectPrecision: string; effectErrors: Record<string, string> } {
+  if (!gpu) return { effectPrecision: 'cpu-float', effectErrors: {} }
+  const i = gpu.effectInfo
+  return { effectPrecision: i.precision, effectErrors: i.errors }
+}
+
 function shadowColor(s: Shadow): string {
   const m = /^#?([0-9a-f]{6})$/i.exec(s.color.trim())
   if (!m) return s.color
@@ -147,7 +173,7 @@ function drawMediaLayer(c: CanvasRenderingContext2D, L: VisualLayer, H: number, 
     adjustments: L.adjustments,
     mask: L.mask,
     radiusPx: radius * o.scale,
-    look: layerLook(L),
+    look: layerLook(L, blursInPixelPass(L, o), H),
     grade: gradeUniforms(L.color)
   }
   if (o.processor && needsProcessing(params)) {
@@ -232,7 +258,7 @@ function drawLayer(c: CanvasRenderingContext2D, L: VisualLayer, frame: ResolvedF
     shapeRevealPath(c, tr.shape.kind, tr.shape.progress, frame.width, H)
     c.clip()
   }
-  const blurPx = ((tr?.blur ?? 0) * H + (L.adjustments.blur ?? 0) * 0.02 * H) * o.scale
+  const blurPx = blursInPixelPass(L, o) ? 0 : layerBlurSigma(L, H) * o.scale
   if (blurPx > 0.1) c.filter = `blur(${blurPx.toFixed(2)}px)`
   c.globalAlpha = L.opacity
   c.globalCompositeOperation = BLEND_OPS[L.blendMode] ?? 'source-over'
@@ -454,10 +480,11 @@ function drawAdjustmentLayer(c: CanvasRenderingContext2D, L: VisualLayer, frame:
     adjustments: L.adjustments,
     mask: L.mask,
     radiusPx: 0,
-    look: layerLook(L),
+    // Blur runs as a Gaussian pass (edges stay filled) when there is a pixel processor.
+    look: layerLook(L, !!o.processor, frame.height),
     grade: gradeUniforms(L.color)
   }
-  const blurPx = (L.adjustments.blur ?? 0) * 0.02 * frame.height * o.scale
+  const blurPx = o.processor ? 0 : (L.adjustments.blur ?? 0) * 0.02 * frame.height * o.scale
   const b = L.box
   const moved =
     Math.abs(b.cx - frame.width / 2) > 1e-3 ||

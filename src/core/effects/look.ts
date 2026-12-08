@@ -6,8 +6,10 @@
  */
 import type { EffectType } from '../model/types'
 import { effectDef, paramValue } from './catalog'
-import { KERNELS, type KernelEnv } from './kernels'
+import { KERNELS, hash3, type KernelEnv } from './kernels'
 import { sampleLut, type Lut } from './lut'
+import { MULTIPASS } from './blur'
+import { makeSampler, runPassesCpu } from './passes'
 
 export interface LookEffect {
   type: EffectType
@@ -29,41 +31,27 @@ export function pixelEffects(effects: { type: EffectType; params: Record<string,
   const out: LookEffect[] = []
   for (const e of effects) {
     const def = effectDef(e.type)
-    if (!def || def.transform || !KERNELS[e.type]) continue
+    if (!def || def.transform || !hasPixelKernel(e.type)) continue
     out.push({ type: e.type, P: def.params.map((p) => paramValue(e.type, e.params, p.key)) })
   }
   return out
 }
 
-export function lookIsEmpty(l: Look | null | undefined): boolean {
-  return !l || ((!l.lut || l.lutMix <= 0) && l.effects.length === 0)
+/** Whether `type` renders as a pixel pass (single-pass kernel or multi-pass blur/glow). */
+export function hasPixelKernel(type: EffectType): boolean {
+  return !!KERNELS[type] || !!MULTIPASS[type]
 }
 
-/** Bilinear clamp-to-edge sampler over a float RGBA buffer (texel centers at i+0.5). */
-function makeSampler(src: Float32Array, w: number, h: number) {
-  return (u: number, v: number, o: Float32Array) => {
-    let fx = u * w - 0.5
-    let fy = v * h - 0.5
-    if (fx < 0) fx = 0
-    else if (fx > w - 1) fx = w - 1
-    if (fy < 0) fy = 0
-    else if (fy > h - 1) fy = h - 1
-    const x0 = Math.floor(fx)
-    const y0 = Math.floor(fy)
-    const x1 = x0 + 1 < w ? x0 + 1 : x0
-    const y1 = y0 + 1 < h ? y0 + 1 : y0
-    const tx = fx - x0
-    const ty = fy - y0
-    const i00 = (y0 * w + x0) * 4
-    const i10 = (y0 * w + x1) * 4
-    const i01 = (y1 * w + x0) * 4
-    const i11 = (y1 * w + x1) * 4
-    for (let c = 0; c < 4; c++) {
-      const a = src[i00 + c] + (src[i10 + c] - src[i00 + c]) * tx
-      const b = src[i01 + c] + (src[i11 + c] - src[i01 + c]) * tx
-      o[c] = a + (b - a) * ty
-    }
-  }
+/**
+ * Looks with smooth gradients (blur, glow) dither the final 8-bit write so
+ * they don't band. Dither = (hash3(x, y, 0) - 0.5) / 255, identical on GPU/CPU.
+ */
+export function lookDithers(l: Look | null | undefined): boolean {
+  return !!l && l.effects.some((e) => !!MULTIPASS[e.type])
+}
+
+export function lookIsEmpty(l: Look | null | undefined): boolean {
+  return !l || ((!l.lut || l.lutMix <= 0) && l.effects.length === 0)
 }
 
 /**
@@ -73,7 +61,7 @@ function makeSampler(src: Float32Array, w: number, h: number) {
 export function applyLookCpu(data: Uint8ClampedArray, w: number, h: number, look: Look): void {
   if (lookIsEmpty(look)) return
   const n = w * h
-  let cur = new Float32Array(n * 4)
+  let cur: Float32Array = new Float32Array(n * 4)
   for (let i = 0; i < n * 4; i++) cur[i] = data[i] / 255
   if (look.lut && look.lutMix > 0) {
     const o = new Float32Array(3)
@@ -85,10 +73,15 @@ export function applyLookCpu(data: Uint8ClampedArray, w: number, h: number, look
       cur[i + 2] += (o[2] - cur[i + 2]) * m
     }
   }
-  let next = look.effects.length ? new Float32Array(n * 4) : cur
+  let next: Float32Array = look.effects.length ? new Float32Array(n * 4) : cur
   const o = new Float32Array(4)
   const tmp = [new Float32Array(4), new Float32Array(4)]
   for (const fx of look.effects) {
+    const plan = MULTIPASS[fx.type]
+    if (plan) {
+      cur = runPassesCpu(plan(fx.P, w, h, look.time), cur, w, h)
+      continue
+    }
     const k = KERNELS[fx.type]
     if (!k) continue
     const env: KernelEnv = { w, h, ar: w / h, t: look.time, P: fx.P, S: makeSampler(cur, w, h) }
@@ -105,6 +98,17 @@ export function applyLookCpu(data: Uint8ClampedArray, w: number, h: number, look
     const t = cur
     cur = next
     next = t
+  }
+  if (lookDithers(look)) {
+    for (let y = 0, i = 0; y < h; y++)
+      for (let x = 0; x < w; x++, i += 4) {
+        const d = hash3(x, y, 0) - 0.5
+        data[i] = cur[i] * 255 + d
+        data[i + 1] = cur[i + 1] * 255 + d
+        data[i + 2] = cur[i + 2] * 255 + d
+        data[i + 3] = cur[i + 3] * 255
+      }
+    return
   }
   for (let i = 0; i < n * 4; i++) data[i] = cur[i] * 255
 }

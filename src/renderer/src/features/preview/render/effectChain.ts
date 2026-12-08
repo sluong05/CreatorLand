@@ -1,16 +1,55 @@
 /**
  * GPU side of a layer's look (filter LUT + effect chain), sharing the
  * LayerProcessor's WebGL2 context. The base pass renders into buffer A
- * (straight alpha); each LUT/effect pass ping-pongs between two RGBA8
- * framebuffers; the last pass writes premultiplied pixels into the top-left
- * w×h of the processor's canvas, exactly where the base pass would have.
+ * (straight alpha); each LUT/effect pass ping-pongs between two framebuffers
+ * (RGBA16F when the GPU can render half floats, else RGBA8); the last pass
+ * writes premultiplied pixels into the top-left w×h of the processor's
+ * canvas, exactly where the base pass would have.
  *
- * Shader math comes from `core/effects/kernels.ts` (GLSL next to its CPU
- * twin) so the CPU renderer and tests use the same formulas.
+ * Multi-pass effects (blur, glow: core/effects/blur.ts) run their passes
+ * through pooled temporary textures of any size. Looks containing them dither
+ * the final 8-bit write (see `lookDithers`).
+ *
+ * Shader math comes from `core/effects/kernels.ts` / `blur.ts` (GLSL next to
+ * its CPU twin) so the CPU renderer and tests use the same formulas.
  */
 import { GLSL_HEADER, KERNELS } from '@core/effects/kernels'
-import type { Look } from '@core/effects/look'
+import { MULTIPASS, bsplineGlsl } from '@core/effects/blur'
+import { PASS_GLSL_HEADER, type BufRef, type Pass, type PassKernel } from '@core/effects/passes'
+import { lookDithers, type Look } from '@core/effects/look'
 import type { Lut } from '@core/effects/lut'
+
+/** pcg/hash3 from the shared header (identical integer hash on GPU and CPU). */
+const HASH_GLSL = GLSL_HEADER.slice(GLSL_HEADER.indexOf('uint pcg('), GLSL_HEADER.indexOf('vec3 hueRgb('))
+
+/** Final write: premultiply, plus ±0.5 LSB dither when u_dither (matches applyLookCpu). */
+const FINAL_GLSL = `uniform int u_final;
+uniform int u_dither;
+vec4 finish(vec4 r) {
+  if (u_final == 0) return r;
+  r = clamp(r, 0.0, 1.0);
+  if (u_final == 1) return r;
+  r.rgb *= r.a;
+  if (u_dither == 1) {
+    vec2 p = floor(v_uv * u_size);
+    r.rgb += (hash3(p.x, p.y, 0.0) - 0.5) / 255.0 * r.a;
+  }
+  return r;
+}
+`
+
+function passFrag(k: PassKernel): string {
+  return (
+    PASS_GLSL_HEADER +
+    HASH_GLSL +
+    [0, 1, 2, 3].map(bsplineGlsl).join('') +
+    FINAL_GLSL +
+    `vec4 fx(vec2 uv) {
+${k.glsl}
+}
+void main() { outColor = finish(fx(v_uv)); }`
+  )
+}
 
 const LUT_FRAG = `#version 300 es
 precision highp float;
@@ -37,14 +76,11 @@ function effectFrag(body: string): string {
       'vec4 S(vec2 uv) { return texture(u_tex, clamp(uv, 0.0, 1.0)); }',
       'uniform vec2 u_region;\nvec4 S(vec2 uv) { vec2 q = clamp(uv, 0.5 / u_size, 1.0 - 0.5 / u_size); return texture(u_tex, vec2(q.x, 1.0 - q.y) * u_region); }'
     ) +
-    `uniform int u_final;
-vec4 fx(vec2 uv) {
+    FINAL_GLSL +
+    `vec4 fx(vec2 uv) {
 ${body}
 }
-void main() {
-  vec4 r = clamp(fx(v_uv), 0.0, 1.0);
-  outColor = u_final == 1 ? vec4(r.rgb * r.a, r.a) : r;
-}`
+void main() { outColor = finish(clamp(fx(v_uv), 0.0, 1.0)); }`
   )
 }
 
@@ -52,6 +88,18 @@ interface Prog {
   prog: WebGLProgram
   loc: Map<string, WebGLUniformLocation | null>
 }
+
+interface Target {
+  tex: WebGLTexture
+  fbo: WebGLFramebuffer
+  w: number
+  h: number
+}
+
+/** Texture units for pass inputs 0..3 (unit 1 is the LUT's 3D texture). */
+const PASS_UNITS = [0, 2, 3, 4]
+/** Pooled temporaries kept between frames (beyond this the pool is flushed). */
+const MAX_POOLED = 32
 
 export class EffectChain {
   private gl: WebGL2RenderingContext
@@ -63,12 +111,34 @@ export class EffectChain {
   private fh = 0
   private lutTex: WebGLTexture | null = null
   private lastLut: Lut | null = null
+  /** Free temporaries by "w×h". */
+  private pool = new Map<string, Target[]>()
+  private pooled = 0
+  /** Internal format of the ping-pong buffers and temporaries. */
+  readonly precision: 'half-float' | '8-bit'
   /** Compile errors by program key (diagnostics). */
   readonly errors = new Map<string, string>()
 
   constructor(gl: WebGL2RenderingContext, vert: string) {
     this.gl = gl
     this.vert = vert
+    this.precision = gl.getExtension('EXT_color_buffer_float') && this.halfFloatRenders() ? 'half-float' : '8-bit'
+  }
+
+  /** Some drivers expose the extension but still refuse RGBA16F attachments: check once. */
+  private halfFloatRenders(): boolean {
+    const gl = this.gl
+    const t = gl.createTexture()!
+    gl.bindTexture(gl.TEXTURE_2D, t)
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, 4, 4, 0, gl.RGBA, gl.HALF_FLOAT, null)
+    const f = gl.createFramebuffer()!
+    gl.bindFramebuffer(gl.FRAMEBUFFER, f)
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0)
+    const ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+    gl.deleteFramebuffer(f)
+    gl.deleteTexture(t)
+    return ok
   }
 
   private program(key: string, frag: () => string): Prog | null {
@@ -103,6 +173,22 @@ export class EffectChain {
     return p.loc.get(name)!
   }
 
+  private makeTarget(w: number, h: number): Target {
+    const gl = this.gl
+    const tex = gl.createTexture()!
+    gl.bindTexture(gl.TEXTURE_2D, tex)
+    if (this.precision === 'half-float') gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null)
+    else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+    const fbo = gl.createFramebuffer()!
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo)
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0)
+    return { tex, fbo, w, h }
+  }
+
   private ensureBuffers(w: number, h: number) {
     const gl = this.gl
     if (this.fbos.length && this.fw >= w && this.fh >= h) return
@@ -113,20 +199,39 @@ export class EffectChain {
     this.texs = []
     this.fbos = []
     for (let i = 0; i < 2; i++) {
-      const t = gl.createTexture()!
-      gl.bindTexture(gl.TEXTURE_2D, t)
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, this.fw, this.fh, 0, gl.RGBA, gl.UNSIGNED_BYTE, null)
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
-      const f = gl.createFramebuffer()!
-      gl.bindFramebuffer(gl.FRAMEBUFFER, f)
-      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0)
-      this.texs.push(t)
-      this.fbos.push(f)
+      const t = this.makeTarget(this.fw, this.fh)
+      this.texs.push(t.tex)
+      this.fbos.push(t.fbo)
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+  }
+
+  private acquire(w: number, h: number): Target {
+    const free = this.pool.get(`${w}x${h}`)
+    const t = free?.pop()
+    if (t) {
+      this.pooled--
+      return t
+    }
+    return this.makeTarget(w, h)
+  }
+
+  private release(t: Target) {
+    const gl = this.gl
+    if (this.pooled >= MAX_POOLED) {
+      // Sizes changed a lot (preview resized, many PiP sizes): start over.
+      for (const list of this.pool.values())
+        for (const x of list) {
+          gl.deleteTexture(x.tex)
+          gl.deleteFramebuffer(x.fbo)
+        }
+      this.pool.clear()
+      this.pooled = 0
+    }
+    const key = `${t.w}x${t.h}`
+    if (!this.pool.has(key)) this.pool.set(key, [])
+    this.pool.get(key)!.push(t)
+    this.pooled++
   }
 
   /** Bind buffer 0 as the render target of the base pass (w×h at its bottom-left). */
@@ -154,36 +259,131 @@ export class EffectChain {
   }
 
   /**
+   * Run one multi-pass effect: `src` ping-pong buffer → `dst` (the other
+   * ping-pong buffer, or the canvas when `final`).
+   */
+  private runPasses(passes: Pass[], src: number, w: number, h: number, final: boolean, canvasH: number, dither: boolean) {
+    const gl = this.gl
+    const temps = new Map<number, Target>()
+    try {
+      for (const p of passes) {
+        const prog = this.program(`pass:${p.kernel.key}`, () => passFrag(p.kernel))
+        if (!prog) throw new Error(`pass ${p.kernel.key} unavailable`)
+        let outFinal = 0
+        if (p.out === 'out') {
+          if (final) {
+            gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+            gl.viewport(0, canvasH - h, w, h)
+            outFinal = 2
+          } else {
+            gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbos[1 - src])
+            gl.viewport(0, 0, w, h)
+            outFinal = 1
+          }
+        } else if (p.out === 'in') {
+          throw new Error('a pass cannot write the effect input')
+        } else {
+          let t = temps.get(p.out)
+          if (t && (t.w !== p.w || t.h !== p.h)) {
+            this.release(t)
+            t = undefined
+          }
+          if (!t) {
+            t = this.acquire(p.w, p.h)
+            temps.set(p.out, t)
+          }
+          gl.bindFramebuffer(gl.FRAMEBUFFER, t.fbo)
+          gl.viewport(0, 0, p.w, p.h)
+        }
+        gl.useProgram(prog.prog)
+        p.inputs.forEach((ref: BufRef, i) => {
+          let tex: WebGLTexture
+          let iw: number
+          let ih: number
+          let rx = 1
+          let ry = 1
+          if (ref === 'in') {
+            tex = this.texs[src]
+            iw = w
+            ih = h
+            rx = w / this.fw
+            ry = h / this.fh
+          } else {
+            const t = typeof ref === 'number' ? temps.get(ref) : undefined
+            if (!t) throw new Error(`pass ${p.kernel.key}: buffer ${String(ref)} read before written`)
+            tex = t.tex
+            iw = t.w
+            ih = t.h
+          }
+          gl.activeTexture(gl.TEXTURE0 + PASS_UNITS[i])
+          gl.bindTexture(gl.TEXTURE_2D, tex)
+          gl.uniform1i(this.u(prog, `u_t${i}`), PASS_UNITS[i])
+          gl.uniform2f(this.u(prog, `u_in${i}`), iw, ih)
+          gl.uniform2f(this.u(prog, `u_reg${i}`), rx, ry)
+        })
+        gl.activeTexture(gl.TEXTURE0)
+        const P = p.P
+        gl.uniform2f(this.u(prog, 'u_size'), p.w, p.h)
+        gl.uniform4f(this.u(prog, 'u_p'), P[0] ?? 0, P[1] ?? 0, P[2] ?? 0, P[3] ?? 0)
+        gl.uniform4f(this.u(prog, 'u_q'), P[4] ?? 0, P[5] ?? 0, P[6] ?? 0, P[7] ?? 0)
+        gl.uniform1i(this.u(prog, 'u_final'), outFinal)
+        gl.uniform1i(this.u(prog, 'u_dither'), dither ? 1 : 0)
+        if (outFinal === 2) {
+          gl.clearColor(0, 0, 0, 0)
+          gl.clear(gl.COLOR_BUFFER_BIT)
+        }
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
+      }
+    } finally {
+      for (const t of temps.values()) this.release(t)
+      for (let i = 1; i < PASS_UNITS.length; i++) {
+        gl.activeTexture(gl.TEXTURE0 + PASS_UNITS[i])
+        gl.bindTexture(gl.TEXTURE_2D, null)
+      }
+      gl.activeTexture(gl.TEXTURE0)
+    }
+  }
+
+  /**
    * Run the look on buffer 0 (filled by the base pass) and draw the result into
    * the default framebuffer's top-left w×h (canvas height `canvasH`).
    */
   run(look: Look, w: number, h: number, canvasH: number): void {
     const gl = this.gl
-    type Pass = { kind: 'lut' } | { kind: 'fx'; i: number }
-    const passes: Pass[] = []
-    if (look.lut && look.lutMix > 0) passes.push({ kind: 'lut' })
+    type Step = { kind: 'lut' } | { kind: 'fx'; i: number } | { kind: 'multi'; i: number }
+    const steps: Step[] = []
+    if (look.lut && look.lutMix > 0) steps.push({ kind: 'lut' })
     look.effects.forEach((e, i) => {
-      if (KERNELS[e.type]) passes.push({ kind: 'fx', i })
+      if (MULTIPASS[e.type]) steps.push({ kind: 'multi', i })
+      else if (KERNELS[e.type]) steps.push({ kind: 'fx', i })
     })
+    const dither = lookDithers(look)
     let src = 0
-    if (!passes.length) passes.push({ kind: 'fx', i: -1 }) // copy
-    passes.forEach((pass, n) => {
-      const last = n === passes.length - 1
+    if (!steps.length) steps.push({ kind: 'fx', i: -1 }) // copy
+    steps.forEach((step, n) => {
+      const last = n === steps.length - 1
+      if (step.kind === 'multi') {
+        const e = look.effects[step.i]
+        try {
+          this.runPasses(MULTIPASS[e.type](e.P, w, h, look.time), src, w, h, last, canvasH, dither)
+        } catch (err) {
+          // Pass unavailable: fall through unchanged (like a failed single-pass shader).
+          if (!this.errors.has(`multi:${e.type}`)) {
+            this.errors.set(`multi:${e.type}`, err instanceof Error ? err.message : String(err))
+            console.error(`[effects] ${e.type} failed:`, err)
+          }
+          this.copy(src, w, h, last, canvasH)
+        }
+        src = 1 - src
+        return
+      }
       let prog: Prog | null
-      if (pass.kind === 'lut') prog = this.program('lut', () => LUT_FRAG)
+      if (step.kind === 'lut') prog = this.program('lut', () => LUT_FRAG)
       else {
-        const type = pass.i >= 0 ? look.effects[pass.i].type : 'copy'
-        prog = this.program(`fx:${type}`, () => effectFrag(pass.i >= 0 ? KERNELS[look.effects[pass.i].type]!.glsl : 'return S(uv);'))
+        const type = step.i >= 0 ? look.effects[step.i].type : 'copy'
+        prog = this.program(`fx:${type}`, () => effectFrag(step.i >= 0 ? KERNELS[look.effects[step.i].type]!.glsl : 'return S(uv);'))
       }
-      if (last) {
-        gl.bindFramebuffer(gl.FRAMEBUFFER, null)
-        gl.viewport(0, canvasH - h, w, h)
-      } else {
-        gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbos[1 - src])
-        gl.viewport(0, 0, w, h)
-      }
-      gl.clearColor(0, 0, 0, 0)
-      gl.clear(gl.COLOR_BUFFER_BIT)
+      this.target(src, w, h, last, canvasH)
       gl.activeTexture(gl.TEXTURE0)
       gl.bindTexture(gl.TEXTURE_2D, this.texs[src])
       if (!prog) {
@@ -193,8 +393,8 @@ export class EffectChain {
       }
       gl.useProgram(prog.prog)
       gl.uniform1i(this.u(prog, 'u_tex'), 0)
-      gl.uniform1i(this.u(prog, 'u_final'), last ? 1 : 0)
-      if (pass.kind === 'lut') {
+      if (step.kind === 'lut') {
+        gl.uniform1i(this.u(prog, 'u_final'), last ? 1 : 0)
         this.uploadLut(look.lut!)
         gl.activeTexture(gl.TEXTURE1)
         gl.bindTexture(gl.TEXTURE_3D, this.lutTex)
@@ -203,7 +403,9 @@ export class EffectChain {
         gl.uniform1f(this.u(prog, 'u_n'), look.lut!.size)
         gl.uniform1f(this.u(prog, 'u_mix'), Math.min(1, look.lutMix))
       } else {
-        const P = pass.i >= 0 ? look.effects[pass.i].P : []
+        gl.uniform1i(this.u(prog, 'u_final'), last ? 2 : 1)
+        gl.uniform1i(this.u(prog, 'u_dither'), dither ? 1 : 0)
+        const P = step.i >= 0 ? look.effects[step.i].P : []
         gl.uniform2f(this.u(prog, 'u_size'), w, h)
         gl.uniform1f(this.u(prog, 'u_time'), look.time)
         gl.uniform4f(this.u(prog, 'u_p'), P[0] ?? 0, P[1] ?? 0, P[2] ?? 0, P[3] ?? 0)
@@ -214,5 +416,35 @@ export class EffectChain {
       src = 1 - src
     })
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+  }
+
+  /** Bind the next ping-pong buffer (or the canvas region when last) and clear it. */
+  private target(src: number, w: number, h: number, last: boolean, canvasH: number) {
+    const gl = this.gl
+    if (last) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+      gl.viewport(0, canvasH - h, w, h)
+    } else {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbos[1 - src])
+      gl.viewport(0, 0, w, h)
+    }
+    gl.clearColor(0, 0, 0, 0)
+    gl.clear(gl.COLOR_BUFFER_BIT)
+  }
+
+  private copy(src: number, w: number, h: number, last: boolean, canvasH: number) {
+    const gl = this.gl
+    const prog = this.program('fx:copy', () => effectFrag('return S(uv);'))
+    if (!prog) return
+    this.target(src, w, h, last, canvasH)
+    gl.activeTexture(gl.TEXTURE0)
+    gl.bindTexture(gl.TEXTURE_2D, this.texs[src])
+    gl.useProgram(prog.prog)
+    gl.uniform1i(this.u(prog, 'u_tex'), 0)
+    gl.uniform1i(this.u(prog, 'u_final'), last ? 2 : 1)
+    gl.uniform1i(this.u(prog, 'u_dither'), 0)
+    gl.uniform2f(this.u(prog, 'u_size'), w, h)
+    gl.uniform2f(this.u(prog, 'u_region'), w / this.fw, h / this.fh)
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
   }
 }
