@@ -445,6 +445,9 @@ export type EffectType =
   | 'tv-static'
   | 'shake'
   | 'zoom-pulse'
+  | 'body-outline'
+  | 'body-aura'
+  | 'silhouette'
   /** Legacy placeholder from the first schema; renders nothing. Use `VisualProps.filter` for LUTs. */
   | 'lut'
 
@@ -625,7 +628,15 @@ export interface ShapeProps {
 // Keyframes
 // ---------------------------------------------------------------------------
 
-export type Easing = 'linear' | 'ease-in' | 'ease-out' | 'ease-in-out' | 'hold'
+export type Easing = 'linear' | 'ease-in' | 'ease-out' | 'ease-in-out' | 'hold' | 'bezier'
+
+/**
+ * Custom easing curve for `easing: 'bezier'`, CSS cubic-bezier style:
+ * [x1, y1, x2, y2] are the two handles of a curve from (0,0) to (1,1) where x
+ * is the fraction of time between this key and the next and y the fraction of
+ * the value change. x1/x2 are kept in 0..1; y may leave 0..1 for overshoot.
+ */
+export type BezierHandles = [number, number, number, number]
 
 export interface Keyframe {
   id: Id
@@ -634,6 +645,8 @@ export interface Keyframe {
   value: number
   /** Interpolation used from THIS keyframe to the next one. */
   easing: Easing
+  /** Curve handles, used when `easing` is 'bezier' (graph editor). */
+  bezier?: BezierHandles
 }
 
 /**
