@@ -9,7 +9,9 @@ import { Spline, Trash2, X } from 'lucide-react'
 import { describeProperty } from '@core/animation/properties'
 import { formatTimecode } from '@core/model/time'
 import { EASINGS, clearKeyframes, moveKeyframes, removeKeyframes, setKeyframeEasing, updateKeyframe, type KeyframeRef } from '@core/timeline/keyframeOps'
-import type { Clip, Easing } from '@core/model/types'
+import type { Clip, Easing, VisualClip } from '@core/model/types'
+import { isPathKeyPath, pathKeyTimes, removePathKeysAt } from '@core/mask/penOps'
+import { KEYFRAME_TIME_TOLERANCE } from '@core/model/keyframes'
 import { editorStore, useEditor } from '../../state/editor'
 import { NumberField } from '../../ui/NumberField'
 import { IconButton } from '../../ui/IconButton'
@@ -23,7 +25,11 @@ export function KeyframeSection({ clip }: { clip: Clip }) {
   const fps = useEditor((s) => s.project.settings.fps)
   const playhead = useEditor((s) => s.playhead)
   const selected = useKeyframeSelection((s) => (s.clipId === clip.id ? s.refs : NONE))
-  const paths = Object.keys(clip.keyframes).filter((p) => clip.keyframes[p].length > 0)
+  const all = Object.keys(clip.keyframes).filter((p) => clip.keyframes[p].length > 0)
+  // A pen mask path is keyed as a whole: show it as one "Mask path" row, not 6 rows per anchor.
+  const paths = all.filter((p) => !isPathKeyPath(p))
+  const penPaths = all.filter(isPathKeyPath)
+  const penTimes = penPaths.length && 'visual' in clip ? pathKeyTimes(clip as VisualClip) : []
   const tracking = (clip as { trackingLink?: unknown }).trackingLink != null
   const { local, inside } = clipLocal(clip, playhead)
   const [curveKey, setCurveKey] = useState<string | null>(null)
@@ -31,7 +37,44 @@ export function KeyframeSection({ clip }: { clip: Clip }) {
     <div className="prop-section" data-testid="keyframe-section">
       <div className="prop-section__title">Keyframes</div>
       {tracking && <p className="library-note">Following a motion track: position keys are regenerated from the tracked clip. Detach the track before editing them by hand.</p>}
-      {paths.length === 0 ? (
+      {penTimes.length > 0 && (
+        <div className="kf-prop" data-kf-path="visual.mask.points">
+          <div className="kf-prop__head">
+            <span className="kf-prop__name">Mask path</span>
+            <KeyframeButton clip={clip} paths={penPaths} label="Mask path" />
+            <IconButton icon={<X size={12} />} label="Remove all Mask path keyframes" onClick={() => applyKf('Clear keyframes', (p) => clearKeyframes(p, clip.id, penPaths, local))} />
+          </div>
+          {penTimes.map((t) => {
+            const refs = penPaths.flatMap((path) => clip.keyframes[path].filter((k) => Math.abs(k.time - t) <= KEYFRAME_TIME_TOLERANCE).map((k) => ({ path, id: k.id })))
+            const easing = refs.length ? clip.keyframes[refs[0].path].find((k) => k.id === refs[0].id)?.easing ?? 'linear' : 'linear'
+            return (
+              <div className="kf-key" key={t} data-kf-time={t}>
+                <button type="button" className="kf-key__time mono" data-tooltip="Go to keyframe" onClick={() => editorStore.getState().setPlayhead(clip.start + t)}>
+                  {formatTimecode(t, fps)}
+                </button>
+                <select value={easing} aria-label="Interpolation to next keyframe" onChange={(e) => applyKf('Keyframe interpolation', (p) => setKeyframeEasing(p, clip.id, refs, e.target.value as Easing))}>
+                  {EASINGS.map((e) => (
+                    <option key={e.id} value={e.id}>
+                      {e.label}
+                    </option>
+                  ))}
+                </select>
+                <IconButton
+                  icon={<Trash2 size={12} />}
+                  label="Delete keyframe"
+                  onClick={() =>
+                    applyKf('Delete keyframe', (p) => {
+                      const c = p.clips[clip.id] as VisualClip | undefined
+                      if (c) removePathKeysAt(c, t)
+                    })
+                  }
+                />
+              </div>
+            )
+          })}
+        </div>
+      )}
+      {paths.length === 0 && penTimes.length === 0 ? (
         <p className="library-note">Click a ◇ next to a property to animate it. Keys are added at the playhead; changing an animated value adds or updates a key there.</p>
       ) : (
         paths.map((path) => {

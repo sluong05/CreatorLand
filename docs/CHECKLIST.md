@@ -104,6 +104,9 @@ integration) is gathered into one ~20 minute script: [MAC-TEST.md](MAC-TEST.md).
 | Numeric transform editing in properties | ✅ | e2e (X, W with aspect lock) |
 | Fit/fill/stretch | ✅ | unit |
 | Rendering of masks (rect/ellipse/linear/mirror, feather, invert), chroma key, blend modes, rounded corners | ✅ | e2e pixel checks, GPU (WebGL2) and CPU fallback must agree |
+| More mask shapes: star (points, inner radius, round), polygon (sides, round), heart, text (font, bold), rounded rectangle; Expand (grow/shrink) for every shape | ✅ | unit (shape paths, distance field vs analytic circle) + e2e tests/e2e/mask.e2e.cjs pixel checks, GPU = CPU for each shape/feather/expand |
+| Pen tool: click/drag on the preview to place bezier anchors, close, drag anchors/handles (Alt breaks), double-click smooth/sharp, Delete removes | ✅ | e2e with real mouse events; undo/redo one step per gesture not separately e2e-tested |
+| Mask path keyframes (whole path morphs), saved in .cland, PNG export = render | ✅ | unit + e2e (morph mid-frame, live preview = export render, saved file read back) |
 | Rendering of crop, shadows, borders, background fill, blurred canvas background | 🟡 | implemented in compositor; not pixel-tested yet |
 | Select layers by clicking the preview (top-most first, Shift adds) | ✅ | e2e |
 | Drag-to-move with snapping guides (canvas centre/edges, other layers; Alt bypasses) | ✅ | unit (snapMove) + e2e (move, snap to centre, one undo step) |
@@ -128,7 +131,7 @@ integration) is gathered into one ~20 minute script: [MAC-TEST.md](MAC-TEST.md).
 | Keyframe model, interpolation (linear/ease-in/out/in-out/hold) | ✅ | unit |
 | Keyframes preserved through split/trim | ✅ | unit |
 | Evaluated identically for preview/export (resolver) | ✅ | unit (every catalogued property incl. crop, mask, adjustments, effect params, volume) + e2e (position, opacity, scale, brightness: export render and live preview canvas agree) |
-| Keyframable: position, scale, rotation, opacity, crop, mask (position/size/rotation/feather), colour adjustments, blur/sharpen, effect parameters, volume | ✅ | unit; e2e for position, opacity, scale, brightness, volume (offline mix follows the keys) |
+| Keyframable: position, scale, rotation, opacity, crop, mask (position/size/rotation/feather/expand/roundness/star inner/pen path), colour adjustments, blur/sharpen, effect parameters, volume | ✅ | unit; e2e for position, opacity, scale, brightness, volume (offline mix follows the keys) |
 | ◇ diamond per property (add/remove at playhead, position X+Y and scale W+H keyed together, prev/next key) | ✅ | e2e |
 | Editing an animated value adds/updates a key at the playhead (properties panel and canvas) | ✅ | unit + e2e |
 | Keyframe list per clip: jump, edit value, interpolation (linear / ease in / ease out / ease in-out / hold / custom curve), delete, clear property | ✅ | e2e (hold and ease-in verified by pixels; clear keeps the value at the playhead) |

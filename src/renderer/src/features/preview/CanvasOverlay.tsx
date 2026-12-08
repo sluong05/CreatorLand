@@ -29,6 +29,8 @@ import { editorStore, useEditor } from '../../state/editor'
 import { measureText } from './textLayout'
 import { usePreviewSettings } from './previewSettings'
 import { create } from 'zustand'
+import { MaskOverlay } from '../mask/MaskOverlay'
+import { usePenMode } from '../mask/penMode'
 
 /** Which clip (if any) is in on-canvas crop mode; shared with the properties panel's Crop button. */
 export const useCropMode = create<{ clipId: string | null; set(id: string | null): void }>()((set) => ({
@@ -110,6 +112,14 @@ export function CanvasOverlay({ width, height, viewScale }: { width: number; hei
   const selected = frame.layers.filter((l) => selection.includes(l.clipId) && l.type !== 'adjustment')
   const single = selected.length === 1 ? selected[0] : null
   const px = 1 / Math.max(0.01, viewScale) // one screen px in canvas units
+
+  const penId = usePenMode((s) => s.clipId)
+  const setPen = usePenMode((s) => s.set)
+  useEffect(() => {
+    const c = penId ? project.clips[penId] : null
+    if (penId && (!selection.includes(penId) || !c || !('visual' in c) || c.visual.mask.shape !== 'pen')) setPen(null)
+  }, [penId, selection, project.clips, setPen])
+  const inPen = !!single && penId === single.clipId
 
   // Leave crop mode when its clip is deselected or gone.
   useEffect(() => {
@@ -338,7 +348,8 @@ export function CanvasOverlay({ width, height, viewScale }: { width: number; hei
       {single && inCrop && (
         <polygon className="canvas-overlay__crop-ghost" points={poly(uncroppedBox(single.box, single.crop))} strokeWidth={px} strokeDasharray={`${5 * px} ${4 * px}`} />
       )}
-      {single && editable && (
+      {single && !inCrop && <MaskOverlay layer={single} px={px} toCanvas={toCanvas} width={W} height={H} editable={editable} />}
+      {single && editable && !inPen && (
         <g>
           {!inCrop && rotHandle && rotBase && (
             <>

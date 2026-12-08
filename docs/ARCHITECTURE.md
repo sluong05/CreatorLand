@@ -167,12 +167,22 @@ resolveFrame (core) ──► FrameRenderer (features/preview/render/frameRender
 
 - `renderFrame(ctx2d, frame, { scale, sources, processor })` draws one `ResolvedFrame`.
   Per layer: crop, chroma key, colour adjustments, sharpen, vignette, mask (rectangle/ellipse/
-  linear/mirror, feather, invert) and rounded corners run in the pixel pass at on-screen
+  linear/mirror analytically; star/polygon/heart/text/pen through a coverage texture, with
+  feather, expand, invert) and rounded corners run in the pixel pass at on-screen
   resolution; then Canvas2D applies transition reveal, transform, flips, opacity, blend
   mode, shadow, background fill, border and fade tints. Layer blur (Adjust > Blur and blur
   transitions) is a Gaussian pass appended to the media layer's look (`layerLook(L, true, H)`,
   edges clamp so the frame stays filled); text and shapes still use a canvas blur filter. Text/shapes call
   `drawTextLayer`/`drawShapeLayer` (text module) with the context at the layer centre.
+- Masks (core/mask): shapes live in a unit box mapped through the mask's center/size/
+  rotation (`shapes.ts`). Raster shapes (star, polygon, heart, text, pen) are filled with
+  Canvas2D and, when feathered/expanded, turned into a signed distance field (`sdf.ts`,
+  exact EDT on a ≤0.5 MP grid) so feather/expand use the shaders' own ramp; the coverage
+  bytes (`preview/render/maskRaster.ts`, cached per mask+size) are uploaded by the GPU path
+  and read by the CPU path, so both match. Pen anchors are keyframable numbers at
+  `visual.mask.points.<i>.<x|y|inX|inY|outX|outY>`, always keyed as a whole path
+  (`penOps.ts`); the keyframe panel shows them as one "Mask path" row. Older projects get the
+  new optional mask fields filled on load (`migrations.ts` fillOptionalDefaults, no schema bump).
 - `FrameRenderer.drawLive(ctx, project, t, scale, playing)`: preview. Syncs decoders to `t`
   (`core/playback/videoSync.ts`: rate nudges while playing, exact seeks while paused) and draws.
 - `FrameRenderer.renderExact(ctx, project, t, scale)`: **export / frame grabs.** Awaits exact

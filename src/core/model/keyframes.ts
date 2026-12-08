@@ -60,9 +60,12 @@ export function getPath(obj: unknown, path: string): number | undefined {
     if (cur == null) return undefined
     const key = parts[i]
     if (Array.isArray(cur)) {
-      // effects are addressed by id
-      cur = cur.find((e: { id?: string }) => e && e.id === key)
-      if (cur && i + 1 < parts.length && parts[i + 1] !== 'params') cur = (cur as { params?: unknown }).params
+      // effects are addressed by id; plain arrays (mask path points) by index
+      const byId = cur.find((e: { id?: string }) => e && e.id === key)
+      if (byId) {
+        cur = byId
+        if (i + 1 < parts.length && parts[i + 1] !== 'params') cur = (cur as { params?: unknown }).params
+      } else cur = /^\d+$/.test(key) ? cur[Number(key)] : undefined
     } else {
       cur = (cur as Record<string, unknown>)[key]
     }
@@ -78,8 +81,11 @@ export function setPath(obj: unknown, path: string, value: number): boolean {
     if (cur == null) return false
     const key = parts[i]
     if (Array.isArray(cur)) {
-      cur = cur.find((e: { id?: string }) => e && e.id === key)
-      if (cur && parts[i + 1] !== 'params') cur = (cur as { params?: unknown }).params
+      const byId = cur.find((e: { id?: string }) => e && e.id === key)
+      if (byId) {
+        cur = byId
+        if (parts[i + 1] !== 'params') cur = (cur as { params?: unknown }).params
+      } else cur = /^\d+$/.test(key) ? cur[Number(key)] : undefined
     } else {
       cur = (cur as Record<string, unknown>)[key]
     }
