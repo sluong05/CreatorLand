@@ -47,6 +47,7 @@ import type {
   TransitionType,
   VisualClip
 } from '../model/types'
+import { stabilizeAt, type StabilizeTransform } from '../stabilize/stabilize'
 import { wordAnimState, type WordAnimState } from '../text/words'
 
 // ---------------------------------------------------------------------------
@@ -108,6 +109,8 @@ export interface VisualLayer {
   mediaId?: Id
   /** For video: the source time (µs) to display. */
   sourceTime?: Micros
+  /** For stabilized video: how the picture moves inside its box at this frame (core/stabilize). */
+  stabilize?: StabilizeTransform
   /**
    * Video only: blend these source frames instead of showing `sourceTime` alone
    * (smooth slow-mo, speed blur; see temporal.ts). At least two entries.
@@ -574,6 +577,8 @@ function buildLayer(p: Project, clip: VisualClip, t: Micros, z: number, opts: Re
     const media = p.media[clip.mediaId]
     layer.mediaId = clip.mediaId
     layer.sourceTime = sourceTimeAt(clip, clip.start + local, media)
+    const stab = stabilizeAt(clip.stabilization, layer.sourceTime, media?.fps)
+    if (stab) layer.stabilize = stab
     if (!clip.freezeFrame && (shutter > 0 || (clip.slowMo ?? 'off') !== 'off')) {
       const ahead = shutter > 0 ? sourceTimeAt(clip, clip.start + clockAt(clip, t + shutter, transitionAt(p, clip, t + shutter)).local, media) : null
       const mix = frameMix({

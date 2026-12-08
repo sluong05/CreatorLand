@@ -451,6 +451,22 @@ All run on the Mac; no cloud APIs.
   ordinary muted video clips on a program track tagged `multicam {groupId, angle}`, plus one audio
   clip from the audio angle. `switchAngleAt` splits at the playhead and changes media + in-point.
 
+- **Stabilization** (`core/stabilize/{motion,stabilize,stabilizeOps}.ts`; main `analysis/stabilize.ts` +
+  worker thread `stabilizeWorker.ts` → `out/main/stabilize-worker.js`): FFmpeg decodes the clip's source
+  span (±0.5 s) as grey frames ≤320 px at ≤60 fps; `MotionEstimator` measures frame-to-frame camera
+  motion (textured blocks, 3-level SAD search, RANSAC similarity → shift/rotation/zoom, moving players
+  ignored). Cached on disk (`<cache>/stabilize`, key = file version + span + fps) and stored on
+  `clip.stabilization = {level, analysis}` (motion as base64 Float32, ~21 B/frame; split clips share it).
+  `stabilizeAt` (memoised per analysis + level) smooths the camera path with a Gaussian (σ 0.25/0.8/2.5 s
+  for Minimal crop/Recommended/Most stable, ends point-reflected about a fitted line), picks one zoom per
+  clip (capped 8/15/30 %) so edges never show, and shrinks corrections of frames that would still
+  exceed it. `resolve.ts` puts it on video layers as `layer.stabilize`; the compositor draws the picture
+  `scale·R·(p + shift)` inside the clipped box. Live playback grabs the playing element's current frame as a VideoFrame
+  (`VideoPool.snapshot`), draws that and uses its timestamp for the correction. Each decoded frame gets its own frame's correction (span snapped to
+  the source frame grid; interpolated only when the source has more fps than analysed); smooth slow-mo
+  blends shift each blended frame into line first (`MixImage.offset`). `planDirect` renders stabilized
+  clips (not FFmpeg-cut).
+
 ## 5e. Content library: effects, filters, LUTs, transitions, stickers, sounds
 
 Everything is bundled or generated locally; nothing is downloaded.

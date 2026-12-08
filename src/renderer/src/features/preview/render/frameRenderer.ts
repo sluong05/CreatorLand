@@ -13,6 +13,7 @@
  */
 import { resolveFrame, type ResolvedFrame, type VisualLayer } from '@core/composition/resolve'
 import { videoRequests } from '@core/playback/videoSync'
+import { stabilizeAt } from '@core/stabilize/stabilize'
 import { usToSeconds, type Micros } from '@core/model/time'
 import type { Project } from '@core/model/types'
 import { measureText } from '../textLayout'
@@ -79,6 +80,8 @@ export class FrameRenderer {
   private preparedProject: Project | null = null
   /** How blended layers find their frames: live playback history, or exact per-frame elements / decoded copies. */
   private mixMode: 'history' | 'exact' = 'exact'
+  /** Frames grabbed from playing elements for this draw (stabilized layers), by clip. */
+  private liveFrames = new Map<string, VideoFrame>()
   private scratch = new Scratch()
 
   constructor(opts: FrameRendererOptions) {
@@ -112,9 +115,11 @@ export class FrameRenderer {
         }
         if (layer.type === 'video') {
           if (layer.frameMix) {
-            const mixed = this.mixedSource(layer)
+            const mixed = this.mixedSource(layer, project)
             if (mixed) return mixed
           }
+          const live = this.liveFrames.get(layer.clipId)
+          if (live) return { image: live, width: live.displayWidth, height: live.displayHeight, isStatic: false }
           const se = this.seq.get(layer.clipId)
           if (se?.keptFrame) return { image: se.keptFrame, width: se.keptFrame.width, height: se.keptFrame.height, isStatic: false }
           const sf = se?.frame
@@ -128,8 +133,12 @@ export class FrameRenderer {
   }
 
   /** Blend of a layer's frameMix, from whichever frames are available. */
-  private mixedSource(layer: VisualLayer): LayerSource | null {
+  private mixedSource(layer: VisualLayer, project: Project): LayerSource | null {
     const mix = layer.frameMix!
+    // Stabilized: line every blended frame up with the one the layer's correction is for.
+    const clip = layer.stabilize ? project.clips[layer.clipId] : undefined
+    const fps = layer.mediaId ? project.media[layer.mediaId]?.fps : undefined
+    const main = clip?.type === 'video' && layer.sourceTime != null ? stabilizeAt(clip.stabilization, layer.sourceTime, fps) : null
     const images: MixImage[] = []
     let w = 0
     let h = 0
@@ -145,7 +154,8 @@ export class FrameRenderer {
         w = img.width
         h = img.height
       }
-      images.push({ image: img.image, weight: m.weight })
+      const own = main && clip?.type === 'video' ? stabilizeAt(clip.stabilization, m.time, fps) : null
+      images.push({ image: img.image, weight: m.weight, offset: own && main ? { x: own.x - main.x, y: own.y - main.y } : undefined })
     })
     if (images.length < 2 && this.mixMode === 'history') return null
     if (this.mixMode === 'history') this.stats.blendedLive++
@@ -195,7 +205,31 @@ export class FrameRenderer {
       }),
       playing
     )
-    renderFrame(c, frame, { scale, sources: this.sources(project), processor: getSharedProcessor(), placeholders: this.opts.purpose === 'preview' })
+    // While playing, the element can be a frame (or more, on a busy machine) off the resolved source
+    // time: grab the frame it holds and steady THAT frame, or the correction would add shake.
+    let drawn = frame
+    const grabbed: VideoFrame[] = []
+    if (playing && frame.layers.some((l) => l.stabilize && !l.frameMix)) {
+      drawn = {
+        ...frame,
+        layers: frame.layers.map((l) => {
+          if (!l.stabilize || l.frameMix) return l
+          const clip = project.clips[l.clipId]
+          const vf = clip?.type === 'video' ? this.pool.snapshot(l.clipId) : null
+          if (!vf || clip?.type !== 'video') return l
+          grabbed.push(vf)
+          this.liveFrames.set(l.clipId, vf)
+          const st = stabilizeAt(clip.stabilization, vf.timestamp, project.media[clip.mediaId]?.fps)
+          return st ? { ...l, stabilize: st } : l
+        })
+      }
+    }
+    try {
+      renderFrame(c, drawn, { scale, sources: this.sources(project), processor: getSharedProcessor(), placeholders: this.opts.purpose === 'preview' })
+    } finally {
+      this.liveFrames.clear()
+      for (const vf of grabbed) vf.close()
+    }
     return frame
   }
 

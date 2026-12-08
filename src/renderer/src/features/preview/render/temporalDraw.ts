@@ -63,6 +63,8 @@ export class Scratch {
 export interface MixImage {
   image: CanvasImageSource
   weight: number
+  /** Shift (fractions of the frame) that lines this frame up with the others (stabilized clips). */
+  offset?: { x: number; y: number }
 }
 
 /**
@@ -79,7 +81,9 @@ export function blendFrames(scratch: Scratch, key: string, w: number, h: number,
   images.forEach((m, i) => {
     if (!ws[i]) return
     c.globalAlpha = ws[i] / 255
-    c.drawImage(m.image, 0, 0, c.canvas.width, c.canvas.height)
+    const ox = (m.offset?.x ?? 0) * c.canvas.width
+    const oy = (m.offset?.y ?? 0) * c.canvas.height
+    c.drawImage(m.image, ox, oy, c.canvas.width, c.canvas.height)
   })
   c.globalAlpha = 1
   c.globalCompositeOperation = 'source-over'
