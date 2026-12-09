@@ -317,7 +317,10 @@ worker window (#export-worker=<id>, same renderer bundle) ◄──┘
   a timeline (PQ HDR footage, speed changes, animated titles, mostly PiP/effects, FFmpeg failing),
   the worker draws each frame with the same export renderer on a GPU-backed canvas
   (`createExportRenderer().renderGpu`) and encodes it with WebCodecs `VideoEncoder` (H.264/HEVC,
-  `prefer-hardware` = VideoToolbox on a Mac), no pixel readback or RGBA IPC. Annex B chunks go to
+  `prefer-hardware` = VideoToolbox on a Mac), no RGBA IPC. For a hardware encoder the canvas is first
+  converted to BT.709 limited I420 with 2×2-averaged chroma by a WebGL pass (`yuvConvert.ts`, one
+  1.5 byte/pixel readback): Chromium's own conversion for VideoToolbox desaturated HDR colours at
+  the sRGB gamut edge (29 dB vs the frame export on the macOS runners; 39.9 dB with it). Annex B chunks go to
   main (`export:workerEncodedBegin/Chunk`, then `finish`), FFmpeg only muxes them with the audio
   (`-r fps -c:v copy`, colour tags from the encoder's `decoderConfig.colorSpace` via
   `h264_metadata`, sRGB transfer tagged BT.709 like the CPU export). Only MP4/MOV at the output

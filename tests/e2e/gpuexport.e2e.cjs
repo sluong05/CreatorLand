@@ -74,16 +74,16 @@ run(['-f', 'lavfi', '-i', `testsrc2=s=${W}x${H}:r=30:d=3`, '-vf', 'format=gbrp10
   }))
 
   let lastJob = null
-  const exportTo = async (name, sw = false) => {
+  const exportTo = async (name, sw = false, extra = {}) => {
     const out = path.join(SP, name)
     await app.evaluate(({ dialog }, p) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: p }) }, out)
     const t0 = Date.now()
-    const r = await P(async ([name, sw]) => {
+    const r = await P(async ([name, sw, extra]) => {
       const p = window.__clExport.project()
-      const s = { ...window.__clExport.defaults(0, 3_000_000), fps: 30, quality: 'best', includeAudio: true, ...(sw ? { hardware: false } : {}) }
+      const s = { ...window.__clExport.defaults(0, 3_000_000), fps: 30, quality: 'best', includeAudio: true, ...(sw ? { hardware: false } : {}), ...extra }
       const outPath = await window.creatorland.export.chooseOutput(name.replace(/\.[^.]+$/, ''), s.format)
       return window.creatorland.export.start(p, { ...s, outputPath: outPath })
-    }, [name, sw])
+    }, [name, sw, extra])
     assert.ok(r.ok, r.error)
     for (;;) {
       const job = await P((n) => window.creatorland.export.list().then((r) => r.history.find((j) => j.name === n) ?? null), name)
@@ -270,8 +270,17 @@ run(['-f', 'lavfi', '-i', `testsrc2=s=${W}x${H}:r=30:d=3`, '-vf', 'format=gbrp10
   assert.ok(lastJob.notes.some((n) => /^GPU export/.test(n)), `HDR goes to the GPU path: ${JSON.stringify(lastJob.notes)}`)
   const hc = await cpuRef('hdr-cpu.mp4')
   const hdrGpu = psnr(hg, hc)
+  if (hdrGpu < 35) diagnose('hdr gpu/cpu', hg, hc)
   assert.ok(hdrGpu >= 35, `HDR GPU export matches the CPU export (worst PSNR ${hdrGpu.toFixed(1)} dB)`)
   log(`HDR (HLG) footage: GPU export matches the CPU export (worst PSNR ${hdrGpu.toFixed(1)} dB)`)
+  if (!hw) {
+    // The hardware encoders' own YUV conversion (yuvConvert.ts), here in front of the software encoder.
+    const hp = await exportWith('hdr-gpu-yuv.mp4', ['creatorland.export.directOff', 'creatorland.export.gpuSoftware', 'creatorland.export.gpuYuv'])
+    const pre = psnr(hp, hc)
+    if (pre < 35) diagnose('hdr gpu yuv/cpu', hp, hc)
+    assert.ok(pre >= 35, `HDR GPU export with its own YUV conversion matches the CPU export (worst PSNR ${pre.toFixed(1)} dB)`)
+    log(`GPU YUV conversion: GPU export matches the CPU export (worst PSNR ${pre.toFixed(1)} dB)`)
+  }
 
 
   if (process.env.GPU_BENCH) {
@@ -280,17 +289,17 @@ run(['-f', 'lavfi', '-i', `testsrc2=s=${W}x${H}:r=30:d=3`, '-vf', 'format=gbrp10
       p.settings.width = 1920
       p.settings.height = 1080
     }))
-    const bench = async (name, key) => {
-      if (key) await P((k) => localStorage.setItem(k, '1'), key)
+    // HLG footage now takes the FFmpeg fast path: time the frame-by-frame paths with it off.
+    const bench = async (name, keys) => {
       const t0 = Date.now()
-      await exportTo(name)
-      const s = (Date.now() - t0) / 1000
-      if (key) await P((k) => localStorage.removeItem(k), key)
-      return s
+      await exportWith(name, ['creatorland.export.directOff', ...keys])
+      return (Date.now() - t0) / 1000
     }
-    const cpuS = await bench('bench-cpu.mp4', 'creatorland.export.gpuOff')
-    const gpuS = await bench('bench-gpu.mp4', hw ? null : 'creatorland.export.gpuSoftware')
-    log(`BENCH 1080p HLG 3 s at 30 fps (90 frames): CPU frame export ${cpuS.toFixed(1)} s, GPU export (${kind} encoder) ${gpuS.toFixed(1)} s`)
+    const cpuS = await bench('bench-cpu.mp4', ['creatorland.export.gpuOff'])
+    const gpuS = await bench('bench-gpu.mp4', hw ? [] : ['creatorland.export.gpuSoftware'])
+    const t0 = Date.now()
+    await exportTo('bench-fast.mp4')
+    log(`BENCH 1080p HLG 3 s at 30 fps (90 frames): CPU frame export ${cpuS.toFixed(1)} s, GPU export (${kind} encoder) ${gpuS.toFixed(1)} s, fast export ${((Date.now() - t0) / 1000).toFixed(1)} s ${JSON.stringify(lastJob.notes)}`)
   }
 
   assert.deepEqual(errors, [], 'no renderer errors')
