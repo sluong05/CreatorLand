@@ -26,6 +26,16 @@ export interface FrameMotion {
   ds: number
   /** False when too few blocks agreed (scene cut, blur, flat image): motion is reported as 0. */
   ok: boolean
+  /**
+   * Rolling-shutter shear: how much more the bottom row moved than the top
+   * row (px of the analysis frame, x and y), beyond what the rigid shift,
+   * rotation and zoom explain. A CMOS sensor reads rows top to bottom, so
+   * when the camera speeds up or slows down mid-frame the rows land in
+   * different places; core/stabilize/rollingShutter.ts turns this into the
+   * sensor's readout time.
+   */
+  shx?: number
+  shy?: number
 }
 
 const BLOCK = 16
@@ -190,6 +200,122 @@ export function robustSimilarity(m: Match[], threshold = 1.0, iterations = 80): 
   return { T, inliers: Math.max(best.length, again.length) }
 }
 
+interface Affine {
+  /** Displacement q − p = [a0 + a1·x + a2·y, b0 + b1·x + b2·y] (x, y about the frame centre). */
+  a0: number
+  a1: number
+  a2: number
+  b0: number
+  b1: number
+  b2: number
+}
+
+/** Solve the 3×3 normal equations M·c = r (symmetric M); null when singular. */
+function solve3(M: number[], r: number[]): number[] | null {
+  const [a, b, c, d, e, f, g, h, i] = M
+  const A = e * i - f * h
+  const B = -(d * i - f * g)
+  const C = d * h - e * g
+  const det = a * A + b * B + c * C
+  if (Math.abs(det) < 1e-9) return null
+  const inv = [A, -(b * i - c * h), b * f - c * e, B, a * i - c * g, -(a * f - c * d), C, -(a * h - b * g), a * e - b * d]
+  return [0, 1, 2].map((k) => (inv[k * 3] * r[0] + inv[k * 3 + 1] * r[1] + inv[k * 3 + 2] * r[2]) / det)
+}
+
+/** Least-squares affine displacement field through the matches. */
+export function fitAffine(m: Match[]): Affine | null {
+  if (m.length < 4) return null
+  const M = [0, 0, 0, 0, 0, 0, 0, 0, 0]
+  const rx = [0, 0, 0]
+  const ry = [0, 0, 0]
+  for (const k of m) {
+    const v = [1, k.px, k.py]
+    const dx = k.qx - k.px
+    const dy = k.qy - k.py
+    for (let i = 0; i < 3; i++) {
+      for (let j = 0; j < 3; j++) M[i * 3 + j] += v[i] * v[j]
+      rx[i] += v[i] * dx
+      ry[i] += v[i] * dy
+    }
+  }
+  const cx = solve3(M, rx)
+  const cy = solve3(M, ry)
+  if (!cx || !cy) return null
+  return { a0: cx[0], a1: cx[1], a2: cx[2], b0: cy[0], b1: cy[1], b2: cy[2] }
+}
+
+function affineResidual2(A: Affine, k: Match): number {
+  const ex = k.px + A.a0 + A.a1 * k.px + A.a2 * k.py - k.qx
+  const ey = k.py + A.b0 + A.b1 * k.px + A.b2 * k.py - k.qy
+  return ex * ex + ey * ey
+}
+
+/**
+ * RANSAC over 3-point affine displacement fields (plus pure translations),
+ * then least squares on the inliers. Rolling shutter shears a fast-moving
+ * frame, which a similarity can't express: blocks at the top and bottom fall
+ * outside its inlier threshold, so heavy wobble used to fail outright.
+ */
+export function robustAffine(m: Match[], threshold = 1.0, iterations = 120): { A: Affine; inliers: Match[] } | null {
+  if (m.length < 6) return null
+  const rnd = lcg(m.length * 104729 + 7)
+  const t2 = threshold * threshold
+  const inliersOf = (A: Affine) => m.filter((k) => affineResidual2(A, k) <= t2)
+  let best: Match[] = []
+  for (let it = 0; it < iterations; it++) {
+    let A: Affine | null
+    if (it % 4 === 0) {
+      const k = m[Math.floor(rnd() * m.length)]
+      A = { a0: k.qx - k.px, a1: 0, a2: 0, b0: k.qy - k.py, b1: 0, b2: 0 }
+    } else {
+      const s = [m[Math.floor(rnd() * m.length)], m[Math.floor(rnd() * m.length)], m[Math.floor(rnd() * m.length)]]
+      // Triangle area: the three blocks must span the frame, not lie on a line.
+      const area = Math.abs((s[1].px - s[0].px) * (s[2].py - s[0].py) - (s[2].px - s[0].px) * (s[1].py - s[0].py))
+      if (area < 800) continue
+      A = exactAffine(s[0], s[1], s[2])
+    }
+    if (!A) continue
+    // Implausible frame-to-frame zoom/rotation/shear.
+    if (Math.abs(A.a1) > 0.1 || Math.abs(A.b2) > 0.15 || Math.abs(A.b1) > 0.1 || Math.abs(A.a2) > 0.25) continue
+    const inl = inliersOf(A)
+    if (inl.length > best.length) best = inl
+  }
+  if (best.length < 6) return null
+  let A = fitAffine(best)
+  if (!A) return null
+  for (let round = 0; round < 2; round++) {
+    const again = inliersOf(A)
+    if (again.length < best.length) break
+    best = again
+    const B = fitAffine(best)
+    if (!B) break
+    A = B
+  }
+  // Need blocks spread over the frame for the gradients to mean anything.
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity
+  for (const k of best) {
+    minX = Math.min(minX, k.px); maxX = Math.max(maxX, k.px)
+    minY = Math.min(minY, k.py); maxY = Math.max(maxY, k.py)
+  }
+  if (maxX - minX < 40 || maxY - minY < 40) return null
+  return { A, inliers: best }
+}
+
+/** Affine field through exactly three matches. */
+function exactAffine(p: Match, q: Match, r: Match): Affine | null {
+  const M = [1, p.px, p.py, 1, q.px, q.py, 1, r.px, r.py]
+  // Solve M·c = d for each axis via Cramer (solve3 expects symmetric normal equations; use them).
+  const Mt = [0, 0, 0, 0, 0, 0, 0, 0, 0]
+  for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) for (let k = 0; k < 3; k++) Mt[i * 3 + j] += M[k * 3 + i] * M[k * 3 + j]
+  const dx = [p.qx - p.px, q.qx - q.px, r.qx - r.px]
+  const dy = [p.qy - p.py, q.qy - q.py, r.qy - r.py]
+  const rhs = (d: number[]) => [0, 1, 2].map((i) => M[i] * d[0] + M[3 + i] * d[1] + M[6 + i] * d[2])
+  const cx = solve3(Mt, rhs(dx))
+  const cy = solve3(Mt, rhs(dy))
+  if (!cx || !cy) return null
+  return { a0: cx[0], a1: cx[1], a2: cx[2], b0: cy[0], b1: cy[1], b2: cy[2] }
+}
+
 export interface MotionEstimatorOptions {
   /** Grid of candidate blocks (default 16 × 9). */
   cols?: number
@@ -339,9 +465,23 @@ export class MotionEstimator {
       const py = cy - H / 2
       matches.push({ px, py, qx: px + fx + sx, qy: py + fy + sy })
     }
+    const enough = Math.max(5, matches.length * 0.25)
     const fit = robustSimilarity(matches, 1.0)
-    if (!fit || fit.inliers < Math.max(5, matches.length * 0.25)) return { dx: 0, dy: 0, da: 0, ds: 0, ok: false }
-    const { T } = fit
-    return { dx: T.tx, dy: T.ty, da: Math.atan2(T.b, T.a), ds: Math.log(Math.hypot(T.a, T.b)), ok: true }
+    const aff = robustAffine(matches, 1.0)
+    const rigidOk = !!fit && fit.inliers >= enough
+    const affOk = !!aff && aff.inliers.length >= enough && (!rigidOk || aff.inliers.length >= fit!.inliers)
+    if (!affOk) {
+      if (!rigidOk) return { dx: 0, dy: 0, da: 0, ds: 0, ok: false }
+      const { T } = fit!
+      return { dx: T.tx, dy: T.ty, da: Math.atan2(T.b, T.a), ds: Math.log(Math.hypot(T.a, T.b)), ok: true, shx: 0, shy: 0 }
+    }
+    const A = aff!.A
+    // Split the affine field into rigid motion and rolling-shutter shear:
+    //   rotation θ shows as dy/dx = θ (and dx/dy = −θ), zoom as dx/dx = dy/dy = s;
+    //   rolling shutter only adds a dx/dy (horizontal motion) and dy/dy (vertical) gradient.
+    // So rotation and zoom come from the gradients the shutter leaves alone.
+    const da = Math.atan(A.b1)
+    const ds = Math.log1p(A.a1)
+    return { dx: A.a0, dy: A.b0, da, ds, ok: true, shx: (A.a2 + A.b1) * H, shy: (A.b2 - A.a1) * H }
   }
 }

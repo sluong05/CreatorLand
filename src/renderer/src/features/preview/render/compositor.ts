@@ -28,6 +28,7 @@ import { getLut } from '../../effects/lutStore'
 import { Scratch } from './temporalDraw'
 import { getTransitionBlender, transitionBlendStats } from './transitionBlender'
 import { isShaderTransition } from '@core/effects/shaderTransitions'
+import { knotAt, type RowWarp } from '@core/stabilize/rollingShutter'
 
 /** Blur of a layer (Adjust > Blur + blur transitions) as a Gaussian sigma in frame px (frame height H). */
 export function layerBlurSigma(L: VisualLayer, H: number): number {
@@ -202,7 +203,8 @@ function drawMediaLayer(c: CanvasRenderingContext2D, L: VisualLayer, H: number, 
     const outW = Math.abs(w * o.scale)
     const outH = Math.abs(h * o.scale)
     const r = o.processor.process(src.image, src.width, src.height, outW, outH, params, src.isStatic)
-    c.drawImage(r.canvas, r.sx, r.sy, r.sw, r.sh, x, y, w, h)
+    if (st?.rows) drawRowWarped(c, r.canvas, r.sx, r.sy, r.sw, r.sh, x, y, w, h, st.rows, L.crop.top, cropH(L), cropW(L))
+    else c.drawImage(r.canvas, r.sx, r.sy, r.sw, r.sh, x, y, w, h)
     return
   }
   const sx = L.crop.left * src.width
@@ -220,7 +222,65 @@ function drawMediaLayer(c: CanvasRenderingContext2D, L: VisualLayer, H: number, 
     roundedRectPath(c, x, y, w, h, radius)
     c.clip()
   }
-  c.drawImage(src.image, sx, sy, sw, sh, x, y, w, h)
+  if (st?.rows) drawRowWarped(c, src.image, sx, sy, sw, sh, x, y, w, h, st.rows, L.crop.top, cropH(L), cropW(L))
+  else c.drawImage(src.image, sx, sy, sw, sh, x, y, w, h)
+}
+
+const cropW = (L: VisualLayer) => Math.max(0.001, 1 - L.crop.left - L.crop.right)
+const cropH = (L: VisualLayer) => Math.max(0.001, 1 - L.crop.top - L.crop.bottom)
+
+/** Horizontal strips the rolling-shutter warp is drawn in (each an exact affine piece, edges meet). */
+const ROW_STRIPS = 16
+
+/**
+ * Draw the source rect into the box (x, y, w, h) with rolling-shutter
+ * correction: each source row moves by the layer's row warp (core/stabilize/
+ * rollingShutter.ts). Drawn as strips whose shift varies linearly from top to
+ * bottom (a shear), so neighbouring strips meet exactly; each strip reaches
+ * one source px into the next to hide anti-aliased seams. `rowTop`/`rowSpan`
+ * map the source rect's rows to rows of the full (uncropped) source.
+ */
+function drawRowWarped(
+  c: CanvasRenderingContext2D,
+  image: CanvasImageSource,
+  sx: number,
+  sy: number,
+  sw: number,
+  sh: number,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  rows: RowWarp,
+  rowTop: number,
+  rowSpan: number,
+  colSpan: number
+) {
+  const kx = w / colSpan
+  const ky = h / rowSpan
+  const shiftAt = (v: number) => {
+    const yn = rowTop + rowSpan * v
+    return [knotAt(rows.x, yn) * kx, knotAt(rows.y, yn) * ky, knotAt(rows.a, yn)]
+  }
+  let a = shiftAt(0)
+  for (let k = 0; k < ROW_STRIPS; k++) {
+    const v0 = k / ROW_STRIPS
+    const v1 = (k + 1) / ROW_STRIPS
+    const b = shiftAt(v1)
+    const Ya = y + h * v0
+    const Yb = y + h * v1
+    const shx = (b[0] - a[0]) / (Yb - Ya)
+    const shy = (b[1] - a[1]) / (Yb - Ya)
+    const srcTop = sy + sh * v0
+    const srcH = sh * (v1 - v0)
+    const over = k < ROW_STRIPS - 1 ? Math.min(1, sh - (srcTop + srcH - sy)) : 0
+    c.save()
+    c.rotate((a[2] + b[2]) / 2)
+    c.transform(1, 0, shx, 1 + shy, a[0] - shx * Ya, a[1] - shy * Ya)
+    c.drawImage(image, sx, srcTop, sw, srcH + over, x, Ya, w, (Yb - Ya) * (1 + over / srcH))
+    c.restore()
+    a = b
+  }
 }
 
 /** Canvas-space path of a shaped transition reveal (iris, clock, diagonal, blinds) at progress p. */

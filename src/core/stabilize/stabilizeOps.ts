@@ -1,7 +1,8 @@
 /** Edits for clip stabilization (run inside editorStore.apply). */
 import { sourceTimeAt } from '../composition/resolve'
 import type { Micros } from '../model/time'
-import type { Id, MediaAsset, Project, StabilizeAnalysis, StabilizeLevel, VideoClip } from '../model/types'
+import type { Id, MediaAsset, Project, RollingShutter, StabilizeAnalysis, StabilizeLevel, VideoClip } from '../model/types'
+import { MAX_READOUT_MS } from './rollingShutter'
 import { analysisSpan } from './stabilize'
 
 function videoClip(p: Project, id: Id): VideoClip {
@@ -30,12 +31,19 @@ export function stabilizeNeedsAnalysis(clip: VideoClip, media?: MediaAsset): boo
 export function setStabilizeLevel(p: Project, clipId: Id, level: StabilizeLevel): void {
   const c = videoClip(p, clipId)
   if (level === 'off' && !c.stabilization) return
-  c.stabilization = { level, analysis: c.stabilization?.analysis ?? null }
+  c.stabilization = { ...c.stabilization, level, analysis: c.stabilization?.analysis ?? null }
+}
+
+/** Rolling-shutter correction: 'auto', 'off' or a readout time in ms. */
+export function setRollingShutter(p: Project, clipId: Id, value: RollingShutter): void {
+  const c = videoClip(p, clipId)
+  if (!c.stabilization) throw new Error('Stabilize the clip first')
+  c.stabilization.rollingShutter = typeof value === 'number' ? Math.max(0, Math.min(MAX_READOUT_MS, Math.round(value * 10) / 10)) : value
 }
 
 export function setStabilizeAnalysis(p: Project, clipId: Id, analysis: StabilizeAnalysis): void {
   const c = videoClip(p, clipId)
-  c.stabilization = { level: c.stabilization?.level && c.stabilization.level !== 'off' ? c.stabilization.level : 'recommended', analysis }
+  c.stabilization = { ...c.stabilization, level: c.stabilization?.level && c.stabilization.level !== 'off' ? c.stabilization.level : 'recommended', analysis }
 }
 
 export function clearStabilization(p: Project, clipId: Id): void {
