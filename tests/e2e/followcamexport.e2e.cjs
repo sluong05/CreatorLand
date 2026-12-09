@@ -188,6 +188,8 @@ const variants = [
       if (bad.length || camWorst > 25 || (mode !== 'seek' && seeked.length)) failed++ // ramp: 7.5 source px per luma level + codec noise
     }
   }
+  // localStorage lives in Electron's userData, shared with the other e2e runs: put the export flags back.
+  await P(() => ['gpuSoftware', 'gpuOff', 'sequentialOff'].forEach((k) => localStorage.removeItem(`creatorland.export.${k}`)))
   await app.close()
   assert.deepEqual(errors, [], 'no renderer errors')
   assert.equal(failed, 0, 'every exported frame shows the right source frame and camera position')
