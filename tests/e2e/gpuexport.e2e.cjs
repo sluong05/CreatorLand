@@ -272,14 +272,21 @@ run(['-f', 'lavfi', '-i', `testsrc2=s=${W}x${H}:r=30:d=3`, '-vf', 'format=gbrp10
   const hdrGpu = psnr(hg, hc)
   if (hdrGpu < 35) {
     diagnose('hdr gpu/cpu', hg, hc)
-    const loc = (o) => JSON.parse(execFileSync(fp, ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=chroma_location,color_range,color_space,profile,pix_fmt', '-of', 'json', o]).toString()).streams[0]
-    log(`DIAG hdr stream gpu ${JSON.stringify(loc(hg.out))} cpu ${JSON.stringify(loc(hc.out))}`)
-    for (const cl of [0, 1, 2]) {
-      const re = path.join(SP, `hdr-gpu-loc${cl}.mp4`)
-      execFileSync(ff, ['-v', 'error', '-y', '-i', hg.out, '-c', 'copy', '-bsf:v', `h264_metadata=chroma_sample_loc_type=${cl}`, re])
-      const raw = execFileSync(ff, ['-v', 'error', '-i', re, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 1 << 30 })
-      log(`DIAG hdr gpu relabelled chroma_sample_loc_type=${cl}: ${psnr({ raw }, hc).toFixed(1)} dB vs cpu`)
+    // The worst pixels of frame 42, with the same pixel from a software-encoded GPU export.
+    await P(() => ['creatorland.export.directOff', 'creatorland.export.gpuSoftware'].forEach((k) => localStorage.setItem(k, '1')))
+    const hgs = await exportTo('hdr-gpu-sw.mp4', true)
+    await P(() => ['creatorland.export.directOff', 'creatorland.export.gpuSoftware'].forEach((k) => localStorage.removeItem(k)))
+    const errs = []
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const i = ((42 * H + y) * W + x) * 3
+      errs.push([Math.abs(hg.raw[i] - hc.raw[i]) + Math.abs(hg.raw[i + 1] - hc.raw[i + 1]) + Math.abs(hg.raw[i + 2] - hc.raw[i + 2]), x, y, i])
     }
+    errs.sort((a, b) => b[0] - a[0])
+    const px = (r, i) => `${r.raw[i]},${r.raw[i + 1]},${r.raw[i + 2]}`
+    log(`DIAG hdr worst pixels (x,y cpu | gpu hw | gpu sw): ${errs.slice(0, 12).map(([, x, y, i]) => `(${x},${y} ${px(hc, i)} | ${px(hg, i)} | ${px(hgs, i)})`).join(' ')}`)
+    let big = 0
+    for (const e of errs) if (e[0] > 30) big++
+    log(`DIAG hdr pixels off by >30 levels: ${big} of ${W * H}`)
     // Chroma planes (BT.709) of frame 42: shifted against each other, and the CPU one blurred.
     const f = 42
     const plane = (r, k) => {
