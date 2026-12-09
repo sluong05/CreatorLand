@@ -13,6 +13,7 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { MotionEstimator, type FrameMotion } from '../../core/stabilize/motion'
 import { encodeMotion } from '../../core/stabilize/stabilize'
+import { encodeShear } from '../../core/stabilize/rollingShutter'
 import type { StabilizeAnalysis } from '../../core/model/types'
 import type { StabilizeRequest } from '../../shared/ipc'
 import { cacheSubdir } from '../services/appPaths'
@@ -23,7 +24,8 @@ import { decodeGray } from './tracking'
 export const ANALYSIS_WIDTH = 320
 /** Faster footage is analysed at this rate (corrections are interpolated in between). */
 export const MAX_ANALYSIS_FPS = 60
-const CACHE_VERSION = 1
+/** 2: adds rolling-shutter shear. */
+const CACHE_VERSION = 2
 
 export function analysisSize(req: Pick<StabilizeRequest, 'width' | 'height'>): { w: number; h: number } {
   const w = Math.min(ANALYSIS_WIDTH, Math.round(req.width) & ~1) || ANALYSIS_WIDTH
@@ -99,7 +101,8 @@ export async function analyzeStabilization(
     frames: motion.length,
     width: size.w,
     height: size.h,
-    motion: encodeMotion(motion)
+    motion: encodeMotion(motion),
+    shear: encodeShear(motion)
   }
   const path = await cachePath(src, req)
   await produceAtomically(path, (tmp) => writeFile(tmp, JSON.stringify(analysis))).catch(() => undefined)

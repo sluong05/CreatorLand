@@ -985,11 +985,26 @@ export interface StabilizeAnalysis {
    * radians, ds log zoom). Frame 0 is all zero.
    */
   motion: string
+  /**
+   * Base64 of little-endian Float32 [shx, shy] per frame: rolling-shutter
+   * shear of each frame pair (bottom row minus top row, px of the analysis
+   * frame). Missing in analyses made before rolling-shutter correction.
+   */
+  shear?: string
 }
+
+/**
+ * Rolling-shutter correction of a stabilized clip: 'auto' measures the
+ * camera's readout time from the footage, a number is the readout in ms
+ * (time the sensor takes to read the frame from top to bottom).
+ */
+export type RollingShutter = 'auto' | 'off' | number
 
 export interface Stabilization {
   level: StabilizeLevel
   analysis: StabilizeAnalysis | null
+  /** Rolling-shutter (wobble / skew) correction; missing = 'auto'. */
+  rollingShutter?: RollingShutter
 }
 
 // ---------------------------------------------------------------------------

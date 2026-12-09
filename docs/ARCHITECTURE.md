@@ -535,6 +535,18 @@ All run on the Mac; no cloud APIs.
   the source frame grid; interpolated only when the source has more fps than analysed); smooth slow-mo
   blends shift each blended frame into line first (`MixImage.offset`). `planDirect` renders stabilized
   clips (not FFmpeg-cut).
+- **Rolling-shutter correction** (`core/stabilize/rollingShutter.ts`, part of stabilization): the estimator
+  also runs RANSAC over 3-point affine fields and splits the result into rigid motion (rotation from
+  dy/dx, zoom from dx/dx) plus per-pair *shear* (bottom-minus-top row movement), stored as
+  `analysis.shear` (base64 Float32 [shx, shy], cache v2; older analyses lack it). Shear = R × the
+  band-limited derivative of the frame shifts, so `estimateReadout` regresses low-passed shear on a
+  6th-order derivative of the shifts (robust, outliers dropped) → readout R (fraction of a frame; shown in
+  ms). Confident ≈0 (e.g. iPhone footage the phone already straightened) counts as measured; too little
+  shake → typical 10 ms. `clip.stabilization.rollingShutter` = 'auto' (default) | 'off' | ms. Velocity at
+  each frame fuses the shifts (slow part) with summed shear / R (fast part, σ 1.5 frames), the path is
+  Hermite-interpolated, and row y of frame i moves by P(i) − P(i + (y − ½)·R) (`rowWarp`, 9 knots on
+  `layer.stabilize.rows`). The zoom also hides the moved top/bottom rows (`zoomNeeded` edges). The
+  compositor draws the picture in 16 horizontal strips, each an affine shear piece (`drawRowWarped`).
 
 ## 5e. Content library: effects, filters, LUTs, transitions, stickers, sounds
 
