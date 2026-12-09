@@ -714,6 +714,13 @@ export class ExportManager {
       if (sg.kind === 'video') {
         if (typeof sg.mediaId !== 'string' || !rt.project.media?.[sg.mediaId]) throw bad('media')
         if (!Number.isFinite(sg.sourceTimeUs) || sg.sourceTimeUs < 0) throw bad('source time')
+        if (sg.place != null) {
+          const pl = sg.place
+          const fin = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) < 100
+          if (!pl || typeof pl !== 'object' || !fin(pl.w) || !fin(pl.h) || pl.w <= 0 || pl.h <= 0 || pl.w > 20 || pl.h > 20) throw bad('placement')
+          if (!Array.isArray(pl.x) || !Array.isArray(pl.y) || pl.x.length !== sg.frames || pl.y.length !== sg.frames || !pl.x.every(fin) || !pl.y.every(fin)) throw bad('placement')
+          if (typeof pl.background !== 'string' || !/^#[0-9a-f]{6}$/i.test(pl.background)) pl.background = '#000000'
+        }
       } else if (sg.kind === 'color') {
         if (typeof sg.color !== 'string' || !/^#[0-9a-f]{6}$/i.test(sg.color)) sg.color = '#000000'
       } else if (sg.kind === 'render') {
@@ -819,6 +826,8 @@ export class ExportManager {
     } catch (err) {
       return { fallback: err instanceof Error ? err.message : String(err) }
     }
+    // Per-frame camera paths go into the command line (macOS allows ~1 MB of arguments).
+    if (graph.filter.length > 600_000) return { fallback: 'camera paths too long for one FFmpeg command' }
     // Hardware encoder first; if FFmpeg fails with it, once more with the software encoder;
     // if that fails too the frame renderer takes over (never lose an export to the fast path).
     for (;;) {
