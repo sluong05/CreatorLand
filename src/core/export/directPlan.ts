@@ -44,6 +44,26 @@ export interface DirectVideoSegment {
   /** Source size, to scale to the canvas. */
   sourceWidth: number
   sourceHeight: number
+  /**
+   * The picture doesn't exactly fill the canvas (a follow-cam / reframe on a
+   * narrower canvas, zoom, a fitted clip with bars): where it sits. Absent =
+   * scaled to fill the canvas exactly.
+   */
+  place?: DirectPlacement
+}
+
+/**
+ * Where a video segment's picture sits on the canvas, in canvas fractions:
+ * a fixed size (the box) whose top-left may move every frame (follow-cam,
+ * position keyframes). Parts of the canvas it leaves uncovered show `background`.
+ */
+export interface DirectPlacement {
+  w: number
+  h: number
+  /** Top-left of the box for each output frame of the segment. */
+  x: number[]
+  y: number[]
+  background: string
 }
 
 export interface DirectColorSegment {
@@ -115,12 +135,25 @@ export const MAX_BLUR_STATES = 8
 
 const near = (a: number, b: number, tol = 0.5) => Math.abs(a - b) <= tol
 
-/** Why a video layer can't be the plain full-frame base, or null when it can. */
-export function plainBaseProblem(L: VisualLayer, frame: ResolvedFrame): string | null {
+/** The video layer fills the canvas exactly (scaled to it, centred). */
+export function fillsCanvas(L: VisualLayer, frame: ResolvedFrame): boolean {
+  const b = L.box
+  return near(b.cx, frame.width / 2) && near(b.cy, frame.height / 2) && near(b.width, frame.width) && near(b.height, frame.height)
+}
+
+/**
+ * Why a video layer can't be the base FFmpeg draws, or null when it can. With
+ * `placed`, a picture that doesn't exactly fill the canvas (moved, zoomed,
+ * fitted with bars) is fine: FFmpeg scales it to its box and places it
+ * (`DirectVideoSegment.place`).
+ */
+export function plainBaseProblem(L: VisualLayer, frame: ResolvedFrame, placed = false): string | null {
   if (L.type !== 'video') return 'not video'
   if (!L.mediaId || L.sourceTime == null) return 'no media'
   const b = L.box
-  if (!near(b.cx, frame.width / 2) || !near(b.cy, frame.height / 2) || !near(b.width, frame.width) || !near(b.height, frame.height)) return 'video does not fill the canvas'
+  if (!placed && !fillsCanvas(L, frame)) return 'video does not fill the canvas'
+  if (!(b.width >= 1 && b.height >= 1) || !Number.isFinite(b.cx) || !Number.isFinite(b.cy)) return 'video too small'
+  if (!fillsCanvas(L, frame) && !coversCanvas(L, frame) && frame.background.type !== 'color') return 'blurred background behind a video that does not fill the canvas'
   if (Math.abs(b.rotation) > 1e-6 || b.flipH || b.flipV) return 'rotated or flipped video'
   if (L.opacity < 0.9999 || L.blendMode !== 'normal') return 'video opacity or blend mode'
   if (L.crop.left || L.crop.top || L.crop.right || L.crop.bottom) return 'cropped video'
@@ -135,6 +168,13 @@ export function plainBaseProblem(L: VisualLayer, frame: ResolvedFrame): string |
   for (const v of Object.values(L.adjustments ?? {})) if (typeof v === 'number' && Math.abs(v) > 1e-4) return 'video colour adjustments'
   if (L.color) return 'video color grade (HSL, curves or wheels)'
   return null
+}
+
+/** The layer's box covers the whole canvas (nothing of the background shows). */
+function coversCanvas(L: VisualLayer, frame: ResolvedFrame): boolean {
+  const b = L.box
+  const e = 1e-6
+  return b.cx - b.width / 2 <= e && b.cy - b.height / 2 <= e && b.cx + b.width / 2 >= frame.width - e && b.cy + b.height / 2 >= frame.height - e
 }
 
 /**
@@ -185,6 +225,8 @@ export function planDirect(
   let grp: DirectOverlayGroup | null = null
   let lastSt = -1
   let lastT = 0
+  /** Box size of the previous frame's base (to spot an animated zoom). */
+  let lastBox: { clipId: string; w: number; h: number } | null = null
   /** A clip's source ran out: its remaining frames must hold one source time. */
   let mustHold = false
   let rendered = 0
@@ -197,7 +239,7 @@ export function planDirect(
     let above = f.layers
     let problem: string | null = null
     if (f.layers.length && f.layers[0].type === 'video') {
-      problem = plainBaseProblem(f.layers[0], f)
+      problem = plainBaseProblem(f.layers[0], f, true)
       base = f.layers[0]
       above = f.layers.slice(1)
     }
@@ -219,6 +261,10 @@ export function planDirect(
       else if (L.motionBlur) problem = 'motion blur on a title or image'
     }
     if (!problem && !base && f.background.type === 'blur' && above.some((l) => l.type === 'image')) problem = 'blurred background behind an image'
+    // A clip whose size changes from frame to frame (animated zoom / scale): each size would be its own cut.
+    const box = base && !problem ? { clipId: base.clipId, w: base.box.width, h: base.box.height } : null
+    if (box && lastBox && lastBox.clipId === box.clipId && (Math.abs(lastBox.w - box.w) > 1e-6 || Math.abs(lastBox.h - box.h) > 1e-6)) problem = 'zooming video (animated scale)'
+    lastBox = base ? { clipId: base.clipId, w: base.box.width, h: base.box.height } : null
 
     if (problem) {
       // ---- the app renders this frame (whole picture); nothing is overlaid on it
@@ -236,16 +282,28 @@ export function planDirect(
       const st = base.sourceTime!
       type Seg = DirectVideoSegment & { clipId?: string; t0?: number }
       const prev = seg as Seg | DirectColorSegment | DirectRenderSegment | null
-      const same: Seg | null = prev && prev.kind === 'video' && prev.clipId === base.clipId && prev.mediaId === base.mediaId ? prev : null
+      const place = fillsCanvas(base, f) ? undefined : placement(base, f)
+      const samePlace = (a?: DirectPlacement) => (!a && !place) || (!!a && !!place && a.w === place.w && a.h === place.h && a.background === place.background)
+      // A new segment also where the picture starts / stops filling the canvas exactly (one FFmpeg chain per placement).
+      const same: Seg | null = prev && prev.kind === 'video' && prev.clipId === base.clipId && prev.mediaId === base.mediaId && samePlace(prev.place) ? prev : null
       const held = !!same && st === same.sourceTimeUs && (same.frames === 1 || !!same.still)
       const continues = !!same && !same.still && near(st - same.sourceTimeUs, t - same.t0!, 2)
       if (mustHold && same && !held) return fail('clip speed or reverse')
       if (!same) mustHold = false
+      const addPlace = (sg: Seg) => {
+        if (sg.place && place) {
+          sg.place.x.push(place.x[0])
+          sg.place.y.push(place.y[0])
+        }
+      }
       if (same && held) {
         same.still = true
         same.frames++
-      } else if (same && continues) same.frames++
-      else {
+        addPlace(same)
+      } else if (same && continues) {
+        same.frames++
+        addPlace(same)
+      } else {
         // Same clip but neither playing at normal speed nor holding a frame: speed change, ramp or reverse.
         // The one exception: the source ran out (its time stops just before the end), and the
         // next frames must then hold that time.
@@ -254,7 +312,7 @@ export function planDirect(
           if (!ranOut || mustHold) return fail('clip speed or reverse')
           mustHold = true
         }
-        seg = { kind: 'video', mediaId: base.mediaId!, startFrame: i, frames: 1, sourceTimeUs: st, sourceWidth: base.sourceWidth, sourceHeight: base.sourceHeight, clipId: base.clipId, t0: t }
+        seg = { kind: 'video', mediaId: base.mediaId!, startFrame: i, frames: 1, sourceTimeUs: st, sourceWidth: base.sourceWidth, sourceHeight: base.sourceHeight, clipId: base.clipId, t0: t, ...(place ? { place } : {}) }
         segments.push(seg)
       }
       lastSt = st
@@ -294,6 +352,18 @@ export function planDirect(
     return rest as DirectSegment
   })
   return { ok: true, plan: { segments: clean, overlays, ...(blurKeys.size ? { blurs } : {}) } }
+}
+
+/** Box of a base video layer that doesn't exactly fill the canvas, in canvas fractions (one frame). */
+function placement(L: VisualLayer, f: ResolvedFrame): DirectPlacement {
+  const b = L.box
+  return {
+    w: b.width / f.width,
+    h: b.height / f.height,
+    x: [(b.cx - b.width / 2) / f.width],
+    y: [(b.cy - b.height / 2) / f.height],
+    background: coversCanvas(L, f) || f.background.type !== 'color' ? '#000000' : f.background.color
+  }
 }
 
 /** Frames of a plan the app renders itself. */

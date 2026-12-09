@@ -311,6 +311,16 @@ worker window (#export-worker=<id>, same renderer bundle) ◄──┘
   like drawAdjustmentLayer (mask after effects, PR 49). ≈38–40 dB inside the region
   vs the app's pyramid blur. Moving/animated regions (> `MAX_BLUR_STATES`) and pixelate are
   rendered by the app.
+  Footage that doesn't exactly fill the canvas stays on the fast path too (follow-cam / reframe
+  on a 9:16 canvas, a zoomed or moved clip, a fitted clip with bars): the video segment carries
+  `place` (box size + per-frame top-left, canvas fractions). FFmpeg scales the picture to the box
+  (Mitchell cubic like the canvas' 'high' drawImage), pads where it leaves the canvas uncovered and
+  crops a W×H window whose x/y are a per-frame expression of `n` (`frameSequenceExpr`: linear runs
+  in a balanced if-tree, exact to the pixel; positions round to whole pixels, ≤ 0.5 px from the
+  preview). Coloured bars: transparent padding over a colour source (pad's RGB→YUV matrix differs
+  between FFmpeg versions). Frames where the box size changes (animated zoom) are rendered by the
+  app; a blurred canvas background behind uncovered parts too. e2e tests/e2e/followfast.e2e.cjs
+  (frame order at clip starts, luma ≈ 33 dB vs the frame export on a busy synthetic pattern).
 - Frame renderer speed: sequential WebCodecs decode (§5.1), up to 3 frames in flight over IPC while the next
   renders. 1080p60 H.264 → 1080p60 libx264 in the 4-core cloud container: 4.9 → ~30 fps.
 - GPU export path (`features/export/gpuEncode.ts`, CapCut-style): when the fast path can't take

@@ -8,7 +8,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { buildDirectGraph, overlayConcatList, probeSource, refineSegments, renderPartArgs, type DirectSpec } from '../../src/main/export/direct'
+import { buildDirectGraph, frameSequenceExpr, filterValue, overlayConcatList, probeSource, refineSegments, renderPartArgs, type DirectSpec } from '../../src/main/export/direct'
 import { binaryPaths } from '../../src/main/services/ffmpeg'
 
 const { ffmpeg, ffprobe } = binaryPaths()
@@ -120,6 +120,96 @@ describe('direct export with the bundled ffmpeg / ffprobe', () => {
     expect(r.length).toBe(want.length)
     want.forEach((v, i) => expect(Math.abs(r[i] - v), `output frame ${i}: red ${r[i]}, want ${v}`).toBeLessThanOrEqual(5))
     expect(() => buildDirectGraph(spec, sources, null, [])).toThrow(/missing rendered frames/)
+  }, 60_000)
+
+  it('evaluates per-frame crop positions exactly as planned (any path, not only straight pans)', () => {
+    // Random walk with straight stretches and jumps: column 0 of the crop shows its x.
+    let v = 120
+    const xs: number[] = []
+    for (let k = 0; k < 200; k++) {
+      if (k % 37 === 0) v = 20 + ((k * 53) % 200)
+      else if (k % 3) v += (k % 7) - 3
+      else v += 0.37 * (k % 5)
+      xs.push(Math.max(0, Math.min(240, Math.round(v))))
+    }
+    const raw = ff(['-f', 'lavfi', '-i', `nullsrc=s=256x8:r=30:d=${(200 / 30).toFixed(4)},format=gray,geq=lum='X'`, '-vf', `crop=w=8:h=8:x=${filterValue(frameSequenceExpr(xs))}:y=0:exact=1`, '-f', 'rawvideo', '-'])
+    const got = Array.from({ length: 200 }, (_, k) => raw[k * 64])
+    expect(got).toEqual(xs)
+  })
+
+  it('places follow-cam footage (moving crop of a 16:9 clip on a 9:16 canvas) and fitted footage with bars, every frame where the preview has it', async () => {
+    // 30 fps, red = 4·frame, a green vertical line at x 158..161 of 320.
+    const line = join(dir, 'line.mov')
+    ff(['-f', 'lavfi', '-i', `color=c=black:s=${W}x${H}:r=30:d=2,format=rgb24,geq=r='mod(N*4,256)':g='if(between(X,158,161),255,0)':b='40'`, ...x264, line])
+    const probe = await probeSource(line)
+    const CW = 90
+    const CH = 160
+    // Fill: box 160 px high → 284.44 px wide; the camera pans so the line moves across the canvas.
+    const bw = (W * CH) / H
+    const pan = (k: number) => -(bw - CW) * (0.1 + 0.8 * (k / 29)) // box left edge, px
+    const frames = 30
+    const place = (k0: number, n: number) => ({ w: bw / CW, h: 1, x: Array.from({ length: n }, (_, k) => pan(k0 + k) / CW), y: Array.from({ length: n }, () => 0), background: '#000000' })
+    const spec: DirectSpec = {
+      width: CW,
+      height: CH,
+      fps: 30,
+      segments: [
+        // One clip cut in two at frame 12 (a clip boundary): no repeated or skipped frame there.
+        { kind: 'video', mediaId: 'm', startFrame: 0, frames: 12, sourceTimeUs: 0, sourceWidth: W, sourceHeight: H, place: place(0, 12) },
+        { kind: 'video', mediaId: 'm', startFrame: 12, frames: frames - 12, sourceTimeUs: 400_000, sourceWidth: W, sourceHeight: H, place: place(12, frames - 12) }
+      ],
+      overlays: []
+    }
+    const sources = { m: { path: line, probe } }
+    spec.segments = refineSegments(spec, sources)
+    const g = buildDirectGraph(spec, sources, null)
+    const out = join(dir, 'followcam.mp4')
+    ff([...g.inputArgs, '-filter_complex', `${g.filter};[${g.outLabel}]format=yuv420p[vout]`, '-map', '[vout]', '-r', '30', '-c:v', 'libx264', '-crf', '4', out])
+    const raw = ff(['-i', out, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'])
+    expect(raw.length).toBe(CW * CH * 3 * frames)
+    for (let k = 0; k < frames; k++) {
+      const row = (k * CH + 80) * CW * 3
+      // Frame number (red, away from the line).
+      const redAt = (x: number) => raw[row + x * 3]
+      const xr = Math.abs(pan(k) + bw * 0.5 - 5) > 20 ? 5 : CW - 6
+      expect(Math.abs(redAt(xr) - ((k * 4) % 256)), `frame ${k} shows source frame ${k}`).toBeLessThanOrEqual(6)
+      // Line centre (green-weighted mean column) where the preview draws it: left + 160/320 of the box.
+      let sw = 0
+      let sx = 0
+      for (let x = 0; x < CW; x++) {
+        const gv = raw[row + x * 3 + 1]
+        if (gv > 60) {
+          sw += gv
+          sx += gv * (x + 0.5)
+        }
+      }
+      const want = pan(k) + (160 / W) * bw
+      if (want > 3 && want < CW - 3) expect(Math.abs(sx / sw - want), `frame ${k}: line at ${(sx / sw).toFixed(2)}, preview ${want.toFixed(2)}`).toBeLessThanOrEqual(0.75)
+    }
+
+    // Fitted (bars above and below) on a coloured background.
+    const fit: DirectSpec = {
+      width: CW,
+      height: CH,
+      fps: 30,
+      segments: [{ kind: 'video', mediaId: 'm', startFrame: 0, frames: 5, sourceTimeUs: 0, sourceWidth: W, sourceHeight: H, place: { w: 1, h: (CW * H) / W / CH, x: Array(5).fill(0), y: Array(5).fill((CH - (CW * H) / W) / 2 / CH), background: '#3060c0' } }],
+      overlays: []
+    }
+    const g2 = buildDirectGraph(fit, sources, null)
+    const out2 = join(dir, 'fit.mp4')
+    ff([...g2.inputArgs, '-filter_complex', `${g2.filter};[${g2.outLabel}]format=yuv420p[vout]`, '-map', '[vout]', '-r', '30', '-c:v', 'libx264', '-crf', '4', '-colorspace', 'bt709', out2])
+    // Compare the YUV codes with the colour's BT.709 limited-range ones (what the frame export writes).
+    const raw2 = ff(['-i', out2, '-f', 'rawvideo', '-pix_fmt', 'yuv420p', '-'])
+    const [r, gg, b] = [0x30 / 255, 0x60 / 255, 0xc0 / 255]
+    const yv = 0.2126 * r + 0.7152 * gg + 0.0722 * b
+    const want = [16 + 219 * yv, 128 + (224 * (b - yv)) / 1.8556, 128 + (224 * (r - yv)) / 1.5748]
+    const yuvAt = (x: number, y: number) => [raw2[y * CW + x], raw2[CW * CH + (y >> 1) * (CW >> 1) + (x >> 1)], raw2[CW * CH * 1.25 + (y >> 1) * (CW >> 1) + (x >> 1)]]
+    for (const y of [4, CH - 5]) {
+      const got = yuvAt(40, y)
+      got.forEach((v, i) => expect(Math.abs(v - want[i]), `bar at y ${y}: YUV ${got}, want ${want.map(Math.round)}`).toBeLessThanOrEqual(1.6))
+    }
+    // The picture (frame 0: red 0, blue 40) in the middle: dark.
+    expect(yuvAt(20, CH / 2)[0]).toBeLessThan(40)
   }, 60_000)
 
   it('rotates portrait phone video like the player does', async () => {
