@@ -16,6 +16,8 @@ import { subscribeExportUpdates } from '../features/export/exportStore'
 import { installExportTestHooks } from '../features/export/testHooks'
 import { MediaPreviewDialog } from '../features/library/MediaPreviewDialog'
 import { TrackingDialog } from '../features/motion/TrackingDialog'
+import { ApplyTemplateDialog } from '../features/templates/ApplyTemplateDialog'
+import { ReplaceClipDialog } from '../features/templates/ReplaceClipDialog'
 import { FollowCamDialog } from '../features/motion/FollowCamDialog'
 import { HomeScreen } from '../features/home/HomeScreen'
 import { UnsavedDialog } from '../features/home/UnsavedDialog'
@@ -103,6 +105,8 @@ export function App() {
       <ExportDialog />
       <MediaPreviewDialog />
       <TrackingDialog />
+      <ApplyTemplateDialog />
+      <ReplaceClipDialog />
       <FollowCamDialog />
       <UnsavedDialog />
       <Toasts />

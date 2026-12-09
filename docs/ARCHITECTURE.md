@@ -643,6 +643,32 @@ Everything is bundled or generated locally; nothing is downloaded.
   into alpha after `applyLookCpu`). Masking first let blur/pixelate pull in transparent pixels and
   fade the masked area back to the picture underneath.
 
+## 5f. Edit templates (`core/templates/editTemplates.ts`, `core/timeline/replaceMedia.ts`, `main/templates`, `features/templates`)
+
+- An `EditTemplate` is a **mini Project** (`template.project`: only the saved tracks top-first, clips shifted to
+  start at 0, their media, transitions between saved clips, markers in range) plus `slots` (placeholder clip ids)
+  and a `kind` (`intro | outro | edit | overlay`, which only picks the default placement). Because it is a Project,
+  `migrateProject` + `validateProject` validate it on load (`parseEditTemplate`); media paths must be absolute.
+- `createEditTemplate(p, selection, { name, kind, slots })`: selection + group members (everything when empty).
+  Default slots = video/photo clips (`defaultSlotIds`); music etc. stays. A placeholder video's separated audio is
+  dropped (sample plays its own sound); kept video brings its separated audio. Footage-specific data (tracking,
+  follow-cam, stabilization, multicam) is cleared on placeholders.
+- `applyEditTemplate(p, tpl, { at, ripple, fills })`: ripple = shift everything at/after `at` on unlocked tracks
+  by the template length (`at` snaps to a main-track clip edge, like ripple insert). Template visual rows are placed
+  bottom-up on free compatible tracks (subtitle/voiceover flags must match) keeping their order, new tracks created
+  where needed; without ripple the search starts above the top-most track busy in that range (overlay). Media is
+  reused by path, else added; ids, groups, links, tracking links are remapped. Each filled slot goes through
+  `replaceClipMedia`; sample media replaced everywhere is not added. One `apply` = one undo step.
+- `replaceClipMedia(p, clipId, mediaId)` keeps id/start/duration/visual/keyframes/audio props (so transitions and
+  groups survive), sourceIn = 0, converts video↔image as needed, clears footage-specific data and removes the old
+  separated audio. Video shorter than `duration × speed` shortens the clip (`trimClipEnd`) and returns a warning.
+- Storage (main): one `<id>.cltemplate` JSON per template in `~/Movies/CreatorLand/Templates/Edit Templates`
+  (`EditTemplateStore`; id = file name, so copied files work). Listing registers each template's media paths with
+  pathPolicy (the user saved them from their own projects) and flags missing ones. IPC: `api.editTemplates`.
+- UI: library tab **Templates** (`TemplatesTab`: save section with placeholder ticks, template cards),
+  `ApplyTemplateDialog` (slot rows: pick from library, drag from Media/Finder, "Add clips…" fills empty slots in
+  order; placement select), `ReplaceClipDialog` (clip context menu "Replace clip…"). e2e `tests/e2e/templates.e2e.cjs`.
+
 ## 6. IPC contract (`src/shared/ipc.ts`)
 
 Current channels include `audio:pcmInfo`, `audio:pcmRead`, `app:getInfo`, `app:nativeEdit`, `app:setDocumentEdited`,
