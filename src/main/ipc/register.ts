@@ -16,6 +16,7 @@ import { registerProjectIpc } from './project'
 import { registerExportIpc } from './export'
 import { registerAiIpc } from '../ai/ipc'
 import { registerLibraryIpc } from '../library/ipc'
+import { registerEditTemplateIpc } from '../templates/ipc'
 
 const NATIVE_EDIT: readonly NativeEditCommand[] = ['undo', 'redo', 'cut', 'copy', 'paste', 'selectAll', 'delete']
 
@@ -103,4 +104,5 @@ export function registerAllIpc(): void {
   registerExportIpc()
   registerAiIpc()
   registerLibraryIpc()
+  registerEditTemplateIpc()
 }

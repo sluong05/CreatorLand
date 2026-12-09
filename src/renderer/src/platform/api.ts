@@ -86,6 +86,13 @@ const browserStub: CreatorLandApi = {
     openSubtitleFile: async () => ({ ok: false, error: 'This feature needs the desktop app' }),
     saveSubtitleFile: async () => ({ ok: false, error: 'This feature needs the desktop app' })
   },
+  editTemplates: {
+    list: async () => ({ ok: true, value: [] }),
+    save: async () => NEEDS_DESKTOP,
+    rename: async () => NEEDS_DESKTOP,
+    delete: async () => false,
+    reveal: async () => undefined
+  },
   ai: {
     status: unavailable,
     voices: async () => [],

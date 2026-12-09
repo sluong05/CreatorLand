@@ -1,0 +1,308 @@
+/* Edit templates: library tab, "Use template" and "Replace clip" dialogs. */
+.tpl-tab {
+  gap: 10px;
+}
+.tpl-save {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--bg-2);
+}
+.tpl-save__head,
+.tpl-list__head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-1);
+}
+.tpl-list__head {
+  justify-content: space-between;
+  margin-top: 4px;
+}
+.tpl-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  background: transparent;
+  color: var(--text-3);
+  font-size: 11px;
+  cursor: pointer;
+}
+.tpl-link:hover {
+  color: var(--accent);
+}
+.tpl-save__sub {
+  font-size: 11px;
+  color: var(--text-2);
+}
+.tpl-save__slots {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.tpl-save__slot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--text-2);
+  cursor: pointer;
+  min-width: 0;
+}
+.tpl-save__slot input {
+  accent-color: var(--accent);
+  margin: 0;
+}
+.tpl-save__slot-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tpl-save__slot-len {
+  color: var(--text-3);
+}
+.tpl-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: 8px;
+}
+.tpl-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.tpl-card__main {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 0 0 7px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--bg-2);
+  color: var(--text-1);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+}
+.tpl-card__main:hover {
+  border-color: var(--accent);
+}
+.tpl-card__thumb {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 16 / 9;
+  background: var(--bg-0);
+  overflow: hidden;
+}
+.tpl-card__img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.tpl-card__icon {
+  color: var(--text-3);
+}
+.tpl-card__kind,
+.tpl-card__dur {
+  position: absolute;
+  top: 4px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--bg-overlay);
+  color: var(--text-0);
+  font-size: 10px;
+}
+.tpl-card__kind {
+  left: 4px;
+  background: var(--accent-gradient);
+  color: var(--on-accent);
+}
+.tpl-card__dur {
+  right: 4px;
+}
+.tpl-card__name {
+  padding: 0 7px;
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tpl-card__meta {
+  padding: 0 7px;
+  font-size: 10px;
+  color: var(--text-3);
+}
+.tpl-card__rename {
+  margin-top: 4px;
+}
+
+/* Use template dialog */
+.tpl-apply {
+  width: min(640px, calc(100vw - 32px));
+}
+.tpl-apply .modal__body {
+  overflow-x: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 12px;
+}
+.tpl-apply__import {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.tpl-slots {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.tpl-slot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-2);
+}
+.tpl-slot.is-filled {
+  border-style: solid;
+  border-color: var(--line);
+}
+.tpl-slot.is-over {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.tpl-slot__num {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--accent-gradient);
+  color: var(--on-accent);
+  font-size: 11px;
+  font-weight: 600;
+  flex: none;
+}
+.tpl-slot__thumb {
+  display: grid;
+  place-items: center;
+  width: 72px;
+  aspect-ratio: 16 / 9;
+  border-radius: 4px;
+  background: var(--bg-0);
+  overflow: hidden;
+  flex: none;
+  color: var(--text-3);
+}
+.tpl-slot__thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.tpl-slot__info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+  font-size: 11px;
+  color: var(--text-2);
+}
+.tpl-slot__info strong {
+  color: var(--text-0);
+  font-size: 12px;
+}
+.tpl-slot__sample {
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tpl-slot__warn {
+  color: var(--warn);
+}
+.tpl-slot .tpl-slot__pick {
+  width: 200px;
+  flex: none;
+}
+.tpl-apply__where {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--text-2);
+}
+.tpl-apply__where select.fx-search {
+  flex: 1;
+  width: auto;
+}
+.tpl-apply__footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Replace clip dialog */
+.tpl-replace {
+  width: min(560px, calc(100vw - 32px));
+}
+.tpl-replace .modal__body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 12px;
+}
+.tpl-replace__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 6px;
+}
+.tpl-replace__item {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  grid-template-rows: auto auto;
+  column-gap: 8px;
+  align-items: center;
+  padding: 5px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--bg-2);
+  color: var(--text-1);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.tpl-replace__item:hover {
+  border-color: var(--accent);
+}
+.tpl-replace__item .tpl-slot__thumb {
+  grid-row: span 2;
+  width: 56px;
+}
+.tpl-replace__name {
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tpl-replace__len {
+  font-size: 10px;
+  color: var(--text-3);
+}

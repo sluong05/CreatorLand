@@ -33,6 +33,7 @@ import { editorStore, useEditor } from '../../state/editor'
 import { TIMELINE_ZOOM_FIT_EVENT, runCommand, toastInserted } from '../../app/commands'
 import { IconButton } from '../../ui/IconButton'
 import { openContextMenu } from '../../ui/ContextMenu'
+import { useEditTemplates } from '../templates/editTemplatesState'
 import { formatCombo, getShortcuts } from '../../platform/shortcuts'
 import { importDroppedFiles, placeOnTimeline } from '../library/importMedia'
 import { SOUND_DRAG_TYPE, decodeSoundRef, mediaForPath, soundFilePath } from '../effects/soundDrag'
@@ -471,6 +472,7 @@ export function TimelinePanel() {
       { label: 'Split at playhead', shortcut: sc('split'), onSelect: () => runCommand('split') },
       ...(clip.type === 'video' ? [{ label: 'Freeze frame', shortcut: sc('freezeFrame'), onSelect: () => runCommand('freezeFrame') }] : []),
       { label: 'Insert at playhead', shortcut: sc('insertAtPlayhead'), onSelect: () => runCommand('insertAtPlayhead') },
+      ...(clip.type === 'video' || clip.type === 'image' || clip.type === 'audio' ? [{ label: 'Replace clip…', onSelect: () => useEditTemplates.getState().openReplace(clip.id) }] : []),
       { label: 'Duplicate', shortcut: sc('duplicate'), onSelect: () => runCommand('duplicate') },
       { label: 'Copy', shortcut: sc('copy'), onSelect: () => runCommand('copy') },
       { label: 'Cut', shortcut: sc('cut'), onSelect: () => runCommand('cut') },

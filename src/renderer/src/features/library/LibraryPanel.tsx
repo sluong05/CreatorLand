@@ -1,4 +1,4 @@
-import { AudioLines, BrainCircuit, Clapperboard, Film, Music, Smile, Sparkles, SlidersHorizontal, Type } from 'lucide-react'
+import { AudioLines, BrainCircuit, Clapperboard, Film, LayoutTemplate, Music, Smile, Sparkles, SlidersHorizontal, Type } from 'lucide-react'
 import type { MediaKind } from '@core/model/types'
 import { useUi, type LibraryTab } from '../../state/ui'
 import { MediaBrowser } from './MediaBrowser'
@@ -10,6 +10,7 @@ import { FiltersTab } from '../effects/FiltersTab'
 import { TransitionsTab } from '../effects/TransitionsTab'
 import { StickersTab } from '../effects/StickersTab'
 import { SoundsTab } from '../effects/SoundsTab'
+import { TemplatesTab } from '../templates/TemplatesTab'
 import '../effects/effects.css'
 
 const ALL_KINDS: MediaKind[] = ['video', 'image', 'audio']
@@ -24,6 +25,7 @@ const TABS: { id: LibraryTab; label: string; icon: React.ReactNode }[] = [
   { id: 'transitions', label: 'Transitions', icon: <Clapperboard size={18} /> },
   { id: 'effects', label: 'Effects', icon: <Sparkles size={18} /> },
   { id: 'filters', label: 'Filters', icon: <SlidersHorizontal size={18} /> },
+  { id: 'templates', label: 'Templates', icon: <LayoutTemplate size={18} /> },
   { id: 'ai', label: 'AI', icon: <BrainCircuit size={18} /> }
 ]
 
@@ -57,6 +59,7 @@ export function LibraryPanel() {
         {tab === 'transitions' && <TransitionsTab />}
         {tab === 'effects' && <EffectsTab />}
         {tab === 'filters' && <FiltersTab />}
+        {tab === 'templates' && <TemplatesTab />}
       </div>
     </section>
   )

@@ -13,6 +13,7 @@
  */
 import type { BeatAnalysis, MediaKind, Project, StabilizeAnalysis, TrackSample } from '../core/model/types'
 import type { GraphicTemplate } from '../core/text/templates'
+import type { EditTemplate } from '../core/templates/editTemplates'
 import type { ExportCapabilities, ExportJob, ExportSettings, ExportWorkerInit } from './export'
 import type { AiApi } from './ai'
 import type { SfxCatalog } from './sfx'
@@ -32,6 +33,11 @@ export const IPC = {
   textTemplatesList: 'textTemplates:list',
   textTemplatesSave: 'textTemplates:save',
   textTemplatesDelete: 'textTemplates:delete',
+  editTemplatesList: 'editTemplates:list',
+  editTemplatesSave: 'editTemplates:save',
+  editTemplatesRename: 'editTemplates:rename',
+  editTemplatesDelete: 'editTemplates:delete',
+  editTemplatesReveal: 'editTemplates:reveal',
   subtitlesOpen: 'subtitles:open',
   subtitlesSave: 'subtitles:save',
   mediaPoster: 'media:poster',
@@ -566,6 +572,19 @@ export interface CreatorLandApi {
     openSubtitleFile(): Promise<Result<SubtitleFile | null>>
     /** Save dialog + write an .srt. value = written path, null = cancelled. */
     saveSubtitleFile(content: string, suggestedName: string): Promise<Result<string | null>>
+  }
+  /**
+   * Edit templates: saved edits (intro, outro, a whole edit, an overlay) with
+   * placeholder clips, stored as files in ~/Movies/CreatorLand/Templates/Edit Templates.
+   * Listing grants read access to each template's sample media (missing files are flagged).
+   */
+  editTemplates: {
+    list(): Promise<Result<EditTemplate[]>>
+    save(template: EditTemplate): Promise<Result<EditTemplate>>
+    rename(id: string, name: string): Promise<Result<EditTemplate>>
+    delete(id: string): Promise<boolean>
+    /** Open the templates folder in Finder. */
+    reveal(): Promise<void>
   }
   /** Offline AI tools (captions, text-to-speech, voice changer, cutout, reframe). */
   ai: AiApi

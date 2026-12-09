@@ -240,6 +240,9 @@ node graph and gain curves as live playback (`features/audio/mixGraph.ts`). e2e 
 | Crash recovery | ✅ | e2e: edit, SIGKILL the app, relaunch → Recover restores the edit |
 | Rename / duplicate / move to Trash from the dashboard | ✅ | unit + e2e (Trash verified on Linux; macOS Trash uses the same Electron API) |
 | Templates (save as template, new from template) | ✅ | e2e |
+| Edit templates: save the selection (or whole timeline) as an Intro / Outro / Edit / Overlay template with placeholder clips (Templates tab) | ✅ | unit (mini project, slots, group members, separated audio, JSON round trip, junk/overlap/relative paths rejected, store files) + e2e `templates.e2e.cjs` (file written to Templates/Edit Templates) |
+| Use a template: fill placeholders (pick, drag from Media/Finder, Add clips…), place at start / playhead / on top / after the end | ✅ | unit (keeps length, keyframes, filter, transition, layering, markers; ripple; overlay; outro; photo fills; too-short video shortened with a warning) + e2e (fills 2 slots, existing video pushed right, preview shows the new footage, one undo step). Finder drop onto a slot row not e2e-tested |
+| Replace clip (right-click › Replace clip…): new footage keeps place, length, effects, keyframes, transitions | ✅ | unit (video↔photo, follow-cam/stabilization/separated audio dropped) + e2e |
 | Package project with media (copies originals, portable) | ✅ | unit (dedupes names, skips missing, survives being moved) + e2e |
 | "Save changes?" prompt when auto-save is off | 🟡 | Implemented; not e2e-tested |
 
