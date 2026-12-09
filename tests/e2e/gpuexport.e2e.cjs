@@ -306,6 +306,38 @@ run(['-f', 'lavfi', '-i', `testsrc2=s=${W}x${H}:r=30:d=3`, '-vf', 'format=gbrp10
       for (let y = 4; y < H - 4; y++) for (let x = 4; x < W - 4; x++) { se += (u[y * W + x] - v[(y + dy) * W + x + dx]) ** 2; n++ }
       return 10 * Math.log10((255 * 255) / (se / n))
     }
+    // Colour transforms that might sit in the hardware encoder's input path, applied to the CPU export.
+    const lin = (v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
+    const unlin = (v) => (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055)
+    const oetf709 = (v) => (v < 0.018 ? 4.5 * v : 1.099 * v ** 0.45 - 0.099)
+    const inv709 = (v) => (v < 0.081 ? v / 4.5 : ((v + 0.099) / 1.099) ** (1 / 0.45))
+    const M = {
+      'p3->srgb': [[1.2249, -0.2247, 0], [-0.042, 1.0419, 0], [-0.0197, -0.0786, 1.0979]],
+      'srgb->p3': [[0.8225, 0.1774, 0], [0.0332, 0.9669, 0], [0.0171, 0.0724, 0.9108]]
+    }
+    const variants = {
+      ...Object.fromEntries(Object.entries(M).map(([n, m]) => [n, (c) => { const l = c.map(lin); return m.map((r) => unlin(Math.min(1, Math.max(0, r[0] * l[0] + r[1] * l[1] + r[2] * l[2])))) }])),
+      'srgb->709 oetf': (c) => c.map((v) => oetf709(lin(v))),
+      '709->srgb': (c) => c.map((v) => unlin(inv709(v)))
+    }
+    for (const [n, fn] of Object.entries(variants)) {
+      let se = 0
+      for (let i = f * W * H * 3; i < (f + 1) * W * H * 3; i += 3) {
+        const o = fn([hc.raw[i] / 255, hc.raw[i + 1] / 255, hc.raw[i + 2] / 255])
+        for (let k = 0; k < 3; k++) se += (o[k] * 255 - hg.raw[i + k]) ** 2
+      }
+      log(`DIAG hdr colour transform ${n} on the CPU export: ${(10 * Math.log10((255 * 255) / (se / (W * H * 3)))).toFixed(1)} dB vs the GPU export`)
+    }
+    // Per-colour error: mean GPU - CPU by the CPU pixel's dominant channel.
+    const bins = {}
+    for (let i = f * W * H * 3; i < (f + 1) * W * H * 3; i += 3) {
+      const c = [hc.raw[i], hc.raw[i + 1], hc.raw[i + 2]]
+      const key = c.map((v) => (v > 170 ? 'H' : v > 85 ? 'M' : 'L')).join('')
+      const b = (bins[key] ??= [0, 0, 0, 0])
+      for (let k = 0; k < 3; k++) b[k] += hg.raw[i + k] - c[k]
+      b[3]++
+    }
+    log(`DIAG hdr mean gpu-cpu by colour (RGB levels L/M/H): ${Object.entries(bins).filter(([, b]) => b[3] > 500).map(([k, b]) => `${k}:${b.slice(0, 3).map((v) => (v / b[3]).toFixed(1)).join('/')}(${b[3]})`).join(' ')}`)
     for (const k of [0, 1]) {
       const g = plane(hg, k)
       const c = plane(hc, k)
