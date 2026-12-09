@@ -13,6 +13,7 @@ import { probeMedia } from '../media/probe'
 import type { Engines, MattingEngine } from './engine'
 import { installedRepo, isInstalled, markInstalled, modelSpec, modelsDir } from './models'
 import { quietestCut } from './pcmCuts'
+import { PersonMatter } from './personMatte'
 
 export { quietestCut }
 import { CancelledError, generatedDir, readFrames, readPcm16k, workingSize, writeFrames } from './streams'
@@ -106,6 +107,9 @@ export function generatedName(sourcePath: string, tag: string, parts: unknown[],
   return `${base} (${tag}) ${h}.${ext}`
 }
 
+/** Bumped when cutouts get better, so an old cutout of the same clip isn't reused. 2 = person-focused crops (personMatte.ts). */
+export const CUTOUT_VERSION = 2
+
 /** Blend this frame's matte with the previous one where they barely differ, which removes edge flicker without ghosting. */
 export function stabilizeMatte(cur: Uint8Array, prev: Uint8Array | null): Uint8Array {
   if (!prev) return cur
@@ -129,7 +133,7 @@ async function cutoutTask(spec: Extract<AiJobSpec, { kind: 'cutout' }>, ctx: Tas
   const dispH = swap ? probe.width : probe.height
   const { width, height } = workingSize(dispW, dispH, image ? 4096 : 1920)
   const fps = image ? 1 : Math.min(60, Math.max(1, Math.round((probe.fps ?? 30) * 1000) / 1000))
-  const out = join(generatedDir('Cutouts'), generatedName(spec.span.path, 'cutout', [st.size, st.mtimeMs, spec.span.start, spec.span.duration, width, height], image ? 'png' : 'webm'))
+  const out = join(generatedDir('Cutouts'), generatedName(spec.span.path, 'cutout', [st.size, st.mtimeMs, spec.span.start, spec.span.duration, width, height, CUTOUT_VERSION], image ? 'png' : 'webm'))
   ctx.progress(0.01, 'Loading person cutout model')
   const engine: MattingEngine = await ctx.engines.matting()
   const totalFrames = image ? 1 : Math.max(1, Math.round((spec.span.duration / 1e6) * fps))
@@ -138,10 +142,12 @@ async function cutoutTask(spec: Extract<AiJobSpec, { kind: 'cutout' }>, ctx: Tas
     const sink = writeFrames(tmp, { width, height, fps, image, signal: ctx.signal, ...(image || !probe.hasAudio ? {} : { audioFrom: { path: spec.span.path, startUs: spec.span.start, durUs: spec.span.duration } }) })
     let prev: Uint8Array | null = null
     let n = 0
+    // Person-focused passes: reliable on wide shots where the person is small (see personMatte.ts).
+    const matter = new PersonMatter(engine, { keepFrames: Math.round(fps) })
     try {
       for await (const frame of src.frames()) {
         if (ctx.signal.aborted) throw new CancelledError()
-        const alpha = stabilizeMatte(await engine.matte(frame, width, height), prev)
+        const alpha = stabilizeMatte(await matter.matte(frame, width, height), prev)
         prev = alpha
         for (let i = 0, j = 3; i < alpha.length; i++, j += 4) frame[j] = alpha[i]
         await sink.write(frame)
