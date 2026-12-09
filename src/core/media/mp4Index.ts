@@ -430,11 +430,12 @@ export function parseMoov(m: Uint8Array): Mp4IndexResult {
     const ctts = child(m, stbl, 'ctts')
     const cts = Float64Array.from(dts)
     if (ctts) {
-      const v = m[ctts.start]
       s = 0
       for (let i = 0, n = u32(m, ctts.start + 4); i < n && s < count; i++) {
         const c = u32(m, ctts.start + 8 + i * 8)
-        const off = v === 1 ? i32(m, ctts.start + 12 + i * 8) : u32(m, ctts.start + 12 + i * 8)
+        // Signed in both versions: iPhone HEVC writes negative offsets in a version 0 box
+        // (FFmpeg reads them as signed too); unsigned put half the frames ~2^32 ticks late.
+        const off = i32(m, ctts.start + 12 + i * 8)
         for (let k = 0; k < c && s < count; k++) cts[s++] += off
       }
     }
@@ -490,4 +491,17 @@ export function presentationOrder(index: Pick<Mp4VideoIndex, 'ptsUs'>): Uint32Ar
 export function syncBefore(index: Pick<Mp4VideoIndex, 'isSync'>, k: number): number {
   for (let i = k; i > 0; i--) if (index.isSync[i]) return i
   return 0
+}
+
+/**
+ * Sync sample to start decoding at so that sample `k` comes out. Usually
+ * `syncBefore(k)`, but with open GOPs (HEVC CRA keyframes, as iPhones write)
+ * the frames shown just before a keyframe are decoded after it and reference the
+ * previous GOP: started at that keyframe the decoder drops them. So go back to a
+ * sync sample that is not later than `k` on screen.
+ */
+export function decodeStartFor(index: Pick<Mp4VideoIndex, 'isSync' | 'ptsUs'>, k: number): number {
+  let s = syncBefore(index, k)
+  while (s > 0 && index.ptsUs[s] > index.ptsUs[k]) s = syncBefore(index, s - 1)
+  return s
 }

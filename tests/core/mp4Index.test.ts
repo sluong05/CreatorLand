@@ -1,11 +1,11 @@
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import ffmpegPath from 'ffmpeg-static'
 import ffprobe from '@ffprobe-installer/ffprobe'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { h264SpsColor, hevcCodecString, presentationOrder, readMp4VideoIndex, sampleAt, syncBefore, type Mp4IndexResult } from '../../src/core/media/mp4Index'
+import { decodeStartFor, h264SpsColor, hevcCodecString, presentationOrder, readMp4VideoIndex, sampleAt, syncBefore, type Mp4IndexResult } from '../../src/core/media/mp4Index'
 
 const dir = mkdtempSync(join(tmpdir(), 'mp4index-'))
 const ff = (args: string[]) => execFileSync(ffmpegPath as unknown as string, ['-v', 'error', '-y', ...args])
@@ -42,6 +42,14 @@ beforeAll(() => {
   ff(['-display_rotation', '90', '-i', join(dir, 'bframes.mov'), '-c', 'copy', join(dir, 'rotated.mov')])
   ff(['-f', 'lavfi', '-i', src, ...x264, '-movflags', 'frag_keyframe+empty_moov', join(dir, 'fragmented.mp4')])
   ff(['-f', 'lavfi', '-i', src, '-c:v', 'mpeg4', join(dir, 'mpeg4.mp4')])
+  // Like iPhone HEVC: open GOPs (CRA keyframes with leading RASL frames), B-frames and
+  // negative composition offsets written in a VERSION 0 ctts box.
+  ff(['-f', 'lavfi', '-i', 'testsrc2=s=320x180:r=30', '-t', '4', '-c:v', 'libx265', '-x265-params', 'keyint=30:min-keyint=30:open-gop=1:bframes=3:log-level=error', '-tag:v', 'hvc1', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-movflags', 'negative_cts_offsets', join(dir, 'opengop.mp4')])
+  const og = readFileSync(join(dir, 'opengop.mp4'))
+  const at = og.indexOf('ctts')
+  expect(og[at + 4]).toBe(1)
+  og[at + 4] = 0
+  writeFileSync(join(dir, 'opengop-v0.mp4'), og)
 }, 60_000)
 
 describe('readMp4VideoIndex', () => {
@@ -82,6 +90,30 @@ describe('readMp4VideoIndex', () => {
     expect(ix.isSync[s]).toBe(1)
     expect(s).toBeLessThanOrEqual(k)
     expect(ix.ptsUs[s]).toBe(frame(30)) // GOP of 30
+  })
+
+  it('reads negative composition offsets in a version 0 ctts box as signed (iPhone HEVC)', async () => {
+    const r = await index('opengop-v0.mp4')
+    if (!r.ok) throw new Error(r.reason)
+    expect(r.index.codec).toMatch(/^hvc1\./)
+    const pk = packets('opengop.mp4')
+    expect(r.index.ptsUs.length).toBe(pk.length)
+    pk.forEach((p, i) => expect(Math.abs(r.index.ptsUs[i] - p.pts)).toBeLessThanOrEqual(1))
+  })
+
+  it('restarts decoding at a keyframe that is not later on screen than the wanted frame (open GOP)', async () => {
+    const r = await index('opengop-v0.mp4')
+    if (!r.ok) throw new Error(r.reason)
+    const ix = r.index
+    let leading = 0
+    for (let k = 0; k < ix.ptsUs.length; k++) {
+      const s = decodeStartFor(ix, k)
+      expect(s === 0 || ix.isSync[s] === 1).toBe(true)
+      expect(s).toBeLessThanOrEqual(k)
+      if (s > 0) expect(ix.ptsUs[s]).toBeLessThanOrEqual(ix.ptsUs[k])
+      if (s !== syncBefore(ix, k)) leading++
+    }
+    expect(leading).toBeGreaterThan(0) // the file does have frames shown before their keyframe
   })
 
   it('reads colour signalling: untagged → BT.601 like Chromium, tagged → colr, full range', async () => {

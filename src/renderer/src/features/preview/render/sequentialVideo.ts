@@ -14,7 +14,7 @@
  * core/media/mp4Index.ts) or codecs WebCodecs can't decode return null from
  * `open`, and the caller keeps using exact seeks for that clip.
  */
-import { presentationOrder, readMp4VideoIndex, sampleAt, syncBefore, type Mp4VideoIndex } from '@core/media/mp4Index'
+import { decodeStartFor, presentationOrder, readMp4VideoIndex, sampleAt, type Mp4VideoIndex } from '@core/media/mp4Index'
 import { SEEK_EPSILON } from '@core/playback/videoSync'
 
 /** Read [offset, offset+length) of a clmedia:// URL with an HTTP Range request. */
@@ -45,6 +45,8 @@ export class SequentialVideoSource {
   private byPts: Uint32Array
   /** Next sample (decode order) to send to the decoder. */
   private next = 0
+  /** Sync sample decoding (re)started at; its leading frames are skipped (see `feedOne`). */
+  private start = 0
   private flushed = false
   /** Decoded frames not yet passed, by timestamp (µs). */
   private frames = new Map<number, VideoFrame>()
@@ -123,6 +125,7 @@ export class SequentialVideoSource {
     this.frames.clear()
     this.flushed = false
     this.next = from
+    this.start = from
     const dec = new VideoDecoder({
       output: (f) => {
         if (this.decoder !== dec) return f.close()
@@ -169,6 +172,10 @@ export class SequentialVideoSource {
 
   private async feedOne(): Promise<void> {
     const i = this.next++
+    // Leading frames of the keyframe we started at (open GOP: shown before it, decoded
+    // after it) reference the previous GOP; decoders drop them or fail. Never needed:
+    // decoding starts at a keyframe no later on screen than the wanted frame.
+    if (i > this.start && !this.index.isSync[i] && this.index.ptsUs[i] < this.index.ptsUs[this.start]) return
     const data = await this.sampleData(i)
     if (!this.decoder || this.decoder.state !== 'configured') return
     this.decoder.decode(
@@ -225,7 +232,7 @@ export class SequentialVideoSource {
     const ts = this.index.ptsUs[k]
     if (this.current?.ts === ts) return this.current.frame
     if (this.frames.has(ts)) return this.adopt(ts)
-    const sync = syncBefore(this.index, k)
+    const sync = decodeStartFor(this.index, k)
     // Restart when going backwards, when nothing was decoded yet, or when the
     // target lies beyond the next keyframe we haven't reached (skip whole GOPs).
     if (!this.decoder || (this.current && ts < this.current.ts) || this.next <= sync || this.next > k + 64) this.reset(sync)
@@ -252,6 +259,10 @@ export class SequentialVideoSource {
         for (const k2 of this.frames.keys()) if (k2 <= ts && k2 > best) best = k2
         if (best > -Infinity) return this.adopt(best)
         if (this.current) return this.current.frame
+        // Nothing at or before the wanted time came out: show the next frame instead.
+        let after = Infinity
+        for (const k2 of this.frames.keys()) if (k2 < after) after = k2
+        if (after < Infinity) return this.adopt(after)
         throw new Error('decoder produced no frame')
       }
       await this.waitForDecoder()
