@@ -29,6 +29,8 @@ export interface LoudnessSpan {
   sourceIn: number
   sourceOut: number
   denoise: number | null
+  /** Voice enhance amount (changes loudness), null when off. */
+  enhance?: number | null
 }
 
 /** The source span (and processing) a clip's normalization needs measured. */
@@ -36,12 +38,15 @@ export function loudnessSpan(clip: Pick<AudibleClip, 'sourceIn' | 'duration' | '
   return {
     sourceIn: clip.sourceIn,
     sourceOut: clip.sourceIn + clip.duration * clip.speed,
-    denoise: clip.audio.denoise?.enabled ? Math.round(clip.audio.denoise.strength * 100) / 100 : null
+    denoise: clip.audio.denoise?.enabled ? Math.round(clip.audio.denoise.strength * 100) / 100 : null,
+    enhance: clip.audio.voiceEnhance?.enabled ? Math.round(clip.audio.voiceEnhance.amount * 100) / 100 : null
   }
 }
 
 export function loudnessKey(span: LoudnessSpan): string {
-  return `${Math.round(span.sourceIn / 1000)}:${Math.round(span.sourceOut / 1000)}:${span.denoise ?? '-'}`
+  // Keys without voice enhance keep their old form, so stored measurements stay valid.
+  const base = `${Math.round(span.sourceIn / 1000)}:${Math.round(span.sourceOut / 1000)}:${span.denoise ?? '-'}`
+  return span.enhance != null ? `${base}:ve${span.enhance}` : base
 }
 
 /** Stored measurement for the clip's current span, if any. */

@@ -16,6 +16,7 @@ import { exportAudioPath, previewPath } from '../preview/render/mediaSource'
 import type { PcmProcessing } from '@shared/ipc'
 import { MixGraph } from './mixGraph'
 import { withMeasuredLoudness } from './normalize'
+import { withDetectedSpeech } from './speechDetect'
 import { pcmStore, rangeAcross, type PcmStore } from './pcmStore'
 
 /** Decoded PCM a piece needs (with margins for time-stretched pieces), rendered into its playback buffer. */
@@ -44,6 +45,12 @@ export interface PcmSource {
   proc: PcmProcessing | null
 }
 
+/** Processing baked into a segment's decoded audio (denoise, voice enhance), null when none. */
+export function segmentProcessing(seg: Pick<AudioSegment, 'denoise' | 'enhance'>): PcmProcessing | null {
+  if (seg.denoise == null && seg.enhance == null) return null
+  return { denoise: seg.denoise, enhance: seg.enhance }
+}
+
 function sourcesFor(project: Project, forExport: boolean): (seg: AudioSegment) => PcmSource | null {
   return (seg) => {
     const m = project.media[seg.mediaId]
@@ -51,7 +58,7 @@ function sourcesFor(project: Project, forExport: boolean): (seg: AudioSegment) =
     if (!m || m.missing) return null
     // Proxies may drop audio; preview uses the full file too.
     const path = forExport ? exportAudioPath(m) : previewPath(m, false)
-    return { path, proc: seg.denoise != null ? { denoise: seg.denoise } : null }
+    return { path, proc: segmentProcessing(seg) }
   }
 }
 
@@ -344,7 +351,8 @@ function measure(analysers: AnalyserNode[], buf: Float32Array<ArrayBuffer>): Lev
  */
 export async function mixAudioOffline(projectIn: Project, from: Micros, to: Micros, store: PcmStore = pcmStore): Promise<AudioBuffer> {
   // Normalized clips need their loudness measured; measure any that the panel hasn't yet.
-  const project = await withMeasuredLoudness(projectIn)
+  // Speech clips need their speech detected for ducking; detect any the panel hasn't yet.
+  const project = await withMeasuredLoudness(await withDetectedSpeech(projectIn))
   const frames = Math.max(1, Math.ceil(((to - from) * PCM_SAMPLE_RATE) / 1e6))
   // Pre-roll so EQ filters have settled state at `from`: an export rendered in
   // chunks is then seamless. 125 µs = exactly 6 frames at 48 kHz, so the

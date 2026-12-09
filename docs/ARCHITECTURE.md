@@ -239,18 +239,32 @@ piece source (audioPlan piece, PCM buffer [+ stretch/pitch: speed thread])
 - `MixGraph` builds this for both the live `AudioEngine` and `mixAudioOffline`. Track and master
   volume live on bus nodes, so `AudioEngine.update` only moves faders (no rescheduling) when an
   edit changes nothing but track/master volume (`sameMixStructure`).
-- Denoise: baked into a processed PCM variant (`audio:pcmInfo/pcmRead(path, …, { denoise })`,
-  cached as `<key>.dn<strength>.s16le`). Made from the raw PCM with FFmpeg `afftdn`, after
-  estimating the source's noise floor (10th percentile of 50 ms RMS windows). Same length.
+- Denoise / voice enhance: baked into a processed PCM variant
+  (`audio:pcmInfo/pcmRead(path, …, { denoise, enhance })`, cached as `<key>.al1.dn<n>.ve<n>.s16le`).
+  Made from the raw PCM with FFmpeg: `afftdn` after estimating the source's noise floor (10th
+  percentile of 50 ms RMS windows), then `voiceEnhanceFilter` (80 Hz high-pass, −250 Hz mud cut,
+  3:1 `acompressor` + make-up, +3 kHz presence, +10 kHz air; all zero-latency). `afftdn` delays its
+  output (1200 frames with FFmpeg 7); `denoiseLatencyFrames` measures that once per run by
+  cross-correlation and `alignFilter` trims/pads, so variants are sample-aligned and exactly as
+  long as the raw PCM (`.al1` in the key: older, 25 ms-late denoise files are not reused).
+- Speech detection (`core/audio/speech.ts`, `audio:speech`): main streams the raw PCM through
+  `SpeechMeter` (200 Hz–3.5 kHz band level per 20 ms), `detectSpeechRegions` thresholds it
+  adaptively (noise floor + 8 dB, within 35 dB of the loud parts), bridges pauses ≤ 250 ms,
+  drops blips < 100 ms, pads −100/+150 ms. Stored on `MediaAsset.speech` (source µs, versioned)
+  via `patchMedia`; `withDetectedSpeech` fills it in for export like `withMeasuredLoudness`.
+- One-click cleanup (`core/audio/cleanup.ts` `cleanUpSpeech`): denoise 50 %, voice enhance 60 %,
+  −14 LUFS, `audio.speech = true`; audio clips overlapping any voice get `duckUnderVoice`.
 - Normalize: `audio:analyze(path, fromUs, toUs, proc)` runs EBU R128 (`loudnorm` measure) on the
   PCM the mix hears. Results are derived data on the media asset (`MediaAsset.loudness[key]`,
   key = source span + denoise, `core/audio/loudness.ts`) written with `patchMedia` (no undo step).
   Gain = target − measured, capped so true peak ≤ −1 dBTP and boost ≤ 24 dB.
 - EQ: 5 bands (low shelf 100 Hz, peaking 400/1k/3.5k, high shelf 10 kHz) with presets
   (`core/audio/eq.ts`); `EqBand.type` follows BiquadFilterNode types.
-- Auto-ducking: `Track.voiceover` marks voice-over tracks; clips with `audio.duckUnderVoice`
-  (not on a voice-over track) are lowered by `settings.ducking.amountDb` (default −12 dB) while
-  heard voice-over clips play, with a 250 ms anticipatory attack and 500 ms release (cosine,
+- Auto-ducking: voice = clips on `Track.voiceover` tracks (whole clip) plus clips with
+  `audio.speech` on any track (only their detected speech spans, mapped through trim, speed,
+  reverse and speed curves by `clipSpeechSpans`; whole clip until analysed). Clips with
+  `audio.duckUnderVoice` (not voice themselves) are lowered by `settings.ducking.amountDb` (default −12 dB) while
+  heard voice plays, with a 250 ms anticipatory attack and 500 ms release (cosine,
   dB-linear); gaps < 0.8 s are bridged (`core/audio/ducking.ts`). Timeline-driven, so preview
   and export are identical.
 - Separate audio: `core/audio/operations.ts` `separateAudio` / `restoreAudio` (copies timing,

@@ -35,19 +35,23 @@ export interface PcmInfo {
 export interface PcmProcessing {
   /** FFmpeg afftdn noise reduction, strength 0..1 (null/undefined = off). */
   denoise?: number | null
+  /** Voice enhance amount 0..1, applied after denoise (null/undefined = off). */
+  enhance?: number | null
 }
 
 const jobs = new Map<string, Promise<{ file: string; info: PcmInfo }>>()
 
 /** Normalized processing: strength rounded to 1% so cache keys are stable. */
 export function normalizeProcessing(proc: unknown): Required<PcmProcessing> {
-  const d = (proc as PcmProcessing | null | undefined)?.denoise
-  const denoise = typeof d === 'number' && Number.isFinite(d) ? Math.round(Math.max(0, Math.min(1, d)) * 100) / 100 : null
-  return { denoise }
+  const unit = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? Math.round(Math.max(0, Math.min(1, v)) * 100) / 100 : null)
+  const p = proc as PcmProcessing | null | undefined
+  return { denoise: unit(p?.denoise), enhance: unit(p?.enhance) }
 }
 
 function processingKey(proc: Required<PcmProcessing>): string {
-  return proc.denoise != null ? `.dn${Math.round(proc.denoise * 100)}` : ''
+  const key = (proc.denoise != null ? `.dn${Math.round(proc.denoise * 100)}` : '') + (proc.enhance != null ? `.ve${Math.round(proc.enhance * 100)}` : '')
+  // .al1: processed variants are latency-compensated (older denoised files were 25 ms late).
+  return key ? `.al1${key}` : ''
 }
 
 /**
@@ -71,6 +75,80 @@ export function denoiseFilter(strength: number, noiseDb: number): string {
   const nr = (6 + 30 * strength).toFixed(1)
   const nf = Math.max(-80, Math.min(-20, noiseDb + 4)).toFixed(1)
   return `afftdn=nr=${nr}:nf=${nf}`
+}
+
+/**
+ * Voice enhance at `amount` 0..1: cut rumble below 80 Hz, take some mud out
+ * around 250 Hz, a gentle 3:1 compressor with make-up gain so quiet words
+ * come forward, then lift presence around 3 kHz and air at 10 kHz. Every
+ * stage is zero-latency (IIR filters, feed-forward compressor), so the
+ * processed audio stays sample-aligned with the video. Loud peaks come out
+ * of the compressor well below full scale, leaving room for the lift.
+ */
+export function voiceEnhanceFilter(amount: number): string {
+  const a = Math.max(0, Math.min(1, amount))
+  const f = (v: number) => v.toFixed(2)
+  return [
+    'highpass=f=80:poles=2',
+    `equalizer=f=250:t=q:w=1:g=${f(-4 * a)}`,
+    `acompressor=threshold=${f(-18 - 6 * a)}dB:ratio=${f(1 + 2 * a)}:attack=5:release=120:knee=4:makeup=${f(Math.pow(10, (4 * a) / 20))}:detection=rms`,
+    `equalizer=f=3000:t=q:w=1:g=${f(5 * a)}`,
+    `treble=g=${f(2 * a)}:f=10000`
+  ].join(',')
+}
+
+let latencyJob: Promise<number> | null = null
+
+/**
+ * afftdn delays its output by part of its FFT window (1200 samples = 25 ms at
+ * 48 kHz with FFmpeg 7), which put denoised audio a frame behind the picture.
+ * Measured once per run by cross-correlating a noise burst through the same
+ * binary, so a different FFmpeg build can't silently bring the offset back.
+ */
+export function denoiseLatencyFrames(): Promise<number> {
+  return (latencyJob ??= measureDenoiseLatency().catch(() => 0))
+}
+
+async function measureDenoiseLatency(): Promise<number> {
+  const n = PCM_SAMPLE_RATE
+  const input = Buffer.alloc(n * PCM_BYTES_PER_FRAME)
+  let s = 12345
+  const x = new Float32Array(n)
+  for (let i = 0; i < n; i++) {
+    s = (s * 1664525 + 1013904223) >>> 0
+    const burst = i > n * 0.3 && i < n * 0.7 ? 0.4 : 0.004
+    x[i] = ((s / 4294967296) * 2 - 1) * burst
+    const v = Math.round(x[i] * 32767)
+    input.writeInt16LE(v, i * 4)
+    input.writeInt16LE(v, i * 4 + 2)
+  }
+  const out = await new Promise<Buffer>((resolve, reject) => {
+    const p = spawnFfmpeg(['-v', 'error', '-nostdin', ...RAW_PCM_INPUT, '-i', 'pipe:0', '-af', denoiseFilter(0.5, -48), '-f', 's16le', '-acodec', 'pcm_s16le', 'pipe:1'])
+    const parts: Buffer[] = []
+    p.stdout?.on('data', (d: Buffer) => parts.push(d))
+    p.on('error', reject)
+    p.on('close', (code) => (code === 0 ? resolve(Buffer.concat(parts)) : reject(new Error('latency probe failed'))))
+    p.stdin?.on('error', () => undefined)
+    p.stdin?.end(input)
+  })
+  const m = Math.floor(out.length / PCM_BYTES_PER_FRAME)
+  let best = -Infinity
+  let lag = 0
+  for (let l = 0; l <= 4800; l += 1) {
+    let c = 0
+    for (let i = Math.floor(n * 0.32); i < n * 0.68 && i + l < m; i += 2) c += x[i] * out.readInt16LE((i + l) * 4)
+    if (c > best) {
+      best = c
+      lag = l
+    }
+  }
+  return lag
+}
+
+/** Drop `latency` leading frames and pad/cut to exactly `frames`, so processing keeps sample alignment. */
+export function alignFilter(latency: number, frames: number): string {
+  const lead = latency > 0 ? `atrim=start_sample=${latency},asetpts=N/SR/TB,` : ''
+  return `${lead}apad=whole_len=${frames},atrim=end_sample=${frames}`
 }
 
 const WINDOW = 2400 // 50 ms at 48 kHz
@@ -146,7 +224,13 @@ async function decode(src: string, out: string): Promise<void> {
 /** Processed copy of already-decoded PCM (same format and length). */
 async function processPcm(raw: { file: string; info: PcmInfo }, out: string, proc: Required<PcmProcessing>): Promise<void> {
   const filters: string[] = []
-  if (proc.denoise != null) filters.push(denoiseFilter(proc.denoise, await estimateNoiseFloorDb(raw.file, raw.info.frames)))
+  let latency = 0
+  if (proc.denoise != null) {
+    filters.push(denoiseFilter(proc.denoise, await estimateNoiseFloorDb(raw.file, raw.info.frames)))
+    latency = await denoiseLatencyFrames()
+  }
+  if (proc.enhance != null) filters.push(voiceEnhanceFilter(proc.enhance))
+  filters.push(alignFilter(latency, raw.info.frames))
   const tmp = `${out}.${process.pid}.${Date.now()}.part`
   await runFfmpeg(['-v', 'error', '-nostdin', '-y', ...RAW_PCM_INPUT, '-i', raw.file, ...(filters.length ? ['-af', filters.join(',')] : []), '-f', 's16le', '-acodec', 'pcm_s16le', tmp]).catch(async (e) => {
     await rm(tmp, { force: true })

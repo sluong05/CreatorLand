@@ -3,7 +3,7 @@ import { ipcMain, systemPreferences } from 'electron'
 import { IPC, type LoudnessResult, type MicAccess, type PcmInfo, type Result } from '../../shared/ipc'
 import { isAllowed } from '../media/pathPolicy'
 import { ensurePcm, normalizeProcessing, readPcm } from '../media/audioPcm'
-import { analyzeLoudness, saveRecording } from '../media/audioTools'
+import { analyzeLoudness, detectSpeech, saveRecording } from '../media/audioTools'
 
 const errMsg = (err: unknown) => (err instanceof Error ? err.message : String(err))
 
@@ -26,6 +26,15 @@ export function registerAudioIpc(): void {
     if (typeof path !== 'string' || !isAllowed(path)) return { ok: false, error: 'File has not been imported' }
     try {
       return { ok: true, value: await analyzeLoudness(path, Number(fromUs), Number(toUs), normalizeProcessing(proc)) }
+    } catch (err) {
+      return { ok: false, error: errMsg(err) }
+    }
+  })
+
+  ipcMain.handle(IPC.audioSpeech, async (_e, path: unknown): Promise<Result<number[]>> => {
+    if (typeof path !== 'string' || !isAllowed(path)) return { ok: false, error: 'File has not been imported' }
+    try {
+      return { ok: true, value: await detectSpeech(path) }
     } catch (err) {
       return { ok: false, error: errMsg(err) }
     }
