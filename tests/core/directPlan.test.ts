@@ -83,7 +83,13 @@ describe('planDirect', () => {
     expect(reason(() => undefined)).toBeNull()
     expect(reason((_p, v) => void (v.speed = 2))).toBe('clip speed or reverse')
     expect(reason((_p, v) => void (v.reverse = true))).toBe('clip speed or reverse')
-    expect(reason((_p, v) => void (v.visual.transform.scaleX = v.visual.transform.scaleY = 0.5))).toBe('video does not fill the canvas')
+    expect(reason((_p, v) => void (v.visual.transform.scaleX = v.visual.transform.scaleY = 0.5))).toBeNull()
+    expect(
+      reason((p, v) => {
+        p.settings.background = { type: 'blur', amount: 0.5 }
+        v.visual.transform.scaleX = v.visual.transform.scaleY = 0.5
+      })
+    ).toBe('blurred background behind a video that does not fill the canvas')
     expect(reason((_p, v) => void (v.visual.opacity = 0.5))).toBe('video opacity or blend mode')
     expect(reason((_p, v) => void (v.visual.transform.rotation = 10))).toBeTruthy()
     expect(
@@ -178,4 +184,59 @@ describe('planDirect', () => {
     r = plan(q.p, 2)
     expect(r.ok ? renderedFrames(r.plan) : 60).toBe(60)
   })
+
+  it('places follow-cam footage (16:9 on a 9:16 canvas, camera keyframes) on the fast path', () => {
+    const p = cuts()
+    p.settings.width = 1080
+    p.settings.height = 1920
+    const [a, b] = Object.values(p.clips).sort((x, y) => x.start - y.start) as VideoClip[]
+    for (const c of [a, b]) {
+      c.visual.fit = 'fill'
+      c.keyframes['visual.transform.x'] = [
+        { id: 'k1', time: 0, value: 1.2, easing: 'linear' },
+        { id: 'k2', time: S(1) - 1, value: -0.2, easing: 'linear' }
+      ]
+    }
+    const r = plan(p, 2)
+    if (!r.ok) throw new Error(r.reason)
+    expect(r.plan.segments.map((s) => [s.kind, s.startFrame, s.frames])).toEqual([
+      ['video', 0, 30],
+      ['video', 30, 30]
+    ])
+    const s0 = r.plan.segments[0] as DirectVideoSegment
+    expect(s0.place).toBeTruthy()
+    const pl = s0.place!
+    // 1920×1080 scaled to fill 1920 px of height: 3413.3 px wide.
+    expect(pl.w * 1080).toBeCloseTo((1920 * 1920) / 1080, 3)
+    expect(pl.h).toBeCloseTo(1, 6)
+    expect(pl.x).toHaveLength(30)
+    // Each frame's top-left is the resolved box's, frame by frame.
+    for (const k of [0, 7, 29]) {
+      const f = resolveFrame(p, frameOffsetUs(k, 30))
+      const L = f.layers[0]
+      expect(pl.x[k]).toBeCloseTo((L.box.cx - L.box.width / 2) / 1080, 9)
+      expect(pl.y[k]).toBeCloseTo((L.box.cy - L.box.height / 2) / 1920, 9)
+    }
+    expect(pl.x[29]).toBeLessThan(pl.x[0])
+  })
+
+  it('renders frames where the clip zooms (animated scale), keeps the rest fast', () => {
+    const p = cuts()
+    const a = Object.values(p.clips).sort((x, y) => x.start - y.start)[0] as VideoClip
+    a.keyframes['visual.transform.scaleX'] = [
+      { id: 'z1', time: S(0.5), value: 1, easing: 'linear' },
+      { id: 'z2', time: S(0.7), value: 1.5, easing: 'linear' }
+    ]
+    a.keyframes['visual.transform.scaleY'] = a.keyframes['visual.transform.scaleX'].map((k) => ({ ...k }))
+    const r = plan(p, 2)
+    if (!r.ok) throw new Error(r.reason)
+    const kinds = r.plan.segments.map((s) => s.kind)
+    expect(kinds[0]).toBe('video')
+    expect(kinds).toContain('render')
+    expect(renderedFrames(r.plan)).toBeLessThanOrEqual(7)
+    // After the zoom: one placed segment at 1.5×.
+    const after = r.plan.segments.find((s) => s.kind === 'video' && s.startFrame > 15 && s.startFrame < 30) as DirectVideoSegment
+    expect(after.place?.w).toBeCloseTo(1.5, 6)
+  })
 })
+

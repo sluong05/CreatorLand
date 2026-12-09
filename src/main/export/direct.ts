@@ -24,7 +24,7 @@
  * `buildDirectGraph` is pure and unit-tested (tests/main/directGraph.test.ts).
  */
 import { fpsRational, exactFps } from '../../shared/export'
-import type { BlurStage, DirectSegment } from '../../core/export/directPlan'
+import type { BlurStage, DirectPlacement, DirectSegment } from '../../core/export/directPlan'
 export type { BlurStage }
 import { runTool } from '../services/ffmpeg'
 
@@ -194,7 +194,7 @@ export function refineSegments(spec: DirectSpec, sources: Record<string, { probe
     let i0 = shownIndex(pts, seekTarget(srcAt(0)))
     let shift = ptsShift(F, Math.max(0, seekTarget(srcAt(0)) - pts[i0]))
     let cur = i0
-    const cut = (k: number) => out.push({ ...s, startFrame: s.startFrame + k0, frames: k - k0, sourceTimeUs: srcAt(k0) })
+    const cut = (k: number) => out.push({ ...s, startFrame: s.startFrame + k0, frames: k - k0, sourceTimeUs: srcAt(k0), ...(s.place ? { place: slicePlace(s.place, k0, k) } : {}) })
     for (let k = 1; k < s.frames; k++) {
       const want = shownIndex(pts, seekTarget(srcAt(k)))
       // FFmpeg: last frame whose shifted time, in output frames, floors to <= k - k0.
@@ -209,6 +209,128 @@ export function refineSegments(spec: DirectSpec, sources: Record<string, { probe
     cut(s.frames)
   }
   return out
+}
+
+const slicePlace = (p: DirectPlacement, a: number, b: number): DirectPlacement => ({ ...p, x: p.x.slice(a, b), y: p.y.slice(a, b) })
+
+/**
+ * FFmpeg expression of the output frame number `n` whose value is `v[n]` for
+ * every frame of the segment (integers). Follow-cam paths are piecewise linear
+ * (linear keyframes), so the sequence is cut into runs where
+ * floor(c + s·(n − k0) + 0.5) gives every value (s chosen in the middle of the
+ * slopes that work, so double rounding can't flip a pixel), and the runs are
+ * picked by a balanced if(lt(n, k), …) tree.
+ */
+export function frameSequenceExpr(v: readonly number[]): string {
+  if (!v.length) return '0'
+  const runs: { k0: number; c: number; s: number }[] = []
+  let k0 = 0
+  while (k0 < v.length) {
+    const c = v[k0]
+    let lo = -Infinity
+    let hi = Infinity
+    let k = k0 + 1
+    for (; k < v.length; k++) {
+      const d = k - k0
+      const nlo = Math.max(lo, (v[k] - c - 0.5 + 1e-4) / d)
+      const nhi = Math.min(hi, (v[k] - c + 0.5 - 1e-4) / d)
+      if (nlo > nhi) break
+      lo = nlo
+      hi = nhi
+    }
+    const s = k === k0 + 1 ? 0 : lo === -Infinity ? hi : hi === Infinity ? lo : (lo + hi) / 2
+    runs.push({ k0, c, s })
+    k0 = k
+  }
+  const num = (x: number) => (Number.isInteger(x) ? String(x) : x.toPrecision(12).replace(/\.?0+$/, ''))
+  const leaf = (r: { k0: number; c: number; s: number }) => (r.s === 0 ? num(r.c) : `floor(${num(r.c + 0.5)}+${num(r.s)}*(n-${r.k0}))`)
+  const tree = (a: number, b: number): string => {
+    if (b - a === 1) return leaf(runs[a])
+    const m = (a + b) >> 1
+    return `if(lt(n,${runs[m].k0}),${tree(a, m)},${tree(m, b)})`
+  }
+  return tree(0, runs.length)
+}
+
+/** Evaluate `frameSequenceExpr` the way FFmpeg does (unit tests). */
+export function evalFrameSequenceExpr(expr: string, n: number): number {
+  // Small recursive evaluator for the subset frameSequenceExpr emits.
+  let i = 0
+  const eat = (t: string) => {
+    if (!expr.startsWith(t, i)) throw new Error(`expected ${t} at ${i}`)
+    i += t.length
+  }
+  const number = () => {
+    const m = /^-?[0-9.e+-]+/.exec(expr.slice(i))
+    if (!m) throw new Error(`number at ${i}`)
+    // the regex may swallow a following '+': back off to a valid number
+    let txt = m[0]
+    while (txt.length && !Number.isFinite(Number(txt))) txt = txt.slice(0, -1)
+    i += txt.length
+    return Number(txt)
+  }
+  const node = (): number => {
+    if (expr.startsWith('if(lt(n,', i)) {
+      eat('if(lt(n,')
+      const k = number()
+      eat('),')
+      const a = node()
+      eat(',')
+      const b = node()
+      eat(')')
+      return n < k ? a : b
+    }
+    if (expr.startsWith('floor(', i)) {
+      eat('floor(')
+      const c = number()
+      eat('+')
+      const sl = number()
+      eat('*(n-')
+      const k0 = number()
+      eat('))')
+      return Math.floor(c + sl * (n - k0))
+    }
+    return number()
+  }
+  return node()
+}
+
+/**
+ * Filters that put a segment's picture (already scaled to its box, `bw×bh`)
+ * where the preview draws it: padded where it leaves the canvas uncovered,
+ * then a W×H crop that moves every frame (`n` = frame of the segment).
+ * Positions round to whole output pixels (the preview draws at sub-pixel
+ * positions: at most half a pixel apart). `bars`: the uncovered parts are
+ * transparent (yuva420p) for a coloured background laid under it (pad's own
+ * RGB → YUV matrix differs between FFmpeg versions; black is the same in all).
+ */
+export function placementFilters(p: DirectPlacement, frames: number, W: number, H: number, bw: number, bh: number): { filters: string[]; bars: boolean } {
+  // Integer top-left of the box per frame: the box centre stays where the preview has it.
+  const ox: number[] = []
+  const oy: number[] = []
+  for (let k = 0; k < frames; k++) {
+    const x = p.x[Math.min(k, p.x.length - 1)] ?? 0
+    const y = p.y[Math.min(k, p.y.length - 1)] ?? 0
+    ox.push(Math.round(x * W + (p.w * W - bw) / 2))
+    oy.push(Math.round(y * H + (p.h * H - bh) / 2))
+  }
+  // Room around the box where it doesn't cover the canvas (even amounts for 4:2:0).
+  const even = (v: number) => Math.max(0, Math.ceil(v / 2) * 2)
+  const padL = even(Math.max(...ox))
+  const padT = even(Math.max(...oy))
+  const padR = even(Math.max(...ox.map((x) => W - x - bw)))
+  const padB = even(Math.max(...oy.map((y) => H - y - bh)))
+  const filters: string[] = []
+  const padded = !!(padL || padT || padR || padB)
+  const bars = padded && !/^#?0{6}$/.test(p.background.trim())
+  if (padded) {
+    if (bars) filters.push('format=yuva420p')
+    filters.push(`pad=w=${bw + padL + padR}:h=${bh + padT + padB}:x=${padL}:y=${padT}:color=${bars ? 'black@0' : 'black'}`)
+  }
+  const cx = ox.map((x) => padL - x)
+  const cy = oy.map((y) => padT - y)
+  filters.push(`crop=w=${W}:h=${H}:x=${filterValue(frameSequenceExpr(cx))}:y=${filterValue(frameSequenceExpr(cy))}:exact=1`)
+  return { filters, bars }
 }
 
 /** Decoder threads per cut (only one cut decodes at a time). */
@@ -287,7 +409,15 @@ export function buildDirectGraph(
     // To 8-bit BT.709 limited range at the output size. The common case (untagged or BT.601
     // phone/camera footage) uses `colormatrix`: as fast as swscale's default conversion and as
     // accurate as its slow exact one (which would halve the export speed).
-    const size = `scale=${W}:${H}:flags=bicubic:in_color_matrix=bt709:out_color_matrix=bt709:in_range=tv:out_range=tv`
+    // A picture that doesn't exactly fill the canvas (follow-cam, zoom, bars) is scaled to its box, then placed.
+    const place = s.place
+    const SW = place ? Math.max(1, Math.round(place.w * W)) : W
+    const SH = place ? Math.max(1, Math.round(place.h * H)) : H
+    const placed = place ? placementFilters(place, s.frames, W, H, SW, SH) : null
+    // Placed pictures are usually enlarged (fill + zoom): Mitchell–Netravali cubic like the
+    // canvas' 'high' quality drawImage (FFmpeg's default bicubic is sharper).
+    const cubic = place ? 'bicubic:param0=0.3333:param1=0.3333' : 'bicubic'
+    const size = `scale=${SW}:${SH}:flags=${cubic}:in_color_matrix=bt709:out_color_matrix=bt709:in_range=tv:out_range=tv`
     // HLG: Chromium's own tone mapping, sampled by the worker as a 3D LUT indexed by the
     // code values (core/export/hlgProbe.ts): chroma upsampled like the decoder path does it
     // (nearest in Chromium's software path, bilinear for VideoToolbox frames), the YUV planes relabelled as G/B/R for lut3d (nothing clipped before the table),
@@ -301,13 +431,13 @@ export function buildDirectGraph(
             `format=yuv444p16le`,
             `mergeplanes=0x000102:gbrp16le`,
             `lut3d=file=${filterValue(hlgLut.file)}:interp=tetrahedral`,
-            `scale=${W}:${H}:flags=bicubic:out_color_matrix=bt709:out_range=tv`,
+            `scale=${SW}:${SH}:flags=${cubic}:out_color_matrix=bt709:out_range=tv`,
             `format=yuv420p`
           ]
         })()
       : null
     const toBt709 = hlg ? hlg : src.probe.fullRange
-      ? [`scale=${W}:${H}:flags=bicubic+accurate_rnd+full_chroma_int:in_color_matrix=${src.probe.matrix}:out_color_matrix=bt709:in_range=pc:out_range=tv`, `format=yuv420p`]
+      ? [`scale=${SW}:${SH}:flags=${place ? 'bicubic+accurate_rnd+full_chroma_int:param0=0.3333:param1=0.3333' : 'bicubic+accurate_rnd+full_chroma_int'}:in_color_matrix=${src.probe.matrix}:out_color_matrix=bt709:in_range=pc:out_range=tv`, `format=yuv420p`]
       : src.probe.matrix === 'bt601'
         ? [`format=yuv420p`, `colormatrix=bt601:bt709`, size, `format=yuv420p`]
         : [size, `format=yuv420p`]
@@ -332,9 +462,15 @@ export function buildDirectGraph(
         ...pick,
         ...(src.probe.rotate ? [src.probe.rotate] : []),
         ...toBt709,
-        `setsar=1[${out}]`
+        ...(placed ? placed.filters : []),
+        placed?.bars ? `setpts=N/(${fr})/TB[${out}p]` : `setsar=1[${out}]`
       ].join(',')
     )
+    if (placed?.bars) {
+      // The canvas background in the bars, converted like colour segments, under the picture.
+      chains.push(`color=c=${hexColor(place!.background)}:s=${W}x${H}:r=${fr},trim=end_frame=${s.frames},format=rgb24,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,setpts=N/(${fr})/TB[${out}b]`)
+      chains.push(`[${out}b][${out}p]overlay=x=0:y=0:format=yuv420:eof_action=pass,setsar=1[${out}]`)
+    }
   })
   chains.push(`${labels.join('')}concat=n=${labels.length}:v=1:a=0,setpts=N/(${fr})/TB[base]`)
   let outLabel = 'base'

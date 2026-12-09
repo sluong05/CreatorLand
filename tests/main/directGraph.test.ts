@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildDirectGraph, filterValue, hlgLutCube, overlayConcatList, refineSegments, rotationFilter, shownPts, streamRotation, type DirectSpec, type SourceProbe } from '../../src/main/export/direct'
+import { evalFrameSequenceExpr, frameSequenceExpr, placementFilters, buildDirectGraph, filterValue, hlgLutCube, overlayConcatList, refineSegments, rotationFilter, shownPts, streamRotation, type DirectSpec, type SourceProbe } from '../../src/main/export/direct'
 
 /** 59.94 fps file: frame n at round(n × 1001/60000 s). */
 const pts5994 = (n: number) => Float64Array.from({ length: n }, (_, i) => Math.round((i * 1001e6) / 60000))
@@ -139,5 +139,42 @@ describe('refineSegments', () => {
       [30, 60]
     ])
     expect(out.reduce((n, x) => n + x.frames, 0)).toBe(90)
+  })
+})
+
+describe('frameSequenceExpr', () => {
+  it('reproduces every frame of a follow-cam path with a few linear runs', () => {
+    // Piecewise-linear pan (linear keyframes every ~0.4 s at 30 fps), rounded to pixels like placementFilters does.
+    const keys = [0, 12, 30, 41, 77, 90, 140, 200]
+    const vals = [-1100, -900, -950, -400, -380, -2000, -2100, -1500]
+    const xs: number[] = []
+    for (let n = 0; n < 200; n++) {
+      const j = keys.findIndex((k, i) => n >= k && n < (keys[i + 1] ?? Infinity))
+      const t = (n - keys[j]) / ((keys[j + 1] ?? keys[j] + 1) - keys[j])
+      xs.push(-Math.round(vals[j] + (vals[j + 1] - vals[j]) * t))
+    }
+    const e = frameSequenceExpr(xs)
+    expect(xs.map((_, n) => evalFrameSequenceExpr(e, n))).toEqual(xs)
+    expect((e.match(/floor\(/g) ?? []).length).toBeLessThanOrEqual(2 * keys.length)
+    expect(frameSequenceExpr([5, 5, 5])).toBe('5')
+  })
+
+  it('places a follow-cam segment: scaled to its box, then a moving crop', () => {
+    const spec: DirectSpec = {
+      width: 1080,
+      height: 1920,
+      fps: 30,
+      segments: [{ kind: 'video', mediaId: 'm', startFrame: 0, frames: 3, sourceTimeUs: 0, sourceWidth: 1920, sourceHeight: 1080, place: { w: 3413.333 / 1080, h: 1, x: [-1, -1.01, -1.02], y: [0, 0, 0], background: '#102030' } }],
+      overlays: []
+    }
+    const g = buildDirectGraph(spec, { m: { path: '/v.mp4', probe: { ptsUs: Float64Array.from([0, 33333, 66667]), rotate: '', matrix: 'bt709', fullRange: false, hdr: false } } }, null)
+    expect(g.filter).toContain('scale=3413:1920:flags=bicubic')
+    expect(g.filter).toMatch(/crop=w=1080:h=1920:x=.*:exact=1/)
+    // Covers the canvas: no padding, no background.
+    expect(g.filter).not.toMatch(/\bpad=/)
+    expect(g.filter).not.toContain('0x102030')
+    const { filters, bars } = placementFilters({ w: 1, h: 0.3, x: [0], y: [0.35], background: '#102030' }, 1, 1080, 1920, 1080, 576)
+    expect(bars).toBe(true)
+    expect(filters[1]).toBe('pad=w=1080:h=1920:x=0:y=672:color=black@0')
   })
 })
