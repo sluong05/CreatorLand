@@ -51,7 +51,7 @@ export interface Project {
   multicams?: Record<Id, MulticamGroup>
 }
 
-export type AspectPreset = '16:9' | '9:16' | '1:1' | '4:3' | '21:9' | 'custom'
+export type AspectPreset = '16:9' | '9:16' | '1:1' | '4:5' | '4:3' | '21:9' | 'custom'
 
 export interface ProjectSettings {
   /** Output/canvas resolution in pixels. */
@@ -291,6 +291,12 @@ export interface VideoClip extends ClipBase, MediaClipFields {
   slowMo?: SlowMoMode
   /** Motion-tracking result for this clip's footage (core/tracking). */
   tracking?: TrackingData | null
+  /**
+   * Follow-cam (core/ai/followCam.ts): the clip's x/y keyframes are a smooth
+   * virtual camera that keeps the tracked player (`tracking`) in frame.
+   * Changing these settings regenerates the keyframes from the track.
+   */
+  followCam?: FollowCam | null
   /** Video stabilization (core/stabilize): strength and the analysed camera motion. */
   stabilization?: Stabilization | null
   /** Set on program clips of a multi-camera edit: which multicam group and angle this clip shows. */
@@ -918,6 +924,14 @@ export interface TrackSample {
   h: number
   /** 0..1 match quality; low values mean the target was probably lost. */
   confidence: number
+}
+
+/** Settings of a clip's follow-cam (the path itself lives in the clip's keyframes). */
+export interface FollowCam {
+  /** 0 (snappy) .. 1 (calm, like a broadcast operator). */
+  smoothing: number
+  /** Extra zoom on top of filling the canvas (1 = fill, 2 = twice as close). */
+  zoom: number
 }
 
 export interface TrackingData {

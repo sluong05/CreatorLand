@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, Maximize, Pause, Play, SkipBack } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Crosshair, Maximize, Pause, Play, SkipBack } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ResolvedFrame } from '@core/composition/resolve'
 import { ASPECT_PRESETS } from '@core/model/factories'
@@ -21,8 +21,9 @@ import { MixerButton } from '../audio/Mixer'
 import { onLutLoaded } from '../effects/lutStore'
 import { hoverFrameHook, hoverPreviewAnimating, onHoverPreviewChange, previewProject } from '../effects/hoverPreview'
 import { CanvasOverlay } from './CanvasOverlay'
+import { openFollowCam } from '../motion/FollowCamDialog'
 
-const ASPECTS: AspectPreset[] = ['16:9', '9:16', '1:1', '4:3', '21:9']
+const ASPECTS: AspectPreset[] = ['16:9', '9:16', '1:1', '4:5', '4:3', '21:9']
 
 function useElementSize(ref: React.RefObject<HTMLElement | null>) {
   const [size, setSize] = useState({ width: 0, height: 0 })
@@ -253,6 +254,15 @@ export function PreviewPanel() {
       <div className="panel__header">
         <span className="panel__title">Player</span>
         <div className="panel__header-actions">
+          <button
+            type="button"
+            className="btn btn--small preview__follow"
+            data-testid="preview-follow-player"
+            data-tooltip="Follow a player: click them and the camera follows (e.g. courtside 16:9 to a 9:16 Reel)"
+            onClick={() => openFollowCam()}
+          >
+            <Crosshair size={13} /> Follow player
+          </button>
           <select value={aspectPreset} onChange={(e) => setAspect(e.target.value as AspectPreset)} aria-label="Aspect ratio" data-tooltip="Project aspect ratio">
             {ASPECTS.map((a) => (
               <option key={a} value={a}>

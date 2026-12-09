@@ -577,6 +577,11 @@
   gap: 6px;
 }
 
+.preview__follow {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
 .preview__toggle {
   display: inline-flex;
   align-items: center;

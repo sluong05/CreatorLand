@@ -140,13 +140,27 @@ export function planReframe(
 ): ReframePlan {
   const { lw, lh } = fillLayerSize(srcW, srcH, canvasW, canvasH)
   const path = smoothPath(samples, opts.smoothing ?? 0.6)
+  return pathToPlan(clip, path, lw, lh, opts.tolerance ?? 0.004)
+}
+
+/**
+ * Turn a camera path (source seconds → where the camera looks, as source
+ * fractions) into simplified x/y keyframes for a layer of size lw×lh
+ * (fractions of the canvas). Axes with no room to move get no keyframes.
+ */
+export function pathToPlan(
+  clip: Pick<VideoClip, 'start' | 'duration' | 'sourceIn' | 'speed' | 'reverse'>,
+  path: readonly { t: number; x: number; y: number }[],
+  lw: number,
+  lh: number,
+  tol: number
+): ReframePlan {
   const speed = clip.speed > 0 ? clip.speed : 1
   const srcStart = clip.sourceIn / 1e6
   const toLocal = (t: number): Micros => {
     const local = Math.round(secondsToUs(t - srcStart) / speed)
     return clip.reverse ? clip.duration - local : local
   }
-  const tol = opts.tolerance ?? 0.004
   const axis = (l: number, pick: (p: { x: number; y: number }) => number): Keyframe[] => {
     if (l <= 1.0001 || !path.length) return []
     const pts = path

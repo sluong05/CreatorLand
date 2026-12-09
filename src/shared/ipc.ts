@@ -315,12 +315,19 @@ export interface TrackingRequest {
   fromSec: number
   toSec: number
   pickSec: number
-  /** Fractions of the displayed frame: centre x/y and size w/h. */
+  /**
+   * Fractions of the displayed frame: centre x/y and size w/h. In 'player'
+   * mode w/h may be 0: the player is found around the clicked point.
+   */
   region: { x: number; y: number; w: number; h: number }
   /** Displayed media size (rotation applied) and frame rate. */
   width: number
   height: number
   fps: number
+  /** 'region' (default) = template tracker for any object; 'player' = person tracker for the follow-cam. */
+  mode?: 'region' | 'player'
+  /** Only track from the pick time onward (re-picking the player part-way through). */
+  forwardOnly?: boolean
 }
 
 export interface TrackingEvent {
@@ -329,6 +336,8 @@ export interface TrackingEvent {
   progress: number
   /** Latest sample while running; every sample when done. */
   samples: TrackSample[]
+  /** Player mode: the player's box at the pick time (fractions), once found. */
+  region?: { x: number; y: number; w: number; h: number }
   error?: string
 }
 

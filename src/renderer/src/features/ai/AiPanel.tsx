@@ -4,7 +4,7 @@
  * Everything runs on this computer.
  */
 import { useEffect, useMemo, useState } from 'react'
-import { Captions, Crop, Download, FolderOpen, Mic, PersonStanding, Scissors, Trash2, Wand2, X } from 'lucide-react'
+import { Captions, Crop, Crosshair, Download, FolderOpen, Mic, PersonStanding, Scissors, Trash2, Wand2, X } from 'lucide-react'
 import { CAPTION_LANGUAGES } from '@core/ai/captions'
 import { CAPTION_STYLE_PRESETS } from '@core/text/words'
 import { BODY_EFFECTS } from '@core/effects/bodyEffects'
@@ -28,6 +28,7 @@ import {
   useAi
 } from './aiActions'
 import './ai.css'
+import { openFollowCam } from '../motion/FollowCamDialog'
 
 const mb = (bytes?: number, approx?: number) => (bytes ? `${Math.round(bytes / 1048576)} MB` : `about ${approx} MB`)
 
@@ -268,6 +269,13 @@ export function AiPanel() {
             ? 'Select a clip with a player, then pick an effect. The player is cut out once (cached) and the effect is built from grouped layers you can tweak. Outline, Aura and Silhouette are also in Effects → Body.'
             : 'Download the person cutout model below to use these.'}
         </p>
+      </Section>
+
+      <Section icon={<Crosshair size={16} />} title="Follow a player" testId="ai-followcam">
+        <p className="ai-hint">Click a player in the frame and the camera follows them through the clip: a smooth vertical (or square, 4:5) crop that stays on your player even when the other player or ball kids cross. No model download needed.</p>
+        <button type="button" className="ai-btn ai-btn--primary" data-testid="ai-followcam-run" onClick={() => openFollowCam()}>
+          Follow a player…
+        </button>
       </Section>
 
       <Section icon={<Crop size={16} />} title="Auto reframe" testId="ai-reframe">

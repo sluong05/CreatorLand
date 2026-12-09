@@ -30,7 +30,7 @@ export interface TrackProgress {
 const MAX_WIDTH = 480
 const BLOCK_SEC = 4
 
-function analysisSize(r: TrackRequest): { w: number; h: number } {
+export function analysisSize(r: TrackRequest): { w: number; h: number } {
   const w = Math.min(MAX_WIDTH, Math.round(r.width) & ~1) || MAX_WIDTH
   const h = Math.max(2, Math.round((w * r.height) / r.width / 2) * 2)
   return { w, h }
@@ -46,6 +46,25 @@ export function decodeGray(
   onFrame: (f: GrayFrame, index: number) => void,
   registerProc: (p: ChildProcess | null) => void
 ): Promise<void> {
+  return decodeRaw(src, fromSec, durSec, size, fps, 'gray', onFrame, registerProc)
+}
+
+/**
+ * Decode [fromSec, fromSec + durSec) as raw frames (1 byte per pixel for
+ * gray, 3 for rgb24) at a constant rate; calls onFrame in order. `maxFrames`
+ * stops after that many frames (e.g. 1 for a single still).
+ */
+export function decodeRaw(
+  src: string,
+  fromSec: number,
+  durSec: number,
+  size: { w: number; h: number },
+  fps: number,
+  pixFmt: 'gray' | 'rgb24',
+  onFrame: (f: { width: number; height: number; data: Uint8Array }, index: number) => void,
+  registerProc: (p: ChildProcess | null) => void,
+  maxFrames?: number
+): Promise<void> {
   return new Promise((resolve, reject) => {
     const proc = spawnFfmpeg([
       '-v', 'error', '-nostdin',
@@ -53,12 +72,13 @@ export function decodeGray(
       '-i', src,
       '-t', durSec.toFixed(6),
       '-an', '-sn', '-dn',
-      '-vf', `fps=${fps},scale=${size.w}:${size.h}:flags=area,format=gray`,
-      '-f', 'rawvideo', '-pix_fmt', 'gray',
+      '-vf', `fps=${fps},scale=${size.w}:${size.h}:flags=area,format=${pixFmt}`,
+      ...(maxFrames ? ['-frames:v', String(maxFrames)] : []),
+      '-f', 'rawvideo', '-pix_fmt', pixFmt,
       'pipe:1'
     ])
     registerProc(proc)
-    const frameBytes = size.w * size.h
+    const frameBytes = size.w * size.h * (pixFmt === 'rgb24' ? 3 : 1)
     let pending: Buffer = Buffer.alloc(0)
     let index = 0
     let err = ''
