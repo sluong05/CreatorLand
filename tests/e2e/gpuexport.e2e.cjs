@@ -289,17 +289,17 @@ run(['-f', 'lavfi', '-i', `testsrc2=s=${W}x${H}:r=30:d=3`, '-vf', 'format=gbrp10
       p.settings.width = 1920
       p.settings.height = 1080
     }))
-    const bench = async (name, key) => {
-      if (key) await P((k) => localStorage.setItem(k, '1'), key)
+    // HLG footage now takes the FFmpeg fast path: time the frame-by-frame paths with it off.
+    const bench = async (name, keys) => {
       const t0 = Date.now()
-      await exportTo(name)
-      const s = (Date.now() - t0) / 1000
-      if (key) await P((k) => localStorage.removeItem(k), key)
-      return s
+      await exportWith(name, ['creatorland.export.directOff', ...keys])
+      return (Date.now() - t0) / 1000
     }
-    const cpuS = await bench('bench-cpu.mp4', 'creatorland.export.gpuOff')
-    const gpuS = await bench('bench-gpu.mp4', hw ? null : 'creatorland.export.gpuSoftware')
-    log(`BENCH 1080p HLG 3 s at 30 fps (90 frames): CPU frame export ${cpuS.toFixed(1)} s, GPU export (${kind} encoder) ${gpuS.toFixed(1)} s`)
+    const cpuS = await bench('bench-cpu.mp4', ['creatorland.export.gpuOff'])
+    const gpuS = await bench('bench-gpu.mp4', hw ? [] : ['creatorland.export.gpuSoftware'])
+    const t0 = Date.now()
+    await exportTo('bench-fast.mp4')
+    log(`BENCH 1080p HLG 3 s at 30 fps (90 frames): CPU frame export ${cpuS.toFixed(1)} s, GPU export (${kind} encoder) ${gpuS.toFixed(1)} s, fast export ${((Date.now() - t0) / 1000).toFixed(1)} s ${JSON.stringify(lastJob.notes)}`)
   }
 
   assert.deepEqual(errors, [], 'no renderer errors')
