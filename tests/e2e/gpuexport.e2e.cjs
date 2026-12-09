@@ -270,106 +270,16 @@ run(['-f', 'lavfi', '-i', `testsrc2=s=${W}x${H}:r=30:d=3`, '-vf', 'format=gbrp10
   assert.ok(lastJob.notes.some((n) => /^GPU export/.test(n)), `HDR goes to the GPU path: ${JSON.stringify(lastJob.notes)}`)
   const hc = await cpuRef('hdr-cpu.mp4')
   const hdrGpu = psnr(hg, hc)
-  if (hdrGpu < 35) {
-    diagnose('hdr gpu/cpu', hg, hc)
-    // The worst pixels of frame 42, with the same pixel from a software-encoded GPU export.
-    await P(() => ['creatorland.export.directOff', 'creatorland.export.gpuSoftware'].forEach((k) => localStorage.setItem(k, '1')))
-    const hgs = await exportTo('hdr-gpu-sw.mp4', true)
-    await P(() => ['creatorland.export.directOff', 'creatorland.export.gpuSoftware'].forEach((k) => localStorage.removeItem(k)))
-    const errs = []
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-      const i = ((42 * H + y) * W + x) * 3
-      errs.push([Math.abs(hg.raw[i] - hc.raw[i]) + Math.abs(hg.raw[i + 1] - hc.raw[i + 1]) + Math.abs(hg.raw[i + 2] - hc.raw[i + 2]), x, y, i])
-    }
-    errs.sort((a, b) => b[0] - a[0])
-    const px = (r, i) => `${r.raw[i]},${r.raw[i + 1]},${r.raw[i + 2]}`
-    log(`DIAG hdr worst pixels (x,y cpu | gpu hw | gpu sw): ${errs.slice(0, 12).map(([, x, y, i]) => `(${x},${y} ${px(hc, i)} | ${px(hg, i)} | ${px(hgs, i)})`).join(' ')}`)
-    let big = 0
-    for (const e of errs) if (e[0] > 30) big++
-    log(`DIAG hdr pixels off by >30 levels: ${big} of ${W * H}`)
-    // Chroma planes (BT.709) of frame 42: shifted against each other, and the CPU one blurred.
-    const f = 42
-    const plane = (r, k) => {
-      const o = new Float32Array(W * H)
-      for (let i = 0; i < W * H; i++) {
-        const j = (f * W * H + i) * 3
-        const R = r.raw[j]
-        const G = r.raw[j + 1]
-        const B = r.raw[j + 2]
-        const Y = 0.2126 * R + 0.7152 * G + 0.0722 * B
-        o[i] = k ? (R - Y) / 1.5748 : (B - Y) / 1.8556
-      }
-      return o
-    }
-    const blur = (p, n) => {
-      const o = new Float32Array(W * H)
-      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-        let t = 0
-        let c = 0
-        for (let j = -n; j <= n; j++) for (let i = -n; i <= n; i++) {
-          const yy = y + j
-          const xx = x + i
-          if (yy >= 0 && yy < H && xx >= 0 && xx < W) { t += p[yy * W + xx]; c++ }
-        }
-        o[y * W + x] = t / c
-      }
-      return o
-    }
-    const cmp = (u, v, dx, dy) => {
-      let se = 0
-      let n = 0
-      for (let y = 4; y < H - 4; y++) for (let x = 4; x < W - 4; x++) { se += (u[y * W + x] - v[(y + dy) * W + x + dx]) ** 2; n++ }
-      return 10 * Math.log10((255 * 255) / (se / n))
-    }
-    // Colour transforms that might sit in the hardware encoder's input path, applied to the CPU export.
-    const lin = (v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
-    const unlin = (v) => (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055)
-    const oetf709 = (v) => (v < 0.018 ? 4.5 * v : 1.099 * v ** 0.45 - 0.099)
-    const inv709 = (v) => (v < 0.081 ? v / 4.5 : ((v + 0.099) / 1.099) ** (1 / 0.45))
-    const M = {
-      'p3->srgb': [[1.2249, -0.2247, 0], [-0.042, 1.0419, 0], [-0.0197, -0.0786, 1.0979]],
-      'srgb->p3': [[0.8225, 0.1774, 0], [0.0332, 0.9669, 0], [0.0171, 0.0724, 0.9108]]
-    }
-    const variants = {
-      ...Object.fromEntries(Object.entries(M).map(([n, m]) => [n, (c) => { const l = c.map(lin); return m.map((r) => unlin(Math.min(1, Math.max(0, r[0] * l[0] + r[1] * l[1] + r[2] * l[2])))) }])),
-      'srgb->709 oetf': (c) => c.map((v) => oetf709(lin(v))),
-      '709->srgb': (c) => c.map((v) => unlin(inv709(v)))
-    }
-    for (const [n, fn] of Object.entries(variants)) {
-      let se = 0
-      for (let i = f * W * H * 3; i < (f + 1) * W * H * 3; i += 3) {
-        const o = fn([hc.raw[i] / 255, hc.raw[i + 1] / 255, hc.raw[i + 2] / 255])
-        for (let k = 0; k < 3; k++) se += (o[k] * 255 - hg.raw[i + k]) ** 2
-      }
-      log(`DIAG hdr colour transform ${n} on the CPU export: ${(10 * Math.log10((255 * 255) / (se / (W * H * 3)))).toFixed(1)} dB vs the GPU export`)
-    }
-    // Per-colour error: mean GPU - CPU by the CPU pixel's dominant channel.
-    const bins = {}
-    for (let i = f * W * H * 3; i < (f + 1) * W * H * 3; i += 3) {
-      const c = [hc.raw[i], hc.raw[i + 1], hc.raw[i + 2]]
-      const key = c.map((v) => (v > 170 ? 'H' : v > 85 ? 'M' : 'L')).join('')
-      const b = (bins[key] ??= [0, 0, 0, 0])
-      for (let k = 0; k < 3; k++) b[k] += hg.raw[i + k] - c[k]
-      b[3]++
-    }
-    log(`DIAG hdr mean gpu-cpu by colour (RGB levels L/M/H): ${Object.entries(bins).filter(([, b]) => b[3] > 500).map(([k, b]) => `${k}:${b.slice(0, 3).map((v) => (v / b[3]).toFixed(1)).join('/')}(${b[3]})`).join(' ')}`)
-    for (const k of [0, 1]) {
-      const g = plane(hg, k)
-      const c = plane(hc, k)
-      const shifts = []
-      for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) shifts.push(`${dx},${dy}:${cmp(g, c, dx, dy).toFixed(1)}`)
-      log(`DIAG hdr ${k ? 'Cr' : 'Cb'} gpu vs cpu shifted ${shifts.join(' ')}; cpu blurred r1 ${cmp(g, blur(c, 1), 0, 0).toFixed(1)} r2 ${cmp(g, blur(c, 2), 0, 0).toFixed(1)}; both blurred r2 ${cmp(blur(g, 2), blur(c, 2), 0, 0).toFixed(1)}`)
-    }
-  }
+  if (hdrGpu < 35) diagnose('hdr gpu/cpu', hg, hc)
   assert.ok(hdrGpu >= 35, `HDR GPU export matches the CPU export (worst PSNR ${hdrGpu.toFixed(1)} dB)`)
   log(`HDR (HLG) footage: GPU export matches the CPU export (worst PSNR ${hdrGpu.toFixed(1)} dB)`)
   if (!hw) {
-    // The hardware encoders' chroma pre-filter (chromaPrefilter.ts), here in front of the software encoder.
-    const hp = await exportWith('hdr-gpu-prefilter.mp4', ['creatorland.export.directOff', 'creatorland.export.gpuSoftware', 'creatorland.export.chromaPrefilter'])
+    // The hardware encoders' own YUV conversion (yuvConvert.ts), here in front of the software encoder.
+    const hp = await exportWith('hdr-gpu-yuv.mp4', ['creatorland.export.directOff', 'creatorland.export.gpuSoftware', 'creatorland.export.gpuYuv'])
     const pre = psnr(hp, hc)
-    if (pre < 35) diagnose('hdr prefilter/cpu', hp, hc)
-    assert.ok(pre >= 35, `HDR GPU export with the chroma pre-filter matches the CPU export (worst PSNR ${pre.toFixed(1)} dB)`)
-    log(`chroma pre-filter: GPU export still matches the CPU export (worst PSNR ${pre.toFixed(1)} dB)`)
+    if (pre < 35) diagnose('hdr gpu yuv/cpu', hp, hc)
+    assert.ok(pre >= 35, `HDR GPU export with its own YUV conversion matches the CPU export (worst PSNR ${pre.toFixed(1)} dB)`)
+    log(`GPU YUV conversion: GPU export matches the CPU export (worst PSNR ${pre.toFixed(1)} dB)`)
   }
 
 

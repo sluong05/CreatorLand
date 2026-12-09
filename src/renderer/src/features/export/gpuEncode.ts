@@ -16,7 +16,7 @@ import { frameOffsetUs, type ExportSettings, type ExportWorkerInit } from '@shar
 import type { Project } from '@core/model/types'
 import { api } from '../../platform/api'
 import type { createExportRenderer } from '../preview/render/frameRenderer'
-import { createChromaPrefilter } from './chromaPrefilter'
+import { createYuvConverter } from './yuvConvert'
 
 /** localStorage switch to never use the GPU export path (diagnostics, A/B tests). */
 export const GPU_OFF_KEY = 'creatorland.export.gpuOff'
@@ -25,8 +25,8 @@ export const GPU_OFF_KEY = 'creatorland.export.gpuOff'
  * hardware encoder, i.e. CI). Off by default: there FFmpeg's libx264 is the better encoder.
  */
 export const GPU_SOFTWARE_KEY = 'creatorland.export.gpuSoftware'
-/** localStorage switch: also run the chroma pre-filter (chromaPrefilter.ts) before a software encoder (tests). */
-export const CHROMA_PREFILTER_KEY = 'creatorland.export.chromaPrefilter'
+/** localStorage switch: also convert to YUV ourselves (yuvConvert.ts) for a software encoder (tests). */
+export const GPU_YUV_KEY = 'creatorland.export.gpuYuv'
 
 const flag = (key: string) => {
   try {
@@ -191,15 +191,16 @@ export async function runGpuExport(init: ExportWorkerInit, project: Project, r: 
   encoder.addEventListener('dequeue', poke)
   const gop = Math.max(1, Math.round(plan.fps * GOP_SECONDS))
   const cpuCanvas = softwareGpu()
-  // Hardware encoders subsample chroma without averaging: average each 2×2 block first.
-  const prefilter = cfg.hardware || flag(CHROMA_PREFILTER_KEY) ? createChromaPrefilter(settings.width, settings.height) : null
+  // Hardware encoders: convert to YUV here, like FFmpeg does for the frame export (yuvConvert.ts).
+  const yuv = cfg.hardware || flag(GPU_YUV_KEY) ? createYuvConverter(settings.width, settings.height) : null
   try {
     encoder.configure(cfg.config)
     for (let i = 0; i < plan.frames; i++) {
       const t = plan.start + frameOffsetUs(i, plan.fps)
       const canvas = await r.renderGpu(project, t, cpuCanvas)
       if (failure || cancelled) break
-      const frame = new VideoFrame(prefilter ? prefilter.apply(canvas) : canvas, { timestamp: frameOffsetUs(i, plan.fps), duration: frameOffsetUs(i + 1, plan.fps) - frameOffsetUs(i, plan.fps) })
+      const timing = { timestamp: frameOffsetUs(i, plan.fps), duration: frameOffsetUs(i + 1, plan.fps) - frameOffsetUs(i, plan.fps) }
+      const frame = yuv ? yuv.frame(canvas, timing) : new VideoFrame(canvas, timing)
       encoder.encode(frame, { keyFrame: i % gop === 0 })
       frame.close()
       while (!failure && !cancelled && (encoder.encodeQueueSize > MAX_ENCODE_QUEUE || inFlight > MAX_CHUNKS_IN_FLIGHT)) {
@@ -214,7 +215,7 @@ export async function runGpuExport(init: ExportWorkerInit, project: Project, r: 
     failure ??= err instanceof Error ? err.message : String(err)
   } finally {
     if (encoder.state !== 'closed') encoder.close()
-    prefilter?.dispose()
+    yuv?.dispose()
   }
   let ok = false
   try {
@@ -227,7 +228,7 @@ export async function runGpuExport(init: ExportWorkerInit, project: Project, r: 
     if (begun && !(await w.encodedAbort(jobId))) return 'cancelled'
     return { fallback: failure }
   }
-  await w.note(jobId, `GPU export: frames drawn on the GPU and encoded by the ${cfg.hardware ? 'hardware' : 'software'} ${codec === 'hevc' ? 'HEVC' : 'H.264'} encoder${cfg.hardware && !prefilter ? ' (chroma not pre-filtered)' : ''}.`)
+  await w.note(jobId, `GPU export: frames drawn on the GPU and encoded by the ${cfg.hardware ? 'hardware' : 'software'} ${codec === 'hevc' ? 'HEVC' : 'H.264'} encoder${cfg.hardware && !yuv ? ' (converted by the browser)' : ''}.`)
   if ((await w.finish(jobId)) === 'restart') return { fallback: 'muxing failed' }
   return 'done'
 }
