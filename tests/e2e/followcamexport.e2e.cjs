@@ -53,7 +53,7 @@ function makeSource(name, codec, rate, extra = [], iphone = false) {
 const variants = [
   { name: 'h264-60.mp4', codec: 'libx264', rate: '60', exportFps: 60 },
   { name: 'h264-59p6.mp4', codec: 'libx264', rate: '30000/503', exportFps: 60000 / 1001 },
-  { name: 'hevc-59p6.mp4', codec: 'libx265', rate: '30000/503', exportFps: 60000 / 1001, extra: ['-tag:v', 'hvc1', '-x265-params', 'keyint=30:min-keyint=30:open-gop=1:bframes=3:log-level=error'], iphone: true, webcodecs: 'hvc1.1.6.L123.B0' }
+  { name: 'hevc-59p6.mp4', codec: 'libx265', rate: '30000/503', exportFps: 60000 / 1001, extra: ['-tag:v', 'hvc1', '-x265-params', 'keyint=30:min-keyint=30:open-gop=1:bframes=3:log-level=error'], iphone: true, webcodecs: 'hvc1.1.6.L120.90' }
 ]
 
 ;(async () => {
@@ -64,7 +64,7 @@ const variants = [
       log(`skip ${v.name}: could not encode (${String(e.message).split('\n')[0]})`)
     }
   }
-  const app = await _electron.launch({ executablePath: require('electron'), args: ['--no-sandbox', '--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--ignore-gpu-blocklist', '.'], env: { ...process.env, CREATORLAND_CACHE: path.join(SP, 'cache'), CREATORLAND_HOME: path.join(SP, 'home') } })
+  const app = await _electron.launch({ executablePath: require('electron'), args: ['--no-sandbox', ...(process.platform === 'linux' ? ['--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--ignore-gpu-blocklist'] : []), '.'], env: { ...process.env, CREATORLAND_CACHE: path.join(SP, 'cache'), CREATORLAND_HOME: path.join(SP, 'home') } })
   const win = await app.firstWindow()
   const errors = []
   win.on('pageerror', (e) => errors.push('pageerror: ' + e.message))
@@ -96,12 +96,14 @@ const variants = [
     const decodable = await P(async (codec) => {
       if (!codec) return true
       try {
-        return (await VideoDecoder.isConfigSupported({ codec, codedWidth: 1920, codedHeight: 1080 })).supported
+        return (await VideoDecoder.isConfigSupported({ codec })).supported
       } catch {
         return false
       }
     }, v.webcodecs ?? null)
     if (!decodable) {
+      // The macOS runner must run it: that HEVC layout is what broke Steven's exports.
+      if (process.platform === 'darwin') throw new Error(`${v.name}: HEVC not decodable on macOS`)
       log(`skip ${v.name}: this platform can't decode it`)
       continue
     }
