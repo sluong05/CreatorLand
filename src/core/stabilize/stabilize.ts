@@ -12,6 +12,8 @@
 import type { StabilizeAnalysis, StabilizeLevel, Stabilization } from '../model/types'
 import type { Micros } from '../model/time'
 import type { FrameMotion } from './motion'
+import { decodeFloats, encodeFloats } from './floats'
+import { decodeShear, readoutFrames, rowWarp, shutterModel, type RowWarp, type ShutterModel } from './rollingShutter'
 
 export interface LevelSpec {
   label: string
@@ -39,49 +41,12 @@ export interface StabilizeTransform {
   rotation: number
   /** Zoom about the box centre (≥ 1 covers the box). */
   scale: number
-}
-
-// ---------------------------------------------------------------------------
-// Encoding (base64 Float32, works in Node and the browser)
-// ---------------------------------------------------------------------------
-
-const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
-
-function bytesToBase64(b: Uint8Array): string {
-  let out = ''
-  let i = 0
-  for (; i + 2 < b.length; i += 3) {
-    const n = (b[i] << 16) | (b[i + 1] << 8) | b[i + 2]
-    out += B64[n >> 18] + B64[(n >> 12) & 63] + B64[(n >> 6) & 63] + B64[n & 63]
-  }
-  if (i < b.length) {
-    const n = (b[i] << 16) | ((b[i + 1] ?? 0) << 8)
-    out += B64[n >> 18] + B64[(n >> 12) & 63] + (i + 1 < b.length ? B64[(n >> 6) & 63] : '=') + '='
-  }
-  return out
-}
-
-const LOOKUP = (() => {
-  const t = new Int16Array(128).fill(-1)
-  for (let i = 0; i < 64; i++) t[B64.charCodeAt(i)] = i
-  return t
-})()
-
-function base64ToBytes(s: string): Uint8Array {
-  const clean = s.replace(/[^A-Za-z0-9+/]/g, '')
-  const out = new Uint8Array(Math.floor((clean.length * 3) / 4))
-  let o = 0
-  for (let i = 0; i < clean.length; i += 4) {
-    const a = LOOKUP[clean.charCodeAt(i)]
-    const b = LOOKUP[clean.charCodeAt(i + 1)] ?? 0
-    const c = i + 2 < clean.length ? LOOKUP[clean.charCodeAt(i + 2)] : 0
-    const d = i + 3 < clean.length ? LOOKUP[clean.charCodeAt(i + 3)] : 0
-    const n = (a << 18) | (b << 12) | (c << 6) | d
-    if (o < out.length) out[o++] = n >> 16
-    if (o < out.length) out[o++] = (n >> 8) & 255
-    if (o < out.length) out[o++] = n & 255
-  }
-  return out
+  /**
+   * Rolling-shutter correction, applied to the picture before everything
+   * else: source rows are moved/rotated by amounts interpolated between
+   * evenly spaced knots from the top row (0) to the bottom row (1).
+   */
+  rows?: RowWarp
 }
 
 export function encodeMotion(motion: FrameMotion[]): string {
@@ -92,18 +57,11 @@ export function encodeMotion(motion: FrameMotion[]): string {
     f[i * 4 + 2] = m.da
     f[i * 4 + 3] = m.ds
   })
-  const bytes = new Uint8Array(f.buffer)
-  // Float32Array uses platform byte order; every supported platform is little-endian.
-  return bytesToBase64(bytes)
+  return encodeFloats(f)
 }
 
 export function decodeMotion(s: string, frames: number): Float32Array {
-  const bytes = base64ToBytes(s)
-  const out = new Float32Array(frames * 4)
-  const n = Math.min(out.length, Math.floor(bytes.length / 4))
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
-  for (let i = 0; i < n; i++) out[i] = view.getFloat32(i * 4, true)
-  return out
+  return decodeFloats(s, frames * 4)
 }
 
 // ---------------------------------------------------------------------------
@@ -178,9 +136,7 @@ export function gaussianSmooth(v: Float64Array, sigma: number): Float64Array {
  * zoomed by e^s about the centre — out = e^s·R(a)·(p + t), the order the
  * compositor applies — still covers a W×H box.
  */
-export function zoomNeeded(tx: number, ty: number, a: number, s: number, W: number, H: number): number {
-  const cos = Math.cos(a)
-  const sin = Math.sin(a)
+export function zoomNeeded(tx: number, ty: number, a: number, s: number, W: number, H: number, edges?: EdgeShift): number {
   const hw = W / 2
   const hh = H / 2
   let need = 1
@@ -190,15 +146,45 @@ export function zoomNeeded(tx: number, ty: number, a: number, s: number, W: numb
     [hw, hh],
     [-hw, hh]
   ]) {
+    // Rolling-shutter correction moves the top and bottom rows on top of the shift/rotation.
+    const e = edges ? (cy < 0 ? edges.top : edges.bottom) : null
+    const ax = a + (e ? e[2] : 0)
+    const sx = tx + (e ? e[0] : 0)
+    const sy = ty + (e ? e[1] : 0)
+    const cos = Math.cos(ax)
+    const sin = Math.sin(ax)
     // Box corner back into the source is p = R(−a)·corner / S − t; it must stay within ±W/2, ±H/2.
     const u = cos * cx + sin * cy
     const v = -sin * cx + cos * cy
-    const dx = u >= 0 ? hw + tx : hw - tx
-    const dy = v >= 0 ? hh + ty : hh - ty
+    const dx = u >= 0 ? hw + sx : hw - sx
+    const dy = v >= 0 ? hh + sy : hh - sy
     if (dx <= 0 || dy <= 0) return Infinity
     need = Math.max(need, Math.abs(u) / dx, Math.abs(v) / dy)
   }
   return need / Math.exp(s)
+}
+
+/** Extra [x px, y px, rad] the top and bottom source rows move by (rolling-shutter correction). */
+export interface EdgeShift {
+  top: [number, number, number]
+  bottom: [number, number, number]
+}
+
+/** Summed camera path [x, y, a, s] per analysed frame (frame 0 = 0). */
+export function cameraPath(a: StabilizeAnalysis, motion = decodeMotion(a.motion, a.frames)): Float64Array[] {
+  const n = a.frames
+  const path = [new Float64Array(n), new Float64Array(n), new Float64Array(n), new Float64Array(n)]
+  for (let i = 1; i < n; i++) for (let c = 0; c < 4; c++) path[c][i] = path[c][i - 1] + motion[i * 4 + c]
+  return path
+}
+
+const shutterMemo = new WeakMap<StabilizeAnalysis, Map<number, ShutterModel>>()
+function shutterFor(a: StabilizeAnalysis, readout: number): ShutterModel {
+  let m = shutterMemo.get(a)
+  if (!m) shutterMemo.set(a, (m = new Map()))
+  let s = m.get(readout)
+  if (!s) m.set(readout, (s = shutterModel(cameraPath(a), readout, decodeShear(a))))
+  return s
 }
 
 export interface Correction {
@@ -210,25 +196,36 @@ export interface Correction {
   limited: number
 }
 
-/** Corrections for every analysed frame at a strength level. */
-export function computeCorrection(a: StabilizeAnalysis, level: Exclude<StabilizeLevel, 'off'>, motion = decodeMotion(a.motion, a.frames)): Correction {
+/**
+ * Corrections for every analysed frame at a strength level. `readout` (in
+ * analysis frames) adds the rolling-shutter correction's row movement to the
+ * edges the zoom has to hide.
+ */
+export function computeCorrection(a: StabilizeAnalysis, level: Exclude<StabilizeLevel, 'off'>, motion = decodeMotion(a.motion, a.frames), readout = 0): Correction {
   const spec = STABILIZE_LEVELS[level]
   const n = a.frames
-  const path = [new Float64Array(n), new Float64Array(n), new Float64Array(n), new Float64Array(n)]
-  for (let i = 1; i < n; i++) for (let c = 0; c < 4; c++) path[c][i] = path[c][i - 1] + motion[i * 4 + c]
+  const path = cameraPath(a, motion)
+  const edges: (EdgeShift | undefined)[] = new Array(n)
+  if (readout > 0) {
+    const sm = shutterModel(path, readout, decodeShear(a))
+    for (let i = 0; i < n; i++) {
+      const w = rowWarp(sm, i, 2)
+      edges[i] = { top: [w.x[0], w.y[0], w.a[0]], bottom: [w.x[1], w.y[1], w.a[1]] }
+    }
+  }
   const sigma = spec.sigmaSec * a.fps
   const smooth = path.map((p) => gaussianSmooth(p, sigma))
   const corr = new Float32Array(n * 4)
   let zoom = 1
   for (let i = 0; i < n; i++) {
     for (let c = 0; c < 4; c++) corr[i * 4 + c] = smooth[c][i] - path[c][i]
-    zoom = Math.max(zoom, zoomNeeded(corr[i * 4], corr[i * 4 + 1], corr[i * 4 + 2], corr[i * 4 + 3], a.width, a.height))
+    zoom = Math.max(zoom, zoomNeeded(corr[i * 4], corr[i * 4 + 1], corr[i * 4 + 2], corr[i * 4 + 3], a.width, a.height, edges[i]))
   }
   zoom = Math.min(zoom, spec.maxZoom)
   // Frames that would show edges at the capped zoom: shrink their correction until they fit.
   let limited = 0
   for (let i = 0; i < n; i++) {
-    const at = (l: number) => zoomNeeded(corr[i * 4] * l, corr[i * 4 + 1] * l, corr[i * 4 + 2] * l, corr[i * 4 + 3] * l, a.width, a.height)
+    const at = (l: number) => zoomNeeded(corr[i * 4] * l, corr[i * 4 + 1] * l, corr[i * 4 + 2] * l, corr[i * 4 + 3] * l, a.width, a.height, edges[i])
     if (at(1) <= zoom + 1e-9) continue
     limited++
     let lo = 0
@@ -246,11 +243,12 @@ export function computeCorrection(a: StabilizeAnalysis, level: Exclude<Stabilize
 // Memo: analysis objects are immutable (immer freezes them), so key by identity.
 const memo = new WeakMap<StabilizeAnalysis, Map<string, Correction>>()
 
-export function correctionFor(a: StabilizeAnalysis, level: Exclude<StabilizeLevel, 'off'>): Correction {
+export function correctionFor(a: StabilizeAnalysis, level: Exclude<StabilizeLevel, 'off'>, readout = 0): Correction {
   let m = memo.get(a)
   if (!m) memo.set(a, (m = new Map()))
-  let c = m.get(level)
-  if (!c) m.set(level, (c = computeCorrection(a, level)))
+  const key = `${level}:${readout}`
+  let c = m.get(key)
+  if (!c) m.set(key, (c = computeCorrection(a, level, undefined, readout)))
   return c
 }
 
@@ -269,20 +267,29 @@ export function analysisSpan(a: StabilizeAnalysis): { start: Micros; end: Micros
 export function stabilizeAt(st: Stabilization | null | undefined, sourceTime: Micros, sourceFps?: number): StabilizeTransform | null {
   if (!st || st.level === 'off' || !st.analysis || st.analysis.frames < 2) return null
   const a = st.analysis
-  const c = correctionFor(a, st.level)
+  const readout = readoutFrames(st)
+  const c = correctionFor(a, st.level, readout)
   const interpolate = !!sourceFps && sourceFps > a.fps * 1.2
   const pos = interpolate ? ((sourceTime - a.start) * a.fps) / 1e6 : Math.floor(((sourceTime + SEEK_EPSILON_US - a.start) * a.fps) / 1e6 + 1e-6)
   const f = Math.max(0, Math.min(a.frames - 1, pos))
   const i = Math.min(a.frames - 2, Math.floor(f))
   const u = f - i
   const v = (k: number) => c.frames[i * 4 + k] * (1 - u) + c.frames[(i + 1) * 4 + k] * u
-  return {
+  const out: StabilizeTransform = {
     x: v(0) / a.width,
     y: v(1) / a.height,
     rotation: (v(2) * 180) / Math.PI,
     scale: c.zoom * Math.exp(v(3))
   }
+  if (readout > 0) {
+    const w = rowWarp(shutterFor(a, readout), f, ROW_KNOTS)
+    out.rows = { x: w.x.map((x) => x / a.width), y: w.y.map((y) => y / a.height), a: w.a }
+  }
+  return out
 }
+
+/** Knots of the rolling-shutter row warp (the warp is smooth: a short piece of the camera path). */
+export const ROW_KNOTS = 9
 
 /** Decoders show the frame containing t + 1 ms (core/playback/videoSync.ts). */
 const SEEK_EPSILON_US = 1000

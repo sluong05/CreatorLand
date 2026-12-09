@@ -73,6 +73,7 @@ const api: CreatorLandApi = {
     pcmInfo: (path, proc) => ipcRenderer.invoke(IPC.audioPcmInfo, path, proc ?? null),
     pcmRead: (path, start, count, proc) => ipcRenderer.invoke(IPC.audioPcmRead, path, start, count, proc ?? null),
     analyze: (path, fromUs, toUs, proc) => ipcRenderer.invoke(IPC.audioAnalyze, path, fromUs, toUs, proc ?? null),
+    speech: (path) => ipcRenderer.invoke(IPC.audioSpeech, path),
     saveRecording: (bytes, mimeType) => ipcRenderer.invoke(IPC.audioSaveRecording, bytes, mimeType),
     micAccess: () => ipcRenderer.invoke(IPC.audioMicAccess)
   },

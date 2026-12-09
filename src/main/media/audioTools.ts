@@ -7,7 +7,8 @@
  *    MediaRecorder) are converted to 48 kHz WAV, so the file has an exact
  *    duration and no encoder delay, and saved in <projects root>/Recordings.
  */
-import { mkdir, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, open, rm, stat, writeFile } from 'node:fs/promises'
+import { detectSpeechRegions, SpeechMeter } from '../../core/audio/speech'
 import { join } from 'node:path'
 import { projectsRoot } from '../services/appPaths'
 import { execFile } from 'node:child_process'
@@ -50,6 +51,33 @@ export async function analyzeLoudness(src: string, fromUs: number, toUs: number,
     '-af', 'loudnorm=print_format=json', '-f', 'null', '-'
   ]
   return parseLoudnorm(await runToolStderr(args))
+}
+
+const SPEECH_CHUNK_FRAMES = 48_000 * 4
+
+/**
+ * Speech spans of a file's whole audio (source µs, flat [start, end, ...]),
+ * measured on the raw decoded PCM (core/audio/speech.ts). `src` must be allowlisted.
+ */
+export async function detectSpeech(src: string): Promise<number[]> {
+  const { file, info } = await ensurePcm(src)
+  const meter = new SpeechMeter(PCM_SAMPLE_RATE)
+  const fh = await open(file, 'r')
+  try {
+    const bytesPerFrame = PCM_CHANNELS * 2
+    const buf = Buffer.alloc(SPEECH_CHUNK_FRAMES * bytesPerFrame)
+    const mono = new Float32Array(SPEECH_CHUNK_FRAMES)
+    for (let pos = 0; pos < info.frames; pos += SPEECH_CHUNK_FRAMES) {
+      const { bytesRead } = await fh.read(buf, 0, buf.length, pos * bytesPerFrame)
+      const n = Math.floor(bytesRead / bytesPerFrame)
+      if (!n) break
+      for (let i = 0; i < n; i++) mono[i] = (buf.readInt16LE(i * 4) + buf.readInt16LE(i * 4 + 2)) / 65536
+      meter.push(mono.subarray(0, n))
+    }
+  } finally {
+    await fh.close()
+  }
+  return detectSpeechRegions(meter.levels)
 }
 
 async function runToolStderr(args: string[]): Promise<string> {

@@ -239,18 +239,32 @@ piece source (audioPlan piece, PCM buffer [+ stretch/pitch: speed thread])
 - `MixGraph` builds this for both the live `AudioEngine` and `mixAudioOffline`. Track and master
   volume live on bus nodes, so `AudioEngine.update` only moves faders (no rescheduling) when an
   edit changes nothing but track/master volume (`sameMixStructure`).
-- Denoise: baked into a processed PCM variant (`audio:pcmInfo/pcmRead(path, …, { denoise })`,
-  cached as `<key>.dn<strength>.s16le`). Made from the raw PCM with FFmpeg `afftdn`, after
-  estimating the source's noise floor (10th percentile of 50 ms RMS windows). Same length.
+- Denoise / voice enhance: baked into a processed PCM variant
+  (`audio:pcmInfo/pcmRead(path, …, { denoise, enhance })`, cached as `<key>.al1.dn<n>.ve<n>.s16le`).
+  Made from the raw PCM with FFmpeg: `afftdn` after estimating the source's noise floor (10th
+  percentile of 50 ms RMS windows), then `voiceEnhanceFilter` (80 Hz high-pass, −250 Hz mud cut,
+  3:1 `acompressor` + make-up, +3 kHz presence, +10 kHz air; all zero-latency). `afftdn` delays its
+  output (1200 frames with FFmpeg 7); `denoiseLatencyFrames` measures that once per run by
+  cross-correlation and `alignFilter` trims/pads, so variants are sample-aligned and exactly as
+  long as the raw PCM (`.al1` in the key: older, 25 ms-late denoise files are not reused).
+- Speech detection (`core/audio/speech.ts`, `audio:speech`): main streams the raw PCM through
+  `SpeechMeter` (200 Hz–3.5 kHz band level per 20 ms), `detectSpeechRegions` thresholds it
+  adaptively (noise floor + 8 dB, within 35 dB of the loud parts), bridges pauses ≤ 250 ms,
+  drops blips < 100 ms, pads −100/+150 ms. Stored on `MediaAsset.speech` (source µs, versioned)
+  via `patchMedia`; `withDetectedSpeech` fills it in for export like `withMeasuredLoudness`.
+- One-click cleanup (`core/audio/cleanup.ts` `cleanUpSpeech`): denoise 50 %, voice enhance 60 %,
+  −14 LUFS, `audio.speech = true`; audio clips overlapping any voice get `duckUnderVoice`.
 - Normalize: `audio:analyze(path, fromUs, toUs, proc)` runs EBU R128 (`loudnorm` measure) on the
   PCM the mix hears. Results are derived data on the media asset (`MediaAsset.loudness[key]`,
   key = source span + denoise, `core/audio/loudness.ts`) written with `patchMedia` (no undo step).
   Gain = target − measured, capped so true peak ≤ −1 dBTP and boost ≤ 24 dB.
 - EQ: 5 bands (low shelf 100 Hz, peaking 400/1k/3.5k, high shelf 10 kHz) with presets
   (`core/audio/eq.ts`); `EqBand.type` follows BiquadFilterNode types.
-- Auto-ducking: `Track.voiceover` marks voice-over tracks; clips with `audio.duckUnderVoice`
-  (not on a voice-over track) are lowered by `settings.ducking.amountDb` (default −12 dB) while
-  heard voice-over clips play, with a 250 ms anticipatory attack and 500 ms release (cosine,
+- Auto-ducking: voice = clips on `Track.voiceover` tracks (whole clip) plus clips with
+  `audio.speech` on any track (only their detected speech spans, mapped through trim, speed,
+  reverse and speed curves by `clipSpeechSpans`; whole clip until analysed). Clips with
+  `audio.duckUnderVoice` (not voice themselves) are lowered by `settings.ducking.amountDb` (default −12 dB) while
+  heard voice plays, with a 250 ms anticipatory attack and 500 ms release (cosine,
   dB-linear); gaps < 0.8 s are bridged (`core/audio/ducking.ts`). Timeline-driven, so preview
   and export are identical.
 - Separate audio: `core/audio/operations.ts` `separateAudio` / `restoreAudio` (copies timing,
@@ -430,7 +444,12 @@ All run on the Mac; no cloud APIs.
   - Voice changer: FFmpeg filter preset (`voice.ts`, pitch via asetrate+atempo) → FLAC of the clip
     span. Audio clip: media swapped (`sourceIn` 0). Video clip: processed sound goes on an audio
     clip linked to it and the video gets `audioDetached`.
-  - Cutout: RGBA frames → MODNet matte (stabilized against flicker) → VP9 WebM with alpha
+  - Cutout: RGBA frames → `PersonMatter` (`main/ai/personMatte.ts`: full-frame MODNet pass every
+    frame + a MODNet pass on a padded square crop around each small person (≤ 3), followed frame to
+    frame; boxes may shrink only slowly and survive ~1 s of misses; cuts reset; crop mattes are
+    max-combined with the full-frame one, so nothing the full-frame pass finds is lost) → matte
+    stabilized against flicker → VP9 WebM with alpha. Bump `CUTOUT_VERSION` (tasks.ts) when cutouts
+    change so cached ones are redone. About 2 model runs per frame with one small person
     (`yuva420p`) + original audio, or PNG for photos. Chromium decodes VP9 alpha, so the preview
     and export composite it with transparency like any clip. Clip's media swapped, `sourceIn` 0.
   - Body effects (`core/effects/bodyEffects.ts`, AI tab → Body effects): run the cutout for the
@@ -521,6 +540,18 @@ All run on the Mac; no cloud APIs.
   the source frame grid; interpolated only when the source has more fps than analysed); smooth slow-mo
   blends shift each blended frame into line first (`MixImage.offset`). `planDirect` renders stabilized
   clips (not FFmpeg-cut).
+- **Rolling-shutter correction** (`core/stabilize/rollingShutter.ts`, part of stabilization): the estimator
+  also runs RANSAC over 3-point affine fields and splits the result into rigid motion (rotation from
+  dy/dx, zoom from dx/dx) plus per-pair *shear* (bottom-minus-top row movement), stored as
+  `analysis.shear` (base64 Float32 [shx, shy], cache v2; older analyses lack it). Shear = R × the
+  band-limited derivative of the frame shifts, so `estimateReadout` regresses low-passed shear on a
+  6th-order derivative of the shifts (robust, outliers dropped) → readout R (fraction of a frame; shown in
+  ms). Confident ≈0 (e.g. iPhone footage the phone already straightened) counts as measured; too little
+  shake → typical 10 ms. `clip.stabilization.rollingShutter` = 'auto' (default) | 'off' | ms. Velocity at
+  each frame fuses the shifts (slow part) with summed shear / R (fast part, σ 1.5 frames), the path is
+  Hermite-interpolated, and row y of frame i moves by P(i) − P(i + (y − ½)·R) (`rowWarp`, 9 knots on
+  `layer.stabilize.rows`). The zoom also hides the moved top/bottom rows (`zoomNeeded` edges). The
+  compositor draws the picture in 16 horizontal strips, each an affine shear piece (`drawRowWarped`).
 
 ## 5e. Content library: effects, filters, LUTs, transitions, stickers, sounds
 

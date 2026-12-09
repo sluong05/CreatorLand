@@ -135,6 +135,15 @@ export interface MediaAsset {
   missing?: boolean
   /** Detected beats of the audio (core/audio/beats.ts), source times. */
   beats?: BeatAnalysis | null
+  /** Detected speech of the audio (core/audio/speech.ts), for speech-driven ducking. Derived data. */
+  speech?: SpeechAnalysis | null
+}
+
+export interface SpeechAnalysis {
+  /** Speech spans in SOURCE µs, flat: [start0, end0, start1, end1, ...]. */
+  regions: number[]
+  /** Detection version (SPEECH_VERSION), so old results are recomputed. */
+  version: number
 }
 
 export interface BeatAnalysis {
@@ -710,6 +719,16 @@ export interface AudioProps {
   preservePitch: boolean
   eq: EqBand[]
   denoise: { enabled: boolean; strength: number }
+  /**
+   * Voice enhance (rumble cut, de-mud, presence, gentle compression), baked
+   * into the decoded audio like denoise (main/media/audioPcm.ts). Amount 0..1.
+   */
+  voiceEnhance?: { enabled: boolean; amount: number }
+  /**
+   * This clip is speech: it lowers clips that have `duckUnderVoice` on while
+   * someone actually talks in it (detected, core/audio/speech.ts), on any track.
+   */
+  speech?: boolean
   /** Loudness normalization target (LUFS) or null when off. */
   normalizeLufs: number | null
   /** Name of the EQ preset the bands came from ('custom' after manual edits). UI only. */
@@ -966,11 +985,26 @@ export interface StabilizeAnalysis {
    * radians, ds log zoom). Frame 0 is all zero.
    */
   motion: string
+  /**
+   * Base64 of little-endian Float32 [shx, shy] per frame: rolling-shutter
+   * shear of each frame pair (bottom row minus top row, px of the analysis
+   * frame). Missing in analyses made before rolling-shutter correction.
+   */
+  shear?: string
 }
+
+/**
+ * Rolling-shutter correction of a stabilized clip: 'auto' measures the
+ * camera's readout time from the footage, a number is the readout in ms
+ * (time the sensor takes to read the frame from top to bottom).
+ */
+export type RollingShutter = 'auto' | 'off' | number
 
 export interface Stabilization {
   level: StabilizeLevel
   analysis: StabilizeAnalysis | null
+  /** Rolling-shutter (wobble / skew) correction; missing = 'auto'. */
+  rollingShutter?: RollingShutter
 }
 
 // ---------------------------------------------------------------------------
