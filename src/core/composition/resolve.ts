@@ -14,6 +14,7 @@ import { maskWithDefaults } from '../mask/shapes'
 import { pointsAt } from '../mask/penOps'
 import { applyEasing, evaluateProperty } from '../model/keyframes'
 import { createDuckEnvelope, DEFAULT_DUCKING, duckGain, type DuckEnvelope } from '../audio/ducking'
+import { clipSpeechSpans } from '../audio/speech'
 import { activeBands } from '../audio/eq'
 import { findLoudness, normalizeGain } from '../audio/loudness'
 import { curvedSourceOffset, instantSpeed } from '../speed/speedCurve'
@@ -690,6 +691,8 @@ export interface AudioSegment {
   eq: EqBand[]
   /** Denoise strength 0..1 applied to the decoded source (null = off). */
   denoise: number | null
+  /** Voice enhance amount 0..1 applied to the decoded source after denoise (null = off). */
+  enhance: number | null
   clip: AudibleClip
 }
 
@@ -704,11 +707,17 @@ export function resolveAudio(p: Project): AudioSegment[] {
     if (c.type === 'video' && (c.audioDetached || c.freezeFrame || !p.media[c.mediaId]?.hasAudio)) return false
     return !c.audio.muted
   }
-  // Voice-over spans (heard voice clips) drive auto-ducking.
+  // Voice spans drive auto-ducking: clips on voice-over tracks, and clips
+  // marked as speech (only where speech was detected, once analysed).
   const voiceSpans: [number, number][] = []
   for (const track of p.tracks) {
-    if (!track.voiceover || track.muted || (anySolo && !track.solo)) continue
-    for (const c of Object.values(p.clips)) if (c.trackId === track.id && audible(c)) voiceSpans.push([c.start, c.start + c.duration])
+    if (track.muted || (anySolo && !track.solo)) continue
+    for (const c of Object.values(p.clips)) {
+      if (c.trackId !== track.id || !audible(c) || !(track.voiceover || c.audio.speech)) continue
+      const spans = c.audio.speech ? clipSpeechSpans(c, p.media[c.mediaId]) : null
+      if (spans) voiceSpans.push(...spans)
+      else voiceSpans.push([c.start, c.start + c.duration])
+    }
   }
   const duckEnv = createDuckEnvelope(voiceSpans, p.settings.ducking ?? DEFAULT_DUCKING)
   const out: AudioSegment[] = []
@@ -734,9 +743,10 @@ export function resolveAudio(p: Project): AudioSegment[] {
         normalizeGain: normalize,
         fadeIn: c.audio.fadeIn,
         fadeOut: c.audio.fadeOut,
-        duck: c.audio.duckUnderVoice && !track.voiceover ? duckEnv : null,
+        duck: c.audio.duckUnderVoice && !track.voiceover && !c.audio.speech ? duckEnv : null,
         eq: activeBands(c.audio.eq ?? []),
         denoise: c.audio.denoise?.enabled ? clamp(c.audio.denoise.strength, 0, 1) : null,
+        enhance: c.audio.voiceEnhance?.enabled ? clamp(c.audio.voiceEnhance.amount, 0, 1) : null,
         clip: c
       })
     }

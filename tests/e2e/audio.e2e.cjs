@@ -25,6 +25,8 @@ run(['-f', 'lavfi', '-i', sine(440, 2), path.join(SP, 'voice.wav')])
 run(['-f', 'lavfi', '-i', sine(1000, 4), '-af', 'volume=0.25', path.join(SP, 'quiet.wav')])
 run(['-f', 'lavfi', '-i', sine(1000, 4), '-af', 'volume=0.01', path.join(SP, 'whisper.wav')])
 run(['-f', 'lavfi', '-i', 'anoisesrc=color=white:amplitude=0.1:sample_rate=48000:duration=4', path.join(SP, 'noise.wav')])
+// "Talk": room noise with two spoken parts (1–2.5 s, 4–5 s) in the speech band.
+run(['-f', 'lavfi', '-i', "aevalsrc='0.01*(random(0)*2-1)+(between(t,1,2.5)+between(t,4,5))*0.25*sin(2*PI*300*t)*(0.4+0.6*abs(sin(4*PI*t)))':s=48000:d=6", path.join(SP, 'talk.wav')])
 run(['-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=mono:d=1', '-f', 'lavfi', '-i', sine(1000, 1), '-filter_complex', '[0][1]concat=n=2:v=0:a=1', path.join(SP, 'late.wav')])
 run(['-f', 'lavfi', '-i', 'testsrc=size=320x180:rate=30:duration=4', '-f', 'lavfi', '-i', sine(1000, 4), '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '192k', '-shortest', path.join(SP, 'cam.mp4')])
 const log = (...a) => console.log('STEP', ...a)
@@ -46,7 +48,7 @@ const S = (s) => Math.round(s * 1e6)
   const home = await win.waitForSelector('button[data-testid="home-new-project"], .toolbar', { timeout: 15000 })
   if ((await home.getAttribute('data-testid')) === 'home-new-project') await home.click()
   await win.waitForSelector('.toolbar')
-  const names = ['tone.wav', 'voice.wav', 'quiet.wav', 'whisper.wav', 'noise.wav', 'late.wav', 'cam.mp4']
+  const names = ['tone.wav', 'voice.wav', 'quiet.wav', 'whisper.wav', 'noise.wav', 'late.wav', 'cam.mp4', 'talk.wav']
   await app.evaluate(({ dialog }, files) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: files }) }, names.map((f) => path.join(SP, f)))
   await win.click('text=Import')
   await win.waitForSelector(`.media-card >> nth=${names.length - 1}`)
@@ -244,6 +246,58 @@ const S = (s) => Math.round(s * 1e6)
   console.log('denoise:', db(n1 / n0).toFixed(1), 'dB')
   assert.ok(db(n1 / n0) < -10, `noise reduced by more than 10 dB (${db(n1 / n0).toFixed(1)} dB)`)
   log('noise reduction ok')
+
+  // ---- 8b. One-click voice cleanup: denoise + enhance + loudness + speech-driven ducking.
+  await reset()
+  const musicId = await add('tone.wav')
+  const talkId = await add('talk.wav')
+  await win.click('[data-testid="cleanup-voice"]')
+  await win.waitForSelector('[data-testid="speech-status"]:has-text("Speech found")', { timeout: 20000 }).catch(async (e) => {
+    console.log('speech status:', await win.textContent('[data-testid="speech-status"]'), await win.evaluate(() => document.querySelector('.toasts, .toast-stack, [class*=toast]')?.textContent), errors)
+    throw e
+  })
+  await win.waitForSelector('[data-testid="normalize-status"]:has-text("Measured")', { timeout: 20000 })
+  console.log('cleanup:', await win.textContent('[data-testid="speech-status"]'), '|', await win.textContent('[data-testid="normalize-status"]'))
+  await win.screenshot({ path: path.join(SP, 'audio-cleanup.png') })
+  s = await state()
+  const talk = s.project.clips[talkId].audio
+  assert.ok(talk.speech && talk.denoise.enabled && talk.voiceEnhance.enabled && talk.normalizeLufs === -14, `cleanup settings: ${JSON.stringify(talk)}`)
+  assert.equal(s.project.clips[musicId].audio.duckUnderVoice, true, 'music set to duck')
+  const sp = s.project.media[s.project.clips[talkId].mediaId].speech.regions.map((x) => x / 1e6)
+  assert.equal(sp.length, 4, `two speech parts: ${sp}`)
+  near(sp[0], 0.9, 0.1, 'first speech start')
+  near(sp[3], 5.15, 0.1, 'second speech end')
+  const voiceLevel = await mix(1.2, 2.3)
+  // Silence the speech (still heard as speech, so it still ducks) to measure the music alone.
+  await P(([id]) => window.__clPreview.editor.getState().apply('quiet talk', (p) => { p.clips[id].audio.volume = 0 }), [talkId])
+  near(await mix(1.2, 2.3), TONE * 10 ** (-12 / 20), 0.003, 'music dips while someone talks')
+  near(await mix(3.2, 3.6), TONE, 0.003, 'music back up in the pause between sentences')
+  near(await mix(5.8, 6), TONE, 0.003, 'music back up after the speech')
+  // Live playback ducks the same way (track meter of the music track).
+  const musicTrack = s.project.clips[musicId].trackId
+  const liveRms = async (t) => {
+    await P(([t]) => window.__clPreview.editor.getState().setPlayhead(t), [S(t)])
+    await win.keyboard.press('Space')
+    await win.waitForTimeout(250)
+    const vals = []
+    for (let i = 0; i < 3; i++) {
+      await win.waitForTimeout(60)
+      vals.push(await P(([tid]) => ({ l: window.__clPreview.trackLevel(tid), d: window.__clPreview.debug() }), [musicTrack]))
+    }
+    await win.keyboard.press('Space')
+    return vals
+  }
+  const liveSpeech = await liveRms(1.3)
+  const livePause = await liveRms(3.15)
+  console.log('live speech', JSON.stringify(liveSpeech.map((v) => v.l)), 'pause', JSON.stringify(livePause.map((v) => v.l)))
+  if (liveSpeech[0].d.clock === 'audio') {
+    const peak = (vals) => Math.max(...vals.map((v) => (v.l ? v.l.peak : 0)))
+    const r = db(peak(liveSpeech) / peak(livePause))
+    console.log('live duck depth', r.toFixed(1), 'dB')
+    assert.ok(r < -8 && r > -16, `live playback ducks the music by ~12 dB (${r.toFixed(1)} dB)`)
+  } else console.log('WARN: no audio output device; live ducking check skipped')
+  assert.ok(voiceLevel > 0.01, 'cleaned voice is heard')
+  log('one-click cleanup ok')
 
   // ---- 9. Voice-over recording with the (fake) microphone.
   await reset()

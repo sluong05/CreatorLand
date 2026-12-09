@@ -68,6 +68,7 @@ export const IPC = {
   audioPcmInfo: 'audio:pcmInfo',
   audioPcmRead: 'audio:pcmRead',
   audioAnalyze: 'audio:analyze',
+  audioSpeech: 'audio:speech',
   audioSaveRecording: 'audio:saveRecording',
   audioMicAccess: 'audio:micAccess',
   exportCapabilities: 'export:capabilities',
@@ -293,6 +294,8 @@ export interface PcmInfo {
 export interface PcmProcessing {
   /** Noise reduction strength 0..1; null/undefined = off. */
   denoise?: number | null
+  /** Voice enhance amount 0..1 (after denoise); null/undefined = off. */
+  enhance?: number | null
 }
 
 export interface LoudnessResult {
@@ -446,6 +449,8 @@ export interface CreatorLandApi {
     pcmRead(path: string, start: number, count: number, proc?: PcmProcessing | null): Promise<Uint8Array>
     /** EBU R128 loudness of the source span [fromUs, toUs), as the mix hears it (denoise, upmix). */
     analyze(path: string, fromUs: number, toUs: number, proc?: PcmProcessing | null): Promise<Result<LoudnessResult>>
+    /** Speech spans of the whole file (source µs, flat [start, end, ...]), see core/audio/speech.ts. */
+    speech(path: string): Promise<Result<number[]>>
     /** Save a microphone recording (MediaRecorder output) as WAV in <projects root>/Recordings. Returns the registered path. */
     saveRecording(bytes: Uint8Array, mimeType: string): Promise<Result<string>>
     /** Ask macOS for microphone access (prompts the first time). Other platforms: 'granted'. */

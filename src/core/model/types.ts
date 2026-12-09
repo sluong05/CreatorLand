@@ -135,6 +135,15 @@ export interface MediaAsset {
   missing?: boolean
   /** Detected beats of the audio (core/audio/beats.ts), source times. */
   beats?: BeatAnalysis | null
+  /** Detected speech of the audio (core/audio/speech.ts), for speech-driven ducking. Derived data. */
+  speech?: SpeechAnalysis | null
+}
+
+export interface SpeechAnalysis {
+  /** Speech spans in SOURCE µs, flat: [start0, end0, start1, end1, ...]. */
+  regions: number[]
+  /** Detection version (SPEECH_VERSION), so old results are recomputed. */
+  version: number
 }
 
 export interface BeatAnalysis {
@@ -710,6 +719,16 @@ export interface AudioProps {
   preservePitch: boolean
   eq: EqBand[]
   denoise: { enabled: boolean; strength: number }
+  /**
+   * Voice enhance (rumble cut, de-mud, presence, gentle compression), baked
+   * into the decoded audio like denoise (main/media/audioPcm.ts). Amount 0..1.
+   */
+  voiceEnhance?: { enabled: boolean; amount: number }
+  /**
+   * This clip is speech: it lowers clips that have `duckUnderVoice` on while
+   * someone actually talks in it (detected, core/audio/speech.ts), on any track.
+   */
+  speech?: boolean
   /** Loudness normalization target (LUFS) or null when off. */
   normalizeLufs: number | null
   /** Name of the EQ preset the bands came from ('custom' after manual edits). UI only. */
