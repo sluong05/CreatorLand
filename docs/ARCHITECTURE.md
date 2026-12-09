@@ -472,6 +472,21 @@ All run on the Mac; no cloud APIs.
   `visual.transform.x/y(/scaleX/Y)` keyframes are GENERATED (smoothed + simplified) by mapping
   samples through the tracked clip's resolved layer box. `editorStore.apply` regenerates them when
   the tracked clip changes (`syncTrackingAfterEdit`). Rendering only sees keyframes.
+- **Follow-cam / player tracking** (`core/tracking/playerTracker.ts`, `core/ai/followCam.ts`; main
+  `analysis/playerTracking.ts`; UI `features/motion/FollowCam{Dialog,Section}.tsx`, Player header
+  "Follow player", AI tab): `TrackingRequest.mode = 'player'` (region may be a bare click, w/h 0;
+  `forwardOnly` for "Fix from here"). Main builds a background plate (per-pixel median of 24 frames
+  spread over the span), finds the clicked person as a foreground blob (`boxFromClick`, else a
+  person-sized box), then `PlayerTracker` runs on RGB frames (≤480 px, ≤30 fps) forward and backward:
+  colour likelihood of the player's upper/lower half vs their surroundings × foreground mask (dropped
+  per frame when the plate stops matching = camera moved), searched within a physically reachable radius
+  around a constant-velocity prediction, top candidates re-ranked by Bhattacharyya similarity, coasting
+  while hidden (velocity reset on re-acquire). The result is stored as the clip's normal `clip.tracking`
+  (so text can follow the player too) and `followCam {smoothing, zoom}`; `refreshFollowCam` turns it
+  into Fill + scale + `visual.transform.x/y` keyframes: median de-glitch, hold through hidden stretches,
+  zero-phase smoothing with point-reflection padding (no lag at the clip ends), then a hard clamp so the
+  player's box never leaves the visible window. One undo step also switches the canvas (9:16 default
+  for landscape projects; 4:5 preset added). e2e: `tests/e2e/followcam.e2e.cjs`.
 - **Beats** (`core/audio/beats.ts`, `core/beats/beatOps.ts`; main `analysis/audioAnalysis.ts`): spectral-flux
   onsets → autocorrelation tempo → DP beat tracking; stored on `MediaAsset.beats` (source µs,
   via `patchMedia`, no undo). `clipBeats` maps them through trim/speed/ramps/reverse; beats are snap

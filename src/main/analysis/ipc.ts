@@ -10,9 +10,10 @@ import type { BeatAnalysis } from '../../core/model/types'
 import { isAllowed } from '../media/pathPolicy'
 import { analyzeBeats, syncByAudio } from './audioAnalysis'
 import { frameImage, TrackingJob } from './tracking'
+import { PlayerTrackingJob } from './playerTracking'
 
 const err = (e: unknown) => ({ ok: false as const, error: e instanceof Error ? e.message : String(e) })
-const jobs = new Map<string, TrackingJob>()
+const jobs = new Map<string, { cancel(): void }>()
 let nextId = 1
 
 const num = (v: unknown, lo: number, hi: number): number | null => (typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi ? v : null)
@@ -28,12 +29,14 @@ export function validateTrackingRequest(v: unknown): TrackingRequest | null {
   const height = num(r.height, 2, 20000)
   const fps = num(r.fps, 1, 240)
   if (fromSec == null || toSec == null || pickSec == null || width == null || height == null || fps == null || !reg) return null
+  const mode = r.mode === 'player' ? 'player' : 'region'
   const x = num(reg.x, 0, 1)
   const y = num(reg.y, 0, 1)
-  const w = num(reg.w, 0.002, 1)
-  const h = num(reg.h, 0.002, 1)
+  // Player mode may pass a bare click (size 0) and lets the tracker find the player.
+  const w = num(reg.w, mode === 'player' ? 0 : 0.002, 1)
+  const h = num(reg.h, mode === 'player' ? 0 : 0.002, 1)
   if (x == null || y == null || w == null || h == null || toSec <= fromSec || pickSec < fromSec || pickSec > toSec) return null
-  return { fromSec, toSec, pickSec, width, height, fps, region: { x, y, w, h } }
+  return { fromSec, toSec, pickSec, width, height, fps, region: { x, y, w, h }, ...(mode === 'player' ? { mode } : {}), ...(r.forwardOnly === true ? { forwardOnly: true } : {}) }
 }
 
 export function validateStabilizeRequest(v: unknown): StabilizeRequest | null {
@@ -136,12 +139,27 @@ export function registerAnalysisIpc(): void {
     const r = validateTrackingRequest(req)
     if (!r) return { ok: false, error: 'Invalid tracking request' }
     const id = `trk_${nextId++}`
-    const job = new TrackingJob(path, r)
-    jobs.set(id, job)
     const wc = e.sender
     const send = (ev: TrackingEvent) => {
       if (!wc.isDestroyed()) wc.send(IPC.trackingProgress, ev)
     }
+    if (r.mode === 'player') {
+      const pj = new PlayerTrackingJob(path, r)
+      jobs.set(id, pj)
+      let region: TrackingEvent['region']
+      pj.run((p) => {
+        region = p.region
+        send({ id, state: 'running', progress: p.progress, samples: p.samples.slice(-1), region })
+      })
+        .then(
+          (res) => send({ id, state: 'done', progress: 1, samples: res.samples, region: res.region }),
+          (ex) => send({ id, state: pj.cancelled ? 'cancelled' : 'error', progress: 0, samples: [], region, error: ex instanceof Error ? ex.message : String(ex) })
+        )
+        .finally(() => jobs.delete(id))
+      return { ok: true, value: { id } }
+    }
+    const job = new TrackingJob(path, r)
+    jobs.set(id, job)
     job
       .run((p) => send({ id, state: 'running', progress: p.progress, samples: p.samples.slice(-1) }))
       .then(

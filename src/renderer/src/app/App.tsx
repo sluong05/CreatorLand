@@ -16,6 +16,7 @@ import { subscribeExportUpdates } from '../features/export/exportStore'
 import { installExportTestHooks } from '../features/export/testHooks'
 import { MediaPreviewDialog } from '../features/library/MediaPreviewDialog'
 import { TrackingDialog } from '../features/motion/TrackingDialog'
+import { FollowCamDialog } from '../features/motion/FollowCamDialog'
 import { HomeScreen } from '../features/home/HomeScreen'
 import { UnsavedDialog } from '../features/home/UnsavedDialog'
 import { openProject, startSessionServices, useSession } from '../state/session'
@@ -102,6 +103,7 @@ export function App() {
       <ExportDialog />
       <MediaPreviewDialog />
       <TrackingDialog />
+      <FollowCamDialog />
       <UnsavedDialog />
       <Toasts />
       <ShortcutsDialog />
