@@ -272,6 +272,14 @@ run(['-f', 'lavfi', '-i', `testsrc2=s=${W}x${H}:r=30:d=3`, '-vf', 'format=gbrp10
   const hdrGpu = psnr(hg, hc)
   if (hdrGpu < 35) {
     diagnose('hdr gpu/cpu', hg, hc)
+    const loc = (o) => JSON.parse(execFileSync(fp, ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=chroma_location,color_range,color_space,profile,pix_fmt', '-of', 'json', o]).toString()).streams[0]
+    log(`DIAG hdr stream gpu ${JSON.stringify(loc(hg.out))} cpu ${JSON.stringify(loc(hc.out))}`)
+    for (const cl of [0, 1, 2]) {
+      const re = path.join(SP, `hdr-gpu-loc${cl}.mp4`)
+      execFileSync(ff, ['-v', 'error', '-y', '-i', hg.out, '-c', 'copy', '-bsf:v', `h264_metadata=chroma_sample_loc_type=${cl}`, re])
+      const raw = execFileSync(ff, ['-v', 'error', '-i', re, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 1 << 30 })
+      log(`DIAG hdr gpu relabelled chroma_sample_loc_type=${cl}: ${psnr({ raw }, hc).toFixed(1)} dB vs cpu`)
+    }
     // Chroma planes (BT.709) of frame 42: shifted against each other, and the CPU one blurred.
     const f = 42
     const plane = (r, k) => {
