@@ -444,7 +444,12 @@ All run on the Mac; no cloud APIs.
   - Voice changer: FFmpeg filter preset (`voice.ts`, pitch via asetrate+atempo) → FLAC of the clip
     span. Audio clip: media swapped (`sourceIn` 0). Video clip: processed sound goes on an audio
     clip linked to it and the video gets `audioDetached`.
-  - Cutout: RGBA frames → MODNet matte (stabilized against flicker) → VP9 WebM with alpha
+  - Cutout: RGBA frames → `PersonMatter` (`main/ai/personMatte.ts`: full-frame MODNet pass every
+    frame + a MODNet pass on a padded square crop around each small person (≤ 3), followed frame to
+    frame; boxes may shrink only slowly and survive ~1 s of misses; cuts reset; crop mattes are
+    max-combined with the full-frame one, so nothing the full-frame pass finds is lost) → matte
+    stabilized against flicker → VP9 WebM with alpha. Bump `CUTOUT_VERSION` (tasks.ts) when cutouts
+    change so cached ones are redone. About 2 model runs per frame with one small person
     (`yuva420p`) + original audio, or PNG for photos. Chromium decodes VP9 alpha, so the preview
     and export composite it with transparency like any clip. Clip's media swapped, `sourceIn` 0.
   - Body effects (`core/effects/bodyEffects.ts`, AI tab → Body effects): run the cutout for the
