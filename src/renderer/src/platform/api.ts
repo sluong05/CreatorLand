@@ -59,6 +59,7 @@ const browserStub: CreatorLandApi = {
     pcmInfo: async () => ({ ok: false, error: 'This feature needs the desktop app' }),
     pcmRead: unavailable,
     analyze: async () => ({ ok: false, error: 'This feature needs the desktop app' }),
+    speech: async () => ({ ok: false, error: 'This feature needs the desktop app' }),
     saveRecording: async () => ({ ok: false, error: 'This feature needs the desktop app' }),
     micAccess: async () => 'unknown' as const
   },

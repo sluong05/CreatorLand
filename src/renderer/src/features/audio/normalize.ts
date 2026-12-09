@@ -19,7 +19,8 @@ export function measureClip(media: MediaAsset, clip: AudibleClip, store = true):
   let job = running.get(jobKey)
   if (!job) {
     job = (async () => {
-      const r = await api.audio.analyze(exportAudioPath(media), span.sourceIn, span.sourceOut, span.denoise != null ? { denoise: span.denoise } : null)
+      const proc = span.denoise != null || span.enhance != null ? { denoise: span.denoise, enhance: span.enhance ?? null } : null
+      const r = await api.audio.analyze(exportAudioPath(media), span.sourceIn, span.sourceOut, proc)
       if (!r.ok) throw new Error(r.error)
       const m: LoudnessMeasurement = { lufs: r.value.lufs, truePeakDb: Number.isFinite(r.value.truePeakDb) ? r.value.truePeakDb : -99 }
       if (store) {

@@ -1,16 +1,19 @@
 /**
  * Audio section of the properties panel for audio clips and video clips with
- * sound: volume (+ keyframes), fades, reverse, separate audio, voice-over /
- * auto-ducking, loudness normalization, noise reduction and a 5-band EQ.
+ * sound: volume (+ keyframes), fades, reverse, separate audio, one-click
+ * voice cleanup, voice-over / speech-driven auto-ducking, loudness
+ * normalization, noise reduction, voice enhance and a 5-band EQ.
  */
 import '../../styles/audio.css'
-import { Loader2, Unlink, Undo2 } from 'lucide-react'
+import { Loader2, Sparkles, Unlink, Undo2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { DEFAULT_NORMALIZE_TARGET, NORMALIZE_TARGETS, findLoudness, normalizeGainDb } from '@core/audio/loudness'
 import { MAX_CLIP_DB, MAX_CLIP_GAIN } from '@core/audio/limiter'
 import { EQ_LAYOUT, EQ_MAX_DB, EQ_PRESETS, eqFromGains, eqGains, eqPreset } from '@core/audio/eq'
 import { dbToGain, gainToDb } from '@core/audio/ducking'
 import { restoreAudio, separateAudio } from '@core/audio/operations'
+import { cleanUpSpeech } from '@core/audio/cleanup'
+import { clipSpeechSpans, needsSpeech, speechSeconds } from '@core/audio/speech'
 import { evaluateProperty } from '@core/model/keyframes'
 import type { AudibleClip, Id, Project } from '@core/model/types'
 import { editorStore, useEditor } from '../../state/editor'
@@ -22,6 +25,8 @@ import { clipLocal } from '../keyframes/keyframeState'
 import { exportAudioPath } from '../preview/render/mediaSource'
 import { clipNeedsLoudness, measureClip } from './normalize'
 import { pcmStore } from './pcmStore'
+import { detectMediaSpeech } from './speechDetect'
+import { segmentProcessing } from './audioEngine'
 
 const MIN_DB = -60
 const MAX_DB = Math.ceil(MAX_CLIP_DB) // +34 dB ≈ 50x, for very quiet recordings
@@ -75,14 +80,16 @@ export function AudioProperties({ clip, project }: { clip: AudibleClip; project:
         .finally(() => setAnalyzing(false))
     }, 400)
     return () => clearTimeout(t)
-  }, [stale, clip.id, clip.sourceIn, clip.duration, clip.speed, a.denoise.enabled, a.denoise.strength, a.normalizeLufs, hasOwnAudio])
+  }, [stale, clip.id, clip.sourceIn, clip.duration, clip.speed, a.denoise.enabled, a.denoise.strength, a.voiceEnhance?.enabled, a.voiceEnhance?.amount, a.normalizeLufs, hasOwnAudio])
 
-  // Noise reduction renders a processed copy of the audio once; show progress until it's ready.
+  // Noise reduction / voice enhance render a processed copy of the audio once; show progress until it's ready.
   const [denoising, setDenoising] = useState(false)
+  const dn = a.denoise.enabled ? Math.round(a.denoise.strength * 100) / 100 : null
+  const ve = a.voiceEnhance?.enabled ? Math.round(a.voiceEnhance.amount * 100) / 100 : null
   useEffect(() => {
-    if (!a.denoise.enabled || !media) return
+    const proc = segmentProcessing({ denoise: dn, enhance: ve })
+    if (!proc || !media || media.missing) return
     const path = exportAudioPath(media)
-    const proc = { denoise: Math.round(a.denoise.strength * 100) / 100 }
     if (pcmStore.infoNow(path, proc) !== undefined) return
     let live = true
     setDenoising(true)
@@ -90,7 +97,22 @@ export function AudioProperties({ clip, project }: { clip: AudibleClip; project:
     return () => {
       live = false
     }
-  }, [a.denoise.enabled, a.denoise.strength, media])
+  }, [dn, ve, media])
+
+  // Speech clips need their speech found once per file (drives ducking).
+  const speechMissing = needsSpeech(media, clip) && hasOwnAudio
+  const [speechFailed, setSpeechFailed] = useState<string | null>(null)
+  useEffect(() => {
+    if (!speechMissing || !media) return
+    setSpeechFailed(null)
+    // Storing the result re-renders (and cleans up) this effect, so no "still mounted" guard here.
+    detectMediaSpeech(media).catch((e) => {
+      const msg = e instanceof Error ? e.message : String(e)
+      setSpeechFailed(msg)
+      toast(`Speech detection failed: ${msg}`, 'error')
+    })
+  }, [speechMissing, media?.id])
+  const speechSpans = a.speech ? clipSpeechSpans(clip, media) : null
 
   if (clip.type === 'video' && !hasOwnAudio) {
     return (
@@ -166,8 +188,54 @@ export function AudioProperties({ clip, project }: { clip: AudibleClip; project:
         )}
       </div>
 
+      <div className="prop-section audio-props" data-testid="audio-cleanup">
+        <div className="prop-section__title">Clean up</div>
+        <button
+          type="button"
+          className="btn btn--primary"
+          data-testid="cleanup-voice"
+          data-tooltip="Remove background noise, enhance the voice, even out loudness and dip music under it while someone talks"
+          onClick={() => {
+            let res = { cleaned: 0, ducked: 0 }
+            const r = editorStore.getState().apply('Clean up voice', (p) => void (res = cleanUpSpeech(p, [clip.id])))
+            if (!r.ok) return toast(r.error, 'error')
+            toast(res.ducked ? `Voice cleaned up. ${res.ducked} music clip${res.ducked === 1 ? '' : 's'} will dip while someone talks.` : 'Voice cleaned up.', 'success')
+          }}
+        >
+          <Sparkles size={13} /> Clean up voice
+        </button>
+        <span className="library-note">Noise removal, voice enhance, loudness and auto-ducking in one click. Fine-tune each one below.</span>
+      </div>
+
       <div className="prop-section audio-props">
         <div className="prop-section__title">Voice-over and ducking</div>
+        <label className="prop-check" data-tooltip="Clips with ducking on dip while someone talks in this clip">
+          <input
+            type="checkbox"
+            data-testid="speech-toggle"
+            checked={!!a.speech}
+            onChange={(e) =>
+              update(clip.id, e.target.checked ? 'Mark as speech' : 'Unmark speech', once(), (c) => {
+                c.audio.speech = e.target.checked
+                if (e.target.checked) c.audio.duckUnderVoice = false
+              })
+            }
+          />
+          Clip is speech (music dips while someone talks)
+        </label>
+        {a.speech && (
+          <span className="library-note" data-testid="speech-status">
+            {speechMissing && !speechFailed ? (
+              <>
+                <Loader2 size={11} className="spin" /> Finding speech…
+              </>
+            ) : speechSpans ? (
+              speechSpans.length ? `Speech found: ${speechSeconds(speechSpans).toFixed(1)} s in ${speechSpans.length} part${speechSpans.length === 1 ? '' : 's'}` : 'No speech found in this clip'
+            ) : (
+              'Whole clip counts as speech'
+            )}
+          </span>
+        )}
         {track?.kind === 'audio' && (
           <label className="prop-check" data-tooltip="Clips on voice-over tracks lower other clips that have ducking on">
             <input
@@ -188,10 +256,10 @@ export function AudioProperties({ clip, project }: { clip: AudibleClip; project:
             type="checkbox"
             data-testid="duck-toggle"
             checked={a.duckUnderVoice}
-            disabled={!!track?.voiceover}
+            disabled={!!track?.voiceover || !!a.speech}
             onChange={(e) => update(clip.id, e.target.checked ? 'Auto-duck under voice-over' : 'Stop ducking', once(), (c) => void (c.audio.duckUnderVoice = e.target.checked))}
           />
-          Lower automatically during voice-over
+          Lower automatically while someone talks
         </label>
       </div>
 
@@ -243,7 +311,7 @@ export function AudioProperties({ clip, project }: { clip: AudibleClip; project:
           {denoising && <Loader2 size={11} className="spin" aria-label="Processing" />}
         </label>
         {a.denoise.enabled && (
-          <label className="audio-props__row">
+          <label className="audio-props__row" data-testid="denoise-strength">
             <span>Strength</span>
             <input
               type="range"
@@ -255,6 +323,38 @@ export function AudioProperties({ clip, project }: { clip: AudibleClip; project:
               onChange={(e) => update(clip.id, 'Noise reduction strength', `dn-${clip.id}`, (c) => void (c.audio.denoise.strength = Number(e.target.value)))}
             />
             <span className="mono">{Math.round(a.denoise.strength * 100)}%</span>
+          </label>
+        )}
+        <label className="prop-check" data-tooltip="Cuts rumble and mud, adds clarity and evens out quiet and loud words">
+          <input
+            type="checkbox"
+            data-testid="enhance-toggle"
+            checked={!!a.voiceEnhance?.enabled}
+            onChange={(e) =>
+              update(clip.id, e.target.checked ? 'Enhance voice' : 'Stop enhancing voice', once(), (c) => {
+                c.audio.voiceEnhance = { enabled: e.target.checked, amount: c.audio.voiceEnhance?.amount ?? 0.6 }
+              })
+            }
+          />
+          Enhance voice
+        </label>
+        {a.voiceEnhance?.enabled && (
+          <label className="audio-props__row">
+            <span>Amount</span>
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.05}
+              value={a.voiceEnhance.amount}
+              aria-label="Voice enhance amount"
+              onChange={(e) =>
+                update(clip.id, 'Voice enhance amount', `ve-${clip.id}`, (c) => {
+                  c.audio.voiceEnhance = { enabled: true, amount: Number(e.target.value) }
+                })
+              }
+            />
+            <span className="mono">{Math.round(a.voiceEnhance.amount * 100)}%</span>
           </label>
         )}
       </div>

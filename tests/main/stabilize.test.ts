@@ -7,6 +7,7 @@ import { binaryPaths } from '../../src/main/services/ffmpeg'
 import { analyzeStabilization } from '../../src/main/analysis/stabilize'
 import { validateStabilizeRequest } from '../../src/main/analysis/ipc'
 import { computeCorrection, decodeMotion } from '../../src/core/stabilize/stabilize'
+import { estimateReadout } from '../../src/core/stabilize/rollingShutter'
 
 const dir = mkdtempSync(join(tmpdir(), 'cl-stab-'))
 process.env.CREATORLAND_CACHE = join(dir, 'cache')
@@ -51,6 +52,11 @@ describe('stabilization analysis (real FFmpeg decode)', () => {
       err = Math.max(err, Math.abs(m[i * 4] - -(camX(i) - camX(i - 1)) / 2), Math.abs(m[i * 4 + 1] - -(camY(i) - camY(i - 1)) / 2))
     }
     expect(err).toBeLessThan(0.6)
+    // Every frame captured at once (no rolling shutter): the shear is measured and the readout reads ~0.
+    expect(a.shear).toBeDefined()
+    const ro = estimateReadout(a, m)!
+    expect(ro.measured).toBe(true)
+    expect(ro.ms).toBeLessThan(2)
     // Stabilized camera path (raw + correction) is much smoother than the raw one.
     const c = computeCorrection(a, 'recommended', m)
     let pos = 0

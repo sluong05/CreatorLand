@@ -12,7 +12,10 @@ const MAX_CHUNKS = 192 // ~100 MB of float stereo at 64k frames/chunk
 
 /** Stable cache key for a file + processing combination. */
 export function pcmKey(path: string, proc?: PcmProcessing | null): string {
-  return proc?.denoise != null ? `${path}|dn${Math.round(proc.denoise * 100)}` : path
+  let key = path
+  if (proc?.denoise != null) key += `|dn${Math.round(proc.denoise * 100)}`
+  if (proc?.enhance != null) key += `|ve${Math.round(proc.enhance * 100)}`
+  return key
 }
 
 export class PcmStore {
