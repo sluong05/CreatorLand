@@ -11,7 +11,7 @@ import { editorStore, useEditor } from '../../state/editor'
 import { toast } from '../../state/ui'
 import { runCommand } from '../../app/commands'
 import { IconButton } from '../../ui/IconButton'
-import { openContextMenu } from '../../ui/ContextMenu'
+import { openContextMenu, type MenuEntry } from '../../ui/ContextMenu'
 import { formatCombo, getShortcuts, type CommandId } from '../../platform/shortcuts'
 import { useCropMode } from '../preview/CanvasOverlay'
 import { applyCropRatio, useCropRatio } from '../preview/cropRatio'
@@ -45,18 +45,12 @@ export function rotateSelection(deg = 90): void {
   run(`Rotate ${deg}°`, (p) => rotateClips(p, ids, deg))
 }
 
-/** Crop menu under the toolbar button: free crop on the canvas, or a ratio preset. */
-function openCropMenu(anchor: HTMLElement): void {
-  const ids = selected()
-  const st = editorStore.getState()
-  const visual = ids.filter((id) => ['video', 'image'].includes(st.project.clips[id]?.type))
-  if (!visual.length) return toast('Select a video or photo clip to crop')
-  const r = anchor.getBoundingClientRect()
-  const at = { clientX: r.left, clientY: r.bottom + 2, preventDefault() {}, stopPropagation() {} } as unknown as MouseEvent
-  openContextMenu(at, [
+/** Crop entries for video / photo clips `visual`: free crop on the canvas, or a ratio preset (toolbar button and clip menu). */
+export function cropMenuEntries(visual: string[], testPrefix = 'crop-menu'): MenuEntry[] {
+  return [
     {
       label: 'Free crop on canvas…',
-      testId: 'crop-menu-free',
+      testId: `${testPrefix}-free`,
       disabled: visual.length !== 1,
       onSelect: () => {
         useCropRatio.getState().set(null, null)
@@ -66,13 +60,24 @@ function openCropMenu(anchor: HTMLElement): void {
     'separator',
     ...CROP_RATIOS.map((ratio) => ({
       label: ratio.label,
-      testId: `crop-menu-${ratio.label.split(' ')[0].replace(/[^0-9a-z.]/gi, '-')}`,
+      testId: `${testPrefix}-${ratio.label.split(' ')[0].replace(/[^0-9a-z.]/gi, '-')}`,
       onSelect: () => {
         // A ratio on one clip opens canvas crop with that ratio locked; Original just removes the crop.
         if (applyCropRatio(visual, ratio.aspect) && visual.length === 1 && ratio.aspect !== null) useCropMode.getState().set(visual[0])
       }
     }))
-  ])
+  ]
+}
+
+/** Crop menu under the toolbar button: free crop on the canvas, or a ratio preset. */
+function openCropMenu(anchor: HTMLElement): void {
+  const ids = selected()
+  const st = editorStore.getState()
+  const visual = ids.filter((id) => ['video', 'image'].includes(st.project.clips[id]?.type))
+  if (!visual.length) return toast('Select a video or photo clip to crop')
+  const r = anchor.getBoundingClientRect()
+  const at = { clientX: r.left, clientY: r.bottom + 2, preventDefault() {}, stopPropagation() {} } as unknown as MouseEvent
+  openContextMenu(at, cropMenuEntries(visual))
 }
 
 export function TimelineToolbarExtras() {

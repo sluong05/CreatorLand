@@ -5,7 +5,7 @@
 import { linkAction } from '@core/timeline/editTools'
 import { clipMenu, shortcutLabel } from './menus'
 import { runCommand } from '../../app/commands'
-import { mirrorSelection, rotateSelection } from './TimelineToolbarExtras'
+import { cropMenuEntries, mirrorSelection, rotateSelection } from './TimelineToolbarExtras'
 
 clipMenu.register(
   'link',
@@ -27,4 +27,15 @@ clipMenu.register(
     return items
   },
   32
+)
+
+// Crop (KB-043): the toolbar's crop choices, for the clicked video / photo clips.
+clipMenu.register(
+  'crop',
+  ({ ids, project }) => {
+    const visual = ids.filter((id) => project.clips[id]?.type === 'video' || project.clips[id]?.type === 'image')
+    if (!visual.length) return []
+    return [{ label: 'Crop', testId: 'clip-menu-crop', submenu: cropMenuEntries(visual, 'clip-menu-crop') }]
+  },
+  33
 )
