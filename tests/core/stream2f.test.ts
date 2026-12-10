@@ -92,7 +92,7 @@ describe('source In/Out (MI-009)', () => {
   it('limits new clips to the marked range', () => {
     const p = baseProject()
     setSourceRange(p, 'med_v', { in: S(2), out: S(5) })
-    const clip = createClipForMedia(p.media.med_v, { trackId: videoTrack(p), start: 0 } as never)
+    const clip = createClipForMedia(p.media.med_v, { trackId: videoTrack(p), start: 0 } as never) as { sourceIn: number; duration: number }
     expect(clip.sourceIn).toBe(S(2))
     expect(clip.duration).toBe(S(3))
   })
