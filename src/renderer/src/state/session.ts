@@ -10,6 +10,7 @@
  * dirty and cleared on every successful save, so a crash loses at most a few
  * seconds of work.
  */
+import { rootView } from '@core/timeline/compound'
 import { create } from 'zustand'
 import { ASPECT_PRESETS, createProject } from '@core/model/factories'
 import { isDirty } from '@core/store/editorStore'
@@ -100,7 +101,8 @@ export function saveProject(opts: { quiet?: boolean } = {}): Promise<boolean> {
   const run = async (): Promise<boolean> => {
     const st = editorStore.getState()
     const revision = st.revision
-    const project = st.project
+    // Saved at the root timeline (any open compound clip closed); the editor stays where it is.
+    const project = rootView(st.project)
     useSession.setState({ saving: true })
     try {
       const r = await api.project.save(project, st.projectPath)
@@ -125,7 +127,7 @@ export function saveProject(opts: { quiet?: boolean } = {}): Promise<boolean> {
 }
 
 export async function saveProjectAs(): Promise<void> {
-  const r = await api.project.saveAs(editorStore.getState().project)
+  const r = await api.project.saveAs(rootView(editorStore.getState().project))
   if (!r.ok) toast(`Could not save: ${r.error}`, 'error')
   else if (r.value) {
     editorStore.getState().markSaved(r.value)
@@ -134,7 +136,7 @@ export async function saveProjectAs(): Promise<void> {
 }
 
 export async function saveAsTemplate(name?: string): Promise<void> {
-  const project = editorStore.getState().project
+  const project = rootView(editorStore.getState().project)
   const r = await api.project.saveTemplate(project, name ?? project.name)
   if (r.ok) toast(`Saved template “${name ?? project.name}”`, 'success')
   else toast(r.error, 'error')
@@ -145,7 +147,7 @@ export async function packageProject(project: Project = editorStore.getState().p
     if (p.file) toast(`Packaging… ${p.totalBytes ? Math.round((p.copiedBytes / p.totalBytes) * 100) : 0}% (${p.file})`)
   })
   try {
-    const r = await api.project.package(project)
+    const r = await api.project.package(rootView(project))
     if (!r.ok) toast(`Packaging failed: ${r.error}`, 'error')
     else if (r.value) {
       const skipped = r.value.skipped.length ? `, ${r.value.skipped.length} missing file${r.value.skipped.length > 1 ? 's' : ''} skipped` : ''
@@ -279,7 +281,7 @@ export function startSessionServices(): void {
   setInterval(() => {
     const st = editorStore.getState()
     if (!useSession.getState().hasProject || !needsSave()) return
-    void api.project.autosave(st.project, st.projectPath)
+    void api.project.autosave(rootView(st.project), st.projectPath)
     if (useSession.getState().autosaveEnabled && Date.now() - lastFileSave > autosaveFileMs() && !useSession.getState().saving) {
       lastFileSave = Date.now()
       void saveProject({ quiet: true })

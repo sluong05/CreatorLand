@@ -1,4 +1,5 @@
 import { FlipHorizontal2, FlipVertical2, Lock, Unlock } from 'lucide-react'
+import { CompoundSection } from '../compound/CompoundSection'
 import { CanvasSizeFields } from './CanvasSizeFields'
 import { CanvasBackgroundSection } from './CanvasBackgroundSection'
 import { TimecodeField } from '../../ui/TimecodeField'
@@ -236,12 +237,13 @@ function ClipProperties({ clip, project }: { clip: Clip; project: Project }) {
       <PropTabProvider value={{ kind, tab }}>
       <PropSection id="blurRegion">{region && clip.type === 'adjustment' && <BlurRegionSection clip={clip} project={project} />}</PropSection>
       <PropSection id="adjLayer">{clip.type === 'adjustment' && !region && <AdjustmentLayerSection clip={clip} />}</PropSection>
+      {clip.type === 'compound' && <CompoundSection clip={clip} project={project} />}
       {clip.type !== 'audio' && clip.type !== 'adjustment' && <VisualSection clip={clip} />}
       {clip.type !== 'audio' && <VisualStyleSections clip={clip} />}
       <PropSection id="canvasBg">{(clip.type === 'video' || clip.type === 'image') && <CanvasBackgroundSection clip={clip} project={project} />}</PropSection>
-      <PropSection id="adjust">{(clip.type === 'video' || clip.type === 'image' || (clip.type === 'adjustment' && !region)) && <AdjustSection clip={clip} />}</PropSection>
-      <PropSection id="color">{(clip.type === 'video' || clip.type === 'image' || (clip.type === 'adjustment' && !region)) && <ColorSection clip={clip} />}</PropSection>
-      <PropSection id="animation">{(clip.type === 'video' || clip.type === 'image' || clip.type === 'shape') && <AnimationSection clip={clip} />}</PropSection>
+      <PropSection id="adjust">{(clip.type === 'video' || clip.type === 'image' || clip.type === 'compound' || (clip.type === 'adjustment' && !region)) && <AdjustSection clip={clip} />}</PropSection>
+      <PropSection id="color">{(clip.type === 'video' || clip.type === 'image' || clip.type === 'compound' || (clip.type === 'adjustment' && !region)) && <ColorSection clip={clip} />}</PropSection>
+      <PropSection id="animation">{(clip.type === 'video' || clip.type === 'image' || clip.type === 'shape' || clip.type === 'compound') && <AnimationSection clip={clip} />}</PropSection>
       <MotionSections clip={clip} project={project} />
       <PropSection id="effects">{clip.type !== 'audio' && !region && <EffectsProperties clip={clip} />}</PropSection>
       {(clip.type === 'audio' || clip.type === 'video') && <AudioProperties clip={clip} project={project} />}

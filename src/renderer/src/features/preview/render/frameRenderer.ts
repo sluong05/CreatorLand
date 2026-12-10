@@ -11,7 +11,7 @@
  * the same `renderFrame` compositor, which is what guarantees preview/export
  * parity. See docs/ARCHITECTURE.md §5.
  */
-import { resolveFrame, type ResolvedFrame, type VisualLayer } from '@core/composition/resolve'
+import { flattenLayers, layerClip, resolveFrame, type ResolvedFrame, type VisualLayer } from '@core/composition/resolve'
 import { MAX_PLAY_RATE, videoRequests } from '@core/playback/videoSync'
 import { stabilizeAt } from '@core/stabilize/stabilize'
 import { usToSeconds, type Micros } from '@core/model/time'
@@ -160,7 +160,7 @@ export class FrameRenderer {
   private mixedSource(layer: VisualLayer, project: Project): LayerSource | null {
     const mix = layer.frameMix!
     // Stabilized: line every blended frame up with the one the layer's correction is for.
-    const clip = layer.stabilize ? project.clips[layer.clipId] : undefined
+    const clip = layer.stabilize ? layerClip(project, layer) : undefined
     const fps = layer.mediaId ? project.media[layer.mediaId]?.fps : undefined
     const main = clip?.type === 'video' && layer.sourceTime != null ? stabilizeAt(clip.stabilization, layer.sourceTime, fps) : null
     const images: MixImage[] = []
@@ -218,7 +218,7 @@ export class FrameRenderer {
     const resolved = this.resolve(project, t)
     const frame = adjust ? adjust(resolved) : resolved
     const reqs = videoRequests(project, frame, t, playing ? PREROLL : 0)
-    const mixes = new Map(frame.layers.filter((l) => l.frameMix).map((l) => [l.clipId, l.frameMix!]))
+    const mixes = new Map(flattenLayers(frame).filter((l) => l.frameMix).map((l) => [l.clipId, l.frameMix!]))
     this.revLive.clear()
     this.mixMode = playing ? 'history' : 'exact'
     this.scratch.prune()
@@ -282,7 +282,8 @@ export class FrameRenderer {
     const frame = this.resolve(project, t)
     const jobs: Promise<unknown>[] = [ensureLuts(project)]
     this.lastPrepareSeeked = false
-    for (const l of frame.layers) {
+    // Layers inside compound clips need their sources too.
+    for (const l of flattenLayers(frame)) {
       if (!l.mediaId) continue
       const url = this.urlFor(project, l.mediaId)
       if (!url) continue

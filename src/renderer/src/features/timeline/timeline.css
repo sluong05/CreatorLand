@@ -108,3 +108,26 @@
   outline: 2px solid var(--text-0);
   outline-offset: 1px;
 }
+/* Compound clips (TL-019): a nested sequence; double-click to edit its contents. */
+.clip--compound {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--clip-compound) 100%, white 8%) 0 4px, var(--clip-compound) 4px);
+  border-top: 3px double color-mix(in srgb, var(--clip-compound) 50%, white);
+}
+.compound-crumbs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  font-size: 12px;
+  color: var(--text-1);
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--clip-compound) 18%, transparent);
+  min-height: 24px;
+  flex: none;
+}
+.compound-crumbs__sep {
+  opacity: 0.6;
+}
+.compound-crumbs__current {
+  font-weight: 600;
+}

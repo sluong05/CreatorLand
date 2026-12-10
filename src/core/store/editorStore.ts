@@ -15,13 +15,14 @@ import { produce, freeze, setAutoFreeze } from 'immer'
 import { createStore, type StoreApi } from 'zustand/vanilla'
 import { createProject } from '../model/factories'
 import type { Micros } from '../model/time'
-import type { Clip, Id, MediaAsset, Project } from '../model/types'
+import type { Clip, Id, MediaAsset, Project, Sequence } from '../model/types'
 import { pasteClips, deleteClips, duplicateClips, splitAt } from '../timeline/operations'
 import { emptyHistory, pushHistory, redoHistory, undoHistory, type HistoryState } from './history'
 import { groupMembers, projectDuration } from '../model/queries'
 import { syncTrackingAfterEdit } from '../tracking/attach'
 import { afterEditLinkage } from '../timeline/magnet'
 import { applyMatchFirstClip } from '../composition/matchFirstClip'
+import { assertCanPlaceSequence, importSequences, sequencesFor } from '../timeline/compound'
 
 setAutoFreeze(true)
 
@@ -61,6 +62,8 @@ export interface EditorState {
   /** Timeline zoom in pixels per second. */
   pxPerSecond: number
   clipboard: Clip[]
+  /** Nested sequences the clipboard's compound clips need (so they paste into other projects too). */
+  clipboardSequences?: Record<Id, Sequence>
   /** Ripple editing: trims and deletes shift later clips on the track. */
   rippleMode: boolean
   /** Snap drags to clip edges, markers and the playhead. */
@@ -153,7 +156,9 @@ export function createEditorStore(initial?: Project): EditorStore {
         return { ok: false, error: e instanceof Error ? e.message : String(e) }
       }
       if (next === prev) return { ok: true, value: value as never }
-      next = produce(next, (d) => {
+      // Opening / closing a compound clip swaps whole timelines: nothing was edited, so no post-pass.
+      const navigated = prev.openSequences !== next.openSequences && (prev.openSequences?.length ?? 0) !== (next.openSequences?.length ?? 0)
+      if (!navigated) next = produce(next, (d) => {
         d.updatedAt = new Date().toISOString()
         // Clips following a motion track get fresh keyframes when the tracked clip changes.
         syncTrackingAfterEdit(prev, d as Project)
@@ -290,14 +295,19 @@ export function createEditorStore(initial?: Project): EditorStore {
     copySelection() {
       const { project, selection } = get()
       const clips = selection.clipIds.map((id) => project.clips[id]).filter(Boolean)
-      set({ clipboard: clips })
+      set({ clipboard: clips, clipboardSequences: sequencesFor(project, clips) })
       return clips.length
     },
 
     paste() {
-      const { clipboard, playhead } = get()
+      const { clipboard, clipboardSequences, playhead } = get()
       if (!clipboard.length) return { ok: false, error: 'Clipboard is empty' }
-      const r = get().apply('Paste', (p) => pasteClips(p, clipboard, playhead))
+      const r = get().apply('Paste', (p) => {
+        // Compound clips: bring their sequences along (other project) and refuse cycles / too deep nesting.
+        importSequences(p, clipboardSequences)
+        for (const c of clipboard) if (c.type === 'compound') assertCanPlaceSequence(p, c.sequenceId)
+        return pasteClips(p, clipboard, playhead)
+      })
       if (r.ok) get().select(r.value, { expandGroups: false })
       return r
     },

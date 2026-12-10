@@ -207,6 +207,54 @@ changing meaning requires bumping `PROJECT_SCHEMA_VERSION` and a step in `migrat
   `ApplyToAllButton` in the Adjust, Filter, Effects, Animation, Audio and Text sections;
   `MultiClipProperties` replaces the multi-selection placeholder in the Properties panel.
 
+### 4.3 Compound clips / nested sequences (`core/timeline/compound.ts`, TL-019)
+
+- **Model.** `CompoundClip` (`type: 'compound'`) references `project.sequences[sequenceId]`, a
+  `Sequence` with its own `tracks` / `clips` / `transitions` / `markers` (same shape as the
+  project timeline; canvas = project canvas; time 0 = sequence start). Like a media clip it has
+  `sourceIn` / `speed` (`reverse` always false), so trim, split (both halves keep the same
+  `sequenceId`, different `sourceIn`), move and `setClipSpeed` are the ordinary operations
+  (`isTimedClip`; trims are capped at the sequence's end). It carries full `visual` and `audio`
+  props. Both fields are optional: old projects need no migration; `migrateProject` fills
+  per-clip defaults inside sequences too.
+- **Create / break apart.** `createCompound(p, ids)` moves the clips (ids kept) into a new
+  sequence with copies of their tracks (same ids), offset so the earliest starts at 0, and puts
+  one compound on the lowest selected visual track at the earliest start (a new track above it
+  if something else is in the way). `breakApartCompound` copies the visible window back (fresh
+  ids, cropped to the trim, retimed by the compound speed) onto the compound's track for the
+  lowest inner visual track, else the same-id track, else new tracks; transitions and links are
+  remapped; unreferenced sequences are pruned. Compound visual/audio props are not baked in.
+- **Editing inside.** `openCompound` swaps the sequence into the top-level
+  `tracks`/`clips`/`transitions`/`markers` and pushes the parent's onto `project.openSequences`;
+  `closeCompound` writes it back. Every existing operation, the timeline, preview and undo work
+  unchanged; open / close are undo steps themselves (the store skips the magnet / linkage
+  post-pass for them, and the main-track magnet is off inside a compound). `rootView(p)` closes
+  every level (pure, structurally shared): saves, autosave, templates, packaging and exports use
+  it, and `migrateProject` returns it, so `openSequences` is never persisted. UI: double-click a
+  compound clip, breadcrumb above the tracks (`CompoundBreadcrumb`), Properties → Compound
+  contents (rename, edit, break apart, speed, volume, fades, mute).
+- **Rendering.** `resolveFrame` builds a `type: 'compound'` layer (intrinsic size = canvas) whose
+  `nested` is the sequence resolved at `sourceIn + local × speed` (`nestedView`). Nested layer
+  ids are prefixed `<compoundId>/` (unique per instance, used as decoder keys), carry their clip
+  in `srcClip` (`layerClip()`), and multiply `timeRate` by the compound speed. The compositor
+  renders each compound's nested frame (transparent, canvas size × output scale) before drawing
+  any layer of the frame, then uses it as the layer's source, so crop / adjust / colour / LUT /
+  filter / effects / mask / transform / opacity / blend / animation apply as for video.
+  `flattenLayers()` lets `videoRequests` and `FrameRenderer.prepare` sync / seek the inner
+  videos. The direct export planner treats a compound frame as a `render` segment.
+- **Audio.** `resolveAudio` flattens each audible compound's sequence (resolved with master 1)
+  into the parent: segments are cropped to the visible window, mapped to parent time
+  (start, sourceIn, speed × compound speed), routed to the compound's track bus with ids
+  `<compoundId>/<innerId>`; `seg.nest` keeps the inner segment and the compound's own envelope,
+  and `clipGainAt` = inner gain (sequence time) × inner track volume × compound volume /
+  keyframes / fades / ducking. Limits: no transition crossfade at a compound's own cuts; inner
+  speed-curve segments cropped by a trim keep their whole-clip curve shape.
+- **Limits.** `MAX_COMPOUND_DEPTH` = 8 (create / paste / template apply refuse deeper);
+  `assertCanPlaceSequence` refuses cycles (a sequence containing an open one); the resolver
+  stops at depth 16 or a repeated sequence for corrupt files. Copy stores the needed sequences
+  with the clipboard (`clipboardSequences`) so paste works across projects; templates save
+  `project.sequences` (+ inner media) and give applied sequences fresh ids.
+
 ## 5. Preview / export parity (the most important rule)
 
 Both the preview and the exporter must get "what is on screen/heard at time t" from

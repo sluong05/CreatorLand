@@ -27,6 +27,7 @@ import type { Clip, Id, MediaAsset, Project, Track } from '../model/types'
 import { validateProject } from '../model/validate'
 import { TimelineError, addTrack, pruneTransitions } from '../timeline/operations'
 import { insertPointFor, mainTrack } from '../timeline/rippleInsert'
+import { assertCanPlaceSequence, sequencesFor } from '../timeline/compound'
 import { canReplaceWith, replaceClipMedia } from '../timeline/replaceMedia'
 
 export const EDIT_TEMPLATE_FORMAT = 'creatorland-edit-template'
@@ -139,6 +140,13 @@ export function createEditTemplate(p: Project, ids: readonly Id[], opts: SaveTem
     }
     mini.clips[copy.id] = copy
     if ('mediaId' in copy && p.media[copy.mediaId]) mini.media[copy.mediaId] = { ...cloneModel(p.media[copy.mediaId]), folderId: null }
+  }
+  // Compound clips bring their nested sequences (and the media used inside them).
+  const seqs = sequencesFor(p, clips)
+  if (Object.keys(seqs).length) {
+    mini.sequences = cloneModel(seqs)
+    for (const sq of Object.values(seqs))
+      for (const c of Object.values(sq.clips)) if ('mediaId' in c && p.media[c.mediaId]) mini.media[c.mediaId] = { ...cloneModel(p.media[c.mediaId]), folderId: null }
   }
   for (const tr of Object.values(p.transitions)) if (keep.has(tr.fromClipId) && keep.has(tr.toClipId)) mini.transitions[tr.id] = cloneModel(tr)
   mini.markers = p.markers.filter((m) => m.time >= t0 && m.time <= t1).map((m) => ({ ...cloneModel(m), time: m.time - t0 }))
@@ -352,6 +360,18 @@ export function applyEditTemplate(p: Project, tpl: EditTemplate, opts: ApplyTemp
     rowTrack.set(row.id, t.id)
   }
 
+  // 3b. Nested sequences of compound clips: fresh ids (independent of any already in the project), media remapped.
+  const seqMap = new Map<Id, Id>(Object.keys(src.sequences ?? {}).map((id) => [id, createId('seq')]))
+  for (const [oldId, sq] of Object.entries(src.sequences ?? {})) {
+    const copy = cloneModel(sq)
+    copy.id = seqMap.get(oldId)!
+    for (const c of Object.values(copy.clips)) {
+      if ('mediaId' in c) c.mediaId = mediaMap.get(c.mediaId) ?? c.mediaId
+      if (c.type === 'compound') c.sequenceId = seqMap.get(c.sequenceId) ?? c.sequenceId
+    }
+    ;(p.sequences ??= {})[copy.id] = copy
+  }
+
   // 4. Clips (new ids; groups, links and tracking stay inside the template).
   const idMap = new Map<Id, Id>(Object.keys(src.clips).map((id) => [id, createId('clp')]))
   const groupMap = new Map<Id, Id>()
@@ -365,6 +385,10 @@ export function applyEditTemplate(p: Project, tpl: EditTemplate, opts: ApplyTemp
       copy.groupId = groupMap.get(copy.groupId)!
     }
     if ('mediaId' in copy) copy.mediaId = mediaMap.get(copy.mediaId) ?? copy.mediaId
+    if (copy.type === 'compound') {
+      copy.sequenceId = seqMap.get(copy.sequenceId) ?? copy.sequenceId
+      assertCanPlaceSequence(p, copy.sequenceId)
+    }
     if (copy.type === 'audio' && copy.linkedClipId) copy.linkedClipId = idMap.get(copy.linkedClipId) ?? null
     if (copy.trackingLink) copy.trackingLink = idMap.has(copy.trackingLink.sourceClipId) ? { ...copy.trackingLink, sourceClipId: idMap.get(copy.trackingLink.sourceClipId)! } : null
     if (!isRangeFree(p, copy.trackId, copy.start, copy.duration)) throw new TimelineError('Could not make room for the template there')

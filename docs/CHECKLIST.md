@@ -127,6 +127,7 @@ integration) is gathered into one ~20 minute script: [MAC-TEST.md](MAC-TEST.md).
 | Keyboard-only timeline: Tab to a clip, arrows move the selection, Return opens properties | ✅ | tl2c-e2e step 12 |
 | Keymap presets (CreatorLand, Premiere Pro-style, Final Cut Pro-style) in Settings › Shortcuts | ✅ | unit `keymapPresets.test.ts` + tl2c-e2e step 13 |
 | Toolbar quick actions: mirror, rotate 90°, crop with ratio presets (ratio stays locked while crop-dragging), reverse | ✅ | unit + tl2c-e2e step 14 (saved and reopened) |
+| Compound clips (TL-019 / KB-047): select clips on any tracks → Create compound clip (⌥G, clip menu, Edit menu) = one clip on the lowest track at the earliest start, one undo step; Break apart (⌥⇧G) restores the inner clips at their times (trim / speed honoured); double-click opens the contents in the timeline with a breadcrumb back (edits are undo steps and show in the parent); trim / split (halves share the contents) / move / speed / transform / adjust / colour / filter / effects / mask / animation like a video clip; sound inside mixed under the clip's volume / fades; nesting limit 8, no cycles; copy / paste (also into another project) and templates keep the contents | ✅ | unit `compound.test.ts` (resolve + audio recursion, trim / split / speed mapping, break-apart round trip, open / close + undo, migration, depth / cycle, paste, template); compound-e2e (⌥G, render parity, trim drag, double-click edit + breadcrumb, undo inside, scale 50 %, GPU = CPU, live preview, export PSNR + audio, save / reopen, ⌥⇧G) |
 
 ## 5–6. Layering, transforms, photo editing
 
@@ -383,6 +384,7 @@ node graph and gain curves as live playback (`features/audio/mixGraph.ts`). e2e 
 | Native menu routes edit keys to focused text fields | 🟡 | implemented; needs manual check on macOS |
 | Shortcuts ignored while typing | ✅ | unit + e2e (Space in text field doesn't play) |
 | Customizable shortcuts with conflict detection | ✅ | Settings → Keyboard shortcuts (⌘, or ⌘/): click a binding, press keys; duplicates and menu-owned combos are refused; reset one/all; applies live and persists. unit + tl-e2e (rebind, conflict refused, old key stops working) |
+| ⌥G create compound clip, ⌥⇧G break apart (KB-022); Edit / Leave compound commands are bindable | ✅ | compound-e2e presses both keys |
 
 ## 17. Development requirements
 

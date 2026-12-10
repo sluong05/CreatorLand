@@ -61,7 +61,7 @@ export function AdjustSection({ clip }: { clip: VisualClip }) {
           />
         ))}
       </div>
-      {(clip.type === 'video' || clip.type === 'image' || clip.type === 'adjustment') && <LutSlot clip={clip} />}
+      {(clip.type === 'video' || clip.type === 'image' || clip.type === 'compound' || clip.type === 'adjustment') && <LutSlot clip={clip} />}
       {(clip.type === 'video' || clip.type === 'image' || clip.type === 'adjustment') && <LookStackRow clip={clip} />}
     </div>
   )

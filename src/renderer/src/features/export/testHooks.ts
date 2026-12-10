@@ -4,6 +4,7 @@
  * render path, so tests can compare it to the frames the export worker window
  * produced and FFmpeg encoded.
  */
+import { rootView } from '@core/timeline/compound'
 import { defaultExportSettings } from '@shared/export'
 import { editorStore } from '../../state/editor'
 import { createExportRenderer } from '../preview/render/frameRenderer'
@@ -62,7 +63,7 @@ export function installExportTestHooks(): void {
         ref.dispose()
       }
     },
-    project: () => editorStore.getState().project,
+    project: () => rootView(editorStore.getState().project),
     /** Default settings for the current project over [start, end) µs. */
     defaults: (start: number, end: number) => defaultExportSettings(editorStore.getState().project, { start, end })
   }

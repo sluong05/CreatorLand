@@ -199,6 +199,8 @@ export type MenuCommand =
   | 'togglePropertiesPanel'
   | 'toggleTimelinePanel'
   | 'resetLayout'
+  | 'createCompound'
+  | 'breakApartCompound'
   | 'delete'
   | 'save'
   | 'saveAs'

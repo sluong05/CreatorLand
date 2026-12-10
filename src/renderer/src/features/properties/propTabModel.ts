@@ -3,7 +3,7 @@ import type { Clip } from '@core/model/types'
 import { isBlurRegion } from '@core/timeline/blurRegion'
 
 export type PropTabId = 'all' | 'basic' | 'cutout' | 'mask' | 'adjust' | 'animation' | 'effects' | 'speed' | 'motion' | 'audio' | 'voice' | 'text' | 'captions'
-export type PropKind = 'video' | 'image' | 'audio' | 'text' | 'shape' | 'adjustment' | 'region'
+export type PropKind = 'video' | 'image' | 'audio' | 'text' | 'shape' | 'adjustment' | 'region' | 'compound'
 
 export type SectionId =
   | 'transform'
@@ -59,7 +59,8 @@ export const KIND_TABS: Record<PropKind, PropTabId[]> = {
   text: ['text', 'animation', 'captions', 'effects'],
   shape: ['basic', 'mask', 'animation', 'effects'],
   adjustment: ['basic', 'mask', 'adjust', 'effects'],
-  region: ['basic', 'mask']
+  region: ['basic', 'mask'],
+  compound: ['basic', 'mask', 'adjust', 'animation', 'effects', 'speed', 'audio']
 }
 
 const VISUAL_MEDIA: Partial<Record<SectionId, PropTabId>> = {
@@ -95,6 +96,7 @@ export const SECTION_TAB: Record<PropKind, Partial<Record<SectionId, PropTabId>>
   text: { transform: 'text', layer: 'text', crop: 'text', textStyle: 'text', textAnim: 'animation', animation: 'animation', keyframes: 'animation', smooth: 'animation', follow: 'animation', captions: 'captions', effects: 'effects' },
   shape: { transform: 'basic', layer: 'basic', crop: 'basic', style: 'basic', shape: 'basic', mask: 'mask', textAnim: 'animation', animation: 'animation', keyframes: 'animation', smooth: 'animation', follow: 'animation', effects: 'effects' },
   adjustment: { adjLayer: 'basic', layer: 'basic', keyframes: 'basic', follow: 'basic', mask: 'mask', adjust: 'adjust', color: 'adjust', effects: 'effects' },
+  compound: VISUAL_MEDIA,
   region: { blurRegion: 'basic', layer: 'basic', keyframes: 'basic', follow: 'basic', mask: 'mask', effects: 'basic' }
 }
 

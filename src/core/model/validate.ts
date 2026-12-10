@@ -7,8 +7,19 @@ import { clipEnd, clipsOnTrack, getTrack, isMediaClip, trackAcceptsClip } from '
 import type { Project } from './types'
 
 export function validateProject(p: Project): string[] {
-  const errors: string[] = []
   if (!p || typeof p !== 'object') return ['Project is not an object']
+  const errors = validateTimeline(p)
+  // Nested sequences (compound clips) follow the same rules on their own timelines.
+  const open = new Set((p.openSequences ?? []).map((f) => f.sequenceId))
+  for (const s of Object.values(p.sequences ?? {})) {
+    if (open.has(s.id)) continue
+    for (const e of validateTimeline({ ...p, tracks: s.tracks, clips: s.clips, transitions: s.transitions, markers: s.markers ?? [], openSequences: undefined })) errors.push(`sequence ${s.id}: ${e}`)
+  }
+  return errors
+}
+
+function validateTimeline(p: Project): string[] {
+  const errors: string[] = []
   if (!Array.isArray(p.tracks)) errors.push('tracks must be an array')
   if (!p.settings || !(p.settings.width > 0) || !(p.settings.height > 0)) errors.push('invalid resolution')
   if (!p.settings || !(p.settings.fps > 0)) errors.push('invalid fps')
@@ -28,6 +39,11 @@ export function validateProject(p: Project): string[] {
     if (!(c.duration > 0)) errors.push(`clip ${id} has non-positive duration`)
     if (c.start < 0) errors.push(`clip ${id} starts before 0`)
     if ('mediaId' in c && !p.media[c.mediaId]) errors.push(`clip ${id} references missing media ${c.mediaId}`)
+    if (c.type === 'compound') {
+      if (!p.sequences?.[c.sequenceId]) errors.push(`clip ${id} references missing sequence ${c.sequenceId}`)
+      if (c.sourceIn < 0) errors.push(`clip ${id} has negative sourceIn`)
+      if (!(c.speed > 0)) errors.push(`clip ${id} has invalid speed`)
+    }
     if (isMediaClip(c) && !(c.type === 'video' && c.freezeFrame)) {
       const m = p.media[c.mediaId]
       if (m && c.sourceIn + Math.round(c.duration * c.speed) > m.duration + 1000)

@@ -113,6 +113,8 @@ export function buildMenu(getWindow: () => BrowserWindow | null): void {
         { label: 'Freeze Frame', accelerator: 'CmdOrCtrl+Shift+F', click: send('freezeFrame') },
         { label: 'Remove Silences', click: send('removeSilences') },
         { label: 'Split by Scene', click: send('splitScenes') },
+        { label: 'Create Compound Clip', click: send('createCompound') },
+        { label: 'Break Apart Compound Clip', click: send('breakApartCompound') },
         { label: 'Select All', accelerator: 'CmdOrCtrl+A', click: send('selectAll') }
       ]
     },

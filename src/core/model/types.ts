@@ -61,6 +61,18 @@ export interface Project {
    * Absent or null = automatic (first visual clip).
    */
   cover?: ProjectCover | null
+  /**
+   * Nested sequences referenced by compound clips (core/timeline/compound.ts),
+   * keyed by id. Optional; absent in older projects.
+   */
+  sequences?: Record<Id, Sequence>
+  /**
+   * Compound clips opened for editing, outermost first. While non-empty, the
+   * top-level `tracks` / `clips` / `transitions` / `markers` / `range` hold the
+   * innermost open sequence and each frame keeps its parent's content. Never
+   * persisted: saves and exports use `rootView()` (core/timeline/compound.ts).
+   */
+  openSequences?: OpenSequenceFrame[]
 }
 
 export interface ProjectCover {
@@ -84,6 +96,35 @@ export interface CoverText {
   /** Vertical centre of the text block, fraction of the canvas height (0 … 1). */
   y: number
   bold: boolean
+}
+
+/**
+ * A nested timeline (compound clip contents). Same shape as the project's own
+ * timeline; its canvas is the project canvas. Time 0 is the sequence start.
+ */
+export interface Sequence {
+  id: Id
+  name: string
+  tracks: Track[]
+  clips: Record<Id, Clip>
+  transitions: Record<Id, Transition>
+  markers: Marker[]
+}
+
+/** One level of compound-clip editing: which sequence is open and the parent's stashed timeline. */
+export interface OpenSequenceFrame {
+  sequenceId: Id
+  /** The compound clip (in the parent) that was opened. */
+  clipId: Id
+  /** Parent playhead when it was opened (restored on close). */
+  parentPlayhead: Micros
+  parent: {
+    tracks: Track[]
+    clips: Record<Id, Clip>
+    transitions: Record<Id, Transition>
+    markers: Marker[]
+    range: TimelineRange | null
+  }
 }
 
 /** A span of the timeline, [in, out) in µs. */
@@ -293,7 +334,7 @@ export interface Track {
 // Clips
 // ---------------------------------------------------------------------------
 
-export type ClipType = 'video' | 'image' | 'audio' | 'text' | 'shape' | 'adjustment'
+export type ClipType = 'video' | 'image' | 'audio' | 'text' | 'shape' | 'adjustment' | 'compound'
 
 /** Present on a visual clip whose position follows a motion track (keyframes are generated from it). */
 export interface TrackingLink {
@@ -465,8 +506,29 @@ export type AdjustmentApplyTo = 'below' | 'main'
 /** How a blur region hides what is under it. */
 export type BlurRegionStyle = 'blur' | 'pixelate'
 
-export type Clip = VideoClip | ImageClip | AudioClip | TextClip | ShapeClip | AdjustmentClip
-export type VisualClip = VideoClip | ImageClip | TextClip | ShapeClip | AdjustmentClip
+/**
+ * Compound clip (core/timeline/compound.ts): plays a span of a nested
+ * sequence (`project.sequences[sequenceId]`) like a video clip plays a span of
+ * its file. `sourceIn` / `speed` map timeline time to sequence time exactly as
+ * for media clips, so trim / split / speed work unchanged; the sequence is
+ * rendered to a canvas-sized picture that then gets this clip's visual props,
+ * and its audio is mixed under this clip's volume / fades.
+ */
+export interface CompoundClip extends ClipBase {
+  type: 'compound'
+  sequenceId: Id
+  /** Sequence time (µs) shown at the clip's start. */
+  sourceIn: Micros
+  /** Playback rate of the sequence (2 = twice as fast). */
+  speed: number
+  /** Always false (reverse playback of a compound is not supported); kept for media-clip helpers. */
+  reverse: boolean
+  visual: VisualProps
+  audio: AudioProps
+}
+
+export type Clip = VideoClip | ImageClip | AudioClip | TextClip | ShapeClip | AdjustmentClip | CompoundClip
+export type VisualClip = VideoClip | ImageClip | TextClip | ShapeClip | AdjustmentClip | CompoundClip
 export type MediaClip = VideoClip | AudioClip
 export type AudibleClip = VideoClip | AudioClip
 

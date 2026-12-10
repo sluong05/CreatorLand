@@ -27,7 +27,7 @@ const GROUPS: { title: string; cmds: CommandId[] }[] = [
   { title: 'Project', cmds: ['import', 'save', 'export', 'shortcutsDialog', 'importFolder', 'editCover', 'projectVersions', 'uiZoomIn', 'uiZoomOut', 'uiZoomReset'] },
   { title: 'Trim, range, shuttle & main track', cmds: ['deleteLeft', 'deleteRight', 'markIn', 'markOut', 'clearRange', 'playRange', 'shuttleReverse', 'shuttleStop', 'shuttleForward', 'toggleMagnet', 'toggleLinkage', 'renameClip', 'separateAudio'] },
   { title: 'Transitions', cmds: ['applyTransitionToAll'] },
-  { title: 'Clip tools', cmds: ['copyAttributes', 'pasteAttributes', 'reverseClip', 'autoAdjust', 'removeSilences', 'splitScenes'] },
+  { title: 'Clip tools', cmds: ['copyAttributes', 'pasteAttributes', 'reverseClip', 'autoAdjust', 'removeSilences', 'splitScenes', 'createCompound', 'breakApartCompound', 'openCompound', 'closeCompound'] },
   { title: 'Window & player', cmds: ['toggleLibraryPanel', 'togglePropertiesPanel', 'toggleTimelinePanel', 'resetLayout', 'goToTime', 'toggleSafeZones'] },
   {
     title: 'Tools, selection & keyframes',

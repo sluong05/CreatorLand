@@ -97,6 +97,10 @@ export type CommandId =
   | 'uiZoomIn'
   | 'uiZoomOut'
   | 'uiZoomReset'
+  | 'createCompound'
+  | 'breakApartCompound'
+  | 'openCompound'
+  | 'closeCompound'
 
 export type ShortcutMap = Record<CommandId, string[]>
 
@@ -191,7 +195,11 @@ export const DEFAULT_SHORTCUTS: ShortcutMap = {
   importFolder: ['Mod+Shift+I'],
   uiZoomIn: ['Mod+Alt+='],
   uiZoomOut: ['Mod+Alt+-'],
-  uiZoomReset: ['Mod+Alt+0']
+  uiZoomReset: ['Mod+Alt+0'],
+  createCompound: ['Alt+G'],
+  breakApartCompound: ['Alt+Shift+G'],
+  openCompound: [],
+  closeCompound: []
 }
 
 /** Native-menu items that are not editor commands (shown by name). */
