@@ -313,7 +313,8 @@ if (haveReal) {
   const hiStd = flatStd(hi.subarray(25 * W * H, 26 * W * H))
   log(`dialog export (High, render finished before export): grain std ${hiStd.toFixed(2)}`)
   assert.ok(hiStd < before * 0.4, 'dialog export waited for the High render')
-  await win.keyboard.press('Escape')
+  await win.click('[data-testid="export-dialog"] button.export-close')
+  await win.waitForSelector('[data-testid="export-dialog"]', { state: 'detached' })
 
   // ---------------------------------------------------------------- 3. any-object cutout
   log(haveReal ? 'object cutout with the real U2-Net small model' : 'object cutout with the stand-in engine (real model file not found)')
