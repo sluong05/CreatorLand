@@ -18,6 +18,7 @@
  * pass runs on the CPU), then draw the result in their place.
  */
 import { gradeUniforms } from '@core/effects/colorGrade'
+import { PIXEL_BLENDS, blendPixelOver } from '@core/effects/blendModes'
 import type { ResolvedFrame, VisualLayer } from '@core/composition/resolve'
 import type { BlendMode, Shadow } from '@core/model/types'
 import { LayerProcessor, needsProcessing, type PixelProcessor, type ProcessParams } from './layerProcessor'
@@ -82,7 +83,11 @@ export const BLEND_OPS: Record<BlendMode, GlobalCompositeOperation> = {
   hue: 'hue',
   saturation: 'saturation',
   color: 'color',
-  luminosity: 'luminosity'
+  luminosity: 'luminosity',
+  // Two-input modes Canvas2D lacks: drawn by drawPixelBlendLayer (source-over is only the fallback).
+  'linear-burn': 'source-over',
+  subtract: 'source-over',
+  divide: 'source-over'
 }
 
 /** Pixels for a media layer. */
@@ -205,6 +210,8 @@ function drawMediaLayer(c: CanvasRenderingContext2D, L: VisualLayer, H: number, 
     chromaKey: L.chromaKey,
     adjustments: L.adjustments,
     mask: L.mask,
+    masks: L.masks,
+    lumaKey: L.lumaKey,
     radiusPx: radius * o.scale,
     look: layerLook(L, blursInPixelPass(L, o), H),
     grade: gradeUniforms(L.color)
@@ -482,6 +489,96 @@ function drawMotionBlurredLayer(c: CanvasRenderingContext2D, L: VisualLayer, fra
   c.restore()
 }
 
+const matteScratch = new Scratch()
+
+/** A layer drawn on its own (normal blend, full opacity) into a canvas-sized scratch buffer. */
+function layerAlone(key: string, L: VisualLayer, frame: ResolvedFrame, o: RenderOptions, W: number, H: number): CanvasRenderingContext2D {
+  const g = matteScratch.get(key, W, H, false) as unknown as CanvasRenderingContext2D
+  g.clearRect(0, 0, W, H)
+  g.setTransform(o.scale, 0, 0, o.scale, 0, 0)
+  const solo: VisualLayer = { ...L, opacity: 1, blendMode: 'normal', matteLayer: undefined, trackMatte: undefined }
+  if (solo.motionBlur) drawMotionBlurredLayer(g, solo, frame, o)
+  else drawLayer(g, solo, frame, o)
+  return g
+}
+
+/**
+ * Track matte (MK-020): the layer drawn alone, kept only where the matte layer
+ * (drawn alone with its own opacity) is opaque (alpha) or bright (luma),
+ * inverted on request; then composited with the layer's opacity and blend.
+ */
+function drawMattedLayer(c: CanvasRenderingContext2D, L: VisualLayer, frame: ResolvedFrame, o: RenderOptions) {
+  if (L.box.width === 0 || L.box.height === 0 || L.opacity <= 0) return
+  const W = c.canvas.width
+  const H = c.canvas.height
+  const tm = L.trackMatte!
+  const lay = layerAlone('matte-layer', L, frame, o, W, H)
+  const m = L.matteLayer
+  lay.setTransform(1, 0, 0, 1, 0, 0)
+  if (m) {
+    const mat = matteScratch.get('matte-src', W, H, false) as unknown as CanvasRenderingContext2D
+    mat.clearRect(0, 0, W, H)
+    mat.setTransform(o.scale, 0, 0, o.scale, 0, 0)
+    const mm: VisualLayer = { ...m, blendMode: 'normal' }
+    if (mm.motionBlur) drawMotionBlurredLayer(mat, mm, frame, o)
+    else drawLayer(mat, mm, frame, o)
+    mat.setTransform(1, 0, 0, 1, 0, 0)
+    if (tm.mode === 'luma') {
+      // Matte value = luma × alpha of the matte layer, carried in alpha.
+      const img = mat.getImageData(0, 0, W, H)
+      const d = img.data
+      for (let i = 0; i < d.length; i += 4) {
+        const v = ((0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]) * d[i + 3]) / 255
+        d[i] = d[i + 1] = d[i + 2] = 255
+        d[i + 3] = Math.round(v)
+      }
+      mat.putImageData(img, 0, 0)
+    }
+    lay.globalCompositeOperation = tm.invert ? 'destination-out' : 'destination-in'
+    lay.drawImage(mat.canvas, 0, 0)
+  } else if (!tm.invert) {
+    // No matte layer above at this time: nothing shows (an inverted matte shows everything).
+    return
+  }
+  c.save()
+  c.setTransform(1, 0, 0, 1, 0, 0)
+  c.globalAlpha = L.opacity
+  c.globalCompositeOperation = BLEND_OPS[L.blendMode] ?? 'source-over'
+  c.filter = 'none'
+  if (PIXEL_BLENDS.has(L.blendMode)) pixelBlendOnto(c, lay, L.opacity, L.blendMode, 0, 0, W, H)
+  else c.drawImage(lay.canvas, 0, 0)
+  c.restore()
+}
+
+/**
+ * Composite straight-alpha source pixels onto the backdrop in `c` with a pixel
+ * blend mode (W3C separable blending + source-over), over the device-px rect.
+ */
+function pixelBlendOnto(c: CanvasRenderingContext2D, src: CanvasRenderingContext2D, opacity: number, mode: BlendMode, x0: number, y0: number, x1: number, y1: number) {
+  const w = x1 - x0
+  const h = y1 - y0
+  if (w <= 0 || h <= 0) return
+  const s = src.getImageData(x0, y0, w, h).data
+  const back = c.getImageData(x0, y0, w, h)
+  blendPixelOver(back.data, s, opacity, mode)
+  c.putImageData(back, x0, y0)
+}
+
+/** A layer with a pixel blend mode (linear burn, subtract, divide): drawn alone, then blended per pixel. */
+function drawPixelBlendLayer(c: CanvasRenderingContext2D, L: VisualLayer, frame: ResolvedFrame, o: RenderOptions) {
+  if (L.box.width === 0 || L.box.height === 0 || L.opacity <= 0) return
+  const W = c.canvas.width
+  const H = c.canvas.height
+  const b = L.motionBlur || L.transition ? { x0: 0, y0: 0, x1: W, y1: H } : layerBounds(L, frame, o.scale)
+  const x0 = Math.max(0, Math.floor(b.x0))
+  const y0 = Math.max(0, Math.floor(b.y0))
+  const x1 = Math.min(W, Math.ceil(b.x1))
+  const y1 = Math.min(H, Math.ceil(b.y1))
+  if (x1 <= x0 || y1 <= y0) return
+  const lay = layerAlone('blend-layer', L, frame, o, W, H)
+  pixelBlendOnto(c, lay, L.opacity, L.blendMode, x0, y0, x1, y1)
+}
+
 type Ctx2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
 let pairBuffers: [Ctx2D, Ctx2D] | null = null
 
@@ -578,6 +675,7 @@ function drawAdjustmentLayer(c: CanvasRenderingContext2D, L: VisualLayer, frame:
     chromaKey: L.chromaKey,
     adjustments: L.adjustments,
     mask: L.mask,
+    masks: L.masks,
     radiusPx: 0,
     // Blur runs as a Gaussian pass (edges stay filled) when there is a pixel processor.
     look: layerLook(L, !!o.processor, frame.height),
@@ -737,7 +835,9 @@ export function renderFrame(c: CanvasRenderingContext2D, frame: ResolvedFrame, o
     }
     if (layer.type === 'adjustment') {
       if (layer.opacity > 0) drawAdjustmentLayer(c, layer, frame, opts)
-    } else if (layer.motionBlur) drawMotionBlurredLayer(c, layer, frame, opts)
+    } else if (layer.trackMatte) drawMattedLayer(c, layer, frame, opts)
+    else if (PIXEL_BLENDS.has(layer.blendMode)) drawPixelBlendLayer(c, layer, frame, opts)
+    else if (layer.motionBlur) drawMotionBlurredLayer(c, layer, frame, opts)
     else drawLayer(c, layer, frame, opts)
   }
   c.setTransform(1, 0, 0, 1, 0, 0)

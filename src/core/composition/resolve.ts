@@ -12,6 +12,7 @@
  */
 import { maskWithDefaults } from '../mask/shapes'
 import { pointsAt } from '../mask/penOps'
+import { activeExtraMasks, EXTRA_MASK_ANIMATED } from '../mask/combine'
 import { applyEasing, evaluateProperty } from '../model/keyframes'
 import { createDuckEnvelope, DEFAULT_DUCKING, duckGain, type DuckEnvelope } from '../audio/ducking'
 import { clipSpeechSpans } from '../audio/speech'
@@ -41,7 +42,9 @@ import type {
   Crop,
   Effect,
   EqBand,
+  ExtraMask,
   FilterRef,
+  LumaKey,
   Id,
   Mask,
   MatteRefine,
@@ -50,6 +53,7 @@ import type {
   Shadow,
   ShapeProps,
   TextProps,
+  TrackMatte,
   Transition,
   TransitionType,
   VisualClip,
@@ -149,7 +153,14 @@ export interface VisualLayer {
   shadow: Shadow
   backgroundColor: string | null
   mask: Mask
+  /** Extra masks combined with `mask` (MK-017), evaluated at this frame; absent = none. */
+  masks?: ExtraMask[]
+  /** Track matte (MK-020): `matteLayer` is the layer above, used as this layer's matte and not drawn itself. */
+  trackMatte?: TrackMatte
+  matteLayer?: VisualLayer
   chromaKey: ChromaKey
+  /** Luma key (MK-021), evaluated; absent = off. */
+  lumaKey?: LumaKey
   /** Edge refinement of the layer's alpha (video/image), canvas px; absent when neutral. */
   matte?: MatteRefine
   adjustments: ColorAdjustments
@@ -342,6 +353,22 @@ function intrinsicSize(p: Project, clip: VisualClip, opts: ResolveOptions, local
 /** Evaluate a numeric property honoring keyframes (clip-local time). */
 function ev(clip: Clip, path: string, local: Micros): number {
   return evaluateProperty(clip, path, local) ?? 0
+}
+
+/** Extra masks (MK-017) with keyframed geometry evaluated at `local`. */
+function extraMasksAt(clip: VisualClip, local: Micros): { masks?: ExtraMask[] } {
+  const list = activeExtraMasks(clip.visual.masks)
+  if (!list.length) return {}
+  return {
+    masks: list.map((m) => {
+      const full = { ...maskWithDefaults(m), id: m.id, mode: m.mode }
+      for (const k of EXTRA_MASK_ANIMATED) {
+        const v = evaluateProperty(clip, `visual.masks.${m.id}.${k}`, local)
+        if (typeof v === 'number' && Number.isFinite(v)) full[k] = v
+      }
+      return full
+    })
+  }
 }
 
 /** The clip's color grade with keyframed HSL / wheel values evaluated, or null when neutral. */
@@ -684,7 +711,25 @@ function buildLayer(p: Project, clip: VisualClip, t: Micros, z: number, opts: Re
       rotation: ev(clip, 'visual.mask.rotation', local),
       feather: ev(clip, 'visual.mask.feather', local)
     },
-    chromaKey: v.chromaKey,
+    ...extraMasksAt(clip, local),
+    chromaKey: v.chromaKey.enabled
+      ? {
+          ...v.chromaKey,
+          similarity: clamp(ev(clip, 'visual.chromaKey.similarity', local), 0, 1),
+          smoothness: clamp(ev(clip, 'visual.chromaKey.smoothness', local), 0, 1),
+          spill: clamp(ev(clip, 'visual.chromaKey.spill', local), 0, 1)
+        }
+      : v.chromaKey,
+    ...(v.lumaKey?.enabled
+      ? {
+          lumaKey: {
+            ...v.lumaKey,
+            threshold: clamp(ev(clip, 'visual.lumaKey.threshold', local), 0, 1),
+            softness: clamp(ev(clip, 'visual.lumaKey.softness', local), 0, 1)
+          }
+        }
+      : {}),
+    ...(v.trackMatte && clip.type !== 'adjustment' ? { trackMatte: { mode: v.trackMatte.mode === 'luma' ? 'luma' : 'alpha', invert: !!v.trackMatte.invert } as TrackMatte } : {}),
     ...((clip.type === 'video' || clip.type === 'image') && v.matte && (Math.abs(v.matte.choke) >= 0.5 || v.matte.feather > 0.05)
       ? { matte: { choke: clamp(Number(v.matte.choke) || 0, -40, 40), feather: clamp(Number(v.matte.feather) || 0, 0, 40) } }
       : {}),
@@ -692,7 +737,7 @@ function buildLayer(p: Project, clip: VisualClip, t: Micros, z: number, opts: Re
       Object.keys(v.adjustments).map((k) => [k, ev(clip, `visual.adjustments.${k}`, local) * adjMix + (k === 'blur' ? anim.blur : 0)])
     ) as unknown as ColorAdjustments,
     color: resolveColorGrade(clip, local),
-    filter: v.filter,
+    filter: v.filter && clip.keyframes['visual.filter.intensity']?.length ? { ...v.filter, intensity: clamp(ev(clip, 'visual.filter.intensity', local), 0, 1) } : v.filter,
     lut: v.lut ?? null,
     filterFirst: v.lookOrder === 'filter-first' || undefined,
     effects: v.effects
@@ -834,7 +879,30 @@ export function resolveFrame(p: Project, t: Micros, opts: ResolveOptions = {}): 
     for (const { clip, tr } of onTrack) layers.push(buildLayer(p, clip, t, z++, opts, tr))
     if (ti === main) for (const clip of forMain) layers.push(buildLayer(p, clip, t, z++, opts))
   }
+  applyTrackMattes(layers)
   return { time: t, width: p.settings.width, height: p.settings.height, background: frameBackground(p, layers), layers }
+}
+
+/**
+ * Track mattes (MK-020): a layer with `trackMatte` takes the next layer above
+ * it on another track (not an adjustment layer) as its matte. That layer is
+ * moved into `matteLayer` and no longer drawn on its own. Mutates `layers`.
+ */
+export function applyTrackMattes(layers: VisualLayer[]): void {
+  for (let i = 0; i < layers.length; i++) {
+    const L = layers[i]
+    if (!L.trackMatte || L.type === 'adjustment') continue
+    let j = i + 1
+    while (j < layers.length && (layers[j].trackId === L.trackId || layers[j].type === 'adjustment')) {
+      if (layers[j].type === 'adjustment') j = layers.length
+      else j++
+    }
+    if (j >= layers.length) continue
+    const m = layers[j]
+    // A matte layer is not itself matted.
+    L.matteLayer = { ...m, trackMatte: undefined, matteLayer: undefined }
+    layers.splice(j, 1)
+  }
 }
 
 // ---------------------------------------------------------------------------

@@ -79,6 +79,23 @@ function fillClipDefaults(raw: unknown): void {
     const d = maskWithDefaults(m as unknown as Mask)
     for (const k of ['expansion', 'sides', 'innerRadius', 'text', 'fontFamily', 'bold', 'points', 'closed'] as const) if (m[k] === undefined) m[k] = d[k]
   }
+  // Extra masks (MK-017): keep well-formed entries only, with an id, a mode and the mask defaults.
+  for (const c of Object.values(clips) as { visual?: Record<string, unknown> }[]) {
+    const v = c?.visual
+    if (!v || v.masks === undefined) continue
+    if (!Array.isArray(v.masks)) {
+      delete v.masks
+      continue
+    }
+    v.masks = (v.masks as Record<string, unknown>[])
+      .filter((m) => m && typeof m === 'object' && typeof m.shape === 'string' && typeof m.centerX === 'number')
+      .map((m, i) => ({
+        ...maskWithDefaults(m as unknown as Mask),
+        ...m,
+        id: typeof m.id === 'string' && m.id ? m.id : `m${i + 1}`,
+        mode: m.mode === 'subtract' || m.mode === 'intersect' ? m.mode : 'add'
+      }))
+  }
   // Audio pan / channel select (AU-055).
   for (const c of Object.values(clips) as { audio?: Record<string, unknown> }[]) {
     const a = c?.audio

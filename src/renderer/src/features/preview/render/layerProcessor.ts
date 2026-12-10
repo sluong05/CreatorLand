@@ -14,15 +14,14 @@
  * FRAG below and set them in `process()`; keep the math identical for export
  * (export renders through this same class).
  */
-import type { ChromaKey, ColorAdjustments, Crop, Mask } from '@core/model/types'
+import type { ChromaKey, ColorAdjustments, Crop, ExtraMask, LumaKey, Mask } from '@core/model/types'
 import { baseLuts, chainIsEmpty, lookIsEmpty, type Look } from '@core/effects/look'
 import type { Lut } from '@core/effects/lut'
 import { CURVE_LUT_SIZE, GRADE_GLSL, gradeUniforms, type GradeUniforms } from '@core/effects/colorGrade'
 import { EffectChain } from './effectChain'
-import { effectiveMaskShape, rasterMaskCoverage } from './maskRaster'
+import { effectiveMaskShape, maskPlan } from './maskRaster'
 
-/** Shader id per mask shape (raster shapes share 5). */
-export const MASK_SHADER_ID: Record<string, number> = { none: 0, rectangle: 1, ellipse: 2, linear: 3, mirror: 4, star: 5, polygon: 5, heart: 5, text: 5, pen: 5 }
+export { MASK_SHADER_ID } from './maskRaster'
 
 const VERT = `#version 300 es
 in vec2 a_pos;
@@ -47,6 +46,8 @@ uniform vec3 u_ckColor;
 uniform float u_ckSim;
 uniform float u_ckSmooth;
 uniform float u_ckSpill;
+// luma key (MK-021): threshold, softness, invert (0/1); x < 0 = off
+uniform vec3 u_lk;
 // adjustments (-1..1 unless noted)
 uniform float u_exposure, u_brightness, u_contrast, u_saturation, u_temperature, u_tint, u_highlights, u_shadows;
 uniform float u_vibrance, u_whites, u_blacks, u_brilliance;
@@ -108,6 +109,11 @@ void main() {
     float spill = pow(clamp(base / max(u_ckSpill * 0.5, 0.001), 0.0, 1.0), 1.5);
     c = mix(vec3(luma(c)), c, u_ckSpill > 0.0 ? spill : 1.0);
     a *= m;
+  }
+  if (u_lk.x >= 0.0) {
+    float ly = luma(c);
+    if (u_lk.z > 0.5) ly = 1.0 - ly;
+    a *= clamp((ly - u_lk.x) / max(u_lk.y, 0.001), 0.0, 1.0);
   }
 
   if (u_blN > 0) c = baseLut(u_bl0, u_blP.x, u_blP.y, c);
@@ -174,6 +180,10 @@ export interface ProcessParams {
   chromaKey: ChromaKey
   adjustments: ColorAdjustments
   mask: Mask
+  /** Extra masks combined with `mask` (MK-017). */
+  masks?: ExtraMask[]
+  /** Luma key (MK-021), applied right after the chroma key. */
+  lumaKey?: LumaKey
   /** Corner radius in output px. */
   radiusPx: number
   /** Filter LUT + effect chain run after the base pass (null/empty = none). */
@@ -201,6 +211,7 @@ const ADJ_KEYS = ['exposure', 'brightness', 'contrast', 'saturation', 'temperatu
 /** Whether a layer needs the GPU pass (otherwise the compositor draws the source directly). */
 export function needsProcessing(p: ProcessParams): boolean {
   if (p.chromaKey.enabled || effectiveMaskShape(p.mask) !== 'none' || p.radiusPx > 0.5) return true
+  if (p.masks?.length || p.lumaKey?.enabled) return true
   if (!lookIsEmpty(p.look)) return true
   if (p.grade) return true
   return ADJ_KEYS.some((k) => Math.abs(p.adjustments[k] ?? 0) > 1e-4)
@@ -355,10 +366,13 @@ export class LayerProcessor implements PixelProcessor {
     gl.uniform1f(this.u('u_ckSim'), ck.similarity)
     gl.uniform1f(this.u('u_ckSmooth'), ck.smoothness)
     gl.uniform1f(this.u('u_ckSpill'), ck.spill)
+    const lk = p.lumaKey
+    gl.uniform3f(this.u('u_lk'), lk?.enabled ? lk.threshold : -1, lk?.softness ?? 0, lk?.invert ? 1 : 0)
     const adj = p.adjustments
     for (const k of ADJ_KEYS) gl.uniform1f(this.u(`u_${k}`), adj[k] ?? 0)
     const m = p.mask
-    const shape = MASK_SHADER_ID[effectiveMaskShape(m)] ?? 0
+    const plan = maskPlan(m, p.masks, w, h)
+    const shape = plan.shape
     // With a look (filter / effects) the mask is applied AFTER it, in a final
     // pass below: masking first would let blur / pixelate pull in the
     // transparent pixels outside the mask, fading the masked area back out.
@@ -368,8 +382,8 @@ export class LayerProcessor implements PixelProcessor {
     gl.uniform1i(this.u('u_maskTex'), 3)
     gl.activeTexture(gl.TEXTURE3)
     gl.bindTexture(gl.TEXTURE_2D, this.maskTex)
-    if (shape === 5) {
-      const cov = rasterMaskCoverage(m, w, h)
+    if (shape === 5 && plan.cov) {
+      const cov = plan.cov
       if (this.maskUploaded !== cov) {
         gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1)
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, w, h, 0, gl.RED, gl.UNSIGNED_BYTE, cov)
@@ -383,7 +397,7 @@ export class LayerProcessor implements PixelProcessor {
     gl.uniform1f(this.u('u_maskRot'), (m.rotation * Math.PI) / 180)
     gl.uniform1f(this.u('u_maskFeather'), m.feather * Math.min(w, h))
     gl.uniform1f(this.u('u_maskRound'), m.roundness)
-    gl.uniform1i(this.u('u_maskInvert'), m.invert ? 1 : 0)
+    gl.uniform1i(this.u('u_maskInvert'), plan.invert ? 1 : 0)
     gl.uniform1f(this.u('u_radius'), p.radiusPx)
     gl.uniform1i(this.u('u_straight'), withLook ? 1 : 0)
     this.setGrade(p.grade ?? null)
@@ -405,6 +419,7 @@ export class LayerProcessor implements PixelProcessor {
       // Chain buffers hold the image bottom-up (GL framebuffer origin), the source texture top-down.
       gl.uniform4f(this.u('u_src'), 0, out.ry, out.rx, 0)
       gl.uniform1i(this.u('u_ckOn'), 0)
+      gl.uniform3f(this.u('u_lk'), -1, 0, 0)
       for (const k of ADJ_KEYS) gl.uniform1f(this.u(`u_${k}`), 0)
       this.setGrade(null)
       this.setBaseLuts([])

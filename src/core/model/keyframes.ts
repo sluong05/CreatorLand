@@ -91,7 +91,8 @@ export function getPath(obj: unknown, path: string): number | undefined {
       const byId = cur.find((e: { id?: string }) => e && e.id === key)
       if (byId) {
         cur = byId
-        if (i + 1 < parts.length && parts[i + 1] !== 'params') cur = (cur as { params?: unknown }).params
+        // Effects keep their numbers in `params`; other id'd items (extra masks) hold them directly.
+        if (i + 1 < parts.length && parts[i + 1] !== 'params' && (cur as { params?: unknown }).params !== undefined) cur = (cur as { params?: unknown }).params
       } else cur = /^\d+$/.test(key) ? cur[Number(key)] : undefined
     } else {
       cur = (cur as Record<string, unknown>)[key]
@@ -112,7 +113,7 @@ export function setPath(obj: unknown, path: string, value: number): boolean {
       const byId = cur.find((e: { id?: string }) => e && e.id === key)
       if (byId) {
         cur = byId
-        if (parts[i + 1] !== 'params') cur = (cur as { params?: unknown }).params
+        if (parts[i + 1] !== 'params' && (cur as { params?: unknown }).params !== undefined) cur = (cur as { params?: unknown }).params
       } else cur = /^\d+$/.test(key) ? cur[Number(key)] : undefined
     } else {
       cur = (cur as Record<string, unknown>)[key]

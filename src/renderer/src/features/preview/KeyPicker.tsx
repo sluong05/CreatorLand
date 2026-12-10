@@ -7,7 +7,8 @@
  */
 import { useEffect } from 'react'
 import { create } from 'zustand'
-import { averageHex, keySampleProject } from '@core/composition/keyPick'
+import { averageHex, dominantKeyColor, keySampleProject } from '@core/composition/keyPick'
+import { boxBounds } from '@core/composition/geometry'
 import { hitTestLayers, type Pt } from '@core/composition/geometry'
 import { resolveFrame } from '@core/composition/resolve'
 import type { VisualClip } from '@core/model/types'
@@ -83,6 +84,49 @@ export async function sampleKeyColor(clipId: string, pt: Pt): Promise<string | n
   } finally {
     r.dispose()
   }
+}
+
+/**
+ * Auto key colour (MK-007): render the clip alone (no key, grading or mask) at
+ * the playhead and take the dominant saturated hue around its edges. Writes
+ * the key colour and enables the key (one undo step).
+ */
+export async function autoKeyColor(clipId: string): Promise<string | null> {
+  const st = editorStore.getState()
+  const p = keySampleProject(st.project, clipId)
+  if (!p) return null
+  const t = st.playhead
+  const frame = resolveFrame(p, t, { measureText })
+  const L = frame.layers.find((l) => l.clipId === clipId)
+  if (!L) {
+    toast('Move the playhead over the clip to find its key colour')
+    return null
+  }
+  const c = document.createElement('canvas')
+  c.width = p.settings.width
+  c.height = p.settings.height
+  const cx = c.getContext('2d', { willReadFrequently: true })!
+  const r = new FrameRenderer({ purpose: 'export' })
+  let hex: string | null
+  try {
+    await r.renderExact(cx, p, t, 1)
+    const b = boxBounds(L.box)
+    hex = dominantKeyColor(cx.getImageData(0, 0, c.width, c.height).data, c.width, c.height, { x0: b.left, y0: b.top, x1: b.right, y1: b.bottom })
+  } finally {
+    r.dispose()
+  }
+  if (!hex) {
+    toast('No strongly coloured background found: pick the colour on the player instead')
+    return null
+  }
+  const res = editorStore.getState().apply('Auto key colour', (d) => {
+    const cl = d.clips[clipId] as VisualClip | undefined
+    if (!cl || (cl.type !== 'video' && cl.type !== 'image')) throw new Error('The clip is gone')
+    cl.visual.chromaKey.color = hex!
+    cl.visual.chromaKey.enabled = true
+  })
+  if (!res.ok) toast(res.error, 'error')
+  return res.ok ? hex : null
 }
 
 /** Pick at `pt` and write the key colour (one undo step). Returns the colour or null. */

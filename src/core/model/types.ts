@@ -611,6 +611,10 @@ export type BlendMode =
   | 'saturation'
   | 'color'
   | 'luminosity'
+  /** Two-input modes computed per pixel against the backdrop (MK-002). */
+  | 'linear-burn'
+  | 'subtract'
+  | 'divide'
 
 export interface Border {
   enabled: boolean
@@ -675,6 +679,37 @@ export interface Mask {
   points?: MaskPoint[]
   /** Pen mask: the path has been closed (clicking no longer adds points). */
   closed?: boolean
+}
+
+/** How an extra mask combines with the masks before it (MK-017). */
+export type MaskCombine = 'add' | 'subtract' | 'intersect'
+
+/**
+ * An extra mask after `visual.mask` (MK-017). Keyframable as
+ * `visual.masks.<id>.<field>` (centerX, centerY, width, height, rotation,
+ * feather, expansion, roundness, innerRadius). Pen paths are only supported on
+ * the first mask (`visual.mask`).
+ */
+export interface ExtraMask extends Mask {
+  id: string
+  mode: MaskCombine
+}
+
+/** Use the layer directly above as this layer's matte (MK-020); that layer is then not drawn. */
+export interface TrackMatte {
+  mode: 'alpha' | 'luma'
+  invert: boolean
+}
+
+/** Key out dark (or, inverted, bright) pixels by luminance (MK-021). Keyframable as `visual.lumaKey.<field>`. */
+export interface LumaKey {
+  enabled: boolean
+  /** Luma 0..1 at and below which pixels are transparent. */
+  threshold: number
+  /** 0..1 width of the soft ramp above the threshold. */
+  softness: number
+  /** Key out the bright pixels instead. */
+  invert: boolean
 }
 
 export interface ChromaKey {
@@ -918,7 +953,13 @@ export interface VisualProps {
   /** Fill drawn behind the layer box (e.g. for letterboxed images); null = none. */
   backgroundColor: string | null
   mask: Mask
+  /** Extra masks combined with `mask` in order (MK-017); absent/empty = just `mask`. */
+  masks?: ExtraMask[]
+  /** Track matte from the layer above (MK-020); absent/null = none. */
+  trackMatte?: TrackMatte | null
   chromaKey: ChromaKey
+  /** Luma key (MK-021); absent = off. */
+  lumaKey?: LumaKey | null
   adjustments: ColorAdjustments
   /** HSL / curves / color wheels; absent = neutral (projects saved before color tools). */
   color?: ColorGrade

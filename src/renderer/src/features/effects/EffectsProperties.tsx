@@ -65,15 +65,10 @@ export function EffectsProperties({ clip }: { clip: VisualClip }) {
             <span>{filterName(v.filter.presetId)}</span>
             <IconButton icon={<X size={13} />} label="Remove filter" onClick={() => run('Remove filter', (p) => setFilter(p, clip.id, null))} />
           </div>
-          <Slider
-            label="Intensity"
-            value={v.filter.intensity}
-            min={0}
-            max={1}
-            step={0.01}
-            display={(x) => `${Math.round(x * 100)}%`}
-            onChange={(x, k) => run('Filter intensity', (p) => setFilter(p, clip.id, v.filter!.presetId, x), k)}
-          />
+          {/* Keyframable intensity (KF-005): the diamond animates visual.filter.intensity. */}
+          <div data-testid="filter-intensity">
+            <AnimatedField clip={clip} path="visual.filter.intensity" label="Intensity" undoLabel="Filter intensity" displayScale={100} precision={0} suffix="%" min={0} max={1} />
+          </div>
           {isUserLut(v.filter.presetId) && lutError(v.filter.presetId) && <p className="fx-hint">LUT unavailable: {lutError(v.filter.presetId)}</p>}
         </div>
       ) : (
