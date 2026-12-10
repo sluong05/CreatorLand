@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { ensurePcm, normalizeProcessing, readPcm } from '../../src/main/media/audioPcm'
-import { spawnFfmpeg } from '../../src/main/services/ffmpeg'
+import { hasFilter, spawnFfmpeg } from '../../src/main/services/ffmpeg'
 import { VOICE_EFFECTS, normalizeVoiceEffect, pitchFormantStage, voiceChain, voiceEffectKey } from '../../src/core/audio/voiceEffects'
 
 const dir = mkdtempSync(join(tmpdir(), 'cl-voice-'))
@@ -85,8 +85,10 @@ describe('voice effects (AU-023 / AU-024)', () => {
   }, 30_000)
 
   it('every preset renders with and without rubberband, with a wet/dry mix', async () => {
+    // The app only uses rubberband when the bundled FFmpeg has it (the Mac build may not).
+    const modes = (await hasFilter('rubberband')) ? [false, true] : [false]
     for (const def of VOICE_EFFECTS) {
-      for (const rubberband of [false, true]) {
+      for (const rubberband of modes) {
         const g = voiceChain({ preset: def.id, pitch: 1, timbre: 0.5, intensity: 0.6 }, { rubberband })
         expect(await runs(g), `${def.id} rb=${rubberband}`).toBe(0)
       }

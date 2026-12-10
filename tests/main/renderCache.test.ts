@@ -63,10 +63,11 @@ describe('preview segment files', () => {
     const out = join(dir, 'seg.mp4')
     const r = spawnSync(ff, previewSegmentArgs(w, h, 29.97, out), { input: raw })
     expect(r.status).toBe(0)
-    const probe = JSON.parse(execFileSync(ffprobe, ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height,color_space,nb_frames,codec_name,has_b_frames:frame=pts_time', '-of', 'json', out]).toString())
+    const probe = JSON.parse(execFileSync(ffprobe, ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height,color_space,nb_frames,codec_name,has_b_frames:frame=pts_time,pkt_pts_time', '-of', 'json', out]).toString())
     const s = probe.streams[0]
     expect([s.codec_name, s.width, s.height, s.color_space, Number(s.nb_frames), s.has_b_frames]).toEqual(['h264', 62, 34, 'bt709', frames, 0])
-    const pts = probe.frames.map((f: { pts_time: string }) => Number(f.pts_time))
+    // ffprobe < 5.1 (the Mac build's 5.0.1) calls it pkt_pts_time
+    const pts = probe.frames.map((f: { pts_time?: string; pkt_pts_time?: string }) => Number(f.pts_time ?? f.pkt_pts_time))
     pts.forEach((t: number, i: number) => expect(Math.abs(t - (i * 1001) / 30000)).toBeLessThan(1e-3))
   })
 })
