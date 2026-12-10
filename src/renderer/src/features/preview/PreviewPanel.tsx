@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ResolvedFrame } from '@core/composition/resolve'
 import { ASPECT_MENU, applyAspect } from '@core/composition/canvasSize'
 import { CANVAS_SIZE_FOCUS_EVENT } from '../properties/CanvasSizeFields'
-import { ensureReversedPreviews } from '../library/mediaJobs'
+import { ensureDerivedVideos, ensureReversedPreviews } from '../library/mediaJobs'
 import { projectDuration } from '@core/model/queries'
 import { formatTimecode } from '@core/model/time'
 import type { AspectPreset } from '@core/model/types'
@@ -99,7 +99,14 @@ export function PreviewPanel() {
       if (s.project !== p.project || s.playhead !== p.playhead) dirtyRef.current = true
       if (s.project.media !== p.project.media || s.project.clips !== p.project.clips) playback.prefetch(s.project)
       if (s.project.clips !== p.project.clips) ensureReversedPreviews(s.project)
+      if (s.project.clips !== p.project.clips || s.project.settings !== p.project.settings) {
+        // Debounced: dragging a speed or strength control would otherwise queue a render per step.
+        clearTimeout(derivedTimer)
+        derivedTimer = setTimeout(() => ensureDerivedVideos(editorStore.getState().project), 500)
+      }
     })
+    let derivedTimer: ReturnType<typeof setTimeout> | undefined
+    ensureDerivedVideos(editorStore.getState().project)
     playback.prefetch(editorStore.getState().project)
     ensureReversedPreviews(editorStore.getState().project)
     const unsubLut = onLutLoaded(() => (dirtyRef.current = true))
@@ -231,6 +238,7 @@ export function PreviewPanel() {
     ;(window as unknown as { __clPreview: typeof hooks }).__clPreview = hooks
     return () => {
       cancelAnimationFrame(raf)
+      clearTimeout(derivedTimer)
       unsub()
       unsubLut()
       unsubHover()

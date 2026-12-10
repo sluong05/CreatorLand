@@ -6,6 +6,7 @@ import { MulticamSection } from './MulticamSection'
 import { SmoothMotionSection } from './SmoothMotionSection'
 import { SpeedSection } from './SpeedSection'
 import { StabilizeSection } from './StabilizeSection'
+import { NoiseReductionSection } from './NoiseReductionSection'
 import { FollowSection, TrackingSection } from './TrackingSection'
 import './motion.css'
 import './testHooks'
@@ -19,7 +20,8 @@ export function MotionSections({ clip, project }: { clip: Clip; project: Project
     <>
       {clip.type === 'video' && <MulticamSection clip={clip} project={project} />}
       {(clip.type === 'video' || clip.type === 'audio') && <SpeedSection key={clip.id} clip={clip} project={project} />}
-      {clip.type !== 'audio' && clip.type !== 'adjustment' && <SmoothMotionSection clip={clip} />}
+      {clip.type !== 'audio' && clip.type !== 'adjustment' && <SmoothMotionSection clip={clip} project={project} />}
+      {clip.type === 'video' && <NoiseReductionSection clip={clip} project={project} />}
       {clip.type === 'video' && <StabilizeSection clip={clip} project={project} />}
       {clip.type === 'video' && <FollowCamSection clip={clip} />}
       {clip.type === 'video' && <TrackingSection clip={clip} project={project} />}

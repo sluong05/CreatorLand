@@ -14,6 +14,7 @@
  */
 import type { ResolvedFrame } from '../composition/resolve'
 import { sourceTimeAt, visibleStart } from '../composition/resolve'
+import { clipDerivedVideo } from '../media/derivedVideo'
 import { isVisualTrackKind } from '../model/queries'
 import { instantSpeed } from '../speed/speedCurve'
 import type { Micros } from '../model/time'
@@ -104,6 +105,8 @@ export interface VideoRequest {
   canPlay: boolean
   /** True for clips that start soon and are only being pre-rolled. */
   upcoming: boolean
+  /** Derived file to decode instead of the media (`VisualLayer.variant`); `sourceTime` is in its time. */
+  variant?: { path: string; offset: Micros; fps?: number }
 }
 
 /**
@@ -122,7 +125,7 @@ export function videoRequests(project: Project, frame: ResolvedFrame, t: Micros,
     // instantaneous rate; drift correction absorbs the rest.
     const local = Math.round(l.time * 1e6)
     const speed = instantSpeed(c, local) * l.timeRate
-    out.push({ clipId: c.id, mediaId: c.mediaId, sourceTime: l.sourceTime, speed, canPlay: !c.reverse && !c.freezeFrame && speed <= MAX_PLAY_RATE, upcoming: false })
+    out.push({ clipId: c.id, mediaId: c.mediaId, sourceTime: l.sourceTime, speed, canPlay: !c.reverse && !c.freezeFrame && speed <= MAX_PLAY_RATE, upcoming: false, ...(l.variant ? { variant: l.variant } : {}) })
   }
   if (lookahead > 0) {
     const visible = new Set(project.tracks.filter((tr) => isVisualTrackKind(tr.kind) && !tr.hidden).map((tr) => tr.id))
@@ -131,10 +134,13 @@ export function videoRequests(project: Project, frame: ResolvedFrame, t: Micros,
       // A transition into the clip shows it before its start.
       const shown = visibleStart(project, c)
       if (shown > t && shown <= t + lookahead) {
+        const dv = clipDerivedVideo(project, c)
+        const st0 = sourceTimeAt(c, c.start, project.media[c.mediaId])
         out.push({
           clipId: c.id,
           mediaId: c.mediaId,
-          sourceTime: sourceTimeAt(c, c.start, project.media[c.mediaId]),
+          ...(dv ? { variant: { path: dv.path, offset: dv.startUs, ...(dv.flowFps ? { fps: dv.flowFps } : {}) } } : {}),
+          sourceTime: dv ? Math.max(0, Math.min(dv.endUs - dv.startUs - 1, st0 - dv.startUs)) : st0,
           speed: instantSpeed(c, 0),
           canPlay: !c.reverse && !c.freezeFrame && instantSpeed(c, 0) <= MAX_PLAY_RATE,
           upcoming: true

@@ -154,6 +154,12 @@ export async function resolveMedia(project: Project, dir: string): Promise<{ mis
     }
     if (m.proxyPath && !(await exists(m.proxyPath))) delete m.proxyPath
     if (m.reversedPath && !(await exists(m.reversedPath))) delete m.reversedPath
+    if (m.derived) {
+      const kept = []
+      for (const d of m.derived) if (d && typeof d.path === 'string' && (await exists(d.path))) kept.push(d)
+      if (kept.length) m.derived = kept
+      else delete m.derived
+    }
     if (m.convertedPath && !(await exists(m.convertedPath))) {
       delete m.convertedPath
       const note = isHeic(m.path) ? 'HEIC images are converted to PNG for editing' : conversionReason(m)
@@ -287,6 +293,7 @@ export async function packageProject(
     delete m.missing
     delete m.proxyPath
     delete m.reversedPath
+    delete m.derived
   }
   onProgress({ copiedBytes, totalBytes, file: '' })
   const projectPath = join(dir, `${folderName}.${PROJECT_EXT}`)

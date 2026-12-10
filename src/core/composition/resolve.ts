@@ -52,6 +52,7 @@ import type {
   VisualClip
 } from '../model/types'
 import { stabilizeAt, type StabilizeTransform } from '../stabilize/stabilize'
+import { clipDerivedVideo } from '../media/derivedVideo'
 import { wordAnimState, type WordAnimState } from '../text/words'
 
 // ---------------------------------------------------------------------------
@@ -122,6 +123,12 @@ export interface VisualLayer {
    * (smooth slow-mo, speed blur; see temporal.ts). At least two entries.
    */
   frameMix?: FrameMixEntry[]
+  /**
+   * Video decoded from a derived file instead of the media (noise reduction,
+   * optical-flow slow-mo; core/media/derivedVideo.ts). `sourceTime` and
+   * `frameMix` times are then in that file's time: source time − `offset`.
+   */
+  variant?: { path: string; offset: Micros; fps?: number }
   /** Motion blur: average the drawn layer over these shutter samples (see temporal.ts). */
   motionBlur?: LayerMotionBlur
   /** Intrinsic source size in px (media size, or measured text/shape size). */
@@ -607,6 +614,9 @@ function buildLayer(p: Project, clip: VisualClip, t: Micros, z: number, opts: Re
     layer.sourceTime = sourceTimeAt(clip, clip.start + local, media)
     const stab = stabilizeAt(clip.stabilization, layer.sourceTime, media?.fps)
     if (stab) layer.stabilize = stab
+    const derived = clipDerivedVideo(p, clip)
+    // Optical flow: the interpolated file already has a frame for every output frame (no blending).
+    const flowReady = !!derived?.flowFps
     if (!clip.freezeFrame && (shutter > 0 || (clip.slowMo ?? 'off') !== 'off')) {
       const ahead = shutter > 0 ? sourceTimeAt(clip, clip.start + clockAt(clip, t + shutter, transitionAt(p, clip, t + shutter)).local, media) : null
       const mix = frameMix({
@@ -614,11 +624,19 @@ function buildLayer(p: Project, clip: VisualClip, t: Micros, z: number, opts: Re
         sourceAhead: ahead,
         shutter,
         rate: Math.abs(instantSpeed(clip, local) * layer.timeRate),
-        slowMo: clip.slowMo === 'blend',
-        frameDur: 1e6 / (media?.fps && media.fps > 0 ? media.fps : 30),
+        slowMo: clip.slowMo === 'blend' || (clip.slowMo === 'flow' && !flowReady),
+        frameDur: flowReady ? 1e6 / derived!.flowFps! : 1e6 / (media?.fps && media.fps > 0 ? media.fps : 30),
         mediaMax: media ? Math.max(0, media.duration - 1) : Number.MAX_SAFE_INTEGER
       })
       if (mix) layer.frameMix = mix
+    }
+    if (derived) {
+      // Decode the derived file: shift times onto its axis (clamped to its frames).
+      const last = Math.max(0, derived.endUs - derived.startUs - 1)
+      const shift = (x: number) => Math.round(clamp(x - derived.startUs, 0, last))
+      layer.sourceTime = shift(layer.sourceTime)
+      if (layer.frameMix) layer.frameMix = layer.frameMix.map((m) => ({ ...m, time: shift(m.time) }))
+      layer.variant = { path: derived.path, offset: derived.startUs, ...(derived.flowFps ? { fps: derived.flowFps } : {}) }
     }
   } else if (clip.type === 'image') {
     layer.mediaId = clip.mediaId

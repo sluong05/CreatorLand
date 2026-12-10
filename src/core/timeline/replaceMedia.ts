@@ -78,7 +78,8 @@ export function replaceClipMedia(p: Project, clipId: Id, mediaId: Id): ReplaceRe
       audio: wasVideo?.audio ?? createAudioProps(),
       audioDetached: !media.hasAudio,
       freezeFrame: wasVideo?.freezeFrame ?? false,
-      ...(wasVideo?.slowMo ? { slowMo: wasVideo.slowMo } : {})
+      ...(wasVideo?.slowMo ? { slowMo: wasVideo.slowMo } : {}),
+      ...(wasVideo?.noiseReduction ? { noiseReduction: wasVideo.noiseReduction } : {})
     } satisfies VideoClip
   }
   if (!next.trackingLink) delete next.trackingLink

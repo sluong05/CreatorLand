@@ -5,9 +5,9 @@
  * cores); jobs report progress and can be cancelled. Outputs go to the cache
  * atomically, so a cancelled or crashed job never leaves a usable-looking file.
  */
-import { rename, rm, stat } from 'node:fs/promises'
+import { readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { MediaJob, MediaJobKind } from '../../shared/ipc'
+import type { DerivedJobSpec, MediaJob, MediaJobKind } from '../../shared/ipc'
 import { conversionExtension } from '../../shared/mediaSupport'
 import { mediaKindForPath } from '../../shared/mediaFormats'
 import { cacheSubdir } from '../services/appPaths'
@@ -15,6 +15,8 @@ import { runTool, spawnFfmpeg } from '../services/ffmpeg'
 import { cacheKey, exists } from './cache'
 import { convertHeic, isHeic } from './derived'
 import { reverseVideo } from './reverse'
+import { renderDerived } from './derivedVideo'
+import { derivedKey, isDenoiseLevel } from '../../core/media/derivedVideo'
 
 /** FFmpeg arguments (between input and output) for each job kind. Exported for tests. */
 export function jobArgs(kind: MediaJobKind, mediaKind: 'video' | 'image' | 'audio', info: { videoPlayable?: boolean } = {}): string[] {
@@ -54,22 +56,36 @@ export class MediaJobQueue {
     return [...this.jobs.values()]
   }
 
-  async start(kind: MediaJobKind, path: string, opts: { videoPlayable?: boolean } = {}): Promise<MediaJob> {
+  async start(kind: MediaJobKind, path: string, opts: { videoPlayable?: boolean; derived?: DerivedJobSpec } = {}): Promise<MediaJob> {
     const mediaKind = mediaKindForPath(path)
     if (!mediaKind) throw new Error('Unsupported file type')
     if (kind === 'proxy' && mediaKind !== 'video') throw new Error('Proxies are only made for videos')
     if (kind === 'reverse' && mediaKind !== 'video') throw new Error('Only videos get a reversed preview copy')
-    // Reuse a queued/running job for the same output.
-    for (const j of this.jobs.values()) if (j.path === path && j.kind === kind && (j.state === 'queued' || j.state === 'running')) return j
+    const derived = kind === 'derived' ? checkDerivedSpec(opts.derived) : undefined
+    if (kind === 'derived' && mediaKind !== 'video') throw new Error('Noise reduction and optical flow work on videos')
     const st = await stat(path)
     const key = cacheKey(path, st.size, st.mtimeMs)
-    const ext = kind === 'proxy' || kind === 'reverse' ? 'mp4' : conversionExtension(mediaKind)
-    const outputPath = join(cacheSubdir(kind === 'proxy' ? 'proxies' : kind === 'reverse' ? 'reversed' : 'converted'), `${key}.${ext}`)
-    const job: MediaJob = { id: `job_${++this.seq}`, kind, path, outputPath, state: 'queued', progress: 0 }
+    const ext = kind === 'proxy' || kind === 'reverse' || kind === 'derived' ? 'mp4' : conversionExtension(mediaKind)
+    const dir = kind === 'proxy' ? 'proxies' : kind === 'reverse' ? 'reversed' : kind === 'derived' ? 'derived' : 'converted'
+    const name = derived ? `${key}-${derivedKey({ spec: derived, startUs: derived.startUs, endUs: derived.endUs })}` : key
+    const outputPath = join(cacheSubdir(dir), `${name}.${ext}`)
+    // Reuse a queued/running job for the same output.
+    for (const j of this.jobs.values()) if (j.outputPath === outputPath && (j.state === 'queued' || j.state === 'running')) return j
+    const job: MediaJob = { id: `job_${++this.seq}`, kind, path, outputPath, state: 'queued', progress: 0, ...(derived ? { derived } : {}) }
     this.jobs.set(job.id, job)
     if (await exists(outputPath)) {
-      this.update(job, { state: 'done', progress: 1 })
-      return job
+      // A finished derived file records where its time 0 is (written next to it).
+      if (derived) {
+        const meta = await readJson(`${outputPath}.json`)
+        if (meta && typeof meta.fileStartUs === 'number') {
+          job.derived = { ...derived, fileStartUs: meta.fileStartUs }
+          this.update(job, { state: 'done', progress: 1 })
+          return job
+        }
+      } else {
+        this.update(job, { state: 'done', progress: 1 })
+        return job
+      }
     }
     this.queue.push({ job, videoPlayable: !!opts.videoPlayable })
     this.emit({ ...job })
@@ -149,6 +165,30 @@ export class MediaJobQueue {
         })
         if (cancelled) throw new CancelledError()
         await rename(tmp, job.outputPath)
+      } else if (job.kind === 'derived' && job.derived) {
+        const d = job.derived
+        const fpsOut = await runTool('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=avg_frame_rate,r_frame_rate', '-of', 'csv=p=0', job.path], { timeoutMs: 30_000 }).catch(() => '')
+        const fps = parseFps(fpsOut) ?? 30
+        let lastEmit = 0
+        const fileStartUs = await renderDerived(job.path, tmp, d, { startUs: d.startUs, endUs: d.endUs, frameDurUs: 1e6 / fps }, {
+          isCancelled: () => cancelled,
+          setKill: (k) => {
+            kill = () => {
+              cancelled = true
+              k()
+            }
+          },
+          onProgress: (f) => {
+            const now = Date.now()
+            if (now - lastEmit < 200) return
+            lastEmit = now
+            this.update(job, { progress: f })
+          }
+        })
+        if (cancelled) throw new CancelledError()
+        await writeFile(`${job.outputPath}.json`, JSON.stringify({ fileStartUs, ...d }))
+        await rename(tmp, job.outputPath)
+        job.derived = { ...d, fileStartUs }
       } else {
         const durOut = await runTool('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=nw=1:nk=1', job.path], { timeoutMs: 30_000 }).catch(() => '0')
         const durUs = Math.max(1, Number(durOut.trim()) * 1e6 || 1)
@@ -191,3 +231,37 @@ export class MediaJobQueue {
 }
 
 class CancelledError extends Error {}
+
+async function readJson(path: string): Promise<Record<string, unknown> | null> {
+  try {
+    return JSON.parse(await readFile(path, 'utf8'))
+  } catch {
+    return null
+  }
+}
+
+/** Frame rate from ffprobe "num/den" lines (first usable). */
+export function parseFps(text: string): number | null {
+  for (const part of text.split(/[\n,]/)) {
+    const m = /^\s*(\d+)\/(\d+)\s*$/.exec(part)
+    if (m && Number(m[2]) > 0 && Number(m[1]) > 0) {
+      const f = Number(m[1]) / Number(m[2])
+      if (f > 0 && f <= 1000) return f
+    }
+  }
+  return null
+}
+
+/** Validate a derived job request from the renderer. */
+export function checkDerivedSpec(d: unknown): DerivedJobSpec {
+  const o = (d ?? {}) as Record<string, unknown>
+  const startUs = Number(o.startUs)
+  const endUs = Number(o.endUs)
+  if (!Number.isFinite(startUs) || !Number.isFinite(endUs) || startUs < 0 || endUs <= startUs) throw new Error('Invalid span')
+  const denoise = o.denoise === undefined ? undefined : isDenoiseLevel(o.denoise) ? o.denoise : null
+  if (denoise === null) throw new Error('Invalid noise reduction level')
+  const flowFps = o.flowFps === undefined ? undefined : Number(o.flowFps)
+  if (flowFps !== undefined && !(Number.isFinite(flowFps) && flowFps >= 1 && flowFps <= 240)) throw new Error('Invalid frame rate')
+  if (!denoise && !flowFps) throw new Error('Nothing to render')
+  return { startUs: Math.round(startUs), endUs: Math.round(endUs), ...(denoise ? { denoise } : {}), ...(flowFps ? { flowFps } : {}) }
+}

@@ -39,6 +39,8 @@ import { useExport } from './exportStore'
 import { findPreset, useExportPresets } from './presetStore'
 import { usePrefs } from '../settings/appPrefs'
 import { findMissingInFolder, relinkOne } from '../library/relink'
+import { awaitDerivedVideos } from '../library/mediaJobs'
+import { missingDerived } from '@core/media/derivedVideo'
 import './export.css'
 
 const PREFS_KEY = 'creatorland.export.v1'
@@ -114,6 +116,8 @@ function ExportDialogBody() {
     return id === 'last' ? null : (findPreset(id) ?? null)
   })
   const [presetId, setPresetId] = useState<string>(initialPreset?.id ?? '')
+  /** Progress text while derived renders (noise reduction, optical flow) finish before an export. */
+  const [preparing, setPreparing] = useState<string | null>(null)
   const [fpsChoice, setFpsChoice] = useState<FpsChoice>(() => (initialPreset ? (initialPreset.fps === 'project' ? 'project' : 'fixed') : loadFpsChoice() === 'source' && sourceFps ? 'source' : 'project'))
   const [settings, setSettings] = useState<ExportSettings>(() => {
     const base = defaultExportSettings(project, { start: 0, end: Math.max(duration, 1) })
@@ -211,6 +215,13 @@ function ExportDialogBody() {
       setOffline(null)
       const out = await api.export.chooseOutput(fileName, settings.format)
       if (!out) return
+      // Noise reduction / optical-flow clips export from their cached renders: finish those first.
+      if (missingDerived(editorStore.getState().project).length) {
+        setPreparing('Preparing…')
+        const ok = await awaitDerivedVideos(editorStore.getState().project, (f, label) => setPreparing(`${label}: ${Math.round(f * 100)}%`))
+        setPreparing(null)
+        if (!ok) return toast('A noise reduction or smooth slow-mo render failed or was cancelled, so the export did not start', 'error')
+      }
       const snapshot = editorStore.getState().project
       const r = await api.export.start(snapshot, { ...final, outputPath: out })
       if (!r.ok) return toast(r.error, 'error')
@@ -613,6 +624,11 @@ function ExportDialogBody() {
             )}
             {problems.length > 0 && <p className="export-problem">{problems[0]}</p>}
             <footer className="export-dialog__footer">
+              {preparing && (
+                <span className="export-problem" data-testid="export-preparing">
+                  {preparing}
+                </span>
+              )}
               <button className="btn" onClick={hide}>
                 Close
               </button>

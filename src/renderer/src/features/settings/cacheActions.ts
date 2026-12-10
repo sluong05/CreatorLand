@@ -9,7 +9,7 @@ import { editorStore } from '../../state/editor'
 import { api } from '../../platform/api'
 import { invalidateAllClipVisuals } from '../timeline/clipVisuals'
 import { invalidatePosters } from '../library/posters'
-import { isVideoPlayable, startMediaJob } from '../library/mediaJobs'
+import { ensureDerivedVideos, forgetDerivedRequests, isVideoPlayable, startMediaJob } from '../library/mediaJobs'
 
 export async function clearCacheCategories(categories: CacheCategory[]): Promise<{ ok: true; value: CacheClearResult } | { ok: false; error: string }> {
   // Remember what the project had before the files go away.
@@ -27,6 +27,12 @@ export async function clearCacheCategories(categories: CacheCategory[]): Promise
       // The user made this proxy: make it again.
       if (!m.missing) void startMediaJob('proxy', m)
     }
+  }
+  if (cleared.has('derived')) {
+    // Drop the records; the preview asks for the renders again (blend / original meanwhile).
+    for (const m of before) if (m.derived?.length && st.project.media[m.id]) st.patchMedia(m.id, { derived: undefined })
+    forgetDerivedRequests()
+    ensureDerivedVideos(editorStore.getState().project)
   }
   if (cleared.has('converted')) {
     for (const m of before) {
