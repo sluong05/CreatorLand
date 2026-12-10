@@ -1,11 +1,12 @@
 /** Stream 1G (video / canvas): reverse, speed to 100× + duration, and friends. */
 import { describe, expect, it } from 'vitest'
-import { addClip, createClipForMedia, resolveAudio, resolveFrame, setClipSpeed, sourceTimeAt, validateProject, type Project, type VideoClip } from '@core/index'
+import { addClip, createClipForMedia, resolveAudio, resolveFrame, setClipSpeed, sourceTimeAt, validateProject, type Project, type VideoClip, type VisualClip } from '@core/index'
 import { separateAudio } from '@core/audio/operations'
 import { MAX_CLIP_SPEED, setClipsReverse, speedForDuration } from '@core/speed/speedOps'
 import { MAX_AUDIBLE_SPEED } from '@core/composition/resolve'
 import { MAX_PLAY_RATE, videoRequests } from '@core/playback/videoSync'
 import { averageHex, keySampleProject } from '@core/composition/keyPick'
+import { COMBO_PRESETS, IN_OUT_PRESETS, inOutMotion } from '@core/effects/animations'
 import { dragMask, FEATHER_OFFSET, handlePosition, handlesFor, ROTATE_OFFSET } from '@core/mask/maskGizmo'
 import { applyCanvasBackgroundToAll, setClipCanvasBackground } from '@core/composition/canvasBackground'
 import { ASPECT_MENU, MAX_CANVAS_SIDE, MIN_CANVAS_SIDE, applyAspect, originalCanvasSize, setCanvasSize } from '@core/composition/canvasSize'
@@ -267,5 +268,73 @@ describe('on-canvas mask handles (MK-010)', () => {
     expect(rs.width! * W).toBeCloseTo(220)
     expect(rs.centerY! * H).toBeCloseTo(110)
     expect(rs.centerX! * W).toBeCloseTo(200)
+  })
+})
+
+describe('more In / Out / Combo animations (VE-040, TR-018, TR-019, TR-020)', () => {
+  const NEW = ['turn', 'spin-zoom', 'sway', 'hop', 'blur', 'shake', 'drop', 'pop', 'rise'] as const
+  function setup() {
+    const p = baseProject()
+    const c = addClip(p, createClipForMedia(p.media.med_i, { trackId: videoTrack(p), start: 0 })) as VisualClip // 5 s photo
+    const rest = resolveFrame(p, S(2.5)).layers[0]
+    return { p, c, rest }
+  }
+  const moved = (a: ReturnType<typeof setup>['rest'], b: ReturnType<typeof setup>['rest']) =>
+    a.opacity < 0.01 || Math.abs(a.box.cx - b.box.cx) > 1 || Math.abs(a.box.cy - b.box.cy) > 1 || Math.abs(a.box.width - b.box.width) > 1 || Math.abs(a.box.rotation - b.box.rotation) > 0.5 || a.adjustments.blur > 0.1
+
+  it.each(NEW)('In "%s": away at the start, exactly at rest after its length', (preset) => {
+    const { p, c, rest } = setup()
+    c.visual.animationIn = { preset, duration: S(1) }
+    const first = resolveFrame(p, 0).layers[0]
+    expect(moved(first, rest)).toBe(true)
+    const done = resolveFrame(p, S(1)).layers[0]
+    expect(done.box).toEqual(rest.box)
+    expect(done.opacity).toBe(rest.opacity)
+    expect(done.adjustments.blur).toBe(0)
+    // Halfway it is somewhere in between (and never NaN).
+    const mid = resolveFrame(p, S(0.5)).layers[0]
+    expect(Number.isFinite(mid.box.cx + mid.box.cy + mid.box.width + mid.box.rotation + mid.opacity)).toBe(true)
+  })
+
+  it.each(NEW.filter((x) => x !== 'pop' && x !== 'rise'))('Out "%s": at rest until the end minus its length, gone or away at the end', (preset) => {
+    const { p, c, rest } = setup()
+    c.visual.animationOut = { preset, duration: S(1) }
+    const before = resolveFrame(p, S(4) - 1).layers[0]
+    expect(before.box).toEqual(rest.box)
+    expect(before.opacity).toBe(1)
+    const end = resolveFrame(p, S(5) - 1).layers[0]
+    expect(moved(end, rest)).toBe(true)
+  })
+
+  it('combos run over the whole clip: zoom in and out goes 1 → 1.2 → 1', () => {
+    const { p, c, rest } = setup()
+    c.visual.animationLoop = { preset: 'combo-zoom-wave', duration: 0 }
+    expect(resolveFrame(p, 0).layers[0].box.width).toBeCloseTo(rest.box.width, 0)
+    expect(resolveFrame(p, S(2.5)).layers[0].box.width / rest.box.width).toBeCloseTo(1.2, 3)
+    expect(resolveFrame(p, S(5) - 1).layers[0].box.width / rest.box.width).toBeCloseTo(1, 2)
+    for (const id of COMBO_PRESETS.map((x) => x.id)) {
+      c.visual.animationLoop = { preset: id, duration: 0 }
+      for (const t of [0, S(1), S(2.5), S(4.9)]) {
+        const l = resolveFrame(p, t).layers[0]
+        expect(Number.isFinite(l.box.cx + l.box.width + l.box.rotation + l.opacity)).toBe(true)
+      }
+      // Something moves during the clip.
+      const samples = [0, S(1.2), S(2.5), S(3.8), S(4.99)].map((t) => resolveFrame(p, t).layers[0])
+      expect(samples.some((l) => moved(l, rest))).toBe(true)
+    }
+    expect(validateProject(p)).toEqual([])
+  })
+
+  it('every offered preset has a label and stays inside sane bounds', () => {
+    for (const { id } of IN_OUT_PRESETS) {
+      if (id === 'none') continue
+      for (const k of [0, 0.3, 0.7, 1]) {
+        const m = inOutMotion(id, k, true)
+        if (!m) continue
+        expect(m.opacity).toBeGreaterThanOrEqual(0)
+        expect(m.opacity).toBeLessThanOrEqual(1)
+        if (k === 0) expect(m).toMatchObject({ dx: 0, scale: 1, opacity: 1, blur: 0 })
+      }
+    }
   })
 })

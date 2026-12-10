@@ -656,6 +656,21 @@ export type AnimationPreset =
   | 'swing'
   | 'heartbeat'
   | 'flicker'
+  // More In / Out presets (core/effects/animations.ts inOutMotion)
+  | 'turn'
+  | 'spin-zoom'
+  | 'sway'
+  | 'hop'
+  | 'blur'
+  | 'shake'
+  | 'drop'
+  // Combo presets: animationLoop over the whole clip (core/effects/animations.ts comboMotion)
+  | 'combo-zoom-wave'
+  | 'combo-sway'
+  | 'combo-tumble'
+  | 'combo-shake'
+  | 'combo-drift'
+  | 'combo-pop'
 
 export interface ClipAnimation {
   preset: AnimationPreset
