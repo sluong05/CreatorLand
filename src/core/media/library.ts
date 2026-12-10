@@ -156,7 +156,7 @@ export function mediaUsedUntil(p: Project, mediaId: Id): Micros {
 }
 
 export type MediaSort = 'date' | 'name' | 'duration' | 'size' | 'type'
-export type MediaFilter = 'all' | MediaKind | 'missing'
+export type MediaFilter = 'all' | MediaKind | 'missing' | 'used' | 'unused'
 
 export interface LibraryQuery {
   query?: string
@@ -172,9 +172,12 @@ const KIND_ORDER: Record<MediaKind, number> = { video: 0, image: 1, audio: 2 }
 
 export function queryMedia(p: Project, q: LibraryQuery): MediaAsset[] {
   const text = q.query?.trim().toLowerCase() ?? ''
+  const used = q.filter === 'used' || q.filter === 'unused' ? usedMediaIds(p) : null
   const list = Object.values(p.media).filter((m) => {
     if (q.kinds && !q.kinds.includes(m.kind)) return false
-    if (q.filter === 'missing' ? !m.missing : q.filter && q.filter !== 'all' && m.kind !== q.filter) return false
+    if (used) {
+      if (used.has(m.id) !== (q.filter === 'used')) return false
+    } else if (q.filter === 'missing' ? !m.missing : q.filter && q.filter !== 'all' && m.kind !== q.filter) return false
     if (q.folderId !== undefined && m.folderId !== q.folderId) return false
     if (text && !m.name.toLowerCase().includes(text) && !(m.path.split(/[\\/]/).pop() ?? '').toLowerCase().includes(text)) return false
     return true
@@ -218,6 +221,13 @@ export function rangeSelection(order: readonly Id[], anchor: Id | null, target: 
 }
 
 /** Ids among `mediaIds` that clips on the timeline use. */
+/** Ids of media that at least one clip on the timeline uses (MI-012 "used" badge and filter). */
+export function usedMediaIds(p: Project): Set<Id> {
+  const used = new Set<Id>()
+  for (const c of Object.values(p.clips)) if ('mediaId' in c && c.mediaId) used.add(c.mediaId)
+  return used
+}
+
 export function mediaInUse(p: Project, mediaIds: readonly Id[]): Id[] {
   const used = new Set<Id>()
   for (const c of Object.values(p.clips)) if ('mediaId' in c && c.mediaId) used.add(c.mediaId)

@@ -3,8 +3,12 @@
  * preview, proxies/conversions and relinking. Pure library logic lives in
  * core/media/library.ts; this file is UI only.
  */
-import { AlertTriangle, ChevronRight, Film, Folder, FolderPlus, Gauge, Image as ImageIcon, Music, Plus, Search, Trash2, Upload, X } from 'lucide-react'
+import { AlertTriangle, Check, ChevronRight, Film, Folder, FolderPlus, Gauge, Image as ImageIcon, Music, Plus, Search, Trash2, Upload, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { usedMediaIds } from '@core/media/library'
+import { useMediaView, type MediaThumbSize } from './mediaView'
+import { useThumbnails } from '../timeline/clipVisuals'
+import { addLogoPath } from '../brand/BrandKit'
 import { childFolders, createFolder, deleteFolder, folderPath, mediaInUse, moveFolder, moveMediaToFolder, queryMedia, rangeSelection, removeMediaAssets, renameFolder, renameMedia, type MediaFilter, type MediaSort } from '@core/media/library'
 import { formatDuration } from '@core/model/time'
 import { mediaUsageCount } from '@core/model/queries'
@@ -55,9 +59,34 @@ function InlineRename({ value, onDone }: { value: string; onDone(v: string | nul
   )
 }
 
-function MediaCard({ m, selected, renaming, onSelect, onRename, onRenameDone, batchMenu }: {
+/** Video cards scrub through the timeline thumbnail strip under the pointer (MI-008). */
+function useHoverScrub(m: MediaAsset) {
+  const [frac, setFrac] = useState<number | null>(null)
+  const strip = useThumbnails(frac !== null && m.kind === 'video' && !m.missing ? { path: m.path, convertedPath: m.convertedPath } : null)
+  const n = strip?.urls.length ?? 0
+  const index = frac !== null && n ? Math.min(n - 1, Math.max(0, Math.floor(frac * n))) : null
+  return {
+    url: index !== null ? strip!.urls[index] : null,
+    index,
+    frac,
+    handlers:
+      m.kind === 'video' && !m.missing
+        ? {
+            onPointerMove: (e: React.PointerEvent<HTMLDivElement>) => {
+              const r = e.currentTarget.getBoundingClientRect()
+              setFrac(r.width > 0 ? Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)) : 0)
+            },
+            onPointerLeave: () => setFrac(null)
+          }
+        : {}
+  }
+}
+
+function MediaCard({ m, selected, used, renaming, onSelect, onRename, onRenameDone, batchMenu }: {
   m: MediaAsset
   selected: boolean
+  /** A clip on the timeline uses this media (MI-012). */
+  used: boolean
   renaming: boolean
   onSelect(e: { metaKey: boolean; ctrlKey: boolean; shiftKey: boolean }): void
   onRename(): void
@@ -66,6 +95,7 @@ function MediaCard({ m, selected, renaming, onSelect, onRename, onRenameDone, ba
   batchMenu(): MenuEntry[] | null
 }) {
   const poster = usePoster(m)
+  const scrub = useHoverScrub(m)
   const convert = useMediaJobs((s) => s.jobs[jobKey('convert', m.path)])
   const proxy = useMediaJobs((s) => s.jobs[jobKey('proxy', m.path)])
   const converting = !!m.conversionNote && !m.convertedPath
@@ -93,6 +123,7 @@ function MediaCard({ m, selected, renaming, onSelect, onRename, onRenameDone, ba
         : []),
       ...(m.missing ? ([{ label: 'Relink…', onSelect: () => void relinkOne(m) }] as MenuEntry[]) : [{ label: 'Replace file…', onSelect: () => void relinkOne(m) } as MenuEntry]),
       { label: 'Show in Finder', disabled: m.missing, onSelect: () => void api.media.reveal(m.path) },
+      ...(m.kind === 'image' && !m.missing ? ([{ label: 'Add to brand kit (logo)', onSelect: () => addLogoPath(m.path, m.name.replace(/\.[^.]+$/, '')), testId: 'media-add-brand-logo' }] as MenuEntry[]) : []),
       'separator',
       { label: 'Remove from project', danger: true, onSelect: () => requestRemove([m.id]) }
     ]
@@ -125,8 +156,15 @@ function MediaCard({ m, selected, renaming, onSelect, onRename, onRenameDone, ba
         openContextMenu(e, batch ?? menu())
       }}
     >
-      <div className={`media-card__thumb media-card__thumb--${m.kind}`}>
+      <div className={`media-card__thumb media-card__thumb--${m.kind}`} {...scrub.handlers} data-scrub-index={scrub.index ?? undefined}>
         {poster ? <img src={poster} alt="" draggable={false} className="media-card__poster" /> : m.kind === 'video' ? <Film size={22} /> : m.kind === 'image' ? <ImageIcon size={22} /> : <Music size={22} />}
+        {scrub.url && <img src={scrub.url} alt="" draggable={false} className="media-card__scrub" data-testid="media-scrub-frame" />}
+        {scrub.frac !== null && scrub.url && <span className="media-card__scrubline" style={{ left: `${scrub.frac * 100}%` }} />}
+        {used && (
+          <span className="media-card__badge media-card__badge--used" data-testid="media-used-badge" data-tooltip="Used on the timeline">
+            <Check size={10} /> Used
+          </span>
+        )}
         {m.kind !== 'image' && <span className="media-card__duration mono">{formatDuration(m.duration)}</span>}
         {m.missing && (
           <span className="media-card__badge media-card__badge--missing" data-tooltip="File not found. Double-click to relink.">
@@ -268,7 +306,9 @@ export function MediaBrowser({ kinds }: { kinds: MediaKind[] }) {
   const currentFolder = folderId && project.mediaFolders[folderId] ? folderId : null
   useEffect(() => setImportFolder(currentFolder), [currentFolder])
 
-  const searching = query.trim().length > 0 || filter === 'missing'
+  const searching = query.trim().length > 0 || filter === 'missing' || filter === 'used' || filter === 'unused'
+  const usedIds = useMemo(() => usedMediaIds(project), [project.clips]) // eslint-disable-line react-hooks/exhaustive-deps
+  const view = useMediaView()
   const items = useMemo(() => queryMedia(project, { query, sort, filter, kinds, folderId: searching ? undefined : currentFolder }), [project, query, sort, filter, kinds, currentFolder, searching])
   const folders = useMemo(() => (searching || kinds.length < 3 ? [] : childFolders(project, currentFolder)), [project, currentFolder, searching, kinds])
   const crumbs = folderPath(project, currentFolder)
@@ -409,6 +449,8 @@ export function MediaBrowser({ kinds }: { kinds: MediaKind[] }) {
           {kinds.includes('image') && <option value="image">Images</option>}
           {kinds.includes('audio') && <option value="audio">Audio</option>}
           <option value="missing">Missing</option>
+          <option value="used">Used on timeline</option>
+          <option value="unused">Not used yet</option>
         </select>
         <select value={sort} onChange={(e) => setSort(e.target.value as MediaSort)} aria-label="Sort media">
           <option value="date">Newest</option>
@@ -417,6 +459,14 @@ export function MediaBrowser({ kinds }: { kinds: MediaKind[] }) {
           <option value="size">File size</option>
           <option value="type">Type</option>
         </select>
+        <span className="media-view-options">
+          <select value={view.mode === 'list' ? 'list' : view.size} onChange={(e) => (e.target.value === 'list' ? view.set({ mode: 'list' }) : view.set({ mode: 'grid', size: e.target.value as MediaThumbSize }))} aria-label="Media view" data-testid="media-view-select" data-tooltip="Thumbnail size or list view">
+            <option value="small">Small</option>
+            <option value="medium">Medium</option>
+            <option value="large">Large</option>
+            <option value="list">List</option>
+          </select>
+        </span>
       </div>
       {missingCount > 0 && (
         <div className="library-banner" role="status">
@@ -520,7 +570,7 @@ export function MediaBrowser({ kinds }: { kinds: MediaKind[] }) {
           <p>{Object.keys(project.media).length ? (searching ? 'No matching media' : 'This folder is empty') : 'Drop video, image or audio files here, or click Import.'}</p>
         </div>
       ) : (
-        <div className="media-grid" role="listbox" aria-multiselectable="true" aria-label="Media" onKeyDown={onGridKey} onClick={(e) => e.target === e.currentTarget && setSelected([])}>
+        <div className={`media-grid${view.mode === 'list' ? ' media-grid--list' : view.size !== 'medium' ? ` media-grid--${view.size}` : ''}`} data-testid="media-grid" role="listbox" aria-multiselectable="true" aria-label="Media" onKeyDown={onGridKey} onClick={(e) => e.target === e.currentTarget && setSelected([])}>
           {folders.map((f) => (
             <FolderCard
               key={f.id}
@@ -540,6 +590,7 @@ export function MediaBrowser({ kinds }: { kinds: MediaKind[] }) {
               key={m.id}
               m={m}
               selected={selectedSet.has(m.id)}
+              used={usedIds.has(m.id)}
               renaming={renaming === m.id}
               onSelect={(e) => selectCard(m.id, e)}
               batchMenu={batchMenu}

@@ -116,7 +116,8 @@ export function propKindOf(c: Clip): PropKind {
 
 /** The tab a section appears in for a clip type. */
 export function sectionTab(kind: PropKind, section: SectionId): PropTabId {
-  return SECTION_TAB[kind][section] ?? KIND_TABS[kind][0]
+  const t = SECTION_TAB[kind][section]
+  return t && KIND_TABS[kind].includes(t) ? t : KIND_TABS[kind][0]
 }
 
 export function sectionVisible(kind: PropKind, tab: PropTabId, section: SectionId): boolean {
