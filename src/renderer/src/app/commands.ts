@@ -5,6 +5,7 @@
  */
 import { breakApartCompound, closeCompound, createCompound, openCompound } from '@core/timeline/compound'
 import { openSlideshowDialog } from '../features/slideshow/SlideshowDialog'
+import { runCancelRender, runRenderPreview } from '../features/renderCache/renderCommands'
 import { compoundTimeAt } from '@core/composition/resolve'
 import { setClipsReverse } from '@core/speed/speedOps'
 import { ensureReversedPreviews } from '../features/library/mediaJobs'
@@ -213,7 +214,9 @@ export const commandLabels: Record<CommandId, string> = {
   autoCut: 'AutoCut clips to the music beat…',
   recordScreen: 'Record screen…',
   recordCamera: 'Record camera…',
-  addColorMatte: 'Add colour matte at playhead'
+  addColorMatte: 'Add colour matte at playhead',
+  renderPreview: 'Render preview (In/Out range, selection or heavy sections)',
+  cancelRender: 'Cancel render preview'
 }
 
 /** Opens the cover designer (features/cover/CoverDialog.tsx). */
@@ -454,6 +457,10 @@ export function runCommand(cmd: CommandId): void {
       return openVideoRecorder('camera')
     case 'addColorMatte':
       return addColorMatteAtPlayhead()
+    case 'renderPreview':
+      return runRenderPreview()
+    case 'cancelRender':
+      return runCancelRender()
   }
 }
 

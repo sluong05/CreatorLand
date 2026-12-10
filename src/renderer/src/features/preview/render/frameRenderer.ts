@@ -20,7 +20,7 @@ import { measureText } from '../textLayout'
 import { getSharedProcessor, renderFrame, type FrameSources, type LayerSource } from './compositor'
 import { exportPath, imageSourceFor, loadImage, mediaUrlFor, previewPath } from './mediaSource'
 import { animatedFrames, animatedMimeFor, frameIndexAt } from './animatedImage'
-import { VideoPool } from './videoPool'
+import { VideoPool, type VideoItem } from './videoPool'
 import { SequentialVideoSource } from './sequentialVideo'
 import { ensureLuts } from '../../effects/lutStore'
 import { blendFrames, Scratch, type MixImage } from './temporalDraw'
@@ -37,6 +37,15 @@ export interface FrameRendererOptions {
    * clips whose files can't be decoded this way still use seeks.
    */
   sequentialVideo?: boolean
+  /**
+   * Preview only (PF-006): rendered files of timeline segments
+   * (features/renderCache/renderCacheStore.ts `previewRenderCache`). Only
+   * returns a file for the exact project object its content key was made for.
+   */
+  renderCache?: {
+    at(project: Project, t: Micros): { key: string; path: string; start: Micros; end: Micros; fps: number } | null
+    after(project: Project, t: Micros): { cached: { key: string; path: string; start: Micros; end: Micros; fps: number } | null; start: Micros } | null
+  }
 }
 
 interface SeqEntry {
@@ -78,7 +87,9 @@ export class FrameRenderer {
   private seq = new Map<string, SeqEntry>()
   private seqTick = 0
   /** How many video frames came from sequential decoding vs. exact seeks (for tests/diagnostics). */
-  readonly stats = { sequential: 0, seeked: 0, blendedLive: 0 }
+  readonly stats = { sequential: 0, seeked: 0, blendedLive: 0, cacheFrames: 0 }
+  /** Last frame drawn from the render cache (PF-006; tests / diagnostics). */
+  lastCached: { key: string; mediaTime: number } | null = null
   /** Why files could not be decoded sequentially (deduplicated, for export notes). */
   readonly seqProblems: string[] = []
   /** True when the last `prepare` used an exact <video> seek for any layer. */
@@ -220,13 +231,20 @@ export class FrameRenderer {
   ): ResolvedFrame {
     const resolved = this.resolve(project, t)
     const frame = adjust ? adjust(resolved) : resolved
+    // PF-006: a rendered file of this segment (same content key) plays instead of live compositing.
+    const cache = this.opts.purpose === 'preview' && frame === resolved ? this.cacheItems(project, t, playing) : null
+    if (cache?.ready) {
+      this.pool.sync([...cache.items, ...cache.prerollLive(project)], playing)
+      this.drawCached(c, cache.key)
+      return frame
+    }
     const reqs = videoRequests(project, frame, t, playing ? PREROLL : 0)
     const mixes = new Map(flattenLayers(frame).filter((l) => l.frameMix).map((l) => [l.clipId, l.frameMix!]))
     this.revLive.clear()
     this.mixMode = playing ? 'history' : 'exact'
     this.scratch.prune()
     this.pool.sync(
-      reqs.flatMap((r) => {
+      [...(cache?.items ?? []), ...reqs.flatMap((r) => {
         const url = this.urlFor(project, r.mediaId, r.variant)
         if (!url) return []
         const frameDur = r.variant?.fps ? 1 / r.variant.fps : this.frameDur(project, r.mediaId)
@@ -246,7 +264,7 @@ export class FrameRenderer {
         }
         // Paused / scrubbing / reversed: one element per blended frame, each seeked exactly.
         return mix.map((m, i) => ({ ...item, key: mixKey(r.clipId, i), desired: usToSeconds(m.time), canPlay: false }))
-      }),
+      })],
       playing
     )
     // While playing, the element can be a frame (or more, on a busy machine) off the resolved source
@@ -275,6 +293,51 @@ export class FrameRenderer {
       for (const vf of grabbed) vf.close()
     }
     return frame
+  }
+
+  /**
+   * PF-006: pool items for the cached render under `t` (and the next cached one
+   * when close), whether its element already shows the right frame, and the
+   * live clips to pre-roll when the cached stretch ends soon.
+   */
+  private cacheItems(project: Project, t: Micros, playing: boolean): { key: string; ready: boolean; items: VideoItem[]; prerollLive: (p: Project) => VideoItem[] } | null {
+    const rc = this.opts.renderCache
+    const hit = rc?.at(project, t)
+    if (!rc || !hit) return null
+    const frameDur = 1 / hit.fps
+    const key = `rc:${hit.key}`
+    const desired = Math.max(0, (t - hit.start) / 1e6)
+    const items: VideoItem[] = [{ key, url: mediaUrlFor(hit.path), desired, speed: 1, canPlay: true, frameDur }]
+    const next = playing && hit.end - t <= PREROLL ? rc.after(project, t) : null
+    if (next?.cached) items.push({ key: `rc:${next.cached.key}`, url: mediaUrlFor(next.cached.path), desired: 0, speed: 1, canPlay: false, frameDur })
+    // Pre-roll whatever plays live after the cached stretch, so the switch back is seamless.
+    const prerollLive = (p: Project): VideoItem[] => {
+      if (!next || next.cached) return []
+      const f = this.resolve(p, next.start)
+      return videoRequests(p, f, next.start, 0).flatMap((r) => {
+        const url = this.urlFor(p, r.mediaId, r.variant)
+        if (!url) return []
+        const fd = r.variant?.fps ? 1 / r.variant.fps : this.frameDur(p, r.mediaId)
+        return [{ key: r.clipId, url, desired: usToSeconds(r.sourceTime), speed: r.speed, canPlay: false, frameDur: fd }]
+      })
+    }
+    // Playing: the element just has to have a frame (sync keeps it on time; during a catch-up
+    // seek it briefly holds the previous one, like any clip). Paused: exactly the right frame.
+    const ready = playing ? this.pool.frame(key) != null : this.pool.settledAt(key, desired, frameDur)
+    return { key, ready, items, prerollLive }
+  }
+
+  private drawCached(c: CanvasRenderingContext2D, key: string): void {
+    const f = this.pool.frame(key)
+    if (!f) return
+    c.save()
+    c.setTransform(1, 0, 0, 1, 0, 0)
+    c.imageSmoothingEnabled = true
+    c.imageSmoothingQuality = 'high'
+    c.drawImage(f.image, 0, 0, c.canvas.width, c.canvas.height)
+    c.restore()
+    this.stats.cacheFrames++
+    this.lastCached = { key: key.slice(3), mediaTime: f.image.currentTime }
   }
 
   /** Wait until every source needed for time `t` holds the exact frame. */

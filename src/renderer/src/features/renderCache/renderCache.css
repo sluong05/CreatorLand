@@ -1,0 +1,48 @@
+/* Render bar under the ruler (PF-006). */
+.render-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 4px;
+  z-index: 2;
+  pointer-events: none;
+}
+.render-bar__run {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  pointer-events: auto;
+}
+.render-bar__run--cached {
+  background: var(--render-cached);
+}
+.render-bar__run--heavy {
+  /* Hatched as well as coloured, so it reads without colour too. */
+  background: repeating-linear-gradient(135deg, var(--render-needed) 0 4px, transparent 4px 6px);
+}
+.render-bar__run--rendering {
+  background: repeating-linear-gradient(90deg, var(--render-cached) 0 3px, transparent 3px 6px);
+  animation: render-bar-progress 0.8s linear infinite;
+  background-size: 12px 100%;
+}
+@keyframes render-bar-progress {
+  from {
+    background-position: 0 0;
+  }
+  to {
+    background-position: 12px 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .render-bar__run--rendering {
+    animation: none;
+  }
+}
+.render-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--text-1);
+}

@@ -82,6 +82,25 @@ interface Entry {
 }
 
 const cache = new Map<string, Entry>()
+const lastUsed = new Map<string, number>()
+
+/** PF-018: decoded animation frames kept in memory at most (least recently used dropped first). */
+export const ANIMATED_CACHE_MAX_BYTES = 384 * 1024 * 1024
+
+function evictAnimated(): void {
+  const size = (e: Entry) => (e.value ? e.value.bitmaps.length * e.value.width * e.value.height * 4 : 0)
+  let total = 0
+  for (const e of cache.values()) total += size(e)
+  const now = performance.now()
+  const old = [...cache].filter(([u, e]) => e.done && now - (lastUsed.get(u) ?? 0) > 5000).sort((a, b) => (lastUsed.get(a[0]) ?? 0) - (lastUsed.get(b[0]) ?? 0))
+  for (const [url, e] of old) {
+    if (total <= ANIMATED_CACHE_MAX_BYTES) break
+    total -= size(e)
+    e.value?.bitmaps.forEach((b) => b.close())
+    cache.delete(url)
+    lastUsed.delete(url)
+  }
+}
 
 /** Decodes (once) every frame of an animated image; `onLoad` fires when ready. */
 export function animatedFrames(url: string, mime: string, onLoad?: () => void): Entry {
@@ -117,11 +136,13 @@ export function animatedFrames(url: string, mime: string, onLoad?: () => void): 
     })().then((v) => {
       entry.value = v
       entry.done = true
+      evictAnimated()
       return v
     })
     cache.set(url, entry)
     e = entry
   }
+  lastUsed.set(url, performance.now())
   if (onLoad && !e.done) void e.ready.then((v) => v && onLoad())
   return e
 }

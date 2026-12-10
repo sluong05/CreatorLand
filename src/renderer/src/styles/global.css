@@ -35,6 +35,8 @@
   --beat-tick: #ffd54a; /* beat marks on audio clips */
   --beat-tick-bar: #ffb020;
   --clip-compound: #2f6b73;
+  --render-cached: #3fbf7f; /* render bar: section played from the render cache */
+  --render-needed: var(--warn); /* render bar: heavy section not rendered */
   --checker-a: #262731;
   --checker-b: #1c1d25;
   --radius: 8px;

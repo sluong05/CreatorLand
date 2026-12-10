@@ -56,6 +56,7 @@ import { AudioToolbarButtons } from './AudioToolbarButtons'
 import { canRetimeByDrag, formatSpeed, retimeToDuration, type RetimeBase } from '@core/timeline/retime'
 import { TRACK_DENSITY_SCALE, setTrackDensityScale, trackHeight } from '@core/model/trackHeight'
 import { HEADER_W, RULER_H, SNAP_PX, fitZoom, maxZoomFor, toT, toX, visibleTicks } from './geometry'
+import { RenderBar } from '../renderCache/RenderBar'
 import './timeline.css'
 import { TransitionBadges } from './TransitionBadges'
 import { ASSET_DRAG_TYPE, activeAssetDrag, assetDropTarget, clearAssetDrag, decodeAssetRef, dropAsset, type AssetDropTarget } from '../effects/assetDrag'
@@ -1091,6 +1092,7 @@ export function TimelinePanel() {
               data-testid="timeline-ruler"
             >
               <span className="sr-only" aria-live="polite" ref={rulerLiveRef} data-testid="playhead-live" />
+              <RenderBar pps={pps} fps={fps} />
               {range && (
                 <div
                   className="ruler-range"

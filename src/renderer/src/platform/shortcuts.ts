@@ -132,6 +132,8 @@ export type CommandId =
   | 'recordScreen'
   | 'recordCamera'
   | 'addColorMatte'
+  | 'renderPreview'
+  | 'cancelRender'
 
 export type ShortcutMap = Record<CommandId, string[]>
 
@@ -261,7 +263,9 @@ export const DEFAULT_SHORTCUTS: ShortcutMap = {
   syncAudioToVideo: [],
   recordScreen: [],
   recordCamera: [],
-  addColorMatte: []
+  addColorMatte: [],
+  renderPreview: ['Mod+Alt+R'],
+  cancelRender: []
 }
 
 /** Native-menu items that are not editor commands (shown by name). */

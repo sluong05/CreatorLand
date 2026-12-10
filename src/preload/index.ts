@@ -11,6 +11,7 @@ import { AI_IPC, type AiJob } from '../shared/ai'
 import { SMART_CUT_IPC, type SceneProgress } from '../shared/smartCut'
 import { PROJECT_TOOLS_IPC } from '../shared/projectTools'
 import { APP_SETTINGS_IPC } from '../shared/appSettings'
+import { RENDER_CACHE_IPC, type RenderCacheEvent } from '../shared/renderCache'
 
 const api: CreatorLandApi = {
   app: {
@@ -112,7 +113,9 @@ const api: CreatorLandApi = {
       overlay: (id, index, png) => ipcRenderer.invoke(IPC.exportWorkerOverlay, id, index, png),
       direct: (id, spec) => ipcRenderer.invoke(IPC.exportWorkerDirect, id, spec),
       hlgProbe: (id, mediaId) => ipcRenderer.invoke(IPC.exportWorkerHlgProbe, id, mediaId),
-      renderBegin: (id, index, frames, total, size) => ipcRenderer.invoke(IPC.exportWorkerRenderBegin, id, index, frames, total, size),
+      renderBegin: (id, index, frames, total, size, key) => ipcRenderer.invoke(IPC.exportWorkerRenderBegin, id, index, frames, total, size, key),
+      renderReuse: (id, index, frames, total, size, key) => ipcRenderer.invoke(IPC.exportWorkerRenderReuse, id, index, frames, total, size, key),
+      frameSegment: (id, key, frames, store) => ipcRenderer.invoke(IPC.exportWorkerFrameSegment, id, key, frames, store),
       renderFrame: (id, data) => ipcRenderer.invoke(IPC.exportWorkerRenderFrame, id, data),
       renderEnd: (id) => ipcRenderer.invoke(IPC.exportWorkerRenderEnd, id),
       encodedBegin: (id, info) => ipcRenderer.invoke(IPC.exportWorkerEncodedBegin, id, info),
@@ -262,6 +265,25 @@ const api: CreatorLandApi = {
     setTheme: (source) => ipcRenderer.invoke(APP_SETTINGS_IPC.setTheme, source),
     relaunch: () => ipcRenderer.invoke(APP_SETTINGS_IPC.relaunch),
     reset: () => ipcRenderer.invoke(APP_SETTINGS_IPC.reset)
+  },
+  renderCache: {
+    start: (req) => ipcRenderer.invoke(RENDER_CACHE_IPC.start, req),
+    cancel: (id) => ipcRenderer.invoke(RENDER_CACHE_IPC.cancel, id),
+    lookup: (keys) => ipcRenderer.invoke(RENDER_CACHE_IPC.lookup, keys),
+    status: () => ipcRenderer.invoke(RENDER_CACHE_IPC.status),
+    onEvent: (cb) => {
+      const listener = (_e: unknown, ev: RenderCacheEvent) => cb(ev)
+      ipcRenderer.on(RENDER_CACHE_IPC.event, listener)
+      return () => ipcRenderer.removeListener(RENDER_CACHE_IPC.event, listener)
+    },
+    worker: {
+      init: (id) => ipcRenderer.invoke(RENDER_CACHE_IPC.workerInit, id),
+      begin: (id, key, frames, size) => ipcRenderer.invoke(RENDER_CACHE_IPC.workerBegin, id, key, frames, size),
+      frame: (id, data) => ipcRenderer.invoke(RENDER_CACHE_IPC.workerFrame, id, data),
+      end: (id) => ipcRenderer.invoke(RENDER_CACHE_IPC.workerEnd, id),
+      done: (id) => ipcRenderer.invoke(RENDER_CACHE_IPC.workerDone, id),
+      fail: (id, msg) => ipcRenderer.invoke(RENDER_CACHE_IPC.workerFail, id, msg)
+    }
   }
 }
 

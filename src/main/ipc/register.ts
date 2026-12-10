@@ -23,6 +23,7 @@ import { registerColorIpc } from '../color/ipc'
 import { registerUserLibraryIpc } from '../library/userLibraryIpc'
 import { registerProjectToolsIpc } from './projectTools'
 import { registerRecordIpc } from './record'
+import { registerRenderCacheIpc } from '../render/ipc'
 
 const NATIVE_EDIT: readonly NativeEditCommand[] = ['undo', 'redo', 'cut', 'copy', 'paste', 'selectAll', 'delete']
 
@@ -133,4 +134,5 @@ export function registerAllIpc(): void {
   registerUserLibraryIpc()
   registerProjectToolsIpc()
   registerRecordIpc()
+  registerRenderCacheIpc()
 }

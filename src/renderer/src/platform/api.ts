@@ -84,7 +84,7 @@ const browserStub: CreatorLandApi = {
     reveal: async () => undefined,
     open: async () => undefined,
     onUpdate: () => () => undefined,
-    worker: { init: unavailable, audio: unavailable, begin: unavailable, frame: unavailable, finish: unavailable, fail: unavailable, overlay: unavailable, direct: unavailable, hlgProbe: unavailable, renderBegin: unavailable, renderFrame: unavailable, renderEnd: unavailable, encodedBegin: unavailable, encodedChunk: unavailable, encodedAbort: unavailable, note: unavailable }
+    worker: { init: unavailable, audio: unavailable, begin: unavailable, frame: unavailable, finish: unavailable, fail: unavailable, overlay: unavailable, direct: unavailable, hlgProbe: unavailable, renderBegin: unavailable, renderFrame: unavailable, renderEnd: unavailable, renderReuse: unavailable, frameSegment: unavailable, encodedBegin: unavailable, encodedChunk: unavailable, encodedAbort: unavailable, note: unavailable }
   },
   record: { sources: async () => NEEDS_DESKTOP, selectSource: async () => false, access: async () => 'unknown', begin: async () => NEEDS_DESKTOP, chunk: async () => NEEDS_DESKTOP, finish: async () => NEEDS_DESKTOP, cancel: async () => undefined },
   analysis: { beats: async () => NEEDS_DESKTOP, syncAngles: async () => NEEDS_DESKTOP },
@@ -170,6 +170,14 @@ const browserStub: CreatorLandApi = {
     setTheme: async () => undefined,
     relaunch: async () => undefined,
     reset: async () => WEB_APP_SETTINGS
+  },
+  renderCache: {
+    start: async () => ({ ok: false, error: 'This feature needs the desktop app' }),
+    cancel: async () => false,
+    lookup: async () => ({}),
+    status: async () => ({ job: null, preview: { bytes: 0, files: 0, capBytes: 0 }, export: { bytes: 0, files: 0, capBytes: 0 } }),
+    onEvent: () => () => undefined,
+    worker: { init: unavailable, begin: unavailable, frame: unavailable, end: unavailable, done: unavailable, fail: unavailable }
   },
   library: {
     soundPath: async () => ({ ok: false, error: 'This feature needs the desktop app' }),

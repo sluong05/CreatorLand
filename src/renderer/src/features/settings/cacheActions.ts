@@ -10,6 +10,7 @@ import { api } from '../../platform/api'
 import { invalidateAllClipVisuals } from '../timeline/clipVisuals'
 import { invalidatePosters } from '../library/posters'
 import { ensureDerivedVideos, forgetDerivedRequests, isVideoPlayable, startMediaJob } from '../library/mediaJobs'
+import { forgetRenderCacheFiles } from '../renderCache/renderCacheStore'
 
 export async function clearCacheCategories(categories: CacheCategory[]): Promise<{ ok: true; value: CacheClearResult } | { ok: false; error: string }> {
   // Remember what the project had before the files go away.
@@ -34,6 +35,7 @@ export async function clearCacheCategories(categories: CacheCategory[]): Promise
     forgetDerivedRequests()
     ensureDerivedVideos(editorStore.getState().project)
   }
+  if (cleared.has('render')) forgetRenderCacheFiles()
   if (cleared.has('converted')) {
     for (const m of before) {
       if (!m.convertedPath || !st.project.media[m.id]) continue
