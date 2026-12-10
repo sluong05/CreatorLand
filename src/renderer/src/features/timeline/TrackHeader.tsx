@@ -8,6 +8,8 @@ import { toast } from '../../state/ui'
 import { IconButton } from '../../ui/IconButton'
 import { openContextMenu, type MenuEntry } from '../../ui/ContextMenu'
 import { TRACK_H } from './geometry'
+import { mainTrack } from '@core/timeline/rippleInsert'
+import { CoverTile } from '../cover/CoverTile'
 
 export function applyOrToast(label: string, recipe: Parameters<ReturnType<typeof editorStore.getState>['apply']>[1], mergeKey?: string) {
   const r = editorStore.getState().apply(label, recipe as never, mergeKey ? { mergeKey } : undefined)
@@ -30,6 +32,7 @@ interface Props {
 function TrackHeaderImpl({ track, index, count, onReorderStart }: Props) {
   const [renaming, setRenaming] = useState(false)
   const selected = useEditor((s) => s.selection.trackId === track.id)
+  const isMain = useEditor((s) => mainTrack(s.project)?.id === track.id)
   const set = (label: string, patch: Partial<Track>) => applyOrToast(label, (p) => updateTrack(p, track.id, patch))
   const menu: MenuEntry[] = [
     { label: 'Rename', onSelect: () => setRenaming(true) },
@@ -72,6 +75,7 @@ function TrackHeaderImpl({ track, index, count, onReorderStart }: Props) {
           {track.name}
         </span>
       )}
+      {isMain && <CoverTile />}
       <span className="track-header__buttons">
         <IconButton icon={track.locked ? <Lock size={12} /> : <Unlock size={12} />} label={track.locked ? 'Unlock track' : 'Lock track'} active={track.locked} onClick={() => set(track.locked ? 'Unlock track' : 'Lock track', { locked: !track.locked })} />
         {track.kind !== 'audio' && (

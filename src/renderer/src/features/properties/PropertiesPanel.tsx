@@ -24,6 +24,7 @@ import { useState } from 'react'
 import { renameClip } from '../timeline/ClipView'
 import { isBlurRegion } from '@core/timeline/blurRegion'
 import { BlurRegionSection } from './BlurRegionSection'
+import { runCommand } from '../../app/commands'
 import { MultiClipProperties } from '../attributes/MultiClipProperties'
 import { TransitionProperties } from '../effects/TransitionProperties'
 
@@ -281,6 +282,15 @@ function ProjectProperties({ project }: { project: Project }) {
               onChange={(e) => editorStore.getState().apply('Background blur', (p) => void (p.settings.background = { type: 'blur', amount: Number(e.target.value) }), { mergeKey: 'bg-blur' })}
             />
           )}
+        </span>
+        <span>Cover</span>
+        <span className="prop-inline">
+          <button type="button" className="btn btn--small" data-testid="project-cover-btn" onClick={() => runCommand('editCover')}>
+            {project.cover ? 'Edit cover…' : 'Choose cover…'}
+          </button>
+          <button type="button" className="btn btn--small" data-testid="project-versions-btn" onClick={() => runCommand('projectVersions')}>
+            Versions…
+          </button>
         </span>
         <span>Media</span>
         <span>{Object.keys(project.media).length} files</span>

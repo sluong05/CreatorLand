@@ -20,6 +20,7 @@ import { toast } from './ui'
 import { api, isDesktop } from '../platform/api'
 import { isVideoPlayable, startMediaJob } from '../features/library/mediaJobs'
 import { autosaveFileMs, prefs } from '../features/settings/appPrefs'
+import { syncProjectCover } from '../features/cover/renderCover'
 import { animatedMimeFor, probeAnimation } from '../features/preview/render/animatedImage'
 
 export const RECOVERY_MS = 5_000
@@ -110,6 +111,8 @@ export function saveProject(opts: { quiet?: boolean } = {}): Promise<boolean> {
       // Only mark clean if nothing changed while the file was being written.
       if (editorStore.getState().revision === revision) editorStore.getState().markSaved(r.value)
       else editorStore.setState({ projectPath: r.value })
+      // Keep the dashboard card's cover in step with the saved project (frame covers follow edits).
+      if (project.cover) void syncProjectCover(project).catch(() => undefined)
       if (!opts.quiet) toast('Saved', 'success')
       return true
     } finally {

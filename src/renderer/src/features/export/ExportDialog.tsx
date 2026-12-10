@@ -25,6 +25,8 @@ import {
   GIF_SIZE_PRESETS,
   normalizeSettings,
   supportsAlpha,
+  supportsCover,
+  supportsCoverSidecar,
   RESOLUTION_PRESETS,
   SAMPLE_RATES,
   sizeForPreset,
@@ -42,6 +44,8 @@ import { useExport } from './exportStore'
 import { findPreset, useExportPresets } from './presetStore'
 import { usePrefs } from '../settings/appPrefs'
 import { findMissingInFolder, relinkOne } from '../library/relink'
+import { syncProjectCover } from '../cover/renderCover'
+import { COVER_DIALOG_EVENT } from '../../app/commands'
 import './export.css'
 
 const PREFS_KEY = 'creatorland.export.v1'
@@ -134,6 +138,9 @@ function ExportDialogBody() {
   const [resPreset, setResPreset] = useState<string>(() => (initialPreset ? resolutionChoiceFor(initialPreset) : 'project'))
   const [fileName, setFileName] = useState(project.name || 'Untitled')
   const [busy, setBusy] = useState(false)
+  /** Cover (project.cover): embed in MP4 / save next to the video. */
+  const [embedCover, setEmbedCover] = useState(true)
+  const [coverSidecar, setCoverSidecar] = useState(false)
 
   const kind = formatKind(settings.format)
   const patch = (p: Partial<ExportSettings>) => {
@@ -219,7 +226,10 @@ function ExportDialogBody() {
       const out = await api.export.chooseOutput(fileName, settings.format)
       if (!out) return
       const snapshot = editorStore.getState().project
-      const r = await api.export.start(snapshot, { ...final, outputPath: out })
+      let coverImagePath: string | undefined
+      const wantCover = !!snapshot.cover && ((embedCover && supportsCover(final.format)) || (coverSidecar && supportsCoverSidecar(final.format)))
+      if (wantCover) coverImagePath = (await syncProjectCover(snapshot).catch(() => null)) ?? undefined
+      const r = await api.export.start(snapshot, { ...final, outputPath: out, coverImagePath, coverSidecar: wantCover && coverSidecar })
       if (!r.ok) return toast(r.error, 'error')
       savePrefs(final, fpsChoice)
       toast(`Export queued: ${r.value.name}`, 'success')
@@ -530,6 +540,35 @@ function ExportDialogBody() {
                       </label>
                     )}
                   </>
+                )}
+              </section>
+            )}
+
+            {supportsCoverSidecar(settings.format) && (
+              <section className="export-section" data-testid="export-cover-section">
+                <h4>Cover</h4>
+                {project.cover ? (
+                  <>
+                    {supportsCover(settings.format) && (
+                      <label className="export-row export-row--check">
+                        <span>Embed cover</span>
+                        <input type="checkbox" checked={embedCover} onChange={(e) => setEmbedCover(e.target.checked)} data-testid="export-embed-cover" />
+                        <em>Thumbnail in Finder and players</em>
+                      </label>
+                    )}
+                    <label className="export-row export-row--check">
+                      <span>Save cover image</span>
+                      <input type="checkbox" checked={coverSidecar} onChange={(e) => setCoverSidecar(e.target.checked)} data-testid="export-cover-sidecar" />
+                      <em>“{fileName || 'Untitled'}-cover.jpg” next to the video</em>
+                    </label>
+                  </>
+                ) : (
+                  <div className="export-row">
+                    <span>No cover chosen</span>
+                    <button type="button" className="btn btn--small" onClick={() => window.dispatchEvent(new Event(COVER_DIALOG_EVENT))}>
+                      Choose cover…
+                    </button>
+                  </div>
                 )}
               </section>
             )}

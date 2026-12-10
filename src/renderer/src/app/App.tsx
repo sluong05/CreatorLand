@@ -11,6 +11,8 @@ import { TooltipLayer } from '../ui/Tooltip'
 import { ContextMenuLayer } from '../ui/ContextMenu'
 import { Toasts } from '../ui/Toasts'
 import { SettingsDialog } from '../features/settings/SettingsDialog'
+import { CoverDialog } from '../features/cover/CoverDialog'
+import { VersionsDialog } from '../features/versions/VersionsDialog'
 import { applyPrefsAtStartup } from '../features/settings/appPrefs'
 import { ExportDialog } from '../features/export/ExportDialog'
 import { subscribeExportUpdates } from '../features/export/exportStore'
@@ -116,6 +118,8 @@ export function App() {
       <Toasts />
       <PasteAttributesDialog />
       <SettingsDialog />
+      <CoverDialog />
+      <VersionsDialog />
     </div>
   )
 }

@@ -121,9 +121,9 @@ export function buildMenu(getWindow: () => BrowserWindow | null): void {
       submenu: [
         { role: 'togglefullscreen' },
         { type: 'separator' },
-        { label: 'Larger Interface', accelerator: 'CmdOrCtrl+Alt+=', click: send('uiZoomIn') },
-        { label: 'Smaller Interface', accelerator: 'CmdOrCtrl+Alt+-', click: send('uiZoomOut') },
-        { label: 'Actual Interface Size', accelerator: 'CmdOrCtrl+Alt+0', click: send('uiZoomReset') },
+        { label: 'Larger Interface', click: send('uiZoomIn') },
+        { label: 'Smaller Interface', click: send('uiZoomOut') },
+        { label: 'Actual Interface Size', click: send('uiZoomReset') },
         { type: 'separator' },
         ...(app.isPackaged ? [] : ([{ role: 'reload' }, { role: 'toggleDevTools' }] as MenuItemConstructorOptions[]))
       ]
