@@ -223,8 +223,10 @@ function cachedSeg(s: SegInfo | undefined): CachedSegment | null {
 
 /** What the preview's FrameRenderer asks: a rendered file for `project` at `t`, and the one after it. */
 export const previewRenderCache = {
+  /** Off = always composite live (A/B comparisons in tests and diagnostics). */
+  enabled: true,
   at(project: Project, t: Micros): CachedSegment | null {
-    if (project !== scanned || !segs.length) return null
+    if (!previewRenderCache.enabled || project !== scanned || !segs.length) return null
     return cachedSeg(segs[segmentIndexAt(t, segFps)])
   },
   /** The segment right after the one at `t` (pre-rolled near the end), cached or not. */
@@ -335,5 +337,7 @@ const testHooks = {
   renderHeavy,
   cancel: cancelRender,
   state: () => ({ ...useRenderCache.getState(), stats: { ...stats }, current: scanned === editorStore.getState().project, keys: segs.map((s) => s.key), costs: segs.map((s) => s.cost) }),
-  status: () => api.renderCache.status()
+  status: () => api.renderCache.status(),
+  /** Use cached renders in the preview (default on); off = live compositing for A/B measurements. */
+  setEnabled: (on: boolean) => void (previewRenderCache.enabled = on)
 }

@@ -321,8 +321,9 @@ export class FrameRenderer {
         return [{ key: r.clipId, url, desired: usToSeconds(r.sourceTime), speed: r.speed, canPlay: false, frameDur: fd }]
       })
     }
-    // Playing: the element just has to have a frame (sync keeps it on time). Paused: the exact frame.
-    const ready = playing ? this.pool.hasFrame(key) : this.pool.settledAt(key, desired, frameDur)
+    // Playing: the element just has to have a frame (sync keeps it on time; during a catch-up
+    // seek it briefly holds the previous one, like any clip). Paused: exactly the right frame.
+    const ready = playing ? this.pool.frame(key) != null : this.pool.settledAt(key, desired, frameDur)
     return { key, ready, items, prerollLive }
   }
 
