@@ -72,7 +72,11 @@ export const BLEND_OPS: Record<BlendMode, GlobalCompositeOperation> = {
   'soft-light': 'soft-light',
   difference: 'difference',
   exclusion: 'exclusion',
-  add: 'lighter'
+  add: 'lighter',
+  hue: 'hue',
+  saturation: 'saturation',
+  color: 'color',
+  luminosity: 'luminosity'
 }
 
 /** Pixels for a media layer. */

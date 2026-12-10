@@ -1,0 +1,117 @@
+/** Canvas background of one video/photo clip (letterbox areas): project default, none, colour or blur; Apply to all. */
+import { applyCanvasBackgroundToAll, CANVAS_BLUR_PRESETS, CANVAS_SWATCHES, setClipCanvasBackground } from '@core/composition/canvasBackground'
+import type { ClipCanvasBackground, ImageClip, Project, VideoClip } from '@core/model/types'
+import { editorStore } from '../../state/editor'
+import { toast } from '../../state/ui'
+
+type Mode = 'project' | 'none' | 'color' | 'blur'
+
+function run(label: string, fn: (p: Project) => void, mergeKey?: string): boolean {
+  const r = editorStore.getState().apply(label, fn, mergeKey ? { mergeKey } : undefined)
+  if (!r.ok) toast(r.error, 'error')
+  return r.ok
+}
+
+export function CanvasBackgroundSection({ clip, project }: { clip: VideoClip | ImageClip; project: Project }) {
+  const own = clip.visual.canvasBackground ?? null
+  const mode: Mode = own ? own.type : 'project'
+  // What the clip shows now (own override or the project's), used to seed a new choice.
+  const shown: ClipCanvasBackground = own ?? project.settings.background
+  const set = (bg: ClipCanvasBackground | null, label: string, key?: string) => run(label, (p) => void setClipCanvasBackground(p, [clip.id], bg), key)
+  const color = shown.type === 'color' ? shown.color : '#000000'
+  const amount = shown.type === 'blur' ? shown.amount : 0.35
+  return (
+    <div className="prop-section" data-testid="canvas-bg-section">
+      <div className="prop-section__title">Canvas background</div>
+      <div className="seg-toggle" role="tablist" aria-label="Canvas background">
+        {(
+          [
+            ['project', 'Project'],
+            ['none', 'None'],
+            ['color', 'Color'],
+            ['blur', 'Blur']
+          ] as [Mode, string][]
+        ).map(([m, label]) => (
+          <button
+            key={m}
+            type="button"
+            role="tab"
+            aria-selected={mode === m}
+            className={mode === m ? 'is-on' : ''}
+            data-testid={`canvas-bg-${m}`}
+            onClick={() => {
+              if (m === mode) return
+              if (m === 'project') set(null, 'Canvas background: project')
+              else if (m === 'none') set({ type: 'none' }, 'Canvas background: none')
+              else if (m === 'color') set({ type: 'color', color }, 'Canvas background colour')
+              else set({ type: 'blur', amount }, 'Canvas background blur')
+            }}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {mode === 'color' && (
+        <div className="canvas-bg__swatches">
+          {CANVAS_SWATCHES.map((c) => (
+            <button
+              key={c}
+              type="button"
+              className={`canvas-bg__swatch${color === c ? ' is-on' : ''}`}
+              style={{ background: c }}
+              aria-label={`Background ${c}`}
+              onClick={() => set({ type: 'color', color: c }, 'Canvas background colour')}
+            />
+          ))}
+          <input
+            type="color"
+            value={color}
+            aria-label="Custom background colour"
+            data-testid="canvas-bg-picker"
+            onChange={(e) => set({ type: 'color', color: e.target.value }, 'Canvas background colour', `cbg-${clip.id}`)}
+          />
+        </div>
+      )}
+      {mode === 'blur' && (
+        <>
+          <div className="canvas-bg__swatches">
+            {CANVAS_BLUR_PRESETS.map((a, i) => (
+              <button
+                key={a}
+                type="button"
+                className={`btn btn--small${Math.abs(amount - a) < 1e-6 ? ' is-on' : ''}`}
+                data-testid={`canvas-bg-blur-${i + 1}`}
+                onClick={() => set({ type: 'blur', amount: a }, 'Canvas background blur')}
+              >
+                {['Light', 'Medium', 'Strong', 'Max'][i]}
+              </button>
+            ))}
+          </div>
+          <div className="prop-inline">
+            <input
+              type="range"
+              min={0.05}
+              max={1}
+              step={0.05}
+              value={amount}
+              aria-label="Clip background blur amount"
+              onChange={(e) => set({ type: 'blur', amount: Number(e.target.value) }, 'Canvas background blur', `cbg-${clip.id}`)}
+            />
+          </div>
+        </>
+      )}
+      <div className="prop-row">
+        <span className="library-note">{mode === 'project' ? 'Uses the project background.' : 'Shown around this clip where the picture does not fill the canvas.'}</span>
+        <button
+          type="button"
+          className="btn btn--small"
+          data-testid="canvas-bg-apply-all"
+          data-tooltip="Use this background for every clip (and the project default)"
+          onClick={() => run('Canvas background: apply to all', (p) => applyCanvasBackgroundToAll(p, shown))}
+        >
+          Apply to all
+        </button>
+      </div>
+    </div>
+  )
+}

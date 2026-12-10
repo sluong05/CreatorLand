@@ -11,20 +11,12 @@ import { DEFAULT_PRESET_DURATION, KEYFRAME_PRESETS, applyKeyframePreset, type Ke
 import { US_PER_SECOND } from '@core/model/time'
 import type { AnimationPreset, ClipAnimation, VisualClip } from '@core/model/types'
 import { NumberField } from '../../ui/NumberField'
+import { COMBO_PRESETS, IN_OUT_PRESETS, isComboPreset } from '@core/effects/animations'
 import { toast } from '../../state/ui'
 import { applyKf } from './keyframeState'
 import { ApplyToAllButton } from '../attributes/ApplyToAllButton'
 
-const IN_OUT: { id: AnimationPreset; label: string }[] = [
-  { id: 'none', label: 'None' },
-  { id: 'fade', label: 'Fade' },
-  { id: 'slide-left', label: 'Slide left' },
-  { id: 'slide-right', label: 'Slide right' },
-  { id: 'slide-up', label: 'Slide up' },
-  { id: 'slide-down', label: 'Slide down' },
-  { id: 'zoom-in', label: 'Zoom in' },
-  { id: 'zoom-out', label: 'Zoom out' }
-]
+const IN_OUT = IN_OUT_PRESETS
 
 let seq = 0
 
@@ -33,7 +25,10 @@ function AnimRow({ clip, which, label }: { clip: VisualClip; which: 'animationIn
   const set = (next: ClipAnimation | null, key = `anim-${++seq}`) =>
     applyKf(`${label} animation`, (p) => {
       const c = p.clips[clip.id]
-      if (c && c.type !== 'audio') c.visual[which] = next
+      if (!c || c.type === 'audio') return
+      c.visual[which] = next
+      // In / Out replace a whole-clip combo.
+      if (next && isComboPreset(c.visual.animationLoop?.preset)) c.visual.animationLoop = null
     }, key)
   const preset = a?.preset ?? 'none'
   return (
@@ -42,6 +37,7 @@ function AnimRow({ clip, which, label }: { clip: VisualClip; which: 'animationIn
       <select
         value={preset}
         aria-label={`${label} animation`}
+        data-testid={`anim-${which === 'animationIn' ? 'in' : 'out'}`}
         onChange={(e) => {
           const id = e.target.value as AnimationPreset
           set(id === 'none' ? null : { preset: id, duration: a?.duration ?? Math.min(DEFAULT_PRESET_DURATION, Math.floor(clip.duration / 2)) })
@@ -69,6 +65,43 @@ function AnimRow({ clip, which, label }: { clip: VisualClip; which: 'animationIn
   )
 }
 
+/** Combo: one motion across the whole clip; choosing one clears In / Out. */
+function ComboRow({ clip }: { clip: VisualClip }) {
+  const loop = clip.visual.animationLoop?.preset
+  const value = isComboPreset(loop) ? loop! : 'none'
+  return (
+    <div className="kf-anim-row">
+      <span className="num-field__label">Combo</span>
+      <select
+        value={value}
+        aria-label="Combo animation"
+        data-testid="anim-combo"
+        onChange={(e) => {
+          const id = e.target.value as AnimationPreset
+          applyKf(id === 'none' ? 'Remove combo animation' : 'Combo animation', (p) => {
+            const c = p.clips[clip.id]
+            if (!c || c.type === 'audio') return
+            if (id === 'none') {
+              if (isComboPreset(c.visual.animationLoop?.preset)) c.visual.animationLoop = null
+              return
+            }
+            c.visual.animationLoop = { preset: id, duration: 0 }
+            c.visual.animationIn = null
+            c.visual.animationOut = null
+          })
+        }}
+      >
+        <option value="none">None</option>
+        {COMBO_PRESETS.map((o) => (
+          <option key={o.id} value={o.id}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+    </div>
+  )
+}
+
 export function AnimationSection({ clip }: { clip: VisualClip }) {
   const [seconds, setSeconds] = useState(DEFAULT_PRESET_DURATION / US_PER_SECOND)
   const loop = clip.visual.animationLoop?.preset === 'ken-burns'
@@ -85,6 +118,7 @@ export function AnimationSection({ clip }: { clip: VisualClip }) {
       </div>
       <AnimRow clip={clip} which="animationIn" label="In" />
       <AnimRow clip={clip} which="animationOut" label="Out" />
+      <ComboRow clip={clip} />
       <label className="prop-check">
         <input
           type="checkbox"

@@ -63,7 +63,7 @@ export interface TimelineRange {
   out: Micros
 }
 
-export type AspectPreset = '16:9' | '9:16' | '1:1' | '4:5' | '4:3' | '21:9' | 'custom'
+export type AspectPreset = '16:9' | '9:16' | '1:1' | '4:5' | '4:3' | '21:9' | '3:4' | '2:1' | '2.35:1' | '1.85:1' | 'custom'
 
 export interface ProjectSettings {
   /** Output/canvas resolution in pixels. */
@@ -139,6 +139,11 @@ export interface MediaAsset {
   rotation?: number
   /** Optional low-res proxy generated locally (absolute path in app cache). Preview only. */
   proxyPath?: string
+  /**
+   * Optional reversed copy of the video stream (app cache, main/media/reverse.ts):
+   * live preview plays it for reversed clips. Preview only; derived data.
+   */
+  reversedPath?: string
   /**
    * Full-quality local conversion for formats Chromium cannot decode (HEIC → PNG,
    * ProRes → H.264, ALAC → FLAC), in the app cache. Use core/model/mediaPaths.ts.
@@ -433,6 +438,11 @@ export type BlendMode =
   | 'difference'
   | 'exclusion'
   | 'add'
+  /** Non-separable modes (W3C compositing): hue / saturation / colour of the layer with the other components of what is below. */
+  | 'hue'
+  | 'saturation'
+  | 'color'
+  | 'luminosity'
 
 export interface Border {
   enabled: boolean
@@ -674,6 +684,21 @@ export type AnimationPreset =
   | 'swing'
   | 'heartbeat'
   | 'flicker'
+  // More In / Out presets (core/effects/animations.ts inOutMotion)
+  | 'turn'
+  | 'spin-zoom'
+  | 'sway'
+  | 'hop'
+  | 'blur'
+  | 'shake'
+  | 'drop'
+  // Combo presets: animationLoop over the whole clip (core/effects/animations.ts comboMotion)
+  | 'combo-zoom-wave'
+  | 'combo-sway'
+  | 'combo-tumble'
+  | 'combo-shake'
+  | 'combo-drift'
+  | 'combo-pop'
 
 export interface ClipAnimation {
   preset: AnimationPreset
@@ -712,7 +737,15 @@ export interface VisualProps {
   animationLoop: ClipAnimation | null
   /** Motion blur from movement and speed (absent in older projects = off). */
   motionBlur?: MotionBlur | null
+  /**
+   * Canvas background while this clip is the bottom-most picture (letterbox
+   * areas): overrides `settings.background`. Absent/null = the project's.
+   */
+  canvasBackground?: ClipCanvasBackground | null
 }
+
+/** Per-clip canvas background: 'none' is plain black (no fill, no blur). */
+export type ClipCanvasBackground = CanvasBackground | { type: 'none' }
 
 // ---------------------------------------------------------------------------
 // Audio properties

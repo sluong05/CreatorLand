@@ -17,6 +17,8 @@ import { KeyframeButton } from '../keyframes/KeyframeButton'
 import { applyKf, clipLocal } from '../keyframes/keyframeState'
 import { useFonts } from '../text/fonts'
 import { usePenMode } from '../mask/penMode'
+import { useMaskEdit } from '../mask/maskEditMode'
+import { Move } from 'lucide-react'
 
 let seq = 0
 const once = (name: string) => `${name}-${++seq}`
@@ -53,6 +55,8 @@ export function MaskSection({ clip }: { clip: VisualClip }) {
   const m = maskWithDefaults(clip.visual.mask)
   const penId = usePenMode((s) => s.clipId)
   const setPen = usePenMode((s) => s.set)
+  const maskEditOn = useMaskEdit((s) => s.clipId === clip.id)
+  const setMaskEdit = useMaskEdit((s) => s.set)
   const fonts = useFonts()
   const shape = m.shape
   const animatedField = (path: string, label: string, undo: string, extra: Record<string, unknown>) => (
@@ -92,6 +96,7 @@ export function MaskSection({ clip }: { clip: VisualClip }) {
               mk.shape = next
             })
             setPen(next === 'pen' ? clip.id : null)
+            setMaskEdit(next !== 'pen' && next !== 'none' ? clip.id : null)
           }}
         >
           {MASK_SHAPES.map((s) => (
@@ -100,6 +105,18 @@ export function MaskSection({ clip }: { clip: VisualClip }) {
             </option>
           ))}
         </select>
+        {shape !== 'none' && !isPen && (
+          <button
+            type="button"
+            className={maskEditOn ? 'btn btn--primary btn--small' : 'btn btn--small'}
+            data-testid="mask-edit-toggle"
+            aria-pressed={maskEditOn}
+            data-tooltip="Move, resize, rotate and feather the mask with handles on the player (Enter or Esc to finish)"
+            onClick={() => setMaskEdit(maskEditOn ? null : clip.id)}
+          >
+            <Move size={13} /> {maskEditOn ? 'Done' : 'Adjust on player'}
+          </button>
+        )}
         {shape !== 'none' && <Check label="Invert" testId="mask-invert" checked={m.invert} onChange={(on) => editMask(clip.id, 'Invert mask', once('minv'), (c) => void (c.visual.mask.invert = on))} />}
       </div>
 

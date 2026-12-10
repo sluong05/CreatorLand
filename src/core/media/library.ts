@@ -139,6 +139,7 @@ export function relinkMedia(p: Project, id: Id, c: RelinkCandidate): void {
   })
   delete m.missing
   delete m.proxyPath
+  delete m.reversedPath
   delete m.relativePath
   if (c.convertedPath) m.convertedPath = c.convertedPath
   else delete m.convertedPath

@@ -139,6 +139,11 @@ integration) is gathered into one ~20 minute script: [MAC-TEST.md](MAC-TEST.md).
 | My presets (CO-015): save Adjust + HSL/curves/wheels + LUT + filter as a named preset (app data folder, every project), apply (one undo step), rename, delete | ✅ | unit `tests/core/colorPresets.test.ts`, `tests/main/colorPresets.test.ts` + e2e (save, apply to another clip of the same picture = identical pixels, undo, rename, delete, file in userData) |
 | Separate LUT slot (CO-010): an imported .cube (3D or 1D) or .3dl LUT with its own intensity in Adjust, applied before the built-in filter, so a clip has both | ✅ | unit `tests/core/lutSlot.test.ts` (.3dl orientation/shaper/Mesh header, 1D expansion, LUT→filter order and mix, resolve, fast-path fallback) + `tests/main/library.test.ts` (.3dl / 1D import) + e2e (.3dl + Warm Stock filter and 1D .cube: GPU = CPU, intensity, exported PNG = preview, saved in .cland). Older projects keep an imported LUT in the filter slot unchanged |
 | Background removal | 🟡 | People only, video and photos, via the optional MODNet model (AI tab). Person-focused passes for small players in wide shots (see §18). Checked with the real MODNet weights on Steven's tennis clips; pipeline e2e-tested with a stand-in model |
+| Per-clip canvas background (project / none / colour with swatches / blur with 4 strengths), Apply to all (VE-022, VE-023) | ✅ | unit `tests/core/videoCanvas.test.ts` (bottom-most picture decides, validation, apply to all) + e2e `videocanvas.e2e.cjs` (two clips in a 9:16 project: magenta bars on one, blurred red on the next, same pixels in the exported MP4, blur smooth across the bar, Apply to all + undo) |
+| Chroma-key eyedropper on the player (MK-006) | ✅ | unit (sample project strips key/adjustments/effects/mask but keeps position; 5×5 average) + e2e (Pick, click the backdrop of a brightened green-screen still: key = #00b140 ±3, backdrop removed, subject kept) |
+| On-canvas mask handles: move (body/centre), 8 resize handles (Shift keeps aspect, Alt from centre), rotate knob (Shift 15°), feather arrow, corner-roundness dot (MK-010) | ✅ | unit (handle positions + drag maths incl. rotated masks) + e2e (real mouse drags: move, corner, rotate, feather; one undo step per drag; keyframed position gets a key at the playhead) |
+| Blend modes hue, saturation, color, luminosity | ✅ | e2e: red over blue, GPU = CPU = W3C formula (±8) |
+| More In/Out presets (Turn, Spin zoom, Sway, Bounce, Blur, Shake, Drop, Pop, Rise) and whole-clip Combo presets (6) (VE-040, TR-018, TR-019) | ✅ | unit: every preset away at local 0 and exactly at rest after its length (In), at rest until end − length and away at the end (Out); combos move and zoom-wave is 1 → 1.2 → 1 + e2e: Turn hides the start, preview = export render, combo clears In/Out, undo |
 
 ## 7. Keyframes
 
@@ -239,6 +244,8 @@ node graph and gain curves as live playback (`features/audio/mixGraph.ts`). e2e 
 | Effects, filters and LUTs render identically in export | ✅ | e2e: exported PNG with an effect + imported LUT equals the preview render |
 | Live effect previews: hovering an effect or filter card shows it on your clip in the player (selected clip, else the clip under the playhead) with no undo step and no project change; animated effects (glitch, shake…) keep moving in the paused player and on the hovered card; effect/filter thumbnails are rendered from your clip's frame at the playhead, transition cards from the two clips at the cut | ✅ | e2e `tests/e2e/livepreview.e2e.cjs` (player pixels change on hover and return exactly on leave, undo depth unchanged, paused player + card animate, click commits the same pixels). Transitions preview on the card only, not in the player |
 | Effects/transitions checked on a real Mac GPU (Metal via ANGLE) | 🟡 | all tests ran on Linux with SwiftShader |
+| Reverse video from the UI (Speed panel toggle, clip right-click, Alt+Shift+R), smooth reversed playback from a cached reversed copy made by FFmpeg in the media job queue (VE-005) | ✅ | unit (`setClipsReverse` with separated audio, `tests/main/reverse.test.ts`: chunked reverse holds every frame once, last first, cached job) + e2e: live playback plays the reversed copy with a new frame on nearly every redraw and descending frames; export frames 0..59 = source 119..60 |
+| Constant speed 0.1×–100× and a Duration field; clips above 10× are silent, above 16× seek-driven (VE-006, KF-014) | ✅ | unit (speedForDuration, 50×/100×, muting, decoder mode) + e2e (Duration 2 s on a 4 s clip = 2×, 50× = 0.08 s, field clamps to 100×) |
 
 ## 12. Preview
 
@@ -254,6 +261,7 @@ node graph and gain curves as live playback (`features/audio/mixGraph.ts`). e2e 
 | Preview quality (Full, 1/2, 1/4), canvas zoom, proxies toggle | 🟡 | implemented; not tested |
 | Reverse / freeze-frame video, speed changes in preview | 🟡 | seek-driven / rate-driven; unit-tested decisions, no e2e |
 | Custom resolution, preview quality, canvas zoom, guides, safe areas, blurred background | ⬜ | Phases 4–5 (blurred background in model) |
+| Aspect presets Original (first clip), 16:9, 21:9, 2.35:1, 2:1, 1.85:1, 4:3, 1:1, 4:5, 3:4, 9:16 and custom W × H (even, 16–8192) in the player menu and Project panel (VE-020, VE-021, PM-016) | ✅ | unit (ratios, even sides, Original with rotation, clamping, normalized layout kept) + e2e (Original = 320×180, 2.35:1 = 2538×1080, typed 1201×628 → 1202×628, undo) |
 
 ## 13. Project management
 

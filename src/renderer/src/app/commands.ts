@@ -4,6 +4,8 @@
  * through `runCommand`.
  */
 import { addMarker } from '@core/timeline/operations'
+import { setClipsReverse } from '@core/speed/speedOps'
+import { ensureReversedPreviews } from '../features/library/mediaJobs'
 import { freezeTarget, insertFreezeFrame } from '@core/timeline/freezeFrame'
 import { mainTrack, rippleInsertClips, type RippleInsertResult } from '@core/timeline/rippleInsert'
 import { freezeDurationPref } from '../features/timeline/freezePref'
@@ -53,6 +55,17 @@ function insertSelectionAtPlayhead(): void {
   else report(r)
 }
 
+/** Reverse the selected video/audio clips, or play them forwards again when all are reversed. */
+export function toggleReverseSelection(ids: readonly string[] = s().selection.clipIds): void {
+  const st = s()
+  const media = ids.map((id) => st.project.clips[id]).filter((c) => (c?.type === 'video' && !c.freezeFrame) || c?.type === 'audio') as { reverse: boolean }[]
+  if (!media.length) return toast('Select a video or audio clip to reverse')
+  const on = media.some((c) => !c.reverse)
+  const r = st.apply(on ? 'Reverse clip' : 'Play clip forwards', (p) => setClipsReverse(p, ids, on))
+  if (!r.ok) return report(r)
+  if (on) ensureReversedPreviews(s().project)
+}
+
 function report(r: { ok: boolean; error?: string }): void {
   if (!r.ok && r.error) toast(r.error, 'error')
 }
@@ -98,7 +111,8 @@ export const commandLabels: Record<CommandId, string> = {
   applyTransitionToAll: 'Apply selected transition to all cuts on its track',
   removeSilences: 'Remove silences from selected clip',
   splitScenes: 'Split selected clip by scene',
-  autoAdjust: 'Auto adjust colour of the selected clip'
+  autoAdjust: 'Auto adjust colour of the selected clip',
+  reverseClip: 'Reverse clip (play backwards)'
 }
 
 /** UI-level requests that a panel handles (it knows its own size/DOM). */
@@ -245,6 +259,8 @@ export function runCommand(cmd: CommandId): void {
       if (!id) return toast('Select a video or photo clip to auto adjust')
       return void runAutoAdjust(id)
     }
+    case 'reverseClip':
+      return toggleReverseSelection()
   }
 }
 

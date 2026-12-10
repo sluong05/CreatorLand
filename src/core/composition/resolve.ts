@@ -23,7 +23,7 @@ import { DEFAULT_SHUTTER, frameMix, motionBlurSamples, shutterDuration, type Fra
 import { clipEnd, isVisualTrackKind } from '../model/queries'
 import { clamp, usToSeconds, type Micros } from '../model/time'
 import { estimateMeasure, layoutText } from '../text/layout'
-import { effectMotion, loopMotion } from '../effects/animations'
+import { comboMotion, effectMotion, inOutMotion, isComboPreset, loopMotion } from '../effects/animations'
 import { extendedTransitionStyle } from '../effects/transitions'
 import { COLOR_ANIMATABLE_PATHS, createColorGrade, gradeIsNeutral, HSL_HUES, WHEELS } from '../effects/colorGrade'
 import type {
@@ -281,6 +281,8 @@ interface AnimState {
   reveal: number
   /** Degrees (loop animations, shake). */
   rotation: number
+  /** Extra layer blur from In/Out/Combo presets (Adjust > Blur units); absent = 0. */
+  blur?: number
 }
 
 function presetAt(preset: AnimationPreset, p: number, entering: boolean): AnimState {
@@ -309,8 +311,10 @@ function presetAt(preset: AnimationPreset, p: number, entering: boolean): AnimSt
       return { ...base, opacity: q, dy: entering ? 0.06 * k : -0.06 * k }
     case 'typewriter':
       return { ...base, reveal: q }
-    default:
-      return base
+    default: {
+      const m = inOutMotion(preset, k, entering)
+      return m ? { ...m, reveal: 1 } : base
+    }
   }
 }
 
@@ -323,6 +327,7 @@ function animationAt(clip: VisualClip, local: Micros): AnimState {
     out.scale *= a.scale
     out.reveal = Math.min(out.reveal, a.reveal)
     out.rotation += a.rotation
+    if (a.blur) out.blur = (out.blur ?? 0) + a.blur
   }
   // Typewriter reveals at a constant rate; everything else eases.
   const ease = (preset: AnimationPreset, e: 'ease-in' | 'ease-out', x: number) => (preset === 'typewriter' ? clamp(x, 0, 1) : applyEasing(e, x))
@@ -339,6 +344,8 @@ function animationAt(clip: VisualClip, local: Micros): AnimState {
     out.scale *= 1 + 0.15 * p
     out.dx += 0.03 * p
     out.dy += 0.02 * p
+  } else if (v.animationLoop && isComboPreset(v.animationLoop.preset)) {
+    combine({ ...comboMotion(v.animationLoop.preset, clip.duration > 0 ? local / clip.duration : 0, usToSeconds(local)), reveal: 1 })
   } else if (v.animationLoop && v.animationLoop.preset !== 'none') {
     combine({ ...loopMotion(v.animationLoop.preset, usToSeconds(local), usToSeconds(v.animationLoop.duration)), reveal: 1 })
   }
@@ -536,7 +543,8 @@ function buildLayer(p: Project, clip: VisualClip, t: Micros, z: number, opts: Re
   const v = clip.visual
   const src = intrinsicSize(p, clip, opts)
   const { crop, box, reveal } = layerGeometry(p, clip, local, transition, src)
-  const anim = { opacity: animationAt(clip, local).opacity, reveal }
+  const animState = animationAt(clip, local)
+  const anim = { opacity: animState.opacity, reveal, blur: animState.blur ?? 0 }
   const layer: VisualLayer = {
     clipId: clip.id,
     trackId: clip.trackId,
@@ -567,7 +575,7 @@ function buildLayer(p: Project, clip: VisualClip, t: Micros, z: number, opts: Re
     },
     chromaKey: v.chromaKey,
     adjustments: Object.fromEntries(
-      Object.keys(v.adjustments).map((k) => [k, ev(clip, `visual.adjustments.${k}`, local)])
+      Object.keys(v.adjustments).map((k) => [k, ev(clip, `visual.adjustments.${k}`, local) + (k === 'blur' ? anim.blur : 0)])
     ) as unknown as ColorAdjustments,
     color: resolveColorGrade(clip, local),
     filter: v.filter,
@@ -626,6 +634,19 @@ function buildLayer(p: Project, clip: VisualClip, t: Micros, z: number, opts: Re
   return layer
 }
 
+/**
+ * Canvas background of a frame: the bottom-most picture's own canvas background
+ * (VisualProps.canvasBackground) if it has one, else the project's. 'none' = black.
+ */
+export function frameBackground(p: Project, layers: readonly VisualLayer[]): CanvasBackground {
+  const base = layers.find((l) => l.type === 'video' || l.type === 'image')
+  const own = base ? (p.clips[base.clipId] as VisualClip | undefined)?.visual?.canvasBackground : null
+  if (!own) return p.settings.background
+  if (own.type === 'none') return { type: 'color', color: '#000000' }
+  if (own.type === 'blur') return { type: 'blur', amount: clamp(Number.isFinite(own.amount) ? own.amount : 0.5, 0.05, 1) }
+  return own.type === 'color' && /^#[0-9a-f]{6}$/i.test(own.color) ? own : p.settings.background
+}
+
 /** Everything visible at timeline time `t`, bottom-most layer first. */
 export function resolveFrame(p: Project, t: Micros, opts: ResolveOptions = {}): ResolvedFrame {
   const layers: VisualLayer[] = []
@@ -658,7 +679,7 @@ export function resolveFrame(p: Project, t: Micros, opts: ResolveOptions = {}): 
     onTrack.sort((a, b) => a.clip.start - b.clip.start)
     for (const { clip, tr } of onTrack) layers.push(buildLayer(p, clip, t, z++, opts, tr))
   }
-  return { time: t, width: p.settings.width, height: p.settings.height, background: p.settings.background, layers }
+  return { time: t, width: p.settings.width, height: p.settings.height, background: frameBackground(p, layers), layers }
 }
 
 // ---------------------------------------------------------------------------
@@ -715,11 +736,16 @@ export interface AudioSegment {
  * All audio that should be heard, with mute/solo/disabled applied. Video clips
  * contribute their embedded audio unless detached or the media has no audio.
  */
+/** Clips faster than this are silent (preview and export). */
+export const MAX_AUDIBLE_SPEED = 10
+
 export function resolveAudio(p: Project): AudioSegment[] {
   const anySolo = p.tracks.some((t) => t.solo)
   const audible = (c: Clip): c is AudibleClip => {
     if (!c.enabled || (c.type !== 'audio' && c.type !== 'video')) return false
     if (c.type === 'video' && (c.audioDetached || c.freezeFrame || !p.media[c.mediaId]?.hasAudio)) return false
+    // Above this speed sound is only noise (and costs a lot of decoding): such clips play silent.
+    if (c.speed > MAX_AUDIBLE_SPEED) return false
     return !c.audio.muted
   }
   // Voice spans drive auto-ducking: clips on voice-over tracks, and clips

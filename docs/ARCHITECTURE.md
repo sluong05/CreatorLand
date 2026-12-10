@@ -553,6 +553,35 @@ All run on the Mac; no cloud APIs.
 - IPC: `shared/smartCut.ts` (`window.creatorland.smartCut`). UI: `features/smartcut` (tab "Smart cut"),
   `features/text/CaptionTools.tsx` (subtitle list). Commands `removeSilences` (Mod+Alt+S) and `splitScenes`
   (Mod+Alt+D), also in the Edit menu (no menu accelerator, so the shortcut stays rebindable). e2e `tests/e2e/speech.e2e.cjs`.
+## 5g. Video / canvas tools (stream 1G)
+
+- **Reverse** (`core/speed/speedOps.ts` `setClipsReverse`, command `reverseClip`): flips `clip.reverse` on
+  video/audio clips (separated audio that still lines up goes along). Live preview: media job `reverse`
+  (`main/media/reverse.ts`) writes a reversed copy of the video stream to `<cache>/reversed/<key>.mp4`
+  (cut into 2 s key-frame-aligned chunks, each reversed with FFmpeg's `reverse`, joined last-first) and
+  stores it as `MediaAsset.reversedPath` (derived data, `patchMedia`, dropped on open when missing).
+  `FrameRenderer.drawLive` plays that copy forwards while playing (pool key `<clip>~rev`, `VideoItem.reversed`
+  maps source time s to `duration − s`); paused frames and export keep exact frames from the original.
+  `features/library/mediaJobs.ts` `ensureReversedPreviews` starts the job when a clip is reversed or a project opens.
+- **Speed** 0.1–100× (`MIN/MAX_CLIP_SPEED`), `speedForDuration` for the Duration field; `resolveAudio` drops
+  clips faster than `MAX_AUDIBLE_SPEED` (10×); `videoRequests` seeks instead of playing above `MAX_PLAY_RATE` (16×).
+- **Canvas size** (`core/composition/canvasSize.ts`): `ASPECT_MENU`, `applyAspect` ('original' = first main-track
+  picture, rotation applied), `setCanvasSize` (even, 16–8192; preset follows the size).
+- **Per-clip canvas background**: optional `visual.canvasBackground` (`ClipCanvasBackground`: colour / blur /
+  `{type:'none'}` = black; absent = project). `resolve.ts` `frameBackground` picks the bottom-most picture's,
+  so preview, export and the direct-export plan all see it in `ResolvedFrame.background`. Ops in
+  `core/composition/canvasBackground.ts` (`setClipCanvasBackground`, `applyCanvasBackgroundToAll`).
+- **Chroma-key eyedropper** (`features/preview/KeyPicker.tsx`, `core/composition/keyPick.ts`): renders the clip
+  alone without key / adjustments / effects / mask (`keySampleProject`) with the export renderer at the
+  playhead and averages 5×5 px at the click.
+- **Mask handles** (`core/mask/maskGizmo.ts` maths in layer px; `features/mask/MaskOverlay.tsx` `MaskGizmo`,
+  mode store `maskEditMode.ts`): writes through `setAnimatable` (keys at the playhead when animated), one
+  mergeKey per drag. CanvasOverlay hides the layer handles while the mask is being adjusted.
+- **Blend modes** hue / saturation / color / luminosity map to Canvas 2D composite ops (same for GPU and CPU
+  processors, which only differ in the per-layer pixel pass).
+- **Animations** (`core/effects/animations.ts`): `inOutMotion` (Turn, Spin zoom, Sway, Bounce = `hop`, Blur,
+  Shake, Drop) and `comboMotion` (`combo-*` presets stored in `animationLoop`, evaluated over the whole clip).
+  An animation may add layer blur (`AnimState.blur`, added to `adjustments.blur` in the resolved layer).
 
 ## 5d. Speed curves, motion tracking, beat sync, multi-camera
 

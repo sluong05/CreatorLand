@@ -35,6 +35,8 @@ import { BlurRegionOverlay, useBlurDraw } from '../mask/BlurRegionOverlay'
 import { isBlurRegion } from '@core/timeline/blurRegion'
 import { openContextMenu } from '../../ui/ContextMenu'
 import { canvasMenu } from './canvasMenu'
+import { KeyPickerLayer } from './KeyPicker'
+import { useMaskEdit } from '../mask/maskEditMode'
 
 /** Which clip (if any) is in on-canvas crop mode; shared with the properties panel's Crop button. */
 export const useCropMode = create<{ clipId: string | null; set(id: string | null): void }>()((set) => ({
@@ -131,6 +133,13 @@ export function CanvasOverlay({ width, height, viewScale }: { width: number; hei
     if (penId && (!selection.includes(penId) || !c || !('visual' in c) || c.visual.mask.shape !== 'pen')) setPen(null)
   }, [penId, selection, project.clips, setPen])
   const inPen = !!single && penId === single.clipId
+  const maskEditId = useMaskEdit((s) => s.clipId)
+  const setMaskEdit = useMaskEdit((s) => s.set)
+  useEffect(() => {
+    const c = maskEditId ? project.clips[maskEditId] : null
+    if (maskEditId && (!selection.includes(maskEditId) || !c || !('visual' in c) || c.visual.mask.shape === 'none')) setMaskEdit(null)
+  }, [maskEditId, selection, project.clips, setMaskEdit])
+  const inMaskEdit = !!single && maskEditId === single.clipId
 
   // Leave crop mode when its clip is deselected or gone.
   useEffect(() => {
@@ -373,7 +382,7 @@ export function CanvasOverlay({ width, height, viewScale }: { width: number; hei
         <BlurRegionOverlay layer={region} px={px} toCanvas={toCanvas} width={W} height={H} editable={!lockedTracks.has(region.trackId)} />
       )}
       {single && !inCrop && <MaskOverlay layer={single} px={px} toCanvas={toCanvas} width={W} height={H} editable={editable} />}
-      {single && editable && !inPen && (
+      {single && editable && !inPen && !inMaskEdit && (
         <g>
           {!inCrop && rotHandle && rotBase && (
             <>
@@ -411,6 +420,7 @@ export function CanvasOverlay({ width, height, viewScale }: { width: number; hei
           })}
         </g>
       )}
+      <KeyPickerLayer width={W} height={H} toCanvas={toCanvas} />
     </svg>
   )
 }

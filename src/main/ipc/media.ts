@@ -57,7 +57,7 @@ export function registerMediaLibraryIpc(): void {
 
   ipcMain.handle(IPC.mediaStartJob, async (_e, kind: unknown, path: unknown, opts: unknown): Promise<Result<MediaJob>> => {
     try {
-      if (kind !== 'proxy' && kind !== 'convert') throw new Error('Unknown job kind')
+      if (kind !== 'proxy' && kind !== 'convert' && kind !== 'reverse') throw new Error('Unknown job kind')
       const p = requireAllowed(path)
       const job = await mediaJobQueue().start(kind as MediaJobKind, p, { videoPlayable: (opts as { videoPlayable?: unknown } | undefined)?.videoPlayable === true })
       return { ok: true, value: job }

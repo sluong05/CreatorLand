@@ -60,6 +60,7 @@ export type CommandId =
   | 'removeSilences'
   | 'splitScenes'
   | 'autoAdjust'
+  | 'reverseClip'
 
 export type ShortcutMap = Record<CommandId, string[]>
 
@@ -116,7 +117,8 @@ export const DEFAULT_SHORTCUTS: ShortcutMap = {
   applyTransitionToAll: [],
   removeSilences: ['Mod+Alt+S'],
   splitScenes: ['Mod+Alt+D'],
-  autoAdjust: []
+  autoAdjust: [],
+  reverseClip: ['Alt+Shift+R']
 }
 
 /** Native-menu items that are not editor commands (shown by name). */

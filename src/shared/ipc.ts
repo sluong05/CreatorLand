@@ -205,7 +205,8 @@ export interface MediaProbe {
   conversionNote?: string
 }
 
-export type MediaJobKind = 'proxy' | 'convert'
+/** 'reverse': a reversed copy of a video for smooth live preview of reversed clips (main/media/reverse.ts). */
+export type MediaJobKind = 'proxy' | 'convert' | 'reverse'
 
 export interface MediaJob {
   id: string

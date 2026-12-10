@@ -25,6 +25,26 @@ import { IconButton } from '../../ui/IconButton'
 import { useCropMode } from '../preview/CanvasOverlay'
 import { measureText } from '../preview/textLayout'
 import { MaskSection } from './MaskSection'
+import { Pipette } from 'lucide-react'
+import { useKeyPicker } from '../preview/KeyPicker'
+
+/** Arms the preview eyedropper: the next click on the player picks the key colour from this clip. */
+function KeyPickButton({ clipId }: { clipId: string }) {
+  const armed = useKeyPicker((s) => s.clipId === clipId)
+  const set = useKeyPicker((s) => s.set)
+  return (
+    <button
+      type="button"
+      className={`btn btn--small${armed ? ' is-on' : ''}`}
+      data-testid="chroma-pick"
+      aria-pressed={armed}
+      data-tooltip="Pick the colour to remove: click this, then click the background in the player (Esc cancels)"
+      onClick={() => set(armed ? null : clipId)}
+    >
+      <Pipette size={13} /> {armed ? 'Click the player…' : 'Pick'}
+    </button>
+  )
+}
 
 const BLEND_MODES: { id: BlendMode; label: string }[] = [
   { id: 'normal', label: 'Normal' },
@@ -39,7 +59,11 @@ const BLEND_MODES: { id: BlendMode; label: string }[] = [
   { id: 'soft-light', label: 'Soft light' },
   { id: 'difference', label: 'Difference' },
   { id: 'exclusion', label: 'Exclusion' },
-  { id: 'add', label: 'Add' }
+  { id: 'add', label: 'Add' },
+  { id: 'hue', label: 'Hue' },
+  { id: 'saturation', label: 'Saturation' },
+  { id: 'color', label: 'Color' },
+  { id: 'luminosity', label: 'Luminosity' }
 ]
 
 let seq = 0
@@ -220,6 +244,7 @@ export function VisualStyleSections({ clip }: { clip: VisualClip }) {
           {v.chromaKey.enabled && (
             <div className="prop-grid">
               <Color label="Key" value={v.chromaKey.color} onChange={(col) => edit(clip.id, 'Key color', `ckc-${clip.id}`, (c) => void (c.visual.chromaKey.color = col))} />
+              <KeyPickButton clipId={clip.id} />
               <NumberField label="Strength" value={v.chromaKey.similarity} displayScale={100} suffix="%" min={0} max={1} onChange={(val, k) => edit(clip.id, 'Chroma key', k, (c) => void (c.visual.chromaKey.similarity = val))} />
               <NumberField label="Edges" value={v.chromaKey.smoothness} displayScale={100} suffix="%" min={0} max={1} onChange={(val, k) => edit(clip.id, 'Chroma key', k, (c) => void (c.visual.chromaKey.smoothness = val))} />
               <NumberField label="Spill" value={v.chromaKey.spill} displayScale={100} suffix="%" min={0} max={1} onChange={(val, k) => edit(clip.id, 'Chroma key', k, (c) => void (c.visual.chromaKey.spill = val))} />

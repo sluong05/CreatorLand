@@ -114,13 +114,8 @@ clipMenu.register(
       items.push({
         label: clip.reverse ? 'Play forwards' : 'Reverse',
         testId: 'clip-menu-reverse',
-        onSelect: () =>
-          applyOrToast(clip.reverse ? 'Play forwards' : 'Reverse', (p) => {
-            for (const c of media) {
-              const d = p.clips[c.id]
-              if (d && isMediaClip(d) && !(d.type === 'video' && d.freezeFrame)) d.reverse = !clip.reverse
-            }
-          })
+        shortcut: shortcutLabel('reverseClip'),
+        onSelect: () => runCommand('reverseClip')
       })
       items.push({
         label: 'Speed',
