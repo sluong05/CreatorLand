@@ -26,6 +26,7 @@ import type { SfxCatalog } from './sfx'
 export const IPC = {
   appGetInfo: 'app:getInfo',
   appNativeEdit: 'app:nativeEdit',
+  appCopyText: 'app:copyText',
   appSetTitle: 'app:setDocumentEdited',
   /** Project files macOS asked us to open (Finder double-click, Dock drop) waiting for the renderer. */
   appTakeOpenFiles: 'app:takeOpenFiles',
@@ -472,6 +473,8 @@ export interface CreatorLandApi {
     getInfo(): Promise<AppInfo>
     /** Run a native edit command on the focused text field (used when an input has focus). */
     nativeEdit(cmd: NativeEditCommand): Promise<void>
+    /** Put plain text on the system clipboard (e.g. the chapter list, EX-025). */
+    copyText(text: string): Promise<boolean>
     /** Tell macOS whether the document has unsaved changes (dot in the close button). */
     setDocumentEdited(edited: boolean): Promise<void>
     /** Close the window without asking again (after the renderer handled unsaved changes). */

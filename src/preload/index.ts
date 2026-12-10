@@ -15,6 +15,7 @@ const api: CreatorLandApi = {
   app: {
     getInfo: () => ipcRenderer.invoke(IPC.appGetInfo),
     nativeEdit: (cmd) => ipcRenderer.invoke(IPC.appNativeEdit, cmd),
+    copyText: (text) => ipcRenderer.invoke(IPC.appCopyText, text),
     setDocumentEdited: (edited) => ipcRenderer.invoke(IPC.appSetTitle, edited),
     forceClose: () => ipcRenderer.invoke(IPC.appForceClose),
     takeOpenFiles: () => ipcRenderer.invoke(IPC.appTakeOpenFiles),

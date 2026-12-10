@@ -2,7 +2,7 @@
  * Registers all ipcMain handlers. Each module owns a `register*Ipc()` function;
  * add new modules (persistence, export, ...) here.
  */
-import { app, BrowserWindow, dialog, ipcMain } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain } from 'electron'
 import { IPC, type AppInfo, type MediaProbe, type NativeEditCommand, type Result } from '../../shared/ipc'
 import { ALL_MEDIA_EXTENSIONS, MEDIA_EXTENSIONS } from '../../shared/mediaFormats'
 import { isAllowed, registerPaths } from '../media/pathPolicy'
@@ -40,6 +40,12 @@ export function registerAppIpc(): void {
       ffmpegVersion: await ffmpegVersion(),
       userDataPath: app.getPath('userData')
     }
+  })
+
+  ipcMain.handle(IPC.appCopyText, (_e, text: unknown) => {
+    if (typeof text !== 'string' || text.length > 1_000_000) return false
+    clipboard.writeText(text)
+    return true
   })
 
   ipcMain.handle(IPC.appNativeEdit, (e, cmd: unknown) => {

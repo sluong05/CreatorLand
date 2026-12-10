@@ -45,6 +45,8 @@ run(['-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=8', '-a
 run(['-f', 'lavfi', '-i', 'sine=frequency=660:sample_rate=48000:duration=8', '-ac', '2', path.join(SP, 'toneB.wav')])
 run(['-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=30:duration=12', '-f', 'lavfi', '-i', 'sine=frequency=330:sample_rate=48000:duration=12',
   '-vf', 'format=yuv420p', ...TAG, '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac', '-shortest', path.join(SP, 'clip.mp4')])
+const fp = require('@ffprobe-installer/ffprobe').path
+const probe = (file) => JSON.parse(execFileSync(fp, ['-v', 'error', '-print_format', 'json', '-show_streams', '-show_format', '-show_chapters', file]).toString())
 const log = (...a) => console.log('STEP', ...a)
 const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg}: got ${a}, expected ${b} ±${tol}`)
 const S = (s) => Math.round(s * 1e6)
@@ -135,6 +137,14 @@ const FROM = Number(process.env.E2E_FROM || 0)
     }
   }
   await P(() => window.__clPreview.editor.getState().setZoom(60))
+  const send = (cmd) => app.evaluate(({ BrowserWindow }, cmd) => BrowserWindow.getAllWindows()[0].webContents.send('menu:command', cmd), cmd)
+  const OUT = path.join(SP, 'out')
+  fs.mkdirSync(OUT, { recursive: true })
+  const mockSave = (p) => app.evaluate(({ dialog }, p) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: p }) }, p)
+  const closeExport = async () => {
+    await win.click('[data-testid="export-dialog"] .export-close')
+    await win.waitForSelector('[data-testid="export-dialog"]', { state: 'detached' })
+  }
   let s
 
   if (FROM <= 1) {
@@ -253,6 +263,173 @@ const FROM = Number(process.env.E2E_FROM || 0)
     assert.ok(long < short * 0.8, `longer release lowers 3.3–3.5 s: ${long} vs ${short}`)
     log('ducking release RMS 0.5 s → 1.5 s', short.toFixed(3), long.toFixed(3))
     await reset()
+  }
+
+  if (FROM <= 7) {
+    // ---- 7. Export dialog: chapters + title from markers (EX-025), separate WAV (EX-011), size estimate (EX-020).
+    await reset()
+    const v1 = await add('clip.mp4', 0)
+    await apply('markers', "p.markers = [{ id: 'm1', time: 4000000, label: 'Middle', color: '#ffffff' }, { id: 'm2', time: 8000000, label: 'End part', color: '#ffffff' }]")
+    await select([])
+    await send('export')
+    await win.waitForSelector('[data-testid="export-dialog"]')
+    assert.ok(await win.isChecked('[data-testid="export-chapters"]'), 'chapters on by default with markers')
+    await app.evaluate(({ clipboard }) => clipboard.writeText(''))
+    await win.click('[data-testid="export-copy-chapters"]')
+    await win.waitForTimeout(300)
+    const copied = await app.evaluate(({ clipboard }) => clipboard.readText())
+    assert.equal(copied, '0:00 Intro\n0:04 Middle\n0:08 End part', 'chapter list copied')
+    await win.selectOption('[data-testid="export-companion-audio"]', 'wav')
+    const estText = await win.textContent('[data-testid="export-size-estimate"]')
+    const estMb = Number(/([\d.]+) MB/.exec(estText)[1])
+    await win.fill('[data-testid="export-name"]', 'chapters')
+    const mp4 = path.join(OUT, 'chapters.mp4')
+    await mockSave(mp4)
+    await win.click('[data-testid="export-start"]')
+    await waitExport('chapters.mp4')
+    await waitExport('chapters.wav')
+    const pr = probe(mp4)
+    assert.deepEqual(pr.chapters.map((c) => [Math.round(Number(c.start_time)), c.tags.title]), [[0, 'Intro'], [4, 'Middle'], [8, 'End part']], 'MP4 chapters')
+    assert.equal(pr.format.tags.title, (await state()).project.name, 'title metadata = project name')
+    const wav = path.join(OUT, 'chapters.wav')
+    near(durationOf(wav), durationOf(mp4), 0.05, 'separate audio file as long as the video')
+    const actualMb = fs.statSync(mp4).size / 1e6
+    assert.ok(estMb / actualMb <= 2 && actualMb / estMb <= 2, `size estimate within 2×: ≈${estMb} MB vs ${actualMb.toFixed(2)} MB`)
+    log('chapters', pr.chapters.length, 'estimate', estMb, 'MB actual', actualMb.toFixed(2), 'MB; wav', durationOf(wav).toFixed(3), 's')
+    await closeExport()
+
+    // ---- 8. One file per selected clip (EX-031): 3 clips → 3 files with their durations.
+    await reset()
+    const c1 = await add('clip.mp4', 0)
+    await apply('trim', 'p.clips[arg].duration = 1000000', c1)
+    const c2 = await add('toneA.wav', 3)
+    await apply('trim', 'p.clips[arg].duration = 1500000', c2)
+    const c3 = await add('clip.mp4', 6)
+    await apply('trim', 'p.clips[arg].duration = 2000000', c3)
+    await select([c1, c2, c3])
+    await send('export')
+    await win.waitForSelector('[data-testid="export-dialog"]')
+    await win.selectOption('[data-testid="export-batch"]', 'clips')
+    await win.selectOption('[data-testid="export-companion-audio"]', '')
+    await win.fill('[data-testid="export-name"]', 'each')
+    await mockSave(path.join(OUT, 'each.mp4'))
+    await win.click('[data-testid="export-start"]')
+    s = await state()
+    const names = [c1, c2, c3].map((id, i) => `each - 0${i + 1} ${s.project.clips[id].name.replace(/\.[a-z0-9]{2,4}$/i, "")}.mp4`)
+    for (const [i, n] of names.entries()) {
+      await waitExport(n)
+      near(durationOf(path.join(OUT, n)), [1, 1.5, 2][i], 0.08, `batch file ${n} duration`)
+    }
+    log('batch files', names.join(' | '))
+    await closeExport()
+  }
+
+  if (FROM <= 9) {
+    // ---- 9. Keep editing during export (EX-018): a blue matte turned red mid-export stays blue in the file.
+    await reset()
+    await setPlayhead(0)
+    await send('addColorMatte')
+    await win.waitForTimeout(300)
+    s = await state()
+    const mid = Object.values(s.project.clips).find((c) => c.name === 'Colour matte').id
+    await apply('blue', 'p.clips[arg].shape.fill = "#0000ff"; p.clips[arg].duration = 8000000', mid)
+    const job = await exportFile('during', 0, 8, { format: 'mp4', includeAudio: false, quality: 'high' })
+    // Wait until frames are being written, then edit.
+    for (const t0 = Date.now(); Date.now() - t0 < 60000; await win.waitForTimeout(100)) {
+      const st = await P(async () => (await window.creatorland.export.list()).jobs[0])
+      if (!st || st.framesDone > 5 || st.state === 'done') break
+    }
+    await apply('red', 'p.clips[arg].shape.fill = "#ff0000"; p.clips[arg].name = "Changed"', mid)
+    await job.wait()
+    const px = execFileSync(ff, ['-v', 'error', '-ss', '7', '-i', job.file, '-frames:v', '1', '-vf', 'scale=1:1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', 'pipe:1'])
+    assert.ok(px[2] > 180 && px[0] < 60, `exported frame stays blue: ${[...px]}`)
+    s = await state()
+    assert.equal(s.project.clips[mid].shape.fill, '#ff0000', 'the edit made during the export is kept')
+    log('edit during export: frame', [...px].join(','))
+  }
+
+  if (FROM <= 10) {
+    // ---- 10. AV1 when the bundled FFmpeg has an encoder (EX-003).
+    const caps = await P(() => window.creatorland.export.capabilities())
+    const av1 = caps.encoders.find((e) => e === 'libsvtav1' || e === 'libaom-av1')
+    if (av1) {
+      await reset()
+      await add('clip.mp4', 0)
+      const job = await exportFile('av1', 0, 1, { format: 'mp4', videoCodec: 'av1', width: 640, height: 360, encoderSpeed: 'fast', hardware: false })
+      await job.wait()
+      const v = probe(job.file).streams.find((x) => x.codec_type === 'video')
+      assert.equal(v.codec_name, 'av1')
+      assert.equal(v.r_frame_rate, '30/1')
+      log('AV1 export', av1, v.width + 'x' + v.height, v.r_frame_rate)
+    } else log('AV1 export: no encoder in this FFmpeg (option hidden)')
+
+    // ---- 11. Intra-frame proxy (PF-017): GOP 1, and seeks land faster than with the normal proxy.
+    s = await state()
+    const media = Object.values(s.project.media).find((m) => m.name === 'clip.mp4')
+    const mk = async (intra) => {
+      const r = await P(([p, intra]) => window.creatorland.media.startJob('proxy', p, { intra }), [media.path, intra])
+      assert.ok(r.ok, r.error)
+      for (const t0 = Date.now(); ; await win.waitForTimeout(200)) {
+        if (fs.existsSync(r.value.outputPath)) return r.value.outputPath
+        if (Date.now() - t0 > 120000) throw new Error('proxy timed out')
+      }
+    }
+    const intraPath = await mk(true)
+    const gopPath = await mk(false)
+    await win.waitForTimeout(500)
+    const keyframes = (f) => execFileSync(fp, ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'frame=key_frame', '-of', 'csv=p=0', f]).toString().trim().split('\n')
+    const kf = keyframes(intraPath)
+    const kfs = kf.map((k) => k.replace(/[^01]/g, '')).filter(Boolean)
+    assert.ok(kfs.length > 100 && kfs.every((k) => k === '1'), 'every frame of the intra proxy is a key frame')
+    const seekMs = (file) => P(async (file) => {
+      const url = window.creatorland.media.urlFor(file)
+      const v = document.createElement('video')
+      v.muted = true
+      v.src = url
+      await new Promise((r) => v.addEventListener('loadeddata', r, { once: true }))
+      const times = []
+      let seed = 3
+      for (let i = 0; i < 25; i++) {
+        seed = (seed * 16807) % 2147483647
+        const t = (seed / 2147483647) * (v.duration - 0.5)
+        const t0 = performance.now()
+        await new Promise((r) => { v.addEventListener('seeked', r, { once: true }); v.currentTime = t })
+        times.push(performance.now() - t0)
+      }
+      v.removeAttribute('src')
+      v.load()
+      times.sort((a, b) => a - b)
+      return { median: times[12], max: times[24] }
+    }, file)
+    const urlOk = await P((f) => fetch(window.creatorland.media.urlFor(f)).then((r) => r.ok, () => false), intraPath)
+    if (urlOk) {
+      const a = await seekMs(intraPath)
+      const b = await seekMs(gopPath)
+      log('seek ms intra median/max', a.median.toFixed(1), a.max.toFixed(1), '· GOP-15 proxy', b.median.toFixed(1), b.max.toFixed(1))
+      assert.ok(a.median < 100, 'intra proxy seeks under 100 ms')
+    } else log('seek timing skipped (proxy not served to the page)')
+  }
+
+  if (FROM <= 12) {
+    // ---- 12. Punch-in voice-over over In–Out with pre-roll, auto-stop at Out (AU-034).
+    await reset()
+    await add('clip.mp4', 0)
+    await apply('range', 'p.range = { in: 3000000, out: 5000000 }')
+    await setPlayhead(S(8))
+    await win.click('.library__tab:has-text("Audio")')
+    await win.uncheck('text=3-second count-in')
+    await win.selectOption('[data-testid="record-stop-mode"]', 'range')
+    await win.click('[data-testid="record-start"]')
+    await win.waitForSelector('[data-testid="record-stop"]')
+    // No Stop click: it stops by itself at Out (5 s) after starting at In − 2 s (1 s).
+    await win.waitForFunction(() => Object.values(window.__clPreview.editor.getState().project.clips).some((c) => c.type === 'audio'), null, { timeout: 30000 })
+    s = await state()
+    const take = Object.values(s.project.clips).find((c) => c.type === 'audio')
+    near(take.start / 1e6, 3, 0.02, 'punch-in clip starts at In')
+    near((take.start + take.duration) / 1e6, 5, 0.25, 'punch-in clip ends at Out')
+    assert.ok(take.sourceIn >= 1.8e6, `pre-roll trimmed from the take (${take.sourceIn})`)
+    log('punch-in', (take.start / 1e6).toFixed(3), '→', ((take.start + take.duration) / 1e6).toFixed(3), 'sourceIn', (take.sourceIn / 1e6).toFixed(3))
+    await win.click('.library__tab:has-text("Media")')
   }
 
   log('errors', errors.length ? errors : 'none')

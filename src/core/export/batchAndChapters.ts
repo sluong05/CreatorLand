@@ -42,7 +42,7 @@ export function clipItems(p: Project, ids: readonly Id[]): ExportItem[] {
     .map((id) => p.clips[id])
     .filter((c) => !!c && c.duration > 0)
     .sort((a, b) => a.start - b.start)
-    .map((c, i) => ({ start: c.start, end: clipEnd(c), label: `${String(i + 1).padStart(2, '0')} ${c.name}`.trim() }))
+    .map((c, i) => ({ start: c.start, end: clipEnd(c), label: `${String(i + 1).padStart(2, '0')} ${c.name.replace(/\.[a-z0-9]{2,4}$/i, '')}`.trim() }))
 }
 
 /**

@@ -789,7 +789,7 @@ function ExportDialogBody() {
                         type="button"
                         className="btn btn--small"
                         data-testid="export-copy-chapters"
-                        onClick={() => void navigator.clipboard.writeText(chapterListText(chapters)).then(() => toast('Chapter list copied (paste it into the video description)', 'success'), () => toast('Could not copy to the clipboard', 'error'))}
+                        onClick={() => void api.app.copyText(chapterListText(chapters)).then((ok) => (ok ? toast('Chapter list copied (paste it into the video description)', 'success') : toast('Could not copy to the clipboard', 'error')))}
                       >
                         Copy list
                       </button>

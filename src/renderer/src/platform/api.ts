@@ -14,6 +14,7 @@ const browserStub: CreatorLandApi = {
   app: {
     getInfo: unavailable,
     nativeEdit: async () => undefined,
+    copyText: async (text) => navigator.clipboard.writeText(text).then(() => true, () => false),
     setDocumentEdited: async () => undefined,
     forceClose: async () => window.close(),
     takeOpenFiles: async () => [],
