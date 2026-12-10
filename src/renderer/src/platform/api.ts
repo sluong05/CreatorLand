@@ -72,6 +72,7 @@ const browserStub: CreatorLandApi = {
     capabilities: async () => ({ platform: 'browser', arch: '', encoders: [], hardware: [] }),
     chooseOutput: unavailable,
     start: async () => ({ ok: false, error: 'This feature needs the desktop app' }),
+    startBatch: async () => ({ ok: false, error: 'This feature needs the desktop app' }),
     cancel: async () => false,
     list: async () => ({ jobs: [], history: [] }),
     clearHistory: async () => undefined,

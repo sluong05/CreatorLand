@@ -33,7 +33,10 @@ import {
   SAMPLE_RATES,
   sizeForPreset,
   validateExportSettings,
-  VIDEO_CODECS_FOR,
+  estimateSizeBytes,
+  supportsChapters,
+  videoCodecsFor,
+  type CompanionAudioFormat,
   type ExportFormat,
   type ExportJob,
   type ExportRange,
@@ -51,6 +54,7 @@ import { COVER_DIALOG_EVENT } from '../../app/commands'
 import { awaitDerivedVideos } from '../library/mediaJobs'
 import { missingDerived } from '@core/media/derivedVideo'
 import './export.css'
+import { chapterListText, chaptersFromMarkers, clipItems, markerItems, type ExportItem } from '@core/export/batchAndChapters'
 import { CAPTION_EXPORT_FORMATS, cuesInRange, serializeCaptions, type CaptionExportFormat } from '@core/text/subtitleFormats'
 import { normalizeCues, subtitleCuesFromTrack, subtitleTracks } from '@core/text/subtitles'
 
@@ -94,7 +98,7 @@ function savePrefs(s: ExportSettings, fpsChoice: FpsChoice): void {
   try {
     // Size/range/path/frame rate are per project; remember the rest. (Remembering
     // the frame rate exported a 30 fps project at 60 fps after one 60 fps export.)
-    const { range: _r, outputPath: _o, width: _w, height: _h, fps: _f, coverImagePath: _c, ...rest } = s
+    const { range: _r, outputPath: _o, width: _w, height: _h, fps: _f, coverImagePath: _c, chapters: _ch, title: _t, metadataFile: _m, ...rest } = s
     localStorage.setItem(PREFS_KEY, JSON.stringify(rest))
     localStorage.setItem(FPS_CHOICE_KEY, fpsChoice === 'source' ? 'source' : 'project')
   } catch {
@@ -167,6 +171,9 @@ function ExportDialogBody() {
   /** Cover (project.cover): embed in MP4 / save next to the video. */
   const [embedCover, setEmbedCover] = useState(true)
   const [coverSidecar, setCoverSidecar] = useState(false)
+  /** EX-025 chapters from markers; EX-031 one file per selected clip / marker section. */
+  const [chaptersOn, setChaptersOn] = useState(true)
+  const [batch, setBatch] = useState<'none' | 'clips' | 'markers'>('none')
 
   const kind = formatKind(settings.format)
   const patch = (p: Partial<ExportSettings>) => {
@@ -221,7 +228,10 @@ function ExportDialogBody() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [project.settings.width, project.settings.height])
 
-  const final = normalizeSettings({ ...settings, range })
+  const chapters = chaptersOn && batch === 'none' && supportsChapters(settings.format) ? chaptersFromMarkers(project.markers, range) : []
+  const batchItems: ExportItem[] = batch === 'clips' ? clipItems(project, selection) : batch === 'markers' ? markerItems(project.markers, range) : []
+  const final = normalizeSettings({ ...settings, range, title: project.name || undefined, chapters: chapters.length ? chapters : undefined })
+  const estBytes = estimateSizeBytes(final)
   const problems = validateExportSettings({ ...final, outputPath: final.outputPath || 'x' })
   if (duration <= 0) problems.unshift('The timeline is empty')
   const frames = kind === 'audio' ? 0 : kind === 'image' && settings.frameMode === 'single' ? 1 : frameCountFor(range, settings.fps)
@@ -262,6 +272,16 @@ function ExportDialogBody() {
       let coverImagePath: string | undefined
       const wantCover = !!snapshot.cover && ((embedCover && supportsCover(final.format)) || (coverSidecar && supportsCoverSidecar(final.format)))
       if (wantCover) coverImagePath = (await syncProjectCover(snapshot).catch(() => null)) ?? undefined
+      if (batch !== 'none') {
+        if (!batchItems.length) return toast(batch === 'clips' ? 'Select the clips to export' : 'Add markers inside the range first', 'error')
+        const rb = await api.export.startBatch(snapshot, { ...final, outputPath: out, coverImagePath, coverSidecar: wantCover && coverSidecar }, batchItems)
+        if (!rb.ok) return toast(rb.error, 'error')
+        savePrefs(final, fpsChoice)
+        toast(`${rb.value.length} exports queued`, 'success')
+        setTab('queue')
+        void useExport.getState().refresh()
+        return
+      }
       const r = await api.export.start(snapshot, { ...final, outputPath: out, coverImagePath, coverSidecar: wantCover && coverSidecar })
       if (!r.ok) return toast(r.error, 'error')
       if (captionsOut && kind === 'video') void writeCaptionSidecar(snapshot, out, captionsOut, range)
@@ -399,14 +419,14 @@ function ExportDialogBody() {
                     <label className="export-row">
                       <span>Codec</span>
                       <select value={settings.videoCodec} onChange={(e) => patch({ videoCodec: e.target.value as ExportSettings['videoCodec'] })} data-testid="export-codec">
-                        {VIDEO_CODECS_FOR[settings.format as 'mp4' | 'mov' | 'webm'].map((c) => (
+                        {videoCodecsFor(settings.format as 'mp4' | 'mov' | 'webm', caps?.encoders ?? null).map((c) => (
                           <option key={c} value={c}>
                             {CODEC_LABELS[c]}
                           </option>
                         ))}
                       </select>
                     </label>
-                    {settings.videoCodec !== 'vp9' && (
+                    {settings.videoCodec !== 'vp9' && settings.videoCodec !== 'av1' && (
                       <label className="export-row export-row--check">
                         <span>Hardware encoding</span>
                         <input type="checkbox" checked={settings.hardware} onChange={(e) => patch({ hardware: e.target.checked })} />
@@ -637,6 +657,17 @@ function ExportDialogBody() {
                     <input type="checkbox" checked={settings.includeAudio} onChange={(e) => patch({ includeAudio: e.target.checked })} data-testid="export-include-audio" />
                   </label>
                 )}
+                {kind === 'video' && (
+                  <label className="export-row">
+                    <span>Separate audio file</span>
+                    <select value={settings.companionAudio ?? ''} onChange={(e) => patch({ companionAudio: (e.target.value || null) as CompanionAudioFormat | null })} data-testid="export-companion-audio">
+                      <option value="">None</option>
+                      <option value="wav">Also save WAV</option>
+                      <option value="mp3">Also save MP3</option>
+                      <option value="m4a">Also save M4A</option>
+                    </select>
+                  </label>
+                )}
                 {(kind === 'audio' || settings.includeAudio) && (
                   <>
                     {kind === 'video' && AUDIO_CODECS_FOR[settings.format as 'mp4' | 'mov' | 'webm'].length > 1 && (
@@ -732,9 +763,44 @@ function ExportDialogBody() {
                   <input type="number" min={0} step={0.1} value={custom.end} onChange={(e) => setCustom((c) => ({ ...c, end: Number(e.target.value) }))} aria-label="Range end" data-testid="export-range-end" />
                 </div>
               )}
+              {kind !== 'image' && (
+                <div className="export-row">
+                  <span>Files</span>
+                  <select value={batch} onChange={(e) => setBatch(e.target.value as typeof batch)} data-testid="export-batch">
+                    <option value="none">One file</option>
+                    <option value="clips" disabled={selection.length < 1}>
+                      One file per selected clip{selection.length ? ` (${clipItems(project, selection).length})` : ''}
+                    </option>
+                    <option value="markers" disabled={!project.markers.length}>
+                      One file per marker section{project.markers.length ? ` (${markerItems(project.markers, range).length})` : ''}
+                    </option>
+                  </select>
+                </div>
+              )}
+              {batch !== 'none' && batchItems.length > 0 && <p className="export-summary" data-testid="export-batch-summary">{batchItems.length} files named “{fileName} - 01 …”, each with its own range.</p>}
+              {supportsChapters(settings.format) && batch === 'none' && project.markers.length > 0 && (
+                <label className="export-row export-row--check">
+                  <span>Chapters</span>
+                  <input type="checkbox" checked={chaptersOn} onChange={(e) => setChaptersOn(e.target.checked)} data-testid="export-chapters" />
+                  <em>
+                    {chapters.length ? `${chapters.length} from the markers in the range` : 'No markers in the range'}
+                    {chapters.length > 0 && (
+                      <button
+                        type="button"
+                        className="btn btn--small"
+                        data-testid="export-copy-chapters"
+                        onClick={() => void navigator.clipboard.writeText(chapterListText(chapters)).then(() => toast('Chapter list copied (paste it into the video description)', 'success'), () => toast('Could not copy to the clipboard', 'error'))}
+                      >
+                        Copy list
+                      </button>
+                    )}
+                  </em>
+                </label>
+              )}
               <p className="export-summary">
                 {formatTimecode(range.start, project.settings.fps)} → {formatTimecode(range.end, project.settings.fps)}
-                {kind !== 'audio' && ` · ${frames} frame${frames === 1 ? '' : 's'}`} · no watermark
+                {kind !== 'audio' && ` · ${frames} frame${frames === 1 ? '' : 's'}`}
+                {estBytes != null && <span data-testid="export-size-estimate">{` · ≈ ${estBytes >= 1e9 ? `${(estBytes / 1e9).toFixed(2)} GB` : `${(estBytes / 1e6).toFixed(1)} MB`}`}</span>} · no watermark
               </p>
             </section>
 

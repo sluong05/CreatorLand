@@ -10,6 +10,7 @@
  * tests/main/exportArgs.test.ts.
  */
 import {
+  av1Encoder,
   CODEC_LABELS,
   fpsRational,
   MIX_SAMPLE_RATE,
@@ -67,6 +68,9 @@ const VP9_CRF: Record<QualityPreset, number> = { best: 20, high: 28, medium: 34,
 const VT_Q: Record<QualityPreset, number> = { best: 85, high: 70, medium: 55, low: 40 }
 const X26X_PRESET = { fast: 'veryfast', balanced: 'medium', quality: 'slow' } as const
 const VP9_CPU = { fast: 6, balanced: 4, quality: 2 } as const
+const AV1_CRF: Record<QualityPreset, number> = { best: 22, high: 30, medium: 36, low: 44 }
+const AOM_CPU = { fast: 8, balanced: 6, quality: 4 } as const
+const SVT_PRESET = { fast: 10, balanced: 8, quality: 6 } as const
 const PRORES_PROFILE = { proxy: 0, lt: 1, standard: 2, hq: 3, '4444': 4 } as const
 
 function has(caps: ExportCapabilities, enc: string): boolean {
@@ -93,6 +97,11 @@ export function chooseVideoEncoder(s: ExportSettings, caps: ExportCapabilities):
       return { encoder: has(caps, 'prores_ks') ? 'prores_ks' : 'prores', notes }
     case 'vp9':
       return { encoder: 'libvpx-vp9', notes }
+    case 'av1': {
+      const enc = av1Encoder(caps.encoders)
+      if (!enc) throw new Error('This FFmpeg build has no AV1 encoder. Choose H.264, HEVC or VP9.')
+      return { encoder: enc, notes }
+    }
   }
 }
 
@@ -146,6 +155,15 @@ function videoCodecArgs(s: ExportSettings, encoder: string): { args: string[]; p
         pixFmt = 'yuva420p'
         a.push('-auto-alt-ref', '0')
       }
+      break
+    case 'libaom-av1':
+      // Software AV1 (EX-003): row multithreading + tiles keep it usable; constant quality like VP9.
+      a.push('-cpu-used', String(AOM_CPU[s.encoderSpeed]), '-row-mt', '1', '-tiles', '2x2', '-usage', 'good')
+      a.push(...(bitrate ? ['-b:v', `${kb}k`] : ['-crf', String(AV1_CRF[s.quality]), '-b:v', '0']))
+      break
+    case 'libsvtav1':
+      a.push('-preset', String(SVT_PRESET[s.encoderSpeed]))
+      a.push(...(bitrate ? ['-b:v', `${kb}k`] : ['-crf', String(AV1_CRF[s.quality])]))
       break
     case 'prores_ks':
     case 'prores':
@@ -231,6 +249,12 @@ export function buildEncodeArgs(s: ExportSettings, caps: ExportCapabilities, inp
     args.push('-f', 'f32le', '-ar', String(MIX_SAMPLE_RATE), '-ac', '2', '-i', inputs.audioRawPath)
     audioIn = inputIndex++
   }
+  // Chapters (EX-025): an ffmetadata input written by the manager; its chapters are mapped into MP4 / MOV.
+  let metaIn = -1
+  if (s.metadataFile && s.chapters?.length && (s.format === 'mp4' || s.format === 'mov')) {
+    args.push('-f', 'ffmetadata', '-i', s.metadataFile)
+    metaIn = inputIndex++
+  }
 
   if (videoIn >= 0 && inputs.encoded) {
     videoEncoder = `webcodecs_${inputs.encoded.codec}${inputs.encoded.hardware ? '_hw' : ''}`
@@ -301,6 +325,8 @@ export function buildEncodeArgs(s: ExportSettings, caps: ExportCapabilities, inp
     args.push('-map', `${audioIn}:a`, ...audioCodecArgs(s, audioEncoder))
   }
 
+  if (metaIn >= 0) args.push('-map_chapters', String(metaIn))
+  if (s.title) args.push('-metadata', `title=${s.title}`)
   if (s.format === 'mp4' || s.format === 'mov' || s.format === 'm4a') args.push('-movflags', '+faststart')
   if (s.format === 'mp4') args.push('-f', 'mp4')
   else if (s.format === 'mov') args.push('-f', 'mov')

@@ -87,6 +87,7 @@ const api: CreatorLandApi = {
     capabilities: () => ipcRenderer.invoke(IPC.exportCapabilities),
     chooseOutput: (name, format) => ipcRenderer.invoke(IPC.exportChooseOutput, name, format),
     start: (project, settings) => ipcRenderer.invoke(IPC.exportStart, project, settings),
+    startBatch: (project, settings, items) => ipcRenderer.invoke(IPC.exportStartBatch, project, settings, items),
     cancel: (id) => ipcRenderer.invoke(IPC.exportCancel, id),
     list: () => ipcRenderer.invoke(IPC.exportList),
     clearHistory: () => ipcRenderer.invoke(IPC.exportClearHistory),

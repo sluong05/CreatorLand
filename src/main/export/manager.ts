@@ -29,6 +29,8 @@ import { randomUUID } from 'node:crypto'
 import { app, BrowserWindow, powerSaveBlocker, type WebContents } from 'electron'
 import {
   buildPlan,
+  companionAudioPath,
+  ffmetadataText,
   formatKind,
   normalizeSettings,
   validateExportSettings,
@@ -211,6 +213,13 @@ export class ExportManager {
     if (wouldOverwriteMedia(out, project)) throw new Error('Refusing to overwrite an imported media file. Choose another name.')
     if ([this.running, ...this.queue].some((r) => r && normalize(r.job.outputPath) === out)) throw new Error('Another queued export writes to the same file')
     settings.outputPath = out
+    // Chapters (EX-025): main writes the ffmetadata file itself; a path from the renderer is never used.
+    delete settings.metadataFile
+    if (settings.chapters?.length) {
+      const meta = join(cacheSubdir('export'), `${randomUUID()}.ffmeta`)
+      writeFileSync(meta, ffmetadataText(undefined, settings.chapters, settings.range.end - settings.range.start))
+      settings.metadataFile = meta
+    }
     // Covers come only from main's own cover folder (rendered by the editor, projectTools:writeCover).
     if (settings.coverImagePath && !isCoverPath(settings.coverImagePath)) throw new Error('Cover image not found. Open the cover again and retry.')
 
@@ -270,7 +279,49 @@ export class ExportManager {
     this.queue.push(rt)
     this.emit(rt, true)
     this.pump()
+    // EX-011: the same range's mix as a separate audio file next to the video, queued right after it.
+    if (settings.companionAudio) {
+      const fmt = settings.companionAudio
+      try {
+        await this.enqueue(
+          project,
+          { ...settings, format: fmt, outputPath: companionAudioPath(out, fmt), companionAudio: null, chapters: undefined, metadataFile: undefined, coverImagePath: undefined, coverSidecar: false, includeAudio: true },
+          { allowUnchosenOutput: true }
+        )
+      } catch (e) {
+        job.notes = [...(job.notes ?? []), `The separate audio file was not queued: ${e instanceof Error ? e.message : String(e)}`]
+        this.emit(rt, true)
+      }
+    }
     return job
+  }
+
+  /**
+   * EX-031: one job per range (selected clips or marker ranges), each written
+   * next to the chosen file as `<name> - <label>.<ext>`. The chosen path must
+   * come from the save dialog; the derived names are allowed from it.
+   */
+  async enqueueBatch(projectIn: unknown, settingsIn: unknown, itemsIn: unknown): Promise<ExportJob[]> {
+    const settings = settingsIn as ExportSettings
+    const out = normalize(String(settings?.outputPath ?? ''))
+    if (!chosenOutputs.has(out)) throw new Error('Choose the output file in the save dialog')
+    if (!Array.isArray(itemsIn) || itemsIn.length === 0) throw new Error('Nothing to export')
+    if (itemsIn.length > 200) throw new Error('At most 200 files can be exported in one batch')
+    const ext = extname(out)
+    const base = out.slice(0, out.length - ext.length)
+    const jobs: ExportJob[] = []
+    const used = new Set<string>()
+    for (const [i, raw] of itemsIn.entries()) {
+      const it = raw as { start?: unknown; end?: unknown; label?: unknown }
+      const start = Number(it?.start)
+      const end = Number(it?.end)
+      if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start || start < 0) throw new Error(`Item ${i + 1} has an empty range`)
+      let label = String(it?.label ?? '').replace(/[\\/:*?"<>|\0\r\n]/g, '_').trim().slice(0, 80) || String(i + 1)
+      while (used.has(label.toLowerCase())) label = `${label} (${i + 1})`
+      used.add(label.toLowerCase())
+      jobs.push(await this.enqueue(projectIn, { ...settings, range: { start, end }, chapters: undefined, outputPath: `${base} - ${label}${ext}` }, { allowUnchosenOutput: true }))
+    }
+    return jobs
   }
 
   cancel(jobId: string): boolean {

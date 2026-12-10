@@ -100,6 +100,7 @@ export const IPC = {
   exportCapabilities: 'export:capabilities',
   exportChooseOutput: 'export:chooseOutput',
   exportStart: 'export:start',
+  exportStartBatch: 'export:startBatch',
   exportCancel: 'export:cancel',
   exportList: 'export:list',
   exportClearHistory: 'export:clearHistory',
@@ -569,6 +570,8 @@ export interface CreatorLandApi {
     chooseOutput(suggestedName: string, format: ExportSettings['format']): Promise<string | null>
     /** Queue an export of a project snapshot. */
     start(project: unknown, settings: ExportSettings): Promise<Result<ExportJob>>
+    /** EX-031: one job per range, named `<chosen name> - <label>` next to the chosen file. */
+    startBatch(project: unknown, settings: ExportSettings, items: { start: number; end: number; label: string }[]): Promise<Result<ExportJob[]>>
     cancel(jobId: string): Promise<boolean>
     /** Active/queued jobs and the persisted history (newest first). */
     list(): Promise<{ jobs: ExportJob[]; history: ExportJob[] }>

@@ -71,6 +71,13 @@ export function registerExportIpc(): void {
       return { ok: false, error: err(e) }
     }
   })
+  ipcMain.handle(IPC.exportStartBatch, async (_e, project: unknown, settings: unknown, items: unknown): Promise<Result<unknown>> => {
+    try {
+      return { ok: true, value: await m.enqueueBatch(project, settings, items) }
+    } catch (e) {
+      return { ok: false, error: err(e) }
+    }
+  })
   ipcMain.handle(IPC.exportCancel, (_e, id: unknown) => (typeof id === 'string' ? m.cancel(id) : false))
   ipcMain.handle(IPC.exportList, () => m.list())
   ipcMain.handle(IPC.exportClearHistory, () => m.clearHistory())
