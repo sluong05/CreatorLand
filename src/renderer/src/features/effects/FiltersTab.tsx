@@ -17,8 +17,9 @@ import { PackManager, refreshPacks, usePacks } from './packs'
 import { toast } from '../../state/ui'
 import { assetDragProps } from './assetDrag'
 
-function lutId(pack: string, file: string) {
-  return `${USER_LUT_PREFIX}${pack}/${file}`
+/** A LUT's FilterRef id: its stable id (CO-011) when the library gave one, else the path id. */
+function lutId(pack: string, file: string, stable?: string) {
+  return stable ?? `${USER_LUT_PREFIX}${pack}/${file}`
 }
 
 /** A filter card: thumbnail from the user's clip, hover previews it in the player. */
@@ -45,8 +46,8 @@ function FilterCard({ id, name, lut, src, active, testId, extra }: { id: string 
   return <Card title={name} thumb={thumb} active={active} onClick={() => setFilterOnSelection(id, name)} onHover={onHover} testId={testId} drag={assetDragProps({ kind: 'filter', id, name })} fav={id ? { kind: 'filter', id } : undefined} onContextMenu={menu} />
 }
 
-function UserLutCard({ pack, file, active, src }: { pack: string; file: string; active: boolean; src: ThumbSource | null }) {
-  const id = lutId(pack, file)
+function UserLutCard({ pack, file, stableId, active, src }: { pack: string; file: string; stableId?: string; active: boolean; src: ThumbSource | null }) {
+  const id = lutId(pack, file, stableId)
   const [lut, setLut] = useState<Lut | null | undefined>()
   useEffect(() => {
     let alive = true
@@ -86,7 +87,7 @@ function UserLutCard({ pack, file, active, src }: { pack: string; file: string; 
           onBlur={(e) => {
             setRenaming(false)
             const v = e.target.value.trim()
-            if (v && v !== name) void renameUserLut(pack, file, v)
+            if (v && v !== name) void renameUserLut(pack, file, v, stableId)
           }}
           onKeyDown={(e) => {
             e.stopPropagation()
@@ -116,11 +117,12 @@ function retargetLut(from: string, to: string): void {
   })
 }
 
-async function renameUserLut(pack: string, file: string, name: string): Promise<void> {
+async function renameUserLut(pack: string, file: string, name: string, stableId?: string): Promise<void> {
   const r = await api.library.renamePackFile('luts', pack, file, name)
   if (!r.ok) return void toast(r.error, 'error')
   clearUserLuts()
-  retargetLut(lutId(pack, file), lutId(pack, r.value))
+  // Stable ids survive the rename (CO-011); clips still on a path id follow the file.
+  retargetLut(lutId(pack, file), stableId ?? lutId(pack, r.value))
   await refreshPacks('luts')
   toast(`Renamed to “${r.value.replace(/\.(cube|3dl)$/i, '')}”`, 'success')
 }
@@ -165,7 +167,7 @@ export function FiltersTab() {
         render={(p: PackInfo) => (
           <div className="fx-grid">
             {p.files.map((f) => (
-              <UserLutCard key={f.path} pack={p.name} file={f.name} active={current === lutId(p.name, f.name)} src={src} />
+              <UserLutCard key={f.path} pack={p.name} file={f.name} stableId={f.id} active={current === lutId(p.name, f.name, f.id)} src={src} />
             ))}
           </div>
         )}

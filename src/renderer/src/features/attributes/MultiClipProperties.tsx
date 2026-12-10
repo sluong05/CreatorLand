@@ -20,6 +20,7 @@ import { editorStore, useEditor } from '../../state/editor'
 import { toast } from '../../state/ui'
 import { NumberField } from '../../ui/NumberField'
 import { useFonts } from '../text/fonts'
+import { userLutName } from '../effects/packs'
 import { ColorInput } from '../../ui/ColorInput'
 
 let seq = 0
@@ -201,7 +202,7 @@ function FilterSection({ clips, ids }: { clips: Clip[]; ids: Id[] }) {
     (c) => (c as VisualClip).visual.filter!.intensity
   )
   const user = [...new Set(clips.flatMap((c) => (isVisual(c) && c.visual.filter && isUserLut(c.visual.filter.presetId) ? [c.visual.filter.presetId] : [])))]
-  const options: [string, string][] = [['none', 'None'], ...FILTER_PRESETS.map((f) => [f.id, f.name] as [string, string]), ...user.map((u) => [u, u.split('/').pop()!.replace(/\.cube$/i, '')] as [string, string])]
+  const options: [string, string][] = [['none', 'None'], ...FILTER_PRESETS.map((f) => [f.id, f.name] as [string, string]), ...user.map((u) => [u, userLutName(u)] as [string, string])]
   return (
     <div className="prop-section" data-testid="multi-filter">
       <div className="prop-section__title">Filter</div>

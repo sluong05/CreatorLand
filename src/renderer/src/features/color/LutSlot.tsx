@@ -13,9 +13,8 @@ import { editorStore } from '../../state/editor'
 import { toast } from '../../state/ui'
 import { NumberField } from '../../ui/NumberField'
 import { clearUserLuts, lutError } from '../effects/lutStore'
-import { refreshPacks, usePacks } from '../effects/packs'
+import { refreshPacks, usePacks, userLutName } from '../effects/packs'
 
-const lutName = (id: string) => id.slice(USER_LUT_PREFIX.length).split('/').pop()!.replace(/\.(cube|3dl)$/i, '')
 
 function setSlot(clipId: string, label: string, presetId: string | null, intensity: number, mergeKey?: string): void {
   const r = editorStore.getState().apply(label, (p) => setLutSlot(p, clipId, presetId, intensity), mergeKey ? { mergeKey } : undefined)
@@ -26,7 +25,7 @@ export function LutSlot({ clip }: { clip: VisualClip }) {
   const packs = usePacks('luts')
   const [busy, setBusy] = useState(false)
   const cur = clip.visual.lut ?? null
-  const options = packs.flatMap((p) => p.files.map((f) => ({ id: `${USER_LUT_PREFIX}${p.name}/${f.name}`, label: `${f.name.replace(/\.(cube|3dl)$/i, '')} (${p.name})` })))
+  const options = packs.flatMap((p) => p.files.map((f) => ({ id: f.id ?? `${USER_LUT_PREFIX}${p.name}/${f.name}`, label: `${f.name.replace(/\.(cube|3dl)$/i, '')} (${p.name})` })))
   const missing = cur && !options.some((o) => o.id === cur.presetId)
   const err = cur ? lutError(cur.presetId) : null
   const importLuts = async () => {
@@ -38,7 +37,7 @@ export function LutSlot({ clip }: { clip: VisualClip }) {
       clearUserLuts()
       await refreshPacks('luts')
       const f = r.value.files[0]
-      if (f) setSlot(clip.id, 'Set LUT', `${USER_LUT_PREFIX}${r.value.name}/${f.name}`, cur?.intensity ?? 1)
+      if (f) setSlot(clip.id, 'Set LUT', f.id ?? `${USER_LUT_PREFIX}${r.value.name}/${f.name}`, cur?.intensity ?? 1)
       toast(`Imported "${r.value.name}" (${r.value.files.length} LUT${r.value.files.length === 1 ? '' : 's'})`, 'success')
     } catch (e) {
       toast(e instanceof Error ? e.message : String(e), 'error')
@@ -62,7 +61,7 @@ export function LutSlot({ clip }: { clip: VisualClip }) {
               {o.label}
             </option>
           ))}
-          {missing && <option value={cur.presetId}>{lutName(cur.presetId)} (missing)</option>}
+          {missing && <option value={cur.presetId}>{userLutName(cur.presetId)} (missing)</option>}
         </select>
         <button type="button" className="btn btn--small" disabled={busy} onClick={() => void importLuts()} data-testid="lut-slot-import" data-tooltip="Import .cube or .3dl LUT files into your library">
           <FolderPlus size={13} /> Import

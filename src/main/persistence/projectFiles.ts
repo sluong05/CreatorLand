@@ -16,6 +16,7 @@ import { validateProject } from '../../core/model/validate'
 import type { Project } from '../../core/model/types'
 import { conversionReason } from '../../shared/mediaSupport'
 import { isHeic } from '../media/derived'
+import { migrateLutRefs } from '../library/library'
 
 export const PROJECT_EXT = 'cland'
 
@@ -168,6 +169,8 @@ export async function resolveMedia(project: Project, dir: string): Promise<{ mis
       if (note) m.conversionNote = note
     }
   }
+  // CO-011: imported LUTs referenced by file name move to their stable ids.
+  await migrateLutRefs(project).catch(() => 0)
   return { missing, relinked }
 }
 

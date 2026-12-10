@@ -20,6 +20,13 @@ export async function refreshPacks(kind: LibraryPackKind): Promise<void> {
   }
 }
 
+/** Display name of an imported LUT id (stable ids are looked up in the library list). */
+export function userLutName(id: string): string {
+  for (const p of usePackStore.getState().packs.luts ?? []) for (const f of p.files) if (f.id === id || `user:${p.name}/${f.name}` === id) return f.name.replace(/\.(cube|3dl)$/i, '')
+  if (id.startsWith('user:#')) return 'Imported LUT'
+  return id.split('/').pop()!.replace(/\.(cube|3dl)$/i, '')
+}
+
 export function usePacks(kind: LibraryPackKind): PackInfo[] {
   const packs = usePackStore((s) => s.packs[kind])
   useEffect(() => {

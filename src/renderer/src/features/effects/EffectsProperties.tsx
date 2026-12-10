@@ -12,6 +12,7 @@ import { editorStore } from '../../state/editor'
 import { toast, useUi } from '../../state/ui'
 import { IconButton } from '../../ui/IconButton'
 import { lutError } from './lutStore'
+import { usePacks, userLutName } from './packs'
 import { AnimatedField } from '../keyframes/AnimatedField'
 import { ApplyToAllButton } from '../attributes/ApplyToAllButton'
 import { PresetPicker } from '../properties/PresetPicker'
@@ -44,7 +45,7 @@ function Slider({ label, value, min, max, step, display, onChange }: { label: st
 }
 
 function filterName(id: string): string {
-  if (isUserLut(id)) return id.split('/').pop()!.replace(/\.(cube|3dl)$/i, '')
+  if (isUserLut(id)) return userLutName(id)
   return filterPreset(id)?.name ?? id
 }
 
@@ -52,6 +53,7 @@ export function EffectsProperties({ clip }: { clip: VisualClip }) {
   const v = clip.visual
   const setTab = useUi((s) => s.setLibraryTab)
   const loop = v.animationLoop?.preset ?? 'none'
+  usePacks('luts') // names of imported LUTs (stable ids, CO-011)
   return (
     <div className="prop-section" data-testid="effects-properties">
       <div className="prop-title-row">

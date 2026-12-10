@@ -12,6 +12,7 @@
  */
 import { loadBundledFonts } from '../text/bundledFonts'
 import { registerUserFonts } from '../text/userFonts'
+import { assetIdentity } from '../renderCache/assetIdentity'
 import { sampleHlgLutFromFile } from './hdrLut'
 import { HLG_LUT_SIZE } from '@core/export/hlgProbe'
 import { mediaUrlFor } from '../preview/render/mediaSource'
@@ -77,6 +78,7 @@ async function renderWindows(init: ExportWorkerInit, project: Project, dp: Direc
   const seqOn = sequentialEnabled()
   const r = createExportRenderer(project, plan.renderScale, { sequentialVideo: seqOn })
   const version = await renderVersion(seqOn)
+  const assets = await assetIdentity(project)
   try {
     let index = 0
     for (const s of dp.segments) {
@@ -85,7 +87,7 @@ async function renderWindows(init: ExportWorkerInit, project: Project, dp: Direc
       // EX-029: a window with exactly this content was rendered by an earlier export → reuse its file.
       const frames: ResolvedFrame[] = []
       for (let i = s.startFrame; i < s.startFrame + s.frames; i++) frames.push(r.renderer.resolve(project, plan.start + frameOffsetUs(i, plan.fps)))
-      const key = await sha256Hex(segmentKeyInput(project, frames, { purpose: 'export', ...size, fps: plan.fps, version }))
+      const key = await sha256Hex(segmentKeyInput(project, frames, { purpose: 'export', ...size, fps: plan.fps, version, ...(assets ? { assets } : {}) }))
       const reuse = await w.renderReuse(init.jobId, index, s.frames, total, size, key)
       if (reuse === false) return 'cancelled'
       if (reuse === 'reused') {
@@ -369,7 +371,8 @@ export async function runExportWorker(jobId: string): Promise<void> {
         const inFlight: Promise<boolean | 'restart'>[] = []
         let restart = false
         const segFrames = segmentFrameCount(init.plan.fps)
-        const keyCtx = { purpose: 'export' as const, width: r.canvas.width, height: r.canvas.height, fps: init.plan.fps, version: `${await renderVersion(sequentialEnabled())}|rgba${init.settings.alpha ? '+alpha' : ''}` }
+        const assets = await assetIdentity(project)
+        const keyCtx = { purpose: 'export' as const, width: r.canvas.width, height: r.canvas.height, fps: init.plan.fps, version: `${await renderVersion(sequentialEnabled())}|rgba${init.settings.alpha ? '+alpha' : ''}`, ...(assets ? { assets } : {}) }
         for (let i = 0; i < init.plan.frames && !restart; i++) {
           const t = init.plan.start + frameOffsetUs(i, init.plan.fps)
           // EX-029: at each 2 s segment, a heavy one (effects, blur, ...) an earlier export

@@ -202,3 +202,15 @@ describe('render cache heaviness and dependencies', () => {
     ])
   })
 })
+
+describe('render cache keys follow imported file content (CO-011)', () => {
+  it('a different LUT / font file hash under the same name changes the key; no assets = unchanged key', async () => {
+    const { p } = setup()
+    const plain = await keyOf(p, 0)
+    expect(await keyOf(p, 0, { ...ctx, assets: undefined })).toBe(plain)
+    const a = await keyOf(p, 0, { ...ctx, assets: JSON.stringify({ luts: { 'user:#x': 'aaa' }, fonts: {} }) })
+    const b = await keyOf(p, 0, { ...ctx, assets: JSON.stringify({ luts: { 'user:#x': 'bbb' }, fonts: {} }) })
+    const f = await keyOf(p, 0, { ...ctx, assets: JSON.stringify({ luts: {}, fonts: { inter: ['111'] } }) })
+    expect(new Set([plain, a, b, f]).size).toBe(4)
+  })
+})
