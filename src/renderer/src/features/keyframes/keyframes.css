@@ -236,3 +236,21 @@
 .kf-curve__preset.is-on path {
   stroke: var(--accent);
 }
+/* Keyframe lane: drag across it to box-select diamonds (KF-009). */
+.clip__kf-lane {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 7px;
+  right: 7px;
+  pointer-events: auto;
+  cursor: crosshair;
+}
+.clip__kf-box {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  pointer-events: none;
+  border: 1px solid var(--accent);
+  background: var(--accent-soft);
+}

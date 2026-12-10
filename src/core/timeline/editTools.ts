@@ -9,7 +9,7 @@
  * input, so each edit is one atomic undo step.
  */
 import { clipEnd, clipsOnTrack, getTrack, isRangeFree, trackAcceptsClip, trackIndex } from '../model/queries'
-import { frameDurationUs, type Micros } from '../model/time'
+import { frameDurationUs, snapToFrame, type Micros } from '../model/time'
 import type { AudioClip, Clip, Id, MediaAsset, Project, VideoClip } from '../model/types'
 import { createClipForMedia } from '../model/factories'
 import { MIN_CLIP_DURATION, TimelineError, addTrack, deleteClips, moveClips, removeTrack, splitAt, splitClip, trimClipEnd, trimClipStart } from './operations'
@@ -37,10 +37,11 @@ export function clipsBeside(p: Project, t: Micros, side: 'left' | 'right'): Id[]
 export function nudgeClips(p: Project, ids: readonly Id[], frames: number, fps: number): Micros {
   if (!ids.length) throw new TimelineError('Select a clip to nudge')
   if (!Number.isFinite(frames) || frames === 0) return 0
-  const delta = Math.round(frames * frameDurationUs(fps))
   const live = ids.filter((id) => p.clips[id])
   if (!live.length) throw new TimelineError('Select a clip to nudge')
   const min = Math.min(...live.map((id) => p.clips[id].start))
+  // Land the earliest clip on a frame boundary (no µs drift after many nudges).
+  const delta = snapToFrame(min + frames * frameDurationUs(fps), fps) - min
   if (min + delta < 0) throw new TimelineError('Already at the start of the timeline')
   try {
     moveClips(p, live, delta, 0)
@@ -125,21 +126,30 @@ export function clearTrackRange(p: Project, trackId: Id, from: Micros, to: Micro
   if (!track) throw new TimelineError('Track not found')
   if (track.locked) throw new TimelineError('Track is locked')
   if (!(to > from)) return
-  const hits = () => clipsOnTrack(p, trackId).filter((c) => !keep.has(c.id) && c.start < to && clipEnd(c) > from)
-  // Cut at both edges so only whole pieces sit inside the range.
-  for (const c of hits()) if (c.start < from && clipEnd(c) > from) splitClip(p, c.id, from)
-  for (const c of hits()) if (c.start < to && clipEnd(c) > to) splitClip(p, c.id, to)
   const remove: Id[] = []
-  for (const c of hits()) {
-    if (c.start >= from && clipEnd(c) <= to) remove.push(c.id)
-    // A sliver an edge cut couldn't make (under the minimum length): trim it instead.
-    else if (c.start < from) {
+  for (const c of clipsOnTrack(p, trackId)) {
+    if (keep.has(c.id) || c.start >= to || clipEnd(c) <= from) continue
+    const end = clipEnd(c)
+    // Covers the whole range: cut out the middle (the left part keeps the clip's id).
+    if (c.start < from && end > to) {
+      if (end - to >= MIN_CLIP_DURATION) splitClip(p, c.id, to)
       if (from - c.start >= MIN_CLIP_DURATION) trimClipEnd(p, c.id, from)
       else remove.push(c.id)
-    } else if (clipEnd(c) - to >= MIN_CLIP_DURATION) trimClipStart(p, c.id, to)
-    else remove.push(c.id)
+    } else if (c.start < from) {
+      // Sticks into the range from the left: shorten its end (a sliver too short to keep goes).
+      if (from - c.start >= MIN_CLIP_DURATION) trimClipEnd(p, c.id, from)
+      else remove.push(c.id)
+    } else if (end > to) {
+      // Sticks out on the right: start it later (keeps its id, so links to it survive).
+      if (end - to >= MIN_CLIP_DURATION) trimClipStart(p, c.id, to)
+      else remove.push(c.id)
+    } else remove.push(c.id)
   }
-  if (remove.length) deleteClips(p, remove)
+  if (!remove.length) return
+  const gone = new Set(remove)
+  // Separated audio of overwritten pictures stays where it is, now on its own.
+  for (const c of Object.values(p.clips)) if (c.type === 'audio' && c.linkedClipId && gone.has(c.linkedClipId)) c.linkedClipId = null
+  deleteClips(p, remove)
 }
 
 /**

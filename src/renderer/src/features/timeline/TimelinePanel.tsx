@@ -226,7 +226,8 @@ export function TimelinePanel() {
           node.scrollIntoView({ block: 'nearest', inline: 'nearest' })
         } else if (tries++ < 10) requestAnimationFrame(tryFocus)
       }
-      requestAnimationFrame(tryFocus)
+      // Focus at once when the clip is on screen, so fast key repeats keep walking from it.
+      tryFocus()
     }
     window.addEventListener(TIMELINE_FOCUS_CLIP_EVENT, onFocusClip)
     return () => window.removeEventListener(TIMELINE_FOCUS_CLIP_EVENT, onFocusClip)

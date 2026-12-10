@@ -133,7 +133,7 @@ describe('overwrite and new-track drops', () => {
     const p = baseProject()
     const vt = videoTrack(p)
     addVideo(p, 0)
-    addVideo(p, S(4))
+    const b = addVideo(p, S(4))
     const t = addTrack(p, 'video')
     const ov = addVideo(p, 0, t.id, S(2))
     const r = overwriteClips(p, [ov.id], vt, S(3))
@@ -143,6 +143,7 @@ describe('overwrite and new-track drops', () => {
       [S(3), S(2)],
       [S(5), S(3)]
     ])
+    expect(p.clips[b.id].start).toBe(S(5)) // the clip cut on its left keeps its id
     expect(validateProject(p)).toEqual([])
   })
   it('moveToNewTrackAbove puts clips on a fresh track above the target', () => {
@@ -265,7 +266,7 @@ describe('keyframe copy / paste', () => {
     // Past the end: skipped; nothing fits: error.
     expect(pasteKeyframes(p, b.id, copied, S(3.5))).toEqual({ pasted: 1, skipped: 1 })
     expect(() => pasteKeyframes(p, b.id, copied, S(9))).toThrow()
-    const txt = addClip(p, createTextClip({ trackId: addTrack(p, 'text').id, start: 0, duration: S(4) }))
+    const txt = addClip(p, createTextClip({ trackId: addTrack(p, 'text').id, start: 0 }, {}, S(4)))
     expect(() => pasteKeyframes(p, txt.id, [{ path: 'audio.volume', rel: 0, value: 1, easing: 'linear' }], 0)).toThrow(/fit/)
   })
 })
