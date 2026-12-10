@@ -289,6 +289,31 @@ if (haveReal) {
   assert.equal((await state()).clips[grainId].noiseReduction, undefined)
   const restored = flatStd(await renderGray(t1))
   assert.ok(Math.abs(restored - before) < 0.01, 'off restores the original')
+  // Export from the dialog right after picking High: the dialog finishes the render first.
+  await win.click('[data-testid="denoise-section"] [data-level="high"]')
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('menu:command', 'export'))
+  await win.waitForSelector('[data-testid="export-dialog"]')
+  await win.fill('[data-testid="export-name"]', 'dialog-high')
+  const dlgOut = F('dialog-high.mp4')
+  await app.evaluate(({ dialog }, p) => {
+    dialog.showSaveDialog = async () => ({ canceled: false, filePath: p })
+  }, dlgOut)
+  await win.click('[data-testid="export-start"]')
+  await win.waitForSelector('[data-testid="export-queue-tab"][aria-selected="true"]', { timeout: 120000 })
+  for (let i = 0; ; i++) {
+    const job = await P(() => window.creatorland.export.list().then((r) => r.history.find((j) => j.name === 'dialog-high.mp4') ?? null))
+    if (job) {
+      assert.equal(job.state, 'done', job.error)
+      break
+    }
+    if (i > 900) throw new Error('dialog export timed out')
+    await new Promise((r) => setTimeout(r, 200))
+  }
+  const hi = execFileSync(ff, ['-v', 'error', '-i', dlgOut, '-f', 'rawvideo', '-pix_fmt', 'gray', '-'], { maxBuffer: 1 << 30 })
+  const hiStd = flatStd(hi.subarray(25 * W * H, 26 * W * H))
+  log(`dialog export (High, render finished before export): grain std ${hiStd.toFixed(2)}`)
+  assert.ok(hiStd < before * 0.4, 'dialog export waited for the High render')
+  await win.keyboard.press('Escape')
 
   // ---------------------------------------------------------------- 3. any-object cutout
   log(haveReal ? 'object cutout with the real U2-Net small model' : 'object cutout with the stand-in engine (real model file not found)')

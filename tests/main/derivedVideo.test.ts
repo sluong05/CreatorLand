@@ -192,3 +192,24 @@ describe('derived media jobs', () => {
     expect(left).toEqual([])
   }, 180_000)
 })
+
+describe('derived renders in saved projects', () => {
+  it('drops records whose files are gone when a project opens, keeps the rest', async () => {
+    const { resolveMedia } = await import('../../src/main/persistence/projectFiles')
+    const { createProject } = await import('../../src/core/index')
+    const p = createProject('t')
+    const kept = join(dir, 'kept.mp4')
+    execFileSync(ff(), ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=black:s=32x32:r=10:d=1', kept])
+    p.media.m1 = {
+      id: 'm1', kind: 'video', path: ball, name: 'ball.mp4', folderId: null, importedAt: '', fileSize: 1, fileMtimeMs: 0, duration: 3e6, hasVideo: true, hasAudio: false,
+      derived: [
+        { path: kept, startUs: 0, endUs: 1e6, denoise: 'low' },
+        { path: join(dir, 'gone.mp4'), startUs: 0, endUs: 1e6, flowFps: 60 }
+      ]
+    }
+    p.media.m2 = { ...p.media.m1, id: 'm2', derived: [{ path: join(dir, 'gone2.mp4'), startUs: 0, endUs: 1e6, denoise: 'high' }] }
+    await resolveMedia(p, dir)
+    expect(p.media.m1.derived).toEqual([{ path: kept, startUs: 0, endUs: 1e6, denoise: 'low' }])
+    expect(p.media.m2.derived).toBeUndefined()
+  })
+})

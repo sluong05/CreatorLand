@@ -583,6 +583,35 @@ All run on the Mac; no cloud APIs.
   Shake, Drop) and `comboMotion` (`combo-*` presets stored in `animationLoop`, evaluated over the whole clip).
   An animation may add layer blur (`AnimState.blur`, added to `adjustments.blur` in the resolved layer).
 
+## 5h. Derived video renders, object cutout, cutout edges (stream 2H)
+
+- **Derived renders** (`core/media/derivedVideo.ts`, `main/media/derivedVideo.ts`, media job `'derived'`):
+  cached FFmpeg renders of a clip's source span that preview AND export decode instead of the original.
+  `VideoClip.noiseReduction` ('low'/'medium' hqdn3d, 'high' nlmeans) and `slowMo: 'flow'` (minterpolate
+  `mi_mode=mci` at `flowFpsFor` = project fps ÷ slowest speed, ≤ 240) make a `DerivedRequest` (spec + span;
+  denoise-only spans widened to whole seconds). Finished files are listed in `MediaAsset.derived`
+  (`{path, startUs, endUs, denoise?, flowFps?}`, `patchMedia`, no undo, dropped on open when missing,
+  Settings › Storage category `derived`); `findDerived` uses any file with the same spec covering the span.
+  The file's time 0 is source time `startUs`: FFmpeg seeks to one frame before the span start and ffprobe
+  finds the first kept frame (`firstFrameAtOrAfter`), recorded in `<file>.mp4.json`.
+  `resolve.ts` sets `VisualLayer.variant = {path, offset, fps}` and shifts `sourceTime`/`frameMix` onto the
+  file's axis; with an optical-flow file there is no blend. `FrameRenderer` / `videoRequests` (incl. pre-roll)
+  decode `variant.path`; the direct (FFmpeg) export plan returns a reason so those frames go through the app
+  renderer. `features/library/mediaJobs.ts` `ensureDerivedVideos` (debounced in PreviewPanel) starts missing
+  renders and cancels ones no clip needs; `awaitDerivedVideos` runs before an export from the dialog.
+  UI: Smooth motion › method (Frame blending / Optical flow), Reduce noise section, `DerivedRenderStatus`.
+- **Any-object cutout**: model catalog entries with `files` (direct HTTPS downloads, `fileDownload.ts`:
+  `.partial` + Range resume, size + SHA-256 check before install) and `input` (size/mean/std). The AI worker
+  runs them with onnxruntime-node directly (`engine.ts` `objectMatting`, pre/post in `objectMatte.ts`,
+  rembg's normalisation); `cutout` jobs take `subject: 'object'` (ISNet if installed, else U²-Net small) and
+  `smoothing` (weight of the previous matte in `stabilizeMatte`). `onnxruntime-node` is external in the
+  main build (unpacked by electron-builder). Install markers record per-file SHA-256 (`verifyModel`,
+  IPC `ai:verifyModel`); `AiModelInfo.path/source` feed the model list.
+- **Cutout edge** (`VisualProps.matte {choke, feather}` canvas px → `VisualLayer.matte` → `layerLook`
+  prepends effect `'matte-refine'`, multi-pass in `core/effects/matte.ts`): separable min/max of alpha
+  (dilation carries the most opaque neighbour's colour), Gaussian feather, mix. Same passes on GPU and CPU;
+  not dithered.
+
 ## 5d. Speed curves, motion tracking, beat sync, multi-camera
 
 - **Speed curves** (`core/speed/speedCurve.ts`, `speedOps.ts`): `clip.speedCurve = { preset, points[{u, speed}] }`,
