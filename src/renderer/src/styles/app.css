@@ -1410,3 +1410,10 @@
   border-color: var(--accent);
   box-shadow: 0 0 0 2px var(--accent-soft);
 }
+
+/* Chroma-key eyedropper: catches the next click on the player. */
+.canvas-overlay__picker {
+  fill: transparent;
+  cursor: crosshair;
+  pointer-events: all;
+}

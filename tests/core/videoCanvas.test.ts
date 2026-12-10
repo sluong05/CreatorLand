@@ -5,6 +5,7 @@ import { separateAudio } from '@core/audio/operations'
 import { MAX_CLIP_SPEED, setClipsReverse, speedForDuration } from '@core/speed/speedOps'
 import { MAX_AUDIBLE_SPEED } from '@core/composition/resolve'
 import { MAX_PLAY_RATE, videoRequests } from '@core/playback/videoSync'
+import { averageHex, keySampleProject } from '@core/composition/keyPick'
 import { applyCanvasBackgroundToAll, setClipCanvasBackground } from '@core/composition/canvasBackground'
 import { ASPECT_MENU, MAX_CANVAS_SIDE, MIN_CANVAS_SIDE, applyAspect, originalCanvasSize, setCanvasSize } from '@core/composition/canvasSize'
 import { S, baseProject, videoTrack } from './fixtures'
@@ -170,5 +171,46 @@ describe('per-clip canvas background (VE-022, VE-023)', () => {
     expect((p.clips[a.id] as VideoClip).visual.canvasBackground).toBeUndefined()
     expect((p.clips[b.id] as VideoClip).visual.canvasBackground).toBeUndefined()
     expect(() => setClipCanvasBackground(p, ['nope'], null)).toThrow(/Select a video/)
+  })
+})
+
+describe('chroma-key eyedropper (MK-006)', () => {
+  it('samples the clip alone, before key/adjustments/effects, at the same place', () => {
+    const p = baseProject()
+    const a = addVideo(p, 0)
+    const b = addVideo(p, S(10))
+    const v = (p.clips[a.id] as VideoClip).visual
+    v.chromaKey.enabled = true
+    v.adjustments.brightness = 0.5
+    v.mask.shape = 'ellipse'
+    v.opacity = 0.3
+    v.transform.x = 0.3
+    p.clips[a.id].keyframes = { 'visual.opacity': [{ id: 'k', time: 0, value: 0.1, easing: 'linear' }], 'visual.transform.y': [{ id: 'k2', time: 0, value: 0.6, easing: 'linear' }] }
+    const q = keySampleProject(p, a.id)!
+    expect(Object.keys(q.clips)).toEqual([a.id])
+    const qv = (q.clips[a.id] as VideoClip).visual
+    expect(qv.chromaKey.enabled).toBe(false)
+    expect(qv.adjustments.brightness).toBe(0)
+    expect(qv.mask.shape).toBe('none')
+    expect(qv.opacity).toBe(1)
+    expect(Object.keys(q.clips[a.id].keyframes)).toEqual(['visual.transform.y'])
+    expect(resolveFrame(q, S(1)).layers[0].box).toEqual(resolveFrame(p, S(1)).layers[0].box)
+    // The original project is untouched.
+    expect((p.clips[a.id] as VideoClip).visual.chromaKey.enabled).toBe(true)
+    expect(p.clips[b.id]).toBeTruthy()
+    expect(keySampleProject(p, 'nope')).toBeNull()
+  })
+
+  it('averages a small square of pixels', () => {
+    const w = 10
+    const h = 10
+    const data = new Uint8ClampedArray(w * h * 4)
+    for (let i = 0; i < w * h; i++) data.set([0, 177, 64, 255], i * 4)
+    data.set([255, 255, 255, 255], (5 * w + 5) * 4) // one outlier
+    expect(averageHex(data, w, h, 2, 2, 2)).toBe('#00b140')
+    const hex = averageHex(data, w, h, 5, 5, 2)!
+    expect(parseInt(hex.slice(1, 3), 16)).toBe(10) // 255 / 25
+    expect(averageHex(data, w, h, -1, 3)).toBeNull()
+    expect(averageHex(data, w, h, 0, 0, 2)).toBe('#00b140') // clipped at the corner
   })
 })

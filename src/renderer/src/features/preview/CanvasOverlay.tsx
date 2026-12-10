@@ -33,6 +33,7 @@ import { MaskOverlay } from '../mask/MaskOverlay'
 import { usePenMode } from '../mask/penMode'
 import { BlurRegionOverlay, useBlurDraw } from '../mask/BlurRegionOverlay'
 import { isBlurRegion } from '@core/timeline/blurRegion'
+import { KeyPickerLayer } from './KeyPicker'
 
 /** Which clip (if any) is in on-canvas crop mode; shared with the properties panel's Crop button. */
 export const useCropMode = create<{ clipId: string | null; set(id: string | null): void }>()((set) => ({
@@ -399,6 +400,7 @@ export function CanvasOverlay({ width, height, viewScale }: { width: number; hei
           })}
         </g>
       )}
+      <KeyPickerLayer width={W} height={H} toCanvas={toCanvas} />
     </svg>
   )
 }
