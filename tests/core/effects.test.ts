@@ -235,7 +235,7 @@ describe('transitions', () => {
   const ALL = TRANSITIONS.map((t) => t.type)
   it('lists every transition type once', () => {
     expect(new Set(ALL).size).toBe(ALL.length)
-    expect(ALL.length).toBe(45)
+    expect(ALL.length).toBe(58)
   })
   it('starts showing only the outgoing clip and ends showing only the incoming clip', () => {
     for (const type of ALL as TransitionType[]) {

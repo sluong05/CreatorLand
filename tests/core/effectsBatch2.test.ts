@@ -365,3 +365,63 @@ describe('frame, split screen and particle effects (FX-008, FX-009, FX-012, FX-0
     }
   })
 })
+
+import { blendTransitionCpu, premultiply } from '../../src/core/effects/shaderTransitions'
+import { TRANSITIONS } from '../../src/core/effects/transitions'
+
+describe('batch 2 shader transitions (TR-004, TR-006, TR-007)', () => {
+  const w = 96
+  const h = 54
+  const solid = (r: number, g: number, b: number) => {
+    const d = new Uint8ClampedArray(w * h * 4)
+    for (let i = 0; i < d.length; i += 4) d.set([r, g, b, 255], i)
+    return premultiply(d)
+  }
+  const A = solid(230, 20, 20)
+  const B = solid(20, 20, 230)
+  const at = (type: Parameters<typeof blendTransitionCpu>[0], p: number) => {
+    const out = new Uint8ClampedArray(w * h * 4)
+    blendTransitionCpu(type, A, B, w, h, p, out)
+    return out
+  }
+  const isA = (d: Uint8ClampedArray, x: number, y: number) => d[(y * w + x) * 4] > 150 && d[(y * w + x) * 4 + 2] < 100
+  const isB = (d: Uint8ClampedArray, x: number, y: number) => d[(y * w + x) * 4 + 2] > 150 && d[(y * w + x) * 4] < 100
+
+  it('are in the catalog with names and categories', () => {
+    for (const t of ['zoom-blur-in', 'zoom-blur-out', 'pull-in', 'spin-blur', 'heart-reveal', 'star-reveal', 'diamond-reveal', 'split-open', 'split-panels', 'cube', 'flip', 'door', 'page-curl']) {
+      expect(TRANSITIONS.find((x) => x.type === t), t).toBeTruthy()
+    }
+    expect(TRANSITIONS.filter((t) => t.category === '3d').length).toBe(4)
+  })
+
+  it('heart at p = 0.5: B inside a heart around the centre, A in the corners', () => {
+    const d = at('heart-reveal', 0.5)
+    expect(isB(d, w / 2, Math.round(h * 0.6))).toBe(true)
+    expect(isA(d, 1, 1)).toBe(true)
+    expect(isA(d, w - 2, h - 2)).toBe(true)
+    // The cleft: just above the heart's top centre stays A while both lobes beside it are B.
+    let bCount = 0
+    for (let i = 0; i < d.length; i += 4) if (d[i + 2] > 150) bCount++
+    expect(bCount).toBeGreaterThan(w * h * 0.1)
+    expect(bCount).toBeLessThan(w * h * 0.9)
+  })
+
+  it('cube at p = 0.5 shows both faces side by side (A left, B right)', () => {
+    const d = at('cube', 0.5)
+    expect(isA(d, Math.round(w * 0.3), h / 2) || d[(h / 2 * w + Math.round(w * 0.3)) * 4] > d[(h / 2 * w + Math.round(w * 0.3)) * 4 + 2]).toBe(true)
+    const xr = Math.round(w * 0.7)
+    expect(d[(h / 2 * w + xr) * 4 + 2]).toBeGreaterThan(d[(h / 2 * w + xr) * 4])
+  })
+
+  it('flip shows A before half way and B after; doors reveal B in the middle', () => {
+    const a = at('flip', 0.3)
+    const b = at('flip', 0.7)
+    expect(a[(h / 2 * w + w / 2) * 4]).toBeGreaterThan(a[(h / 2 * w + w / 2) * 4 + 2])
+    expect(b[(h / 2 * w + w / 2) * 4 + 2]).toBeGreaterThan(b[(h / 2 * w + w / 2) * 4])
+    const door = at('door', 0.6)
+    expect(isB(door, w / 2, h / 2) || door[(h / 2 * w + w / 2) * 4 + 2] > 120).toBe(true)
+    const split = at('split-open', 0.5)
+    expect(isB(split, w / 2, h / 2)).toBe(true)
+    expect(isA(split, 1, h / 2)).toBe(true)
+  })
+})

@@ -1022,6 +1022,20 @@ export type TransitionType =
   | 'chromatic-split'
   | 'block-glitch'
   | 'mosaic'
+  // Batch 2 shader transitions: camera moves (TR-004), shape reveals (TR-006), 3D (TR-007)
+  | 'zoom-blur-in'
+  | 'zoom-blur-out'
+  | 'pull-in'
+  | 'spin-blur'
+  | 'heart-reveal'
+  | 'star-reveal'
+  | 'diamond-reveal'
+  | 'split-open'
+  | 'split-panels'
+  | 'cube'
+  | 'flip'
+  | 'door'
+  | 'page-curl'
 
 /**
  * A transition between two ADJACENT clips on the same visual track
