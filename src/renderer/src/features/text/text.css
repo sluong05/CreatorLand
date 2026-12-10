@@ -601,3 +601,22 @@
   flex: 1;
   min-width: 0;
 }
+
+/* TX-030 speech linked to its text */
+.speech-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 6px 0;
+  font-size: 11px;
+  color: var(--text-2);
+}
+.speech-link.is-stale {
+  color: var(--warn);
+}
+.speech-link .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}

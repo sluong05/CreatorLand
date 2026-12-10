@@ -104,7 +104,12 @@ export function App() {
     <div
       className={`app${layout.hideLibrary ? ' app--hide-library' : ''}${layout.hideProperties ? ' app--hide-properties' : ''}${layout.hideTimeline ? ' app--hide-timeline' : ''}`}
       style={{ gridTemplateRows: layout.hideTimeline ? '44px minmax(220px, 1fr) 0px 0px' : `44px minmax(220px, 1fr) 4px ${layout.timelineHeight}px` }}
-      onContextMenu={(e) => e.preventDefault()}
+      onContextMenu={(e) => {
+        // Text fields keep the native menu (spelling suggestions, cut / copy / paste; TX-056).
+        const el = e.target as HTMLElement
+        if (el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement && el.type === 'text') || el.isContentEditable) return
+        e.preventDefault()
+      }}
     >
       <Toolbar />
       <div

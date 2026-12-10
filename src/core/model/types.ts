@@ -485,12 +485,24 @@ export interface AudioClip extends ClipBase, MediaClipFields {
   audio: AudioProps
   /** If this audio was separated from a video clip, that clip's id. */
   linkedClipId: Id | null
+  /** Generated speech (TX-030): the text clip it reads and the text it was made from. */
+  ttsSource?: TtsSource
+}
+
+export interface TtsSource {
+  textClipId: Id
+  voice?: string
+  rate?: number
+  /** Hash of the text the speech was generated from (core/text/speechLink.ts). */
+  contentHash: string
 }
 
 export interface TextClip extends ClipBase {
   type: 'text'
   visual: VisualProps
   text: TextProps
+  /** Emoji added by "Add emoji" (TX-045), so it can be taken off again. */
+  autoEmoji?: { emoji: string; position: 'start' | 'end' }
 }
 
 export interface ShapeClip extends ClipBase {

@@ -21,6 +21,7 @@ import { FontPicker } from './FontPicker'
 import { BubbleSection, ExtraStrokes, GlowSection, GradientSection, TextColorField, TextStylePresets, WordArtSection } from './TextLooks'
 import { RunStyleBar } from './RunStyleBar'
 import { MissingFontNotice } from './MissingFonts'
+import { SpeechLinkBadge } from './SpeechLink'
 import { importFonts } from './userFonts'
 import { textCaseOf } from '@core/text/layout'
 import type { TextCase } from '@core/model/types'
@@ -169,6 +170,7 @@ function TextStyleSection({ clip, project }: { clip: TextClip; project: Project 
           }
         />
         <RunStyleBar clip={clip} sel={sel} fonts={fontList} />
+        <SpeechLinkBadge clip={clip} />
         <MissingFontNotice clip={clip} />
         <div className="text-font-row">
           <FontPicker value={t.fontFamily} fonts={fontList} brand={brandFonts} onChange={(f) => editText(clip.id, 'Font', once('font'), (tp) => void (tp.fontFamily = f))} />

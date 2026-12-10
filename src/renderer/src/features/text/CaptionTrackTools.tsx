@@ -12,6 +12,7 @@ import type { Id, Project, TextClip } from '@core/model/types'
 import { editorStore } from '../../state/editor'
 import { toast } from '../../state/ui'
 import { useSafeArea } from './safeAreaPref'
+import { addCaptionEmojis, removeCaptionEmojis } from '@core/text/captionEmoji'
 
 const st = () => editorStore.getState()
 
@@ -75,6 +76,7 @@ export function CaptionTrackTools({ project, trackId, firstCue }: { project: Pro
   const [keywords, setKeywords] = useState('')
   const [color, setColor] = useState(firstCue?.text.emphasisColor ?? DEFAULT_EMPHASIS_COLOR)
   const [perCaption, setPerCaption] = useState(2)
+  const [emojiAt, setEmojiAt] = useState<'end' | 'start'>('end')
   const safeId = useSafeArea((s) => s.id)
   const setSafe = useSafeArea((s) => s.set)
   if (!track) return null
@@ -110,6 +112,37 @@ export function CaptionTrackTools({ project, trackId, firstCue }: { project: Pro
         </button>
         <button type="button" className="btn" onClick={clear} data-testid="keyword-clear">
           Clear
+        </button>
+      </div>
+      <div className="text-lib__sub">Emoji</div>
+      <div className="cap-find__row">
+        <select value={emojiAt} onChange={(e) => setEmojiAt(e.target.value as 'end' | 'start')} aria-label="Emoji position" data-testid="caption-emoji-position">
+          <option value="end">At the end</option>
+          <option value="start">At the start</option>
+        </select>
+        <button
+          type="button"
+          className="btn"
+          data-testid="caption-emoji-add"
+          data-tooltip="Add one emoji that fits the words to each caption (captions that already have one are skipped)"
+          onClick={() => {
+            const r = st().apply('Add caption emoji', (p) => addCaptionEmojis(p, { trackId }, { position: emojiAt }))
+            if (r.ok) toast(r.value ? `Added emoji to ${r.value} caption${r.value > 1 ? 's' : ''}` : 'No caption had words with a matching emoji', r.value ? 'success' : 'info')
+            else toast(r.error, 'error')
+          }}
+        >
+          Add emoji
+        </button>
+        <button
+          type="button"
+          className="btn"
+          data-testid="caption-emoji-remove"
+          onClick={() => {
+            const r = st().apply('Remove caption emoji', (p) => removeCaptionEmojis(p, { trackId }))
+            if (!r.ok) toast(r.error, 'error')
+          }}
+        >
+          Remove
         </button>
       </div>
       <div className="text-lib__sub">Position</div>

@@ -4,6 +4,7 @@
  * project as normal undoable edits (captions track, speech clip, processed
  * voice, cutout media swap, reframe keyframes).
  */
+import { replaceSpeech, speechHash, staleSpeech } from '@core/text/speechLink'
 import { setVoiceEffect } from '../audio/AudioEffectsSections'
 import { create } from 'zustand'
 import { cueOptionsFor, cuesForClip, insertCaptionTrack, segmentsToCues, type CaptionCue } from '@core/ai/captions'
@@ -224,7 +225,7 @@ function captionStyleFor(id: string | undefined): CaptionStylePreset | null {
 // Text to speech
 // ---------------------------------------------------------------------------
 
-async function placeSpeech(text: string, at: number, opts: { voice?: string; rate?: number }, label: string): Promise<Id | null> {
+async function placeSpeech(text: string, at: number, opts: { voice?: string; rate?: number }, label: string, textClipId?: Id): Promise<Id | null> {
   const r = await runJob({ kind: 'tts', text, voice: opts.voice, rate: opts.rate }, label)
   if (!r || r.kind !== 'tts') return null
   const asset = await mediaForPath(r.path)
@@ -233,6 +234,8 @@ async function placeSpeech(text: string, at: number, opts: { voice?: string; rat
   const res = st.apply('Add speech', (p) => {
     const draft = createAudioClip(asset, { trackId: '', start: at })
     draft.name = `Speech: ${text.slice(0, 30)}`
+    // TX-030: remember which text this reads, so it can be updated after edits.
+    if (textClipId) draft.ttsSource = { textClipId, ...(opts.voice ? { voice: opts.voice } : {}), ...(opts.rate ? { rate: opts.rate } : {}), contentHash: speechHash(text) }
     const track = findOrCreateTrackFor(p, 'audio', draft.start, draft.duration)
     return addClip(p, { ...draft, trackId: track.id }).id
   })
@@ -254,7 +257,7 @@ export async function speak(text: string, opts: { voice?: string; rate?: number;
     const ids: Id[] = []
     for (const c of texts) {
       if (c.type !== 'text' || !c.text.content.trim()) continue
-      const id = await placeSpeech(c.text.content, c.start, opts, `Speech for "${c.text.content.slice(0, 24)}"`)
+      const id = await placeSpeech(c.text.content, c.start, opts, `Speech for "${c.text.content.slice(0, 24)}"`, c.id)
       if (id) ids.push(id)
     }
     if (ids.length) toast(`Added ${ids.length} speech clip${ids.length > 1 ? 's' : ''}`, 'success')
@@ -269,6 +272,39 @@ export async function speak(text: string, opts: { voice?: string; rate?: number;
     editorStore.getState().select([id])
     toast('Speech added at the playhead', 'success')
   }
+}
+
+/**
+ * TX-030 "Update speech": regenerate the speech of a text clip whose text
+ * changed, with the same voice and rate, and swap it in at the same start.
+ * Importing the new file and swapping it are one undo step.
+ */
+export async function updateSpeech(textClipId: Id): Promise<boolean> {
+  const p = project()
+  const text = p.clips[textClipId]
+  if (text?.type !== 'text') return false
+  const stale = staleSpeech(p, text)
+  if (!stale.length) return false
+  const content = text.text.content
+  if (!content.trim()) {
+    toast('The text is empty; there is nothing to read out', 'error')
+    return false
+  }
+  const key = `update-speech-${textClipId}-${Date.now()}`
+  let done = 0
+  for (const c of stale) {
+    const src = c.ttsSource!
+    const r = await runJob({ kind: 'tts', text: content, voice: src.voice, rate: src.rate }, `Update speech "${content.slice(0, 24)}"`)
+    if (!r || r.kind !== 'tts') continue
+    const existing = Object.values(project().media).find((m) => m.path === r.path)
+    const asset = existing ?? (await importPaths([r.path], { quiet: true, mergeKey: key }))[0]
+    if (!asset) continue
+    const res = editorStore.getState().apply('Update speech', (p) => void replaceSpeech(p, c.id, asset.id, content), { mergeKey: key })
+    if (!res.ok) toast(res.error, 'error')
+    else done++
+  }
+  if (done) toast('Speech updated', 'success')
+  return done > 0
 }
 
 // ---------------------------------------------------------------------------

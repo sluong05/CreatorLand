@@ -73,7 +73,25 @@ export interface ExportSettings {
   coverImagePath?: string
   /** Also save the cover next to the video as `<name>-cover.jpg` (MP4 / MOV / WebM). */
   coverSidecar?: boolean
+  /**
+   * TX-053: captions as a switchable subtitle stream (SRT text, times relative
+   * to the range start). MP4/MOV get mov_text, WebM gets WebVTT. Whether the
+   * captions are also burned in is decided by the renderer (it hides the caption
+   * track in the exported project for "soft only").
+   */
+  softSubtitles?: string
+  /** Language tag of the subtitle stream (ISO 639-2, e.g. "eng"). */
+  softSubtitlesLanguage?: string
+  /** Set by main: the file the subtitle text was written to. Never from the renderer. */
+  subtitlePath?: string
 }
+
+/** Formats that can carry a soft subtitle stream. */
+export function supportsSoftSubtitles(format: ExportFormat): boolean {
+  return format === 'mp4' || format === 'mov' || format === 'webm'
+}
+
+export const MAX_SOFT_SUBTITLE_CHARS = 5 * 1024 * 1024
 
 /** Master loudness presets for export (AU-057). */
 export const LOUDNESS_TARGETS: { lufs: number | null; label: string }[] = [
@@ -332,6 +350,9 @@ export function normalizeSettings(s: ExportSettings): ExportSettings {
   out.alpha = !!out.alpha && supportsAlpha(out)
   if (!supportsCoverSidecar(out.format)) out.coverSidecar = false
   if (!supportsCover(out.format) && !out.coverSidecar) delete out.coverImagePath
+  delete out.subtitlePath
+  if (typeof out.softSubtitles !== 'string' || !out.softSubtitles.trim() || !supportsSoftSubtitles(out.format) || out.softSubtitles.length > MAX_SOFT_SUBTITLE_CHARS) delete out.softSubtitles
+  if (!out.softSubtitles || typeof out.softSubtitlesLanguage !== 'string' || !/^[a-z]{3}$/.test(out.softSubtitlesLanguage)) delete out.softSubtitlesLanguage
   if (out.format === 'mp3') out.audioCodec = 'mp3'
   if (out.format === 'wav') out.audioCodec = 'pcm'
   if (out.format === 'm4a') out.audioCodec = 'aac'
