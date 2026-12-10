@@ -117,7 +117,7 @@ describe('ripple remove spans', () => {
     const p = baseProject()
     const a = addVideo(p, 0, 5)
     const b = addVideo(p, S(5), 5)
-    setTransition(p, a.id, b.id, 'fade', S(0.5))
+    setTransition(p, a.id, b.id, 'cross-dissolve', S(0.5))
     expect(() => rippleRemoveSpans(p, [], [videoTrack(p)])).toThrow('Nothing to cut')
     rippleRemoveSpans(p, [[S(1), S(2)]], [videoTrack(p)])
     // The cut is inside clip a: a's right piece now ends where b starts and the transition moved to it.

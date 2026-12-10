@@ -60,6 +60,11 @@ const SPEECH_CHUNK_FRAMES = 48_000 * 4
  * measured on the raw decoded PCM (core/audio/speech.ts). `src` must be allowlisted.
  */
 export async function detectSpeech(src: string): Promise<number[]> {
+  return detectSpeechRegions(await speechLevels(src))
+}
+
+/** Speech-band level (dBFS) per 20 ms frame of a file's whole audio (core/audio/speech.ts `SpeechMeter`). */
+export async function speechLevels(src: string): Promise<number[]> {
   const { file, info } = await ensurePcm(src)
   const meter = new SpeechMeter(PCM_SAMPLE_RATE)
   const fh = await open(file, 'r')
@@ -77,7 +82,7 @@ export async function detectSpeech(src: string): Promise<number[]> {
   } finally {
     await fh.close()
   }
-  return detectSpeechRegions(meter.levels)
+  return meter.levels
 }
 
 async function runToolStderr(args: string[]): Promise<string> {

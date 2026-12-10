@@ -56,7 +56,8 @@ function percentile(sorted: readonly number[], p: number): number {
  * audio is one steady level (nothing stands out as speech) or too short.
  */
 export function autoSilenceThreshold(levels: readonly number[]): number | null {
-  const real = levels.filter((l) => l > -100)
+  // Digital silence counts as the floor (speech detection ignores it; a pause finder must not).
+  const real = levels.map((l) => (Number.isFinite(l) ? Math.max(-100, l) : -100))
   if (real.length < 5) return null
   const sorted = [...real].sort((a, b) => a - b)
   const floor = percentile(sorted, 0.1)

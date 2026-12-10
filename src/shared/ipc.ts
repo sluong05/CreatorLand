@@ -16,6 +16,7 @@ import type { GraphicTemplate } from '../core/text/templates'
 import type { EditTemplate } from '../core/templates/editTemplates'
 import type { ExportCapabilities, ExportJob, ExportSettings, ExportWorkerInit } from './export'
 import type { AiApi } from './ai'
+import type { SmartCutApi } from './smartCut'
 import type { SfxCatalog } from './sfx'
 
 export const IPC = {
@@ -593,6 +594,8 @@ export interface CreatorLandApi {
   }
   /** Offline AI tools (captions, text-to-speech, voice changer, cutout, reframe). */
   ai: AiApi
+  /** Speech-driven cuts (silences, transcript) and scene detection (shared/smartCut.ts). */
+  smartCut: SmartCutApi
 }
 
 /** Kinds of user content packs. */
