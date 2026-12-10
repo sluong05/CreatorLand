@@ -233,6 +233,29 @@ export const MODEL_SPECS: readonly ModelSpec[] = [
       }
     ]
   },
+  {
+    id: 'spleeter-2stems',
+    purpose: 'separate',
+    label: 'Voice: Spleeter vocal isolation',
+    description: 'Splits a mix into voice and music for "Isolate voice" and "Remove vocals" in a clip\'s audio settings. About 2x faster than real time on the CPU.',
+    sizeMb: 71,
+    license: 'MIT (Deezer Spleeter 2-stems weights); Apache-2.0 (sherpa-onnx ONNX export)',
+    repo: 'deezer/spleeter',
+    dtype: 'fp32',
+    files: [
+      {
+        name: 'sherpa-onnx-spleeter-2stems.tar.bz2',
+        url: 'https://github.com/k2-fsa/sherpa-onnx/releases/download/source-separation-models/sherpa-onnx-spleeter-2stems.tar.bz2',
+        sha256: 'e26401d9c1801f43c0229731d78d32c2e80085e3aceedeb25f29d2de5fa68ca2',
+        bytes: 74682545,
+        extract: ['vocals.onnx', 'accompaniment.onnx'],
+        members: {
+          'vocals.onnx': 'bdc16ab6bf6117ddd4842c19e80e40e2be188fc555295064d424616b0224ac97',
+          'accompaniment.onnx': '671ace17acd3720674a2bc14de32ac6292453dec20d9eb0ba4255d4ad8e3d8c0'
+        }
+      }
+    ]
+  },
   ...TRANSLATION_PAIRS.map(
     (pair): ModelSpec => ({
       id: `opus-mt-${pair.from}-${pair.to}` as AiModelId,

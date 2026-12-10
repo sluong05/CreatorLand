@@ -16,6 +16,7 @@ import { installedRepo, isInstalled, markInstalled, modelSource, modelSpec, mode
 import { quietestCut } from './pcmCuts'
 import { PersonMatter } from './personMatte'
 import { enhancePcmFile } from './enhanceTask'
+import { separatePcmFile } from './separateTask'
 import { KOKORO_RATE, KOKORO_VOICES, wavBytes } from './kokoro'
 
 export { quietestCut }
@@ -50,6 +51,14 @@ export async function runTask(spec: AiJobSpec, ctx: TaskContext): Promise<AiJobR
       const run = await ctx.engines.enhancer()
       await enhancePcmFile(spec.input, spec.output, spec.frames, run, spec.strength, (f) => ctx.progress(0.02 + 0.97 * f, 'Removing background noise'), ctx.signal)
       return { kind: 'enhance', path: spec.output }
+    }
+    case 'separate': {
+      await requireModel('spleeter-2stems')
+      ctx.progress(0.01, 'Loading vocal isolation model')
+      const run = await ctx.engines.separator()
+      const what = spec.stem === 'vocals' ? 'Isolating the voice' : 'Removing vocals'
+      await separatePcmFile(spec.input, spec.output, spec.frames, spec.stem, run, (f) => ctx.progress(0.02 + 0.97 * f, what), ctx.signal)
+      return { kind: 'separate', path: spec.output }
     }
     default:
       throw new Error(`The AI worker does not run ${spec.kind} jobs`)

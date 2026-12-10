@@ -100,11 +100,14 @@ export function AudioProperties({ clip, project }: { clip: AudibleClip; project:
   const aiDn = !!a.denoise.ai
   const aiStatus = useAi((s) => s.status)
   const dfnInstalled = !!aiStatus?.models.find((m) => m.id === 'deepfilternet3')?.installed
+  // AU-020: vocal isolation / removal (Spleeter).
+  const stem = a.stem === 'vocals' || a.stem === 'music' ? a.stem : null
+  const stemInstalled = !!aiStatus?.models.find((m) => m.id === 'spleeter-2stems')?.installed
   useEffect(() => {
-    if (aiDn && !aiStatus) void refreshStatus()
-  }, [aiDn, aiStatus])
+    if ((aiDn || stem) && !aiStatus) void refreshStatus()
+  }, [aiDn, stem, aiStatus])
   useEffect(() => {
-    const proc = segmentProcessing({ denoise: aiDn ? null : dn, enhance: ve, neural: aiDn ? dn : null })
+    const proc = segmentProcessing({ denoise: aiDn ? null : dn, enhance: ve, neural: aiDn ? dn : null, stem })
     if (!proc || !media || media.missing) return
     const path = exportAudioPath(media)
     if (pcmStore.infoNow(path, proc) !== undefined) return
@@ -114,7 +117,7 @@ export function AudioProperties({ clip, project }: { clip: AudibleClip; project:
     return () => {
       live = false
     }
-  }, [dn, ve, aiDn, media])
+  }, [dn, ve, aiDn, stem, stemInstalled, media])
 
   // Speech clips need their speech found once per file (drives ducking).
   const speechMissing = needsSpeech(media, clip) && hasOwnAudio
@@ -486,6 +489,27 @@ export function AudioProperties({ clip, project }: { clip: AudibleClip; project:
             />
             <span className="mono">{Math.round(a.voiceEnhance.amount * 100)}%</span>
           </label>
+        )}
+        <label className="audio-props__row" data-tooltip="Splits voice from music with the Spleeter model (runs on this Mac). The original file is kept; switch back any time.">
+          <span>Voice / music</span>
+          <select
+            data-testid="audio-stem"
+            value={stem ?? ''}
+            aria-label="Voice and music separation"
+            onChange={(e) => {
+              const v = e.target.value === 'vocals' || e.target.value === 'music' ? e.target.value : null
+              update(clip.id, v === 'vocals' ? 'Isolate voice' : v === 'music' ? 'Remove vocals' : 'Keep voice and music', once(), (c) => void (c.audio.stem = v))
+            }}
+          >
+            <option value="">Voice and music</option>
+            <option value="vocals">Isolate voice</option>
+            <option value="music">Remove vocals</option>
+          </select>
+        </label>
+        {stem && aiStatus && !stemInstalled && (
+          <span className="library-note" data-testid="audio-stem-missing">
+            Download “Voice: Spleeter vocal isolation” in the AI panel. The full mix plays until then.
+          </span>
         )}
       </div>
       </PropSection>

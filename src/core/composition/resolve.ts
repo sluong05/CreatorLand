@@ -996,6 +996,8 @@ export interface AudioSegment {
   neural?: number | null
   /** Voice changer effect baked into the decoded source (AU-023), optional = none. */
   voice?: VoiceEffect | null
+  /** Vocal isolation ('vocals') / removal ('music') baked into the decoded source (AU-020), optional = full mix. */
+  stem?: 'vocals' | 'music' | null
   clip: AudibleClip
   /**
    * The clip's own timeline start / duration. Differ from `start` / `duration`
@@ -1086,6 +1088,7 @@ export function resolveAudio(p: Project, opts: { sequenceChain?: readonly Id[] }
         ...(c.audio.denoise?.enabled && c.audio.denoise.ai ? { neural: clamp(c.audio.denoise.strength, 0, 1) } : {}),
         enhance: c.audio.voiceEnhance?.enabled ? clamp(c.audio.voiceEnhance.amount, 0, 1) : null,
         voice: normalizeVoiceEffect(c.audio.voiceEffect),
+        ...(c.audio.stem === 'vocals' || c.audio.stem === 'music' ? { stem: c.audio.stem } : {}),
         clip: c,
         clipStart: c.start,
         clipDuration: c.duration

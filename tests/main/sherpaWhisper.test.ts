@@ -320,3 +320,33 @@ describe.skipIf(!realDir)('real Whisper (sherpa-onnx export)', () => {
     }
   }, 900_000)
 })
+
+// Whole chain with the network: download from GitHub → checksum → unpack .tar.bz2 → verify → transcribe.
+describe.skipIf(process.env.CREATORLAND_TEST_DOWNLOAD_WHISPER !== '1')('real download (github.com)', () => {
+  it('installs whisper-tiny from the sherpa-onnx release; verify passes; the engine loads with word timing', async () => {
+    const { mkdtempSync } = await import('node:fs')
+    const { tmpdir } = await import('node:os')
+    process.env.CREATORLAND_MODELS = mkdtempSync(join(tmpdir(), 'cl-models-'))
+    const { transformersEngines } = await import('../../src/main/ai/engine')
+    const { isInstalled, verifyModel, modelDir, listModels } = await import('../../src/main/ai/models')
+    const { runTask } = await import('../../src/main/ai/tasks')
+    const fractions: number[] = []
+    const ctx = { engines: transformersEngines(), progress: (f: number) => fractions.push(f), signal: new AbortController().signal }
+    await runTask({ kind: 'download', modelId: 'whisper-tiny' }, ctx)
+    expect(await isInstalled('whisper-tiny')).toBe(true)
+    expect(readdirSync(modelDir('whisper-tiny')).sort()).toEqual(['tiny-decoder.int8.onnx', 'tiny-encoder.onnx', 'tiny-tokens.txt'])
+    const v = await verifyModel('whisper-tiny')
+    expect(v).toMatchObject({ intact: true, files: 3 })
+    const info = (await listModels()).find((m) => m.id === 'whisper-tiny')!
+    expect(info).toMatchObject({ installed: true, source: 'github.com' })
+    expect(info.outdated).toBeUndefined()
+    expect(Math.max(...fractions)).toBeLessThan(1)
+    const engine = await ctx.engines.speech('whisper-tiny')
+    expect(engine).toBeInstanceOf(SherpaWhisper)
+    expect((engine as SherpaWhisper).wordTiming).toBe(true)
+    // A tone is not speech: no captions (no-speech guard), no crash.
+    const tone = new Float32Array(16000 * 2).map((_, i) => 0.2 * Math.sin(i * 0.2))
+    const r = await engine.transcribe(tone, { words: true, language: 'en' })
+    expect(r.segments.every((s) => (s.words ?? []).length < 6)).toBe(true)
+  }, 1_200_000)
+})

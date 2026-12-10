@@ -50,10 +50,11 @@ export interface PcmSource {
 }
 
 /** Processing baked into a segment's decoded audio (denoise, voice enhance), null when none. */
-export function segmentProcessing(seg: Pick<AudioSegment, 'denoise' | 'enhance' | 'voice' | 'neural'>): PcmProcessing | null {
-  if (seg.denoise == null && seg.enhance == null && !seg.voice && seg.neural == null) return null
+export function segmentProcessing(seg: Pick<AudioSegment, 'denoise' | 'enhance' | 'voice' | 'neural' | 'stem'>): PcmProcessing | null {
+  if (seg.denoise == null && seg.enhance == null && !seg.voice && seg.neural == null && !seg.stem) return null
   const base: PcmProcessing = seg.voice ? { denoise: seg.denoise, enhance: seg.enhance, voice: seg.voice } : { denoise: seg.denoise, enhance: seg.enhance }
-  return seg.neural != null ? { ...base, neural: seg.neural } : base
+  const withNeural = seg.neural != null ? { ...base, neural: seg.neural } : base
+  return seg.stem ? { ...withNeural, stem: seg.stem } : withNeural
 }
 
 function sourcesFor(project: Project, forExport: boolean): (seg: AudioSegment) => PcmSource | null {

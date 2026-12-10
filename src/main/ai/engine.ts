@@ -15,6 +15,7 @@ import { downloadModelFile, type FetchLike } from './fileDownload'
 import { extractTarBz2, extractTarGz } from './tarGz'
 import { SherpaWhisper } from './sherpaWhisper'
 import type { DfnRunner } from '../../core/audio/deepFilter'
+import { SPLEETER_BINS, SPLEETER_FRAMES, type StemRunner } from '../../core/audio/spleeter'
 import { loadDeepFilterRunner } from './deepFilterEngine'
 import { kokoroFiles, loadKokoro, type KokoroEngine } from './kokoro'
 
@@ -144,6 +145,8 @@ export interface Engines {
   translator(id: AiModelId): Promise<TranslationEngine>
   /** Kokoro neural text to speech. */
   kokoro(): Promise<KokoroEngine>
+  /** Spleeter 2-stems networks (vocal isolation / removal, AU-020). */
+  separator(): Promise<StemRunner>
 }
 
 export interface TranslationEngine {
@@ -241,6 +244,9 @@ export function transformersEngines(): Engines {
     async kokoro() {
       return loadKokoro(kokoroFiles(modelDir('kokoro-82m')))
     },
+    async separator() {
+      return loadSpleeter(modelDir('spleeter-2stems'))
+    },
     async translator(id) {
       const spec = modelSpec(id)
       if (spec.purpose !== 'translate') throw new Error('Not a translation model')
@@ -284,5 +290,23 @@ export function transformersEngines(): Engines {
         await m.dispose?.()
       }
     }
+  }
+}
+
+/** The two Spleeter networks as one runner (both see the same magnitudes). */
+export async function loadSpleeter(dir: string): Promise<StemRunner> {
+  const ort = await import('onnxruntime-node')
+  const opts = { executionProviders: ['cpu'], graphOptimizationLevel: 'all' as const }
+  const [voc, acc] = await Promise.all([ort.InferenceSession.create(join(dir, 'vocals.onnx'), opts), ort.InferenceSession.create(join(dir, 'accompaniment.onnx'), opts)])
+  return async (mag, splits) => {
+    const dims = [2, splits, SPLEETER_FRAMES, SPLEETER_BINS]
+    const one = async (s: typeof voc) => {
+      const r = await s.run({ [s.inputNames[0]]: new ort.Tensor('float32', mag, dims) })
+      return r[s.outputNames[0]].data as Float32Array
+    }
+    // One network at a time keeps peak memory down.
+    const vocals = await one(voc)
+    const accompaniment = await one(acc)
+    return { vocals, accompaniment }
   }
 }

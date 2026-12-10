@@ -43,6 +43,8 @@ export interface PcmProcessing {
   voice?: VoiceEffect | null
   /** Neural speech enhancement (DeepFilterNet 3) strength 0..1, applied first (null/undefined = off). */
   neural?: number | null
+  /** Vocal isolation ('vocals') or vocal removal ('music') with Spleeter, before everything else (AU-020). */
+  stem?: 'vocals' | 'music' | null
 }
 
 /**
@@ -61,13 +63,27 @@ export function setNeuralEnhancer(e: NeuralEnhancer | null): void {
   neuralEnhancer = e
 }
 
+/** Vocal isolation / removal of a decoded PCM file into another of the same format and length (AU-020). */
+export interface StemSeparator {
+  /** True when the model is installed. */
+  available(): Promise<boolean>
+  run(input: string, output: string, stem: 'vocals' | 'music', frames: number, label: string): Promise<void>
+}
+
+let stemSeparator: StemSeparator | null = null
+
+export function setStemSeparator(s: StemSeparator | null): void {
+  stemSeparator = s
+}
+
 const jobs = new Map<string, Promise<{ file: string; info: PcmInfo }>>()
 
 /** Normalized processing: strength rounded to 1% so cache keys are stable. */
 export function normalizeProcessing(proc: unknown): Required<PcmProcessing> {
   const unit = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? Math.round(Math.max(0, Math.min(1, v)) * 100) / 100 : null)
   const p = proc as PcmProcessing | null | undefined
-  return { denoise: unit(p?.denoise), enhance: unit(p?.enhance), voice: normalizeVoiceEffect(p?.voice), neural: unit(p?.neural) }
+  const stem = p?.stem === 'vocals' || p?.stem === 'music' ? p.stem : null
+  return { denoise: unit(p?.denoise), enhance: unit(p?.enhance), voice: normalizeVoiceEffect(p?.voice), neural: unit(p?.neural), stem }
 }
 
 function processingKey(proc: Required<PcmProcessing>): string {
@@ -75,7 +91,8 @@ function processingKey(proc: Required<PcmProcessing>): string {
     (proc.denoise != null ? `.dn${Math.round(proc.denoise * 100)}` : '') +
     (proc.enhance != null ? `.ve${Math.round(proc.enhance * 100)}` : '') +
     (proc.voice ? `.vx${voiceEffectKey(proc.voice)}` : '') +
-    (proc.neural != null ? `.nn${Math.round(proc.neural * 100)}` : '')
+    (proc.neural != null ? `.nn${Math.round(proc.neural * 100)}` : '') +
+    (proc.stem ? `.st${proc.stem === 'vocals' ? 'v' : 'm'}` : '')
   // .al1: processed variants are latency-compensated (older denoised files were 25 ms late).
   return key ? `.al1${key}` : ''
 }
@@ -252,21 +269,34 @@ async function processPcm(raw: { file: string; info: PcmInfo }, out: string, pro
   const filters: string[] = []
   let latency = 0
   let input = raw.file
+  let stemTmp: string | null = null
+  if (proc.stem) {
+    if (!stemSeparator) throw new Error('Vocal isolation is not available')
+    stemTmp = `${out}.st.${process.pid}.${Date.now()}.part`
+    try {
+      await stemSeparator.run(raw.file, stemTmp, proc.stem, raw.info.frames, label)
+    } catch (e) {
+      await rm(stemTmp, { force: true })
+      throw e
+    }
+    input = stemTmp
+  }
   let neuralTmp: string | null = null
   if (proc.neural != null) {
     if (!neuralEnhancer) throw new Error('Neural enhancement is not available')
     // Sample-aligned output (core/audio/deepFilter.ts compensates its own delay).
     neuralTmp = `${out}.nn.${process.pid}.${Date.now()}.part`
     try {
-      await neuralEnhancer.run(raw.file, neuralTmp, proc.neural, raw.info.frames, label)
+      await neuralEnhancer.run(input, neuralTmp, proc.neural, raw.info.frames, label)
     } catch (e) {
       await rm(neuralTmp, { force: true })
+      if (stemTmp) await rm(stemTmp, { force: true })
       throw e
     }
     input = neuralTmp
   }
   if (proc.denoise != null) {
-    filters.push(denoiseFilter(proc.denoise, await estimateNoiseFloorDb(raw.file, raw.info.frames)))
+    filters.push(denoiseFilter(proc.denoise, await estimateNoiseFloorDb(input, raw.info.frames)))
     latency = await denoiseLatencyFrames()
   }
   if (proc.enhance != null) filters.push(voiceEnhanceFilter(proc.enhance))
@@ -279,7 +309,10 @@ async function processPcm(raw: { file: string; info: PcmInfo }, out: string, pro
       await rm(tmp, { force: true })
       throw e
     })
-    .finally(() => (neuralTmp ? rm(neuralTmp, { force: true }) : undefined))
+    .finally(async () => {
+      if (neuralTmp) await rm(neuralTmp, { force: true })
+      if (stemTmp) await rm(stemTmp, { force: true })
+    })
   await rename(tmp, out)
 }
 
@@ -298,7 +331,28 @@ export async function ensurePcm(src: string, procIn?: PcmProcessing | null): Pro
     job = (async (): Promise<{ file: string; info: PcmInfo }> => {
       const have = await stat(file).catch(() => null)
       if (!have) {
-        if (proc.neural != null) {
+        if (proc.stem) {
+          // Vocal isolation needs its model; without it (or when it fails) the clip plays its full mix
+          // from its own cache file, so the separated version is made once the model is there.
+          const fallback = { ...proc, stem: null }
+          if (proc.neural != null && !(neuralEnhancer && (await neuralEnhancer.available().catch(() => false)))) {
+            // AI noise removal's model is missing: standard noise reduction, still separated.
+            jobs.delete(file)
+            return ensurePcm(src, { ...proc, neural: null, denoise: proc.denoise ?? proc.neural })
+          }
+          const ok = !!stemSeparator && (await stemSeparator.available().catch(() => false))
+          if (!ok) {
+            jobs.delete(file)
+            return ensurePcm(src, fallback)
+          }
+          try {
+            await processPcm(await ensurePcm(src), file, proc, basename(src))
+          } catch (e) {
+            console.warn('[audio] vocal isolation failed, using the full mix:', e instanceof Error ? e.message : e)
+            jobs.delete(file)
+            return ensurePcm(src, fallback)
+          }
+        } else if (proc.neural != null) {
           // Model missing or the neural pass failed / was cancelled: afftdn at the same strength
           // (served from its own cache file, so the neural one is made once the model is there).
           const fallback = { ...proc, neural: null, denoise: proc.denoise ?? proc.neural }

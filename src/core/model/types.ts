@@ -1155,6 +1155,12 @@ export interface AudioProps {
    */
   voiceEffect?: VoiceEffect | null
   /**
+   * AU-020: keep only the voice ('vocals') or remove it ('music'), with the optional Spleeter model
+   * (main/ai/separateTask.ts), baked into a processed copy of the decoded audio like denoise, so
+   * preview and export hear the same. The original file is untouched. Null/absent = the full mix.
+   */
+  stem?: 'vocals' | 'music' | null
+  /**
    * Live audio effects (filter, echo, reverb, distortion) applied in the mix
    * graph, same for preview and export (core/audio/audioFx.ts). Null/absent = none.
    * Keyframable: `audio.fx.filter.cutoff`, `audio.fx.mix`.

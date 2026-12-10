@@ -48,7 +48,7 @@ function ensureSubscribed(): void {
       if (job.kind === 'download') {
         void refreshStatus()
         // AI noise removal served the standard filter until now; read the neural version from here on.
-        if (job.state === 'done') pcmStore.forget((k) => k.includes('|nn'))
+        if (job.state === 'done') pcmStore.forget((k) => k.includes('|nn') || k.includes('|st'))
       }
     }
   })

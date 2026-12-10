@@ -88,14 +88,14 @@ export type AudioSection = 'pan' | 'enhance' | 'eq'
 export function audioSectionIsDefault(c: { audio: AudioClip['audio']; keyframes: AudioClip['keyframes'] }, section: AudioSection): boolean {
   const a = c.audio
   if (section === 'pan') return !(a.pan ?? 0) && (a.channels ?? 'stereo') === 'stereo' && !c.keyframes['audio.pan']?.length
-  if (section === 'enhance') return !a.denoise?.enabled && !a.voiceEnhance?.enabled && a.normalizeLufs == null
+  if (section === 'enhance') return !a.denoise?.enabled && !a.voiceEnhance?.enabled && a.normalizeLufs == null && !a.stem
   return !a.eq.length
 }
 
 /**
  * Reset one audio section on clips (one undo step through editorStore.apply):
  * pan + channels (and pan keyframes), enhance (denoise, voice enhance,
- * normalize off; strengths kept), or the EQ (flat). Skips clips on locked
+ * normalize, voice/music separation off; strengths kept), or the EQ (flat). Skips clips on locked
  * tracks; throws when no clip has sound.
  */
 export function resetAudioSection(p: Project, clipIds: readonly Id[], section: AudioSection): Id[] {
@@ -112,6 +112,7 @@ export function resetAudioSection(p: Project, clipIds: readonly Id[], section: A
       if (a.denoise) a.denoise.enabled = false
       if (a.voiceEnhance) a.voiceEnhance.enabled = false
       a.normalizeLufs = null
+      if (a.stem) a.stem = null
     } else {
       a.eq = []
       delete a.eqPreset

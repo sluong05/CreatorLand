@@ -85,6 +85,22 @@ export function fakeEngines(): Engines {
         }
       }
     },
+    async separator() {
+      // Stand-in "networks": the voice is everything between 250 Hz and 4 kHz, the music the rest
+      // (bins of 44100 / 4096 Hz). Runs through the real STFT / mask / inverse STFT path.
+      return async (mag) => {
+        const vocals = new Float32Array(mag.length)
+        const accompaniment = new Float32Array(mag.length)
+        const lo = Math.round(250 / (44100 / 4096))
+        const hi = Math.round(4000 / (44100 / 4096))
+        for (let i = 0; i < mag.length; i++) {
+          const f = i % 1024
+          if (f >= lo && f < hi) vocals[i] = mag[i]
+          else accompaniment[i] = mag[i]
+        }
+        return { vocals, accompaniment }
+      }
+    },
     async translator(id) {
       // Test stand-in: tags each text with the target language (never offered outside tests).
       const to = id.split('-').pop()
