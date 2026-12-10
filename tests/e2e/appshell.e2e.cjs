@@ -119,8 +119,11 @@ const GIF_LEVEL = (i) => 20 + 22 * i
   assert.equal((await clips()).length, 0, 'one undo step removes both')
   await P(() => window.__clPreview.editor.getState().redo())
   // Shift range selects all three; remove warns about the two in use.
-  await card('p1.png').click()
-  await card('p3.png').click({ modifiers: ['Shift'] })
+  // The library sorts newest first and the three imports can finish in any order,
+  // so range-select from the first to the last of them as shown.
+  const shown = (await win.locator('.media-card').allTextContents()).map((t) => ['p1.png', 'p2.png', 'p3.png'].find((n) => t.includes(n))).filter(Boolean)
+  await card(shown[0]).click()
+  await card(shown[shown.length - 1]).click({ modifiers: ['Shift'] })
   assert.match(await win.textContent('[data-testid="media-selection-bar"]'), /3 selected/)
   await win.click('[data-testid="media-batch-remove"]')
   await win.waitForSelector('[data-testid="media-remove-confirm"]')
