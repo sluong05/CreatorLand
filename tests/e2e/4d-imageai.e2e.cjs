@@ -13,6 +13,8 @@
  *     object dialog; the ball is gone, the rest of the photo unchanged.
  *  5. Remove a static logo from a video (AI-030): logo gone on every frame,
  *     low flicker, rest unchanged; the command opens the same dialog.
+ *  6. 3D photo (PH-024): a photo clip becomes a video clip of the same length
+ *     (depth parallax, 30 fps) in one undo step; its frames move over time.
  *
  * Uses the REAL models when their files are in /home/claude/dl-models (or
  * CREATORLAND_TEST_REALESRGAN / CREATORLAND_TEST_LAMA); otherwise (CI) the
@@ -50,7 +52,8 @@ run(['-f', 'lavfi', '-i', "nullsrc=s=160x120:r=5:d=1,geq=r='if(lt(mod(X,16),8),6
 // Real models (GitHub downloads) when available, installed like a finished download.
 const ESR = process.env.CREATORLAND_TEST_REALESRGAN || '/home/claude/dl-models/realesrgan/realesr-general-x4v3.pth'
 const LAMA = process.env.CREATORLAND_TEST_LAMA || '/home/claude/dl-models/lama/inpainting_lama_2025jan.onnx'
-const haveReal = fs.existsSync(ESR) && fs.existsSync(LAMA)
+const DEPTH = process.env.CREATORLAND_TEST_DEPTH || '/home/claude/dl-models/depth-anything/depth_anything_v2_vits.onnx'
+const haveReal = fs.existsSync(ESR) && fs.existsSync(LAMA) && fs.existsSync(DEPTH)
 function install(id, repo, file, src) {
   const dir = F(`models/files/${id}`)
   fs.mkdirSync(dir, { recursive: true })
@@ -62,7 +65,8 @@ function install(id, repo, file, src) {
 }
 install('realesr-general-x4v3', 'xinntao/Real-ESRGAN', 'realesr-general-x4v3.pth', ESR)
 install('lama-inpaint', 'advimman/lama', 'inpainting_lama_2025jan.onnx', LAMA)
-log(haveReal ? 'using the REAL Real-ESRGAN and LaMa models' : 'using the stand-in engines (real model files not found)')
+install('depth-anything-v2-small', 'DepthAnything/Depth-Anything-V2', 'depth_anything_v2_vits.onnx', DEPTH)
+log(haveReal ? 'using the REAL Real-ESRGAN, LaMa and Depth Anything models' : 'using the stand-in engines (real model files not found)')
 
 /** RGB of a file's frame n at w×h. */
 const rgbOf = (file, w, h, n = 0) => execFileSync(ff, ['-v', 'error', '-i', file, '-vf', `select=eq(n\\,${n}),scale=${w}:${h}:flags=neighbor`, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', 'pipe:1'], { maxBuffer: 1 << 26 })
@@ -86,15 +90,15 @@ const hasAudio = (file) => execFileSync(ff, ['-v', 'error', '-i', file, '-map', 
   if ((await home.getAttribute('data-testid')) === 'home-new-project') await home.click()
   await win.waitForSelector('.toolbar')
   const P = (fn, arg) => win.evaluate(fn, arg)
-  const files = ['small.png', 'lowres.mp4', 'ball.png', 'logo.mp4']
+  const files = ['small.png', 'lowres.mp4', 'ball.png', 'logo.mp4', 'clean.png']
   await app.evaluate(({ dialog }, files) => {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: files })
   }, files.map(F))
   await win.click('text=Import')
-  await win.waitForSelector('.media-card >> nth=3')
+  await win.waitForSelector('.media-card >> nth=4')
   await win.waitForFunction(() => {
     const m = Object.values(window.__clPreview.editor.getState().project.media)
-    return m.length === 4 && m.every((x) => x.duration > 0 || x.kind === 'image')
+    return m.length === 5 && m.every((x) => x.duration > 0 || x.kind === 'image')
   }, null, { timeout: 30000 })
   await P(([w, h]) => window.__clPreview.editor.getState().apply('size', (p) => {
     p.settings.width = w
@@ -110,7 +114,7 @@ const hasAudio = (file) => execFileSync(ff, ['-v', 'error', '-i', file, '-map', 
   }
   const redo = () => P(() => window.__clPreview.editor.getState().redo())
   for (const f of files) await win.dblclick(`.media-card:has-text("${f}")`)
-  await win.waitForFunction(() => Object.keys(window.__clPreview.editor.getState().project.clips).length === 4)
+  await win.waitForFunction(() => Object.keys(window.__clPreview.editor.getState().project.clips).length === 5)
   const clipFor = async (name) => {
     const p = await state()
     const m = Object.values(p.media).find((x) => x.name === name)
@@ -309,6 +313,37 @@ const hasAudio = (file) => execFileSync(ff, ['-v', 'error', '-i', file, '-map', 
   }
   await undo()
   assert.equal((await mediaOfClip(ids['logo.mp4'])).id, logoBefore, 'undo restores the video')
+
+  // ---------------------------------------------------------------- 6. 3D photo
+  const photoId = ids['clean.png']
+  await P((id) => window.__clPreview.editor.getState().apply('2 s', (p) => (p.clips[id].duration = 2_000_000)), photoId)
+  await select(photoId)
+  const photoBefore = (await mediaOfClip(photoId)).id
+  await win.selectOption('[data-testid="ai-photo3d-motion"]', 'sweep')
+  await win.waitForSelector('[data-testid="ai-photo3d-run"]:not([disabled])', { timeout: 20000 })
+  await win.click('[data-testid="ai-photo3d-run"]')
+  const p3 = await waitSwap(photoId, photoBefore)
+  const c3 = (await state()).clips[photoId]
+  assert.equal(c3.type, 'video', 'the photo clip is now a video clip')
+  assert.equal(c3.duration, 2_000_000, 'same length')
+  const [pw, ph, pframes] = sizeOf(p3.path)
+  assert.deepEqual([pw, ph, pframes], [240, 160, 60])
+  {
+    const a = rgbOf(p3.path, 240, 160, 0)
+    const b = rgbOf(p3.path, 240, 160, 59)
+    let d = 0
+    for (let i = 0; i < a.length; i++) d += Math.abs(a[i] - b[i])
+    log(`3D photo: first vs last frame mean diff ${(d / a.length).toFixed(1)}`)
+    assert.ok(d / a.length > 2, 'the picture moves')
+    const r = await P(([t]) => window.__clExport.renderFrame(t, 1), [c3.start + 1_000_000])
+    const rgba = Buffer.from(r.rgba, 'base64')
+    let sum = 0
+    for (let i = 0; i < rgba.length; i += 4) sum += rgba[i]
+    assert.ok(sum / (rgba.length / 4) > 60, 'the export renderer draws the 3D photo video')
+  }
+  await undo()
+  assert.equal((await state()).clips[photoId].type, 'image', 'undo puts the photo back')
+  assert.equal((await mediaOfClip(photoId)).id, photoBefore)
 
   assert.deepEqual(errors.filter((e) => !/Autofill|DevTools|favicon/.test(e)), [], 'no page errors')
   console.log('4D IMAGE AI E2E PASSED')
