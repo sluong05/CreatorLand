@@ -58,7 +58,7 @@ export function Card({
       title={title}
     >
       <span className="fx-card__thumb">
-        {thumbNode ?? (thumb ? <img src={thumb} alt="" draggable={false} /> : children)}
+        {thumbNode ?? (thumb ? <img src={thumb} alt="" draggable={false} loading="lazy" /> : children)}
         {badge && <span className="fx-card__badge">{badge}</span>}
       </span>
       <span className="fx-card__name">{title}</span>

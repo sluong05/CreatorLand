@@ -12,7 +12,7 @@
 import { copyFile, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, extname, join, normalize, sep } from 'node:path'
 import { encodeWav, renderSound, soundDef } from '../../core/audio/synth'
-import { stickerDef } from '../../core/library/stickers'
+import { isBuiltinSticker } from '../../core/library/stickers'
 import { parseCube } from '../../core/effects/lut'
 import { MEDIA_EXTENSIONS } from '../../shared/mediaFormats'
 import type { LibraryPackKind, PackInfo } from '../../shared/ipc'
@@ -76,7 +76,7 @@ function stickerFile(id: string): string {
 }
 
 export async function cachedStickerPath(id: string): Promise<string | null> {
-  if (!stickerDef(id)) return null
+  if (!isBuiltinSticker(id)) return null
   const p = stickerFile(id)
   return (await stat(p).catch(() => null)) ? p : null
 }
@@ -84,7 +84,7 @@ export async function cachedStickerPath(id: string): Promise<string | null> {
 const PNG_MAGIC = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
 
 export async function storeSticker(id: string, png: Uint8Array): Promise<string> {
-  if (!stickerDef(id)) throw new Error(`Unknown sticker: ${id}`)
+  if (!isBuiltinSticker(id)) throw new Error(`Unknown sticker: ${id}`)
   if (!(png instanceof Uint8Array) || png.length < 8 || png.length > 8 * 1024 * 1024) throw new Error('Invalid sticker image')
   if (!PNG_MAGIC.every((b, i) => png[i] === b)) throw new Error('Sticker image must be a PNG')
   const out = stickerFile(id)

@@ -16,6 +16,7 @@ import { toast } from '../../state/ui'
 import { NumberField } from '../../ui/NumberField'
 import { IconButton } from '../../ui/IconButton'
 import { useFonts } from './fonts'
+import { BUNDLED_FONTS, BUNDLED_FONT_LICENSES_URL, isBundledFont } from './bundledFonts'
 import { CaptionAnimationSection } from './CaptionAnimation'
 import './text.css'
 
@@ -93,6 +94,28 @@ const WEIGHTS: [number, string][] = [
   [900, 'Black']
 ]
 
+/** Font picker options: bundled fonts by style group, then the fonts installed on this Mac. */
+function FontOptions({ fonts }: { fonts: string[] }) {
+  const groups = new Map<string, string[]>()
+  for (const f of BUNDLED_FONTS) groups.set(f.group, [...(groups.get(f.group) ?? []), f.family])
+  const other = fonts.filter((f) => !isBundledFont(f))
+  const opt = (f: string) => (
+    <option key={f} value={f} style={{ fontFamily: `"${f}"` }}>
+      {f}
+    </option>
+  )
+  return (
+    <>
+      {[...groups].map(([g, list]) => (
+        <optgroup key={g} label={`CreatorLand: ${g}`}>
+          {list.map(opt)}
+        </optgroup>
+      ))}
+      <optgroup label="Installed fonts">{other.map(opt)}</optgroup>
+    </>
+  )
+}
+
 function TextStyleSection({ clip, project }: { clip: TextClip; project: Project }) {
   const t = clip.text
   const H = project.settings.height
@@ -115,12 +138,8 @@ function TextStyleSection({ clip, project }: { clip: TextClip; project: Project 
             })
           }
         />
-        <select value={t.fontFamily} aria-label="Font" data-testid="font-family" style={{ fontFamily: `"${t.fontFamily}"` }} onChange={(e) => editText(clip.id, 'Font', once('font'), (tp) => void (tp.fontFamily = e.target.value))}>
-          {fontList.map((f) => (
-            <option key={f} value={f} style={{ fontFamily: `"${f}"` }}>
-              {f}
-            </option>
-          ))}
+        <select value={t.fontFamily} aria-label="Font" data-testid="font-family" data-license={BUNDLED_FONT_LICENSES_URL} style={{ fontFamily: `"${t.fontFamily}"` }} onChange={(e) => editText(clip.id, 'Font', once('font'), (tp) => void (tp.fontFamily = e.target.value))}>
+          <FontOptions fonts={fontList} />
         </select>
         <div className="prop-grid">
           <NumberField label="Size" value={t.fontSize} displayScale={H} precision={0} min={0.002} max={2} onChange={(v, k) => set('Font size', (tp) => void (tp.fontSize = v))(v, k)} />

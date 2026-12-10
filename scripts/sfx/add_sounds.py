@@ -10,7 +10,7 @@ the app and each file name (without extension) is the sound's display name:
   in/
     Tennis/Tennis ball hit.wav
     Crowd/Applause.wav
-    Crowd/sounds.csv          optional: file,tags,description
+    Crowd/sounds.csv          optional: file,tags,description,author,url
 
 Each file is encoded to Opus (.ogg) into resources/sfx/<category-id>/<id>.ogg
 and merged into catalog.json: sounds already in the catalog are kept, a sound
@@ -52,6 +52,15 @@ SOURCES = {
         license='Supplied by the project owner for CreatorLand',
         licenseUrl='https://github.com/sluong05/creatorland/blob/main/resources/sfx/LICENSES.md',
     ),
+    # Freesound sounds published under CC0 (public domain dedication). Each sound's
+    # author and page are recorded per file (sounds.csv columns author,url).
+    'freesound-cc0': dict(
+        title='Freesound (CC0 sounds)',
+        author='Freesound contributors (credited per sound)',
+        url='https://freesound.org',
+        license='CC0 1.0 Universal (public domain)',
+        licenseUrl='https://creativecommons.org/publicdomain/zero/1.0/',
+    ),
 }
 
 # Category labels whose id should stay stable even if the label is reworded.
@@ -60,6 +69,21 @@ KNOWN_IDS = {
     'crowd': 'crowd',
     'whooshes & risers': 'whoosh',
     'pops, clicks & dings': 'ui',
+    'hits & impacts': 'impact',
+    'comedy & reactions': 'comedy',
+    'camera & tech': 'tech',
+}
+
+
+# Extra search words for sounds whose tags are generated from their name.
+CAT_TAGS = {
+    'tennis': ['sport', 'ball', 'racket'],
+    'whoosh': ['transition', 'swoosh'],
+    'impact': ['hit', 'boom', 'trailer'],
+    'ui': ['notification', 'interface'],
+    'comedy': ['funny', 'meme', 'cartoon'],
+    'tech': ['camera', 'digital'],
+    'crowd': ['audience', 'people'],
 }
 
 
@@ -120,10 +144,16 @@ def encode(ffmpeg: str, ffprobe: str, src: str, dst: str, cat: str) -> float:
         # Long recording: cut with a fade-out.
         fade = 3.0 if cat == 'ambience' else 1.0
         dur = once(gain)
-    # Opus can overshoot the source peak slightly; pull it back under -1 dBFS.
-    out_peak = measure_peak(ffmpeg, tmp, limit + 1)
-    if out_peak > -0.9:
-        gain += -1.0 - out_peak
+    # Opus can overshoot the source peak (a lot on clipped sources, where the decoded
+    # level reads 0 dBFS) or undershoot it; correct until it lands in -6..-0.9 dBFS.
+    for _ in range(4):
+        out_peak = measure_peak(ffmpeg, tmp, limit + 1)
+        if out_peak > -0.9:
+            gain += -1.0 - out_peak - (1.0 if out_peak >= -0.05 else 0.0)
+        elif out_peak < -6.0:
+            gain += -3.0 - out_peak
+        else:
+            break
         dur = once(gain)
     os.replace(tmp, dst)
     print(f'  {os.path.basename(src)}: peak {peak:+.1f} dB, gain {gain:+.1f} dB, {dur:.2f} s')
@@ -183,10 +213,14 @@ def main() -> None:
             rel = f'{cat}/{sid}.ogg'
             dur = encode(a.ffmpeg, a.ffprobe, os.path.join(folder, fn), os.path.join(a.out, rel), cat)
             row = extra.get(fn, {})
-            tags = [t.strip().lower() for t in re.split(r'[;,]', row.get('tags', '')) if t.strip()] or tag_words(name, label)
+            tags = [t.strip().lower() for t in re.split(r'[;,]', row.get('tags', '')) if t.strip()] or tag_words(name, label) + [t for t in CAT_TAGS.get(cat, []) if t not in name.lower()]
             entry = dict(id=sid, name=name, cat=cat, dur=round(dur, 2), file=rel, src=a.source, tags=tags[:12])
             if row.get('description'):
                 entry['desc'] = row['description']
+            if row.get('author'):
+                entry['by'] = row['author']
+            if row.get('url'):
+                entry['url'] = row['url']
             catalog['sounds'] = [s for s in catalog['sounds'] if s['id'] != sid and not (s['cat'] == cat and s['name'].lower() == name.lower())]
             catalog['sounds'].append(entry)
 
@@ -214,9 +248,9 @@ def main() -> None:
     ]
     for k, s in catalog['sources'].items():
         lines.append(f"| `{k}` | {s['title']} | {s['author']} | {s['license']} |")
-    lines += ['', '## Files', '', '| File | Name | Source |', '| --- | --- | --- |']
+    lines += ['', '## Files', '', '| File | Name | Source | Author | Original |', '| --- | --- | --- | --- | --- |']
     for s in catalog['sounds']:
-        lines.append(f"| `{s['file']}` | {s['name'].replace('|', '/')} | `{s['src']}` |")
+        lines.append(f"| `{s['file']}` | {s['name'].replace('|', '/')} | `{s['src']}` | {s.get('by', '').replace('|', '/')} | {s.get('url', '')} |")
     with open(os.path.join(a.out, 'LICENSES.md'), 'w') as f:
         f.write('\n'.join(lines) + '\n')
     print(f"{len(catalog['sounds'])} sounds in the catalog")

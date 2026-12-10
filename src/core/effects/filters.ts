@@ -7,7 +7,7 @@
  */
 import { buildLut, type Lut } from './lut'
 
-export type FilterCategory = 'life' | 'film' | 'cinematic' | 'retro' | 'bw' | 'vivid' | 'mood' | 'food' | 'travel'
+export type FilterCategory = 'sport' | 'life' | 'film' | 'cinematic' | 'retro' | 'bw' | 'vivid' | 'mood' | 'food' | 'travel'
 
 export interface Grade {
   /** Stops (-2..2). */
@@ -49,6 +49,7 @@ export interface FilterPreset {
 }
 
 export const FILTER_CATEGORIES: { id: FilterCategory; label: string }[] = [
+  { id: 'sport', label: 'Tennis & sport' },
   { id: 'life', label: 'Life' },
   { id: 'film', label: 'Film' },
   { id: 'cinematic', label: 'Cinematic' },
@@ -61,6 +62,17 @@ export const FILTER_CATEGORIES: { id: FilterCategory; label: string }[] = [
 ]
 
 export const FILTER_PRESETS: FilterPreset[] = [
+  // Tennis & sport: looks for court footage (blue hard courts, clay, grass, night sessions).
+  { id: 'hard-court', name: 'Hard Court', category: 'sport', grade: { contrast: 0.18, vibrance: 0.3, temperature: -0.05, highlightTone: [40, 0.1], exposure: 0.03 } },
+  { id: 'clay-court', name: 'Clay Court', category: 'sport', grade: { temperature: 0.15, saturation: 0.15, contrast: 0.15, shadowTone: [200, 0.12], highlightTone: [30, 0.12] } },
+  { id: 'grass-court', name: 'Grass Court', category: 'sport', grade: { tint: -0.08, vibrance: 0.35, contrast: 0.12, gamma: [1.0, 0.97, 1.0], highlightTone: [55, 0.08] } },
+  { id: 'night-session', name: 'Night Session', category: 'sport', grade: { exposure: 0.05, contrast: 0.3, temperature: -0.15, shadowTone: [215, 0.3], highlightTone: [45, 0.15], crush: 0.02 } },
+  { id: 'broadcast', name: 'Broadcast', category: 'sport', grade: { contrast: 0.1, vibrance: 0.2, crush: 0.01, exposure: 0.03 } },
+  { id: 'indoor-fix', name: 'Indoor Lights Fix', category: 'sport', grade: { temperature: -0.25, tint: -0.05, contrast: 0.1, vibrance: 0.15 } },
+  { id: 'overcast-fix', name: 'Overcast Fix', category: 'sport', grade: { exposure: 0.15, contrast: 0.2, vibrance: 0.3, temperature: 0.1 } },
+  { id: 'highlight-reel', name: 'Highlight Reel', category: 'sport', grade: { contrast: 0.35, saturation: 0.25, crush: 0.02, shadowTone: [200, 0.2], highlightTone: [35, 0.12] } },
+  { id: 'ball-pop', name: 'Ball Pop', category: 'sport', grade: { colorKeep: [68, 36], contrast: 0.15 } },
+  { id: 'golden-match', name: 'Golden Match', category: 'sport', grade: { temperature: 0.3, highlightTone: [40, 0.25], vibrance: 0.2, contrast: 0.1 } },
   // Life
   { id: 'clear', name: 'Clear', category: 'life', grade: { contrast: 0.12, vibrance: 0.25, exposure: 0.05 } },
   { id: 'soft-day', name: 'Soft Day', category: 'life', grade: { contrast: -0.1, fade: 0.04, temperature: 0.12, vibrance: 0.1 } },

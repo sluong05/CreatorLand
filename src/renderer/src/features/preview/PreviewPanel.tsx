@@ -1,4 +1,5 @@
 import { ChevronLeft, ChevronRight, Crosshair, Maximize, Pause, Play, SkipBack } from 'lucide-react'
+import { onBundledFontsLoaded } from '../text/bundledFonts'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ResolvedFrame } from '@core/composition/resolve'
 import { ASPECT_PRESETS } from '@core/model/factories'
@@ -101,6 +102,7 @@ export function PreviewPanel() {
     playback.prefetch(editorStore.getState().project)
     const unsubLut = onLutLoaded(() => (dirtyRef.current = true))
     const unsubHover = onHoverPreviewChange(() => (dirtyRef.current = true))
+    const unsubFonts = onBundledFontsLoaded(() => (dirtyRef.current = true))
     let raf = 0
     const loop = () => {
       const t = playback.tick()
@@ -230,6 +232,7 @@ export function PreviewPanel() {
       unsub()
       unsubLut()
       unsubHover()
+      unsubFonts()
       renderer.dispose()
       rendererRef.current = null
     }

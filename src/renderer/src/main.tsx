@@ -2,7 +2,11 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from './app/App'
 import { exportWorkerJobId, runExportWorker } from './features/export/exportWorker'
+import { loadBundledFonts } from './features/text/bundledFonts'
 import './styles/global.css'
+
+// Bundled caption fonts: registered in every window (editor and export worker).
+void loadBundledFonts()
 
 const exportJob = exportWorkerJobId()
 if (exportJob) {

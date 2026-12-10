@@ -11,7 +11,14 @@ import { addClip, findOrCreateTrackFor } from '@core/timeline/operations'
 import { parseSrt, serializeSrt } from '@core/text/srt'
 import { addSubtitleCue, importSubtitleCues, subtitleCuesFromTrack, subtitleTracks } from '@core/text/subtitles'
 import { setTextContent } from '@core/text/words'
-import { BUILT_IN_TEMPLATES, insertTemplate, templateFromClips, type GraphicTemplate } from '@core/text/templates'
+import { BUILT_IN_TEMPLATES, insertTemplate, templateFromClips, type GraphicTemplate, type TemplateCategory } from '@core/text/templates'
+
+const TEMPLATE_GROUPS: [TemplateCategory, string][] = [
+  ['title', 'Titles'],
+  ['lower-third', 'Lower thirds'],
+  ['scoreboard', 'Scoreboards'],
+  ['subtitle', 'Captions & subtitles']
+]
 import type { Id, ShapeKind, TextClip, TextProps } from '@core/model/types'
 import { editorStore, useEditor } from '../../state/editor'
 import { toast } from '../../state/ui'
@@ -131,7 +138,15 @@ function TemplatesSection() {
 
   return (
     <Section title="Templates">
-      <div className="template-grid">{BUILT_IN_TEMPLATES.map(card)}</div>
+      {TEMPLATE_GROUPS.map(([cat, label]) => {
+        const list = BUILT_IN_TEMPLATES.filter((t) => t.category === cat)
+        return list.length ? (
+          <div key={cat} data-testid={`template-group-${cat}`}>
+            <div className="text-lib__sub">{label}</div>
+            <div className="template-grid">{list.map(card)}</div>
+          </div>
+        ) : null
+      })}
       {user.length > 0 && (
         <>
           <div className="text-lib__sub">My templates</div>
