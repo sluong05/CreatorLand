@@ -25,6 +25,11 @@ export interface HoverPreview {
   recipe: (p: Project) => void
   /** Advance effect time while paused (animated effects). */
   animate: boolean
+  /**
+   * Play this stretch of the timeline in a loop while hovered (TP-024:
+   * animations and text templates), instead of holding the playhead frame.
+   */
+  loop?: { start: number; duration: number }
 }
 
 let current: HoverPreview | null = null
@@ -100,7 +105,16 @@ export function previewProject(base: Project): Project {
 
 /** Whether the viewer must keep redrawing while paused (animated preview). */
 export function hoverPreviewAnimating(): boolean {
-  return !!current?.animate
+  return !!current?.animate || !!current?.loop
+}
+
+/** Time the viewer should show for a looping preview (null = the playhead). */
+export function hoverPreviewTime(): number | null {
+  const l = current?.loop
+  if (!l || !(l.duration > 0)) return null
+  const elapsed = (performance.now() - startedAt) * 1000
+  // Hold the last frame briefly before starting again.
+  return l.start + Math.min(l.duration - 1, Math.round(elapsed % (l.duration + 400_000)))
 }
 
 /**
@@ -109,7 +123,7 @@ export function hoverPreviewAnimating(): boolean {
  * transform effects would have at that later time.
  */
 export function hoverFrameHook(frame: ResolvedFrame, project: Project, playing: boolean): ResolvedFrame {
-  if (!current?.animate || playing) return frame
+  if (!current?.animate || current.loop || playing) return frame
   const dt = (performance.now() - startedAt) / 1000
   const ids = new Set(current.clipIds)
   return {

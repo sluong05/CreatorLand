@@ -3,6 +3,7 @@ import { applyCanvasBackgroundToAll, CANVAS_BLUR_PRESETS, CANVAS_SWATCHES, setCl
 import type { ClipCanvasBackground, ImageClip, Project, VideoClip } from '@core/model/types'
 import { editorStore } from '../../state/editor'
 import { toast } from '../../state/ui'
+import { ColorInput } from '../../ui/ColorInput'
 
 type Mode = 'project' | 'none' | 'color' | 'blur'
 
@@ -63,12 +64,11 @@ export function CanvasBackgroundSection({ clip, project }: { clip: VideoClip | I
               onClick={() => set({ type: 'color', color: c }, 'Canvas background colour')}
             />
           ))}
-          <input
-            type="color"
+          <ColorInput
             value={color}
             aria-label="Custom background colour"
             data-testid="canvas-bg-picker"
-            onChange={(e) => set({ type: 'color', color: e.target.value }, 'Canvas background colour', `cbg-${clip.id}`)}
+            onChange={(v: string) => set({ type: 'color', color: v }, 'Canvas background colour', `cbg-${clip.id}`)}
           />
         </div>
       )}

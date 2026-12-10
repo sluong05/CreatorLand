@@ -26,6 +26,8 @@ import { isBlurRegion } from '@core/timeline/blurRegion'
 import { BlurRegionSection } from './BlurRegionSection'
 import { MultiClipProperties } from '../attributes/MultiClipProperties'
 import { TransitionProperties } from '../effects/TransitionProperties'
+import { ColorInput } from '../../ui/ColorInput'
+import { GroupResetButton } from './GroupResetButton'
 
 
 function updateClip(id: Id, label: string, key: string, fn: (c: Clip) => void) {
@@ -57,7 +59,10 @@ function VisualSection({ clip }: { clip: VisualClip }) {
   return (
     <>
       <div className="prop-section">
-        <div className="prop-section__title">Transform</div>
+        <div className="prop-title-row">
+          <span className="prop-section__title">Transform</span>
+          <GroupResetButton clipId={clip.id} group="transform" />
+        </div>
         <div className="prop-grid">
           <AnimatedField clip={clip} path="visual.transform.x" label="X" undoLabel="Move" displayScale={100} precision={1} suffix="%" step={0.5} diamond={false} />
           <AnimatedField clip={clip} path="visual.transform.y" label="Y" undoLabel="Move" displayScale={100} precision={1} suffix="%" step={0.5} keyPaths={POSITION} keyLabel="Position" />
@@ -258,11 +263,10 @@ function ProjectProperties({ project }: { project: Project }) {
             <option value="blur">Blurred video</option>
           </select>
           {bg.type === 'color' ? (
-            <input
-              type="color"
+            <ColorInput
               value={bg.color}
               aria-label="Canvas background color"
-              onChange={(e) => editorStore.getState().apply('Background color', (p) => void (p.settings.background = { type: 'color', color: e.target.value }), { mergeKey: 'bg-color' })}
+              onChange={(v: string) => editorStore.getState().apply('Background color', (p) => void (p.settings.background = { type: 'color', color: v }), { mergeKey: 'bg-color' })}
             />
           ) : (
             <input

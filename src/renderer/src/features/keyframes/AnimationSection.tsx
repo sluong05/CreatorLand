@@ -15,6 +15,8 @@ import { COMBO_PRESETS, IN_OUT_PRESETS, isComboPreset } from '@core/effects/anim
 import { toast } from '../../state/ui'
 import { applyKf } from './keyframeState'
 import { ApplyToAllButton } from '../attributes/ApplyToAllButton'
+import { PresetPicker } from '../properties/PresetPicker'
+import { GroupResetButton } from '../properties/GroupResetButton'
 
 const IN_OUT = IN_OUT_PRESETS
 
@@ -114,6 +116,8 @@ export function AnimationSection({ clip }: { clip: VisualClip }) {
     <div className="prop-section" data-testid="animation-section">
       <div className="prop-title-row">
         <span className="prop-section__title">Animation</span>
+        <PresetPicker clipId={clip.id} kind="animation" />
+        <GroupResetButton clipId={clip.id} group="animation" />
         <ApplyToAllButton clipId={clip.id} group="animation" />
       </div>
       <AnimRow clip={clip} which="animationIn" label="In" />

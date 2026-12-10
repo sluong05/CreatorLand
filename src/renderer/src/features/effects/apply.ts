@@ -6,6 +6,7 @@ import type { EffectType, Id, Project, TransitionType } from '@core/model/types'
 import { editorStore } from '../../state/editor'
 import { toast } from '../../state/ui'
 import { clearHoverPreview, targetClipIds } from './hoverPreview'
+import { markUsed } from '../../state/userLibrary'
 
 /** Selected clips that can take effects (not audio). */
 export function selectedVisualClipIds(): string[] {
@@ -46,7 +47,10 @@ export function addEffectToSelection(type: EffectType): void {
   const name = effectDef(type)?.name ?? type
   const r = editorStore.getState().apply(`Add ${name}`, (p) => addEffectRecipe(p, ids, type))
   if (!r.ok) toast(r.error, 'error')
-  else toast(`${name} added`, 'success')
+  else {
+    markUsed('effect', type)
+    toast(`${name} added`, 'success')
+  }
 }
 
 export function setFilterOnSelection(presetId: string | null, name: string, intensity = 0.8): void {
@@ -54,6 +58,7 @@ export function setFilterOnSelection(presetId: string | null, name: string, inte
   if (!ids) return
   const r = editorStore.getState().apply(presetId ? `Filter: ${name}` : 'Remove filter', (p) => setFilterRecipe(p, ids, presetId, intensity))
   if (!r.ok) toast(r.error, 'error')
+  else markUsed('filter', presetId)
 }
 
 export function applyTransitionHere(type: TransitionType, duration: number): void {
@@ -61,5 +66,8 @@ export function applyTransitionHere(type: TransitionType, duration: number): voi
   const sel = st.selection.clipIds.find((id) => st.project.clips[id] && st.project.clips[id].type !== 'audio') ?? null
   const r = st.apply(`Transition: ${transitionName(type)}`, (p) => applyTransitionNear(p, st.playhead, type, duration, sel))
   if (!r.ok) toast(r.error, 'error')
-  else toast(`${transitionName(type)} added at the cut`, 'success')
+  else {
+    markUsed('transition', type)
+    toast(`${transitionName(type)} added at the cut`, 'success')
+  }
 }

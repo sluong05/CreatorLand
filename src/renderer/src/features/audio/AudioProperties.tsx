@@ -29,6 +29,8 @@ import { pcmStore } from './pcmStore'
 import { detectMediaSpeech } from './speechDetect'
 import { segmentProcessing } from './audioEngine'
 import { ApplyToAllButton } from '../attributes/ApplyToAllButton'
+import { PresetPicker } from '../properties/PresetPicker'
+import { GroupResetButton } from '../properties/GroupResetButton'
 
 const MIN_DB = -60
 const MAX_DB = Math.ceil(MAX_CLIP_DB) // +34 dB ≈ 50x, for very quiet recordings
@@ -144,6 +146,8 @@ export function AudioProperties({ clip, project }: { clip: AudibleClip; project:
       <div className="prop-section audio-props" data-testid="audio-props">
         <div className="prop-title-row">
           <span className="prop-section__title">Audio</span>
+          <PresetPicker clipId={clip.id} kind="audio" />
+          <GroupResetButton clipId={clip.id} group="audio" />
           <ApplyToAllButton clipId={clip.id} group="audio" />
         </div>
         <div className="kf-field">

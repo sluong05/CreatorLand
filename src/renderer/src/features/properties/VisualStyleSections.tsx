@@ -27,6 +27,8 @@ import { measureText } from '../preview/textLayout'
 import { MaskSection } from './MaskSection'
 import { Pipette } from 'lucide-react'
 import { useKeyPicker } from '../preview/KeyPicker'
+import { ColorInput } from '../../ui/ColorInput'
+import { GroupResetButton } from './GroupResetButton'
 
 /** Arms the preview eyedropper: the next click on the player picks the key colour from this clip. */
 function KeyPickButton({ clipId }: { clipId: string }) {
@@ -95,7 +97,7 @@ function Color({ label, value, onChange }: { label: string; value: string; onCha
   return (
     <label className="num-field">
       <span className="num-field__label">{label}</span>
-      <input type="color" value={/^#[0-9a-f]{6}$/i.test(value) ? value : '#000000'} aria-label={label} onChange={(e) => onChange(e.target.value)} />
+      <ColorInput value={/^#[0-9a-f]{6}$/i.test(value) ? value : '#000000'} aria-label={label} onChange={(v: string) => onChange(v)} />
     </label>
   )
 }
@@ -130,7 +132,10 @@ export function VisualStyleSections({ clip }: { clip: VisualClip }) {
     <>
       {!isAdjustment && (
         <div className="prop-section">
-          <div className="prop-section__title">Layer</div>
+          <div className="prop-title-row">
+            <span className="prop-section__title">Layer</span>
+            <GroupResetButton clipId={clip.id} group="blend" />
+          </div>
           <div className="prop-row">
             <select
               value={v.blendMode}
@@ -201,7 +206,10 @@ export function VisualStyleSections({ clip }: { clip: VisualClip }) {
 
       {clip.type !== 'text' && !isAdjustment && (
         <div className="prop-section">
-          <div className="prop-section__title">Style</div>
+          <div className="prop-title-row">
+            <span className="prop-section__title">Style</span>
+            <GroupResetButton clipId={clip.id} group="style" />
+          </div>
           <div className="prop-grid">
             <NumberField label="Corners" value={v.cornerRadius} displayScale={100} suffix="%" min={0} max={0.5} onChange={(val, k) => edit(clip.id, 'Corner radius', k, (c) => void (c.visual.cornerRadius = val))} />
           </div>
@@ -239,7 +247,10 @@ export function VisualStyleSections({ clip }: { clip: VisualClip }) {
 
       {isMedia && (
         <div className="prop-section">
-          <div className="prop-section__title">Chroma key</div>
+          <div className="prop-title-row">
+            <span className="prop-section__title">Chroma key</span>
+            <GroupResetButton clipId={clip.id} group="chromaKey" />
+          </div>
           <Check label="Remove color (green screen)" checked={v.chromaKey.enabled} onChange={(on) => edit(clip.id, 'Chroma key', once('ck'), (c) => void (c.visual.chromaKey.enabled = on))} />
           {v.chromaKey.enabled && (
             <div className="prop-grid">

@@ -19,6 +19,7 @@ import { useFonts } from '../text/fonts'
 import { usePenMode } from '../mask/penMode'
 import { useMaskEdit } from '../mask/maskEditMode'
 import { Move } from 'lucide-react'
+import { GroupResetButton } from './GroupResetButton'
 
 let seq = 0
 const once = (name: string) => `${name}-${++seq}`
@@ -75,7 +76,10 @@ export function MaskSection({ clip }: { clip: VisualClip }) {
   const fontList = fonts.includes(m.fontFamily) ? fonts : [m.fontFamily, ...fonts]
   return (
     <div className="prop-section" data-testid="mask-section">
-      <div className="prop-section__title">Mask</div>
+      <div className="prop-title-row">
+        <span className="prop-section__title">Mask</span>
+        <GroupResetButton clipId={clip.id} group="mask" />
+      </div>
       <div className="prop-row">
         <select
           value={shape}

@@ -12,6 +12,7 @@ import { ContextMenuLayer } from '../ui/ContextMenu'
 import { Toasts } from '../ui/Toasts'
 import { SettingsDialog } from '../features/settings/SettingsDialog'
 import { applyPrefsAtStartup } from '../features/settings/appPrefs'
+import { loadUserLibrary } from '../state/userLibrary'
 import { ExportDialog } from '../features/export/ExportDialog'
 import { subscribeExportUpdates } from '../features/export/exportStore'
 import { installExportTestHooks } from '../features/export/testHooks'
@@ -47,6 +48,7 @@ export function App() {
   }, [])
   useEffect(startSessionServices, [])
   useEffect(applyPrefsAtStartup, [])
+  useEffect(loadUserLibrary, [])
   // Project files opened from Finder / the Dock (queued by main until we are ready).
   useEffect(() => {
     const take = async () => {

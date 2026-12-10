@@ -25,6 +25,7 @@ import type { Id, Project, TextClip, WordAnimation, WordStyle } from '@core/mode
 import { editorStore, useEditor } from '../../state/editor'
 import { toast } from '../../state/ui'
 import { NumberField } from '../../ui/NumberField'
+import { ColorInput } from '../../ui/ColorInput'
 
 let seq = 0
 const once = (prefix: string) => `${prefix}-${++seq}`
@@ -163,13 +164,13 @@ export function CaptionAnimationSection({ clip, project }: { clip: TextClip; pro
         {animated && ws.animation !== 'single' && ws.animation !== 'box' && (
           <label className="num-field">
             <span className="num-field__label">Color</span>
-            <input type="color" aria-label="Spoken word color" value={/^#[0-9a-f]{6}$/i.test(ws.color) ? ws.color : '#ffd43b'} onFocus={() => (colorKey.current = once('wcolor'))} onChange={(e) => setStyle('Spoken word color', colorKey.current, { color: e.target.value })} />
+            <ColorInput aria-label="Spoken word color" value={/^#[0-9a-f]{6}$/i.test(ws.color) ? ws.color : '#ffd43b'} onFocus={() => (colorKey.current = once('wcolor'))} onChange={(v: string) => setStyle('Spoken word color', colorKey.current, { color: v })} />
           </label>
         )}
         {ws.animation === 'box' && (
           <label className="num-field">
             <span className="num-field__label">Box</span>
-            <input type="color" aria-label="Word box color" value={/^#[0-9a-f]{6}$/i.test(ws.boxColor) ? ws.boxColor : '#d946ef'} onFocus={() => (colorKey.current = once('wbox'))} onChange={(e) => setStyle('Word box color', colorKey.current, { boxColor: e.target.value })} />
+            <ColorInput aria-label="Word box color" value={/^#[0-9a-f]{6}$/i.test(ws.boxColor) ? ws.boxColor : '#d946ef'} onFocus={() => (colorKey.current = once('wbox'))} onChange={(v: string) => setStyle('Word box color', colorKey.current, { boxColor: v })} />
           </label>
         )}
         {(ws.animation === 'pop' || ws.animation === 'box') && <NumberField label="Pop" value={ws.scale} displayScale={100} suffix="%" min={1} max={2} onChange={(v, k) => setStyle('Pop size', k, { scale: v })} />}

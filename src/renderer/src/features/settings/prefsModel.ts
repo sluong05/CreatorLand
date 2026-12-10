@@ -12,6 +12,8 @@ export interface AppPrefs {
   autosaveIntervalSec: number
   /** Length of new photo clips. */
   photoDurationUs: Micros
+  /** Length of new text clips added from the Text tab (TP-025). */
+  textDurationUs: Micros
   /** Initial length in the Transitions tab. */
   transitionDurationUs: Micros
   /** Timeline snapping when the app starts. */
@@ -33,6 +35,7 @@ export interface AppPrefs {
 export const DEFAULT_PREFS: AppPrefs = {
   autosaveIntervalSec: 30,
   photoDurationUs: 5_000_000,
+  textDurationUs: 5_000_000,
   transitionDurationUs: 800_000,
   snappingDefault: true,
   rippleDefault: false,
@@ -55,6 +58,7 @@ export function sanitizePrefs(raw: unknown): AppPrefs {
   return {
     autosaveIntervalSec: Math.round(clampNum(r.autosaveIntervalSec, 10, 600, d.autosaveIntervalSec)),
     photoDurationUs: Math.round(clampNum(r.photoDurationUs, 100_000, 600_000_000, d.photoDurationUs)),
+    textDurationUs: Math.round(clampNum(r.textDurationUs, 100_000, 600_000_000, d.textDurationUs)),
     transitionDurationUs: Math.round(clampNum(r.transitionDurationUs, 200_000, 3_000_000, d.transitionDurationUs)),
     snappingDefault: bool(r.snappingDefault, d.snappingDefault),
     rippleDefault: bool(r.rippleDefault, d.rippleDefault),

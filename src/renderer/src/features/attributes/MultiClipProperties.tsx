@@ -20,6 +20,7 @@ import { editorStore, useEditor } from '../../state/editor'
 import { toast } from '../../state/ui'
 import { NumberField } from '../../ui/NumberField'
 import { useFonts } from '../text/fonts'
+import { ColorInput } from '../../ui/ColorInput'
 
 let seq = 0
 const once = () => `multi-${++seq}`
@@ -94,7 +95,7 @@ function MultiColor({ label, value, onChange }: { label: string; value: Mixed<st
   return (
     <label className={`num-field${mixed ? ' multi-field--mixed' : ''}`}>
       <span className="num-field__label">{label}</span>
-      <input type="color" value={v} aria-label={label} onChange={(e) => onChange(e.target.value)} />
+      <ColorInput value={v} aria-label={label} onChange={(v: string) => onChange(v)} />
       {mixed && <span className="num-field__suffix">—</span>}
     </label>
   )

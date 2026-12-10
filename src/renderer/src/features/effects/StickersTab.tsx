@@ -10,7 +10,11 @@ import { api } from '../../platform/api'
 import { editorStore } from '../../state/editor'
 import { toast } from '../../state/ui'
 import { importPaths } from '../library/importMedia'
-import { CategoryChips, Card, SearchBox, useCategory } from './LibraryGrid'
+import { CategoryChips, Card, ChipEmpty, SearchBox, useCategory, useChipItems } from './LibraryGrid'
+import { openContextMenu } from '../../ui/ContextMenu'
+import { libraryMenu } from './libraryMenu'
+import { markUsed } from '../../state/userLibrary'
+import { BrandLogosSection } from '../brand/BrandKit'
 import { PackManager, usePacks } from './packs'
 import { assetDragProps, type DropPlace } from './assetDrag'
 
@@ -76,7 +80,9 @@ export async function addBuiltinSticker(id: string, place?: DropPlace): Promise<
       if (!r.ok) throw new Error(r.error)
       path = r.value
     }
-    return await addStickerFile(path, def.name, def.loop, place)
+    const clip = await addStickerFile(path, def.name, def.loop, place)
+    if (clip) markUsed('sticker', id)
+    return clip
   } catch (e) {
     toast(e instanceof Error ? e.message : String(e), 'error')
     return null
@@ -87,20 +93,28 @@ export function StickersTab() {
   const [cat, setCat] = useCategory<StickerCategory>()
   const [q, setQ] = useState('')
   const packs = usePacks('stickers')
-  const items = useMemo(
-    () => STICKERS.filter((s) => (cat === 'all' || s.category === cat) && (!q || s.name.toLowerCase().includes(q.toLowerCase()))),
-    [cat, q]
-  )
+  const items = useChipItems(STICKERS, cat, 'sticker', (s) => s.id, (s) => cat === 'all' || s.category === cat, (s) => !q || s.name.toLowerCase().includes(q.toLowerCase()))
   const urls = useMemo(() => new Map(STICKERS.map((s) => [s.id, svgUrl(s.svg)])), [])
   return (
     <div className="fx-tab">
       <SearchBox value={q} onChange={setQ} placeholder="Search stickers" />
-      <CategoryChips items={STICKER_CATEGORIES} value={cat} onChange={setCat} />
+      <CategoryChips items={STICKER_CATEGORIES} value={cat} onChange={setCat} library="sticker" />
+      <ChipEmpty chip={cat} count={items.length} />
       <div className="fx-grid fx-grid--stickers">
         {items.map((s) => (
-          <Card key={s.id} title={s.name} thumb={urls.get(s.id)} onClick={() => void addBuiltinSticker(s.id)} testId={`sticker-${s.id}`} badge={s.loop !== 'none' ? undefined : undefined} drag={assetDragProps({ kind: 'sticker', id: s.id })} />
+          <Card
+            key={s.id}
+            title={s.name}
+            thumb={urls.get(s.id)}
+            onClick={() => void addBuiltinSticker(s.id)}
+            testId={`sticker-${s.id}`}
+            drag={assetDragProps({ kind: 'sticker', id: s.id })}
+            fav={{ kind: 'sticker', id: s.id }}
+            onContextMenu={(e) => openContextMenu(e, libraryMenu({ kind: 'sticker', id: s.id, name: s.name, addToTimeline: { run: () => void addBuiltinSticker(s.id) } }))}
+          />
         ))}
       </div>
+      <BrandLogosSection />
       <PackManager
         kind="stickers"
         title="My sticker packs"

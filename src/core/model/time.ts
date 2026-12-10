@@ -76,3 +76,38 @@ function pad(n: number): string {
 export function clamp(v: number, min: number, max: number): number {
   return v < min ? min : v > max ? max : v
 }
+
+/**
+ * Parse a typed time (UI-018): "HH:MM:SS:FF", "MM:SS:FF", "MM:SS(.s)" or plain
+ * seconds ("5", "5.5", "5s"). ";" works like ":". Returns µs snapped to a
+ * frame, or null when the text is not a valid time (frames must be < fps).
+ */
+export function parseTimecode(text: string, fps: number): Micros | null {
+  const s = text.trim().toLowerCase().replace(/;/g, ':').replace(/s$/, '')
+  if (!s || !(fps > 0)) return null
+  const rfps = Math.round(fps)
+  if (!s.includes(':')) {
+    if (!/^\d+(\.\d+)?$/.test(s)) return null
+    return snapToFrame(Math.round(Number(s) * US_PER_SECOND), fps)
+  }
+  const parts = s.split(':')
+  if (parts.length > 4 || parts.some((p) => p === '')) return null
+  let h = 0
+  let m = 0
+  let sec = 0
+  let f = 0
+  if (parts.length === 2) {
+    if (!/^\d+$/.test(parts[0]) || !/^\d+(\.\d+)?$/.test(parts[1])) return null
+    m = Number(parts[0])
+    sec = Number(parts[1])
+  } else {
+    if (!parts.every((p) => /^\d+$/.test(p))) return null
+    const n = parts.map(Number)
+    if (n.length === 4) [h, m, sec, f] = n
+    else [m, sec, f] = n
+    if (f >= rfps) return null
+  }
+  if (sec >= 60 || (parts.length > 2 && m >= 60 && parts.length === 4)) return null
+  const t = ((h * 3600 + m * 60 + sec) * US_PER_SECOND) + frameToTime(f, fps)
+  return Number.isFinite(t) ? snapToFrame(Math.round(t), fps) : null
+}

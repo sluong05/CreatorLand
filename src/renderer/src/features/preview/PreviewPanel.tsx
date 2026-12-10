@@ -21,7 +21,7 @@ import { usePreviewSettings, type PreviewQuality, type PreviewZoom } from './pre
 import { AudioMeter } from './AudioMeter'
 import { MixerButton } from '../audio/Mixer'
 import { onLutLoaded } from '../effects/lutStore'
-import { hoverFrameHook, hoverPreviewAnimating, onHoverPreviewChange, previewProject } from '../effects/hoverPreview'
+import { hoverFrameHook, hoverPreviewAnimating, hoverPreviewTime, onHoverPreviewChange, previewProject } from '../effects/hoverPreview'
 import { CanvasOverlay } from './CanvasOverlay'
 import { openFollowCam } from '../motion/FollowCamDialog'
 
@@ -106,7 +106,9 @@ export function PreviewPanel() {
     const unsubHover = onHoverPreviewChange(() => (dirtyRef.current = true))
     let raf = 0
     const loop = () => {
-      const t = playback.tick()
+      const tick = playback.tick()
+      // A looping hover preview (animation / template) shows its own stretch while paused.
+      const t = (playback.playing ? null : hoverPreviewTime()) ?? tick
       if (dirtyRef.current || playback.playing || hoverPreviewAnimating()) {
         dirtyRef.current = false
         // Hover previews draw a derived project (no undo step, never exported).

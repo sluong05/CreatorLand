@@ -176,6 +176,11 @@ const api: CreatorLandApi = {
     rename: (id, name) => ipcRenderer.invoke(IPC.colorPresetsRename, id, name),
     delete: (id) => ipcRenderer.invoke(IPC.colorPresetsDelete, id)
   },
+  userLibrary: {
+    get: () => ipcRenderer.invoke(IPC.userLibraryGet),
+    set: (lib) => ipcRenderer.invoke(IPC.userLibrarySet, lib),
+    pickLogos: () => ipcRenderer.invoke(IPC.userLibraryPickLogos)
+  },
   ai: {
     status: () => ipcRenderer.invoke(AI_IPC.status),
     voices: () => ipcRenderer.invoke(AI_IPC.voices),
