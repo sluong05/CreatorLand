@@ -464,6 +464,17 @@ export read the same thing. E2E: `tests/e2e/motion.e2e.cjs` drives each feature 
 | Stabilization / rolling-shutter fix on real wobbly phone footage | 🟡 | Steven's two clips analysed: tripod clip has nothing to fix, the 9:16 reel measures ~0.7 ms (no rolling shutter left, likely straightened in camera by the iPhone); not yet tried on a clip that visibly wobbles |
 | Re-analyze when a trimmed clip shows new footage | 🟡 | panel offers "Analyze again" (unit-tested detection); outside the analysed span the nearest correction is held |
 | Beat-sync / multicam / tracking checked on a real Mac | 🟡 | all tests ran on Linux (Electron + bundled FFmpeg) |
+| Animated GIF export (palette, fps/size, loop, dithering) | ✅ | main test (real ffmpeg: frames/loop/dither) + e2e `2f-export` (10 frames at 10 fps) |
+| Transparent background; alpha export PNG / ProRes 4444 / WebM VP9 | ✅ | main test (alpha values decoded) + e2e (transparent corner, opaque centre in all three) |
+| Project cover: frame or photo + text, save as image, MP4 attached picture, dashboard card | ✅ | unit + main test + e2e (dialog, PNG save, `attached_pic`, card uses the cover) |
+| Export finished notification + Dock progress/badge | ✅ | unit (`noticeFor`) + e2e (main-process records); macOS visuals not checked |
+| Version history (auto snapshots, open as copy) | ✅ | main test + e2e |
+| Unsaved changes prompt (auto-save off) | ✅ | e2e (Cancel / Don't Save / Save) |
+| File › Open Recent | ✅ | unit (labels) + e2e (menu item opens the project) |
+| Projects folder setting, new project defaults incl. "match first clip" | ✅ | unit + e2e |
+| Import a folder (recursive, library folders) / copy media into project | ✅ | unit + main test + e2e |
+| Source In/Out in the media preview | ✅ | unit + e2e |
+| Home sort + multi-select trash; UI scale; timeline prefs; adaptive preview | ✅ | unit + e2e (follow-playhead / default zoom: not e2e-tested) |
 
 ## 5h. Libraries, presets, brand kit, panels (stream 2B)
 

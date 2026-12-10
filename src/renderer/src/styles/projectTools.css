@@ -1,0 +1,215 @@
+/* Stream 2F: export options, cover designer, versions, home sort, source In/Out, preview quality badge. */
+.cl-hint {
+  color: var(--text-3);
+  font-size: 11px;
+  font-style: normal;
+}
+
+/* Home: sort + multi-select (UI-005) */
+.home__sort {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-2);
+  font-size: 12px;
+  margin-left: auto;
+  margin-right: 8px;
+}
+.home__selbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  margin-bottom: 10px;
+  border-radius: 6px;
+  background: var(--bg-2);
+  border: 1px solid var(--line);
+  font-size: 12px;
+}
+.home__selbar span {
+  flex: 1;
+}
+.project-card.is-selected {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Cover tile (main track header) + cover designer (TL-029, PH-021) */
+.cover-tile {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 2px;
+  margin-right: 4px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-2);
+  color: var(--text-2);
+  cursor: pointer;
+  font-size: 9px;
+  line-height: 1;
+}
+.cover-tile:hover {
+  background: var(--bg-3);
+  color: var(--text-0);
+}
+.cover-tile.has-cover {
+  border-color: var(--accent);
+}
+.cover-tile__thumb {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 18px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--bg-0);
+}
+.cover-tile__img:empty {
+  display: none;
+}
+.cover-tile__img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.cover-tile__thumb canvas {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.cover-dialog {
+  width: min(980px, calc(100vw - 32px));
+}
+.cover-dialog__body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 280px;
+  gap: 14px;
+  padding: 14px;
+  overflow: auto;
+}
+.cover-dialog__stage {
+  display: grid;
+  place-items: center;
+  min-height: 240px;
+  background: var(--bg-0);
+  border-radius: var(--radius-sm);
+}
+.cover-dialog__canvas {
+  max-width: 100%;
+  max-height: 520px;
+}
+.cover-dialog__controls {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.cover-dialog__section {
+  margin-top: 6px;
+  color: var(--text-1);
+  font-weight: 600;
+  font-size: 12px;
+}
+.cover-dialog__text {
+  width: 100%;
+  resize: vertical;
+  background: var(--bg-2);
+  color: var(--text-0);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  padding: 6px;
+  font: inherit;
+}
+.cover-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-1);
+}
+.cover-row > span:first-child {
+  width: 56px;
+  color: var(--text-2);
+}
+.cover-row input[type='range'],
+.cover-row select {
+  flex: 1;
+  min-width: 0;
+}
+.cover-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.cover-dialog__footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Version history (PM-009) */
+.versions-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+.versions-list__row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 4px;
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+}
+.versions-list__row > div {
+  flex: 1;
+}
+
+/* Adaptive preview badge (PF-005) */
+.preview__auto-quality {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 10px;
+}
+
+/* Source In/Out in the media preview (MI-009) */
+.source-range {
+  padding: 8px 14px 0;
+}
+.source-range__bar {
+  position: relative;
+  height: 14px;
+  border-radius: 4px;
+  background: var(--bg-2);
+  cursor: pointer;
+}
+.source-range__sel {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: var(--accent-soft);
+  border-left: 2px solid var(--accent);
+  border-right: 2px solid var(--accent);
+}
+.source-range__head {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--text-0);
+}
+.source-range__row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  font-size: 11px;
+}
+.source-range__text {
+  flex: 1;
+  color: var(--text-2);
+}

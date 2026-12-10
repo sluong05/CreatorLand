@@ -130,6 +130,21 @@ const browserStub: CreatorLandApi = {
     cancelScenes: async () => false,
     onSceneProgress: () => () => undefined
   },
+  projectTools: {
+    writeCover: async () => NEEDS_DESKTOP,
+    saveCoverImage: async () => NEEDS_DESKTOP,
+    versions: async () => ({ ok: true, value: [] }),
+    restoreVersion: async () => NEEDS_DESKTOP,
+    setVersionPolicy: async () => undefined,
+    location: async () => NEEDS_DESKTOP,
+    chooseLocation: async () => NEEDS_DESKTOP,
+    resetLocation: async () => NEEDS_DESKTOP,
+    openMediaFolder: async () => null,
+    expandFolders: async () => ({ files: [], skipped: 0 }),
+    copyIntoProject: async () => NEEDS_DESKTOP,
+    setZoom: () => undefined,
+    getZoom: () => 1
+  },
   library: {
     soundPath: async () => ({ ok: false, error: 'This feature needs the desktop app' }),
     sfxCatalog: async () => ({ version: 0, license: '', categories: [], sources: {}, sounds: [] }),

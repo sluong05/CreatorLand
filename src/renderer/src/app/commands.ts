@@ -18,7 +18,9 @@ import { toast, useUi } from '../state/ui'
 import { usePreviewSettings } from '../features/preview/previewSettings'
 import { api } from '../platform/api'
 import { isEditableTarget, type CommandId } from '../platform/shortcuts'
-import { importMediaFromDialog } from '../features/library/importMedia'
+import { importFolderFromDialog, importMediaFromDialog } from '../features/library/importMedia'
+import { usePrefs } from '../features/settings/appPrefs'
+import { UI_SCALES } from '../features/settings/prefsModel'
 import { useExport } from '../features/export/exportStore'
 import { deleteSelectedKeyframes } from '../features/keyframes/keyframeState'
 import { copyAttributes, requestPasteAttributes } from '../features/attributes/attributesState'
@@ -127,8 +129,19 @@ export const commandLabels: Record<CommandId, string> = {
   ...editCommandLabels,
   ...audioCommandLabels,
   toggleScopes: 'Show or hide video scopes',
-  toggleCompare: 'Before / after compare in the player'
+  toggleCompare: 'Before / after compare in the player',
+  editCover: 'Edit project cover…',
+  projectVersions: 'Version history…',
+  importFolder: 'Import a folder of media…',
+  uiZoomIn: 'Larger interface',
+  uiZoomOut: 'Smaller interface',
+  uiZoomReset: 'Actual interface size'
 }
+
+/** Opens the cover designer (features/cover/CoverDialog.tsx). */
+export const COVER_DIALOG_EVENT = 'creatorland:cover-dialog'
+/** Opens version history (features/versions/VersionsDialog.tsx). */
+export const VERSIONS_DIALOG_EVENT = 'creatorland:versions-dialog'
 
 /** UI-level requests that a panel handles (it knows its own size/DOM). */
 export const TIMELINE_ZOOM_FIT_EVENT = 'creatorland:timeline-zoom-fit'
@@ -316,11 +329,31 @@ export function runCommand(cmd: CommandId): void {
       const ps = usePreviewSettings.getState()
       return ps.set({ compare: !ps.compare })
     }
+    case 'editCover':
+      return void window.dispatchEvent(new Event(COVER_DIALOG_EVENT))
+    case 'projectVersions':
+      return void window.dispatchEvent(new Event(VERSIONS_DIALOG_EVENT))
+    case 'importFolder':
+      return void importFolderFromDialog()
+    case 'uiZoomIn':
+    case 'uiZoomOut':
+    case 'uiZoomReset':
+      return stepUiScale(cmd)
   }
 }
 
 /** Asks the player timecode to switch to typing mode (UI-018). */
 export const GO_TO_TIME_EVENT = 'creatorland:go-to-time'
+
+/** View > Larger / Smaller / Actual interface size (PR-010): steps through Settings' sizes. */
+export function stepUiScale(cmd: 'uiZoomIn' | 'uiZoomOut' | 'uiZoomReset'): void {
+  const cur = usePrefs.getState().uiScale
+  const up = UI_SCALES.find((s) => s > cur + 1e-6) ?? UI_SCALES[UI_SCALES.length - 1]
+  const down = [...UI_SCALES].reverse().find((s) => s < cur - 1e-6) ?? UI_SCALES[0]
+  const next = cmd === 'uiZoomReset' ? 1 : cmd === 'uiZoomIn' ? up : down
+  usePrefs.getState().set({ uiScale: next })
+  toast(`Interface size ${Math.round(next * 100)}%`)
+}
 
 /** Native menu items arrive here. Edit commands go to a focused text field first. */
 export function runMenuCommand(cmd: MenuCommand): void {
@@ -353,6 +386,10 @@ export function runMenuCommand(cmd: MenuCommand): void {
     case 'settings':
       window.dispatchEvent(new Event(SETTINGS_DIALOG_EVENT))
       return
+    case 'uiZoomIn':
+    case 'uiZoomOut':
+    case 'uiZoomReset':
+      return stepUiScale(cmd)
     default:
       runCommand(cmd as CommandId)
   }

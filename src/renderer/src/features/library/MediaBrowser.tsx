@@ -3,7 +3,7 @@
  * preview, proxies/conversions and relinking. Pure library logic lives in
  * core/media/library.ts; this file is UI only.
  */
-import { AlertTriangle, Check, ChevronRight, Film, Folder, FolderPlus, Gauge, Image as ImageIcon, Music, Plus, Search, Trash2, Upload, X } from 'lucide-react'
+import { AlertTriangle, Check, ChevronRight, Film, Folder, FolderInput, FolderPlus, Gauge, Image as ImageIcon, Music, Plus, Search, Trash2, Upload, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { usedMediaIds } from '@core/media/library'
 import { useMediaView, type MediaThumbSize } from './mediaView'
@@ -20,7 +20,7 @@ import { addAudioOnlyToTimeline, extractAudioToLibrary } from './extractAudio'
 import { api, isDesktop } from '../../platform/api'
 import { MEDIA_DRAG_TYPE } from '../timeline/TimelinePanel'
 import { LIBRARY_SELECT_ALL_EVENT } from '../../app/commands'
-import { importDroppedFiles, importMediaFromDialog, placeOnTimeline, setImportFolder } from './importMedia'
+import { importDroppedFiles, importFolderFromDialog, importMediaFromDialog, placeOnTimeline, setImportFolder } from './importMedia'
 import { addMediaToTimeline } from './addMedia'
 import { openMediaPreview } from './MediaPreviewDialog'
 import { cancelMediaJob, ensureJobSubscription, jobKey, startMediaJob, useMediaJobs } from './mediaJobs'
@@ -429,6 +429,11 @@ export function MediaBrowser({ kinds }: { kinds: MediaKind[] }) {
         <button type="button" className="btn btn--primary" onClick={() => void importMediaFromDialog()} data-tooltip={isDesktop ? 'Import files (⌘I)' : 'Import needs the desktop app'}>
           <Upload size={14} /> Import
         </button>
+        {kinds.length === 3 && (
+          <button type="button" className="icon-btn" aria-label="Import a folder" data-tooltip="Import a folder (all media inside, with its subfolders)" data-testid="import-folder" onClick={() => void importFolderFromDialog()}>
+            <FolderInput size={15} />
+          </button>
+        )}
         {kinds.length === 3 && (
           <button type="button" className="icon-btn" aria-label="New folder" data-tooltip="New folder" onClick={newFolder}>
             <FolderPlus size={15} />

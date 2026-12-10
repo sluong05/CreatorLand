@@ -34,6 +34,8 @@ export interface ProjectSummary {
   clipCount: number
   /** An original media file to use as the card cover (first visual clip), if any. */
   coverMediaPath?: string
+  /** The project has a chosen cover (rendered into <state>/Covers/<id>.jpg by the editor). */
+  hasCover?: boolean
 }
 
 export interface LoadedProject {
@@ -180,7 +182,8 @@ export function summarize(project: Project, path: string): ProjectSummary {
     aspectPreset: project.settings.aspectPreset,
     mediaCount: Object.keys(project.media).length,
     clipCount: Object.keys(project.clips).length,
-    coverMediaPath: coverMedia?.path
+    coverMediaPath: coverMedia?.path,
+    hasCover: !!project.cover
   }
 }
 

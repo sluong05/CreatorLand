@@ -682,6 +682,7 @@ export function frameBackground(p: Project, layers: readonly VisualLayer[]): Can
   const own = base ? (p.clips[base.clipId] as VisualClip | undefined)?.visual?.canvasBackground : null
   if (!own) return p.settings.background
   if (own.type === 'none') return { type: 'color', color: '#000000' }
+  if (own.type === 'transparent') return { type: 'transparent' }
   if (own.type === 'blur') return { type: 'blur', amount: clamp(Number.isFinite(own.amount) ? own.amount : 0.5, 0.05, 1) }
   return own.type === 'color' && /^#[0-9a-f]{6}$/i.test(own.color) ? own : p.settings.background
 }

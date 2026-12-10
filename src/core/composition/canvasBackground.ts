@@ -16,6 +16,7 @@ export const CANVAS_BLUR_PRESETS: readonly number[] = [0.15, 0.35, 0.6, 1]
 export function sanitizeClipBackground(bg: ClipCanvasBackground | null): ClipCanvasBackground | null {
   if (!bg) return null
   if (bg.type === 'none') return { type: 'none' }
+  if (bg.type === 'transparent') return { type: 'transparent' }
   if (bg.type === 'blur') {
     if (!Number.isFinite(bg.amount)) throw new Error('Blur amount must be a number')
     return { type: 'blur', amount: Math.min(1, Math.max(0.05, bg.amount)) }

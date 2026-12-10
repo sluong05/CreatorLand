@@ -153,7 +153,7 @@ export function plainBaseProblem(L: VisualLayer, frame: ResolvedFrame, placed = 
   const b = L.box
   if (!placed && !fillsCanvas(L, frame)) return 'video does not fill the canvas'
   if (!(b.width >= 1 && b.height >= 1) || !Number.isFinite(b.cx) || !Number.isFinite(b.cy)) return 'video too small'
-  if (!fillsCanvas(L, frame) && !coversCanvas(L, frame) && frame.background.type !== 'color') return 'blurred background behind a video that does not fill the canvas'
+  if (!fillsCanvas(L, frame) && !coversCanvas(L, frame) && frame.background.type === 'blur') return 'blurred background behind a video that does not fill the canvas'
   if (Math.abs(b.rotation) > 1e-6 || b.flipH || b.flipV) return 'rotated or flipped video'
   if (L.opacity < 0.9999 || L.blendMode !== 'normal') return 'video opacity or blend mode'
   if (L.crop.left || L.crop.top || L.crop.right || L.crop.bottom) return 'cropped video'

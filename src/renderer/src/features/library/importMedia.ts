@@ -14,6 +14,9 @@ import { api } from '../../platform/api'
 import { isVideoPlayable, startMediaJob } from './mediaJobs'
 import { autoProxyReason } from '../settings/appPrefs'
 import { animatedMimeFor, probeAnimation } from '../preview/render/animatedImage'
+import { ensureFolderPath } from '@core/media/folderImport'
+import type { FolderImport } from '@shared/projectTools'
+import { prefs } from '../settings/appPrefs'
 
 /** Folder new imports go into (the library sets this to the folder being viewed). */
 let importFolderId: string | null = null
@@ -26,11 +29,34 @@ export function setImportFolder(id: string | null): void {
  * `includeExisting` every requested file's asset (already-imported ones too),
  * in the order the paths were given.
  */
-export async function importPaths(paths: string[], opts: { quiet?: boolean; includeExisting?: boolean } = {}): Promise<MediaAsset[]> {
+export async function importPaths(
+  paths: string[],
+  opts: { quiet?: boolean; includeExisting?: boolean; folderFor?: (path: string) => Id | null; mergeKey?: string } = {}
+): Promise<MediaAsset[]> {
   if (!paths.length) return []
-  const registered = await api.media.register(paths)
+  let registered = await api.media.register(paths)
   const rejected = paths.length - registered.length
   if (rejected > 0) toast(`${rejected} file${rejected > 1 ? 's were' : ' was'} skipped (unsupported type or not found)`, 'error')
+  // Settings > General: copy media into the project folder so the project keeps working
+  // when the original drive is gone (MI-022). Clips then point at the copies.
+  const originalOf = new Map<string, string>()
+  if (prefs().copyMediaOnImport && registered.length) {
+    const st = editorStore.getState().project
+    const r = await api.projectTools.copyIntoProject(registered, st.id, st.name)
+    if (!r.ok) toast(`Could not copy media into the project: ${r.error}`, 'error')
+    else {
+      registered = registered.map((p) => {
+        const copy = r.value[p]
+        if (copy) originalOf.set(copy, p)
+        return copy ?? p
+      })
+      if (!opts.quiet) toast(`Copied ${registered.length} file${registered.length === 1 ? '' : 's'} into the project folder`, 'info')
+    }
+  }
+  const folderOf = (path: string): Id | null => {
+    const id = opts.folderFor ? opts.folderFor(originalOf.get(path) ?? path) : importFolderId
+    return id && editorStore.getState().project.mediaFolders[id] ? id : null
+  }
   const existing = new Set(Object.values(editorStore.getState().project.media).map((m) => m.path))
   const assets: MediaAsset[] = []
   const errors: string[] = []
@@ -52,7 +78,7 @@ export async function importPaths(paths: string[], opts: { quiet?: boolean; incl
           kind: pr.kind,
           path,
           name: path.split(/[\\/]/).pop() ?? path,
-          folderId: importFolderId && editorStore.getState().project.mediaFolders[importFolderId] ? importFolderId : null,
+          folderId: folderOf(path),
           importedAt: new Date().toISOString(),
           fileSize: pr.fileSize,
           fileMtimeMs: pr.fileMtimeMs,
@@ -76,9 +102,13 @@ export async function importPaths(paths: string[], opts: { quiet?: boolean; incl
   for (const e of errors) toast(`Could not import ${e}`, 'error')
   if (assets.length) {
     assets.sort((a, b) => a.name.localeCompare(b.name))
-    editorStore.getState().apply(`Import ${assets.length} file${assets.length > 1 ? 's' : ''}`, (p) => {
-      for (const a of assets) p.media[a.id] = a
-    })
+    editorStore.getState().apply(
+      `Import ${assets.length} file${assets.length > 1 ? 's' : ''}`,
+      (p) => {
+        for (const a of assets) p.media[a.id] = a
+      },
+      opts.mergeKey ? { mergeKey: opts.mergeKey } : undefined
+    )
     if (!opts.quiet) toast(`Imported ${assets.length} file${assets.length > 1 ? 's' : ''}`, 'success')
     for (const a of assets) if (a.conversionNote) void startMediaJob('convert', a, { videoPlayable: isVideoPlayable(a.videoCodec) })
     // Settings > Playback: proxies for heavy video right away (queued after any conversion).
@@ -94,6 +124,44 @@ export async function importPaths(paths: string[], opts: { quiet?: boolean; incl
 export async function importMediaFromDialog(): Promise<void> {
   try {
     await importPaths(await api.dialog.openMediaFiles())
+  } catch (e) {
+    toast(e instanceof Error ? e.message : String(e), 'error')
+  }
+}
+
+/**
+ * Import the media found in folders (MI-003): the folder tree is recreated as
+ * library folders under the folder being viewed; non-media files were already
+ * skipped by main. Folders + media are one undo step.
+ */
+export async function importFolderResult(r: FolderImport, opts: { quiet?: boolean; includeExisting?: boolean } = {}): Promise<MediaAsset[]> {
+  if (!r.files.length) {
+    toast(r.skipped ? `No media found (${r.skipped} other file${r.skipped === 1 ? '' : 's'} skipped)` : 'No media found', 'error')
+    return []
+  }
+  const mergeKey = `import-folder-${Date.now()}`
+  const folderOf = new Map<string, Id | null>()
+  if (r.files.some((f) => f.folders.length)) {
+    editorStore.getState().apply(
+      'Import folder',
+      (p) => {
+        for (const f of r.files) folderOf.set(f.path, f.folders.length ? ensureFolderPath(p, f.folders, importFolderId) : importFolderId)
+      },
+      { mergeKey }
+    )
+  }
+  const assets = await importPaths(
+    r.files.map((f) => f.path),
+    { ...opts, mergeKey, quiet: true, folderFor: (p) => (folderOf.has(p) ? folderOf.get(p)! : importFolderId) }
+  )
+  if (!opts.quiet) toast(`Imported ${assets.length} file${assets.length === 1 ? '' : 's'}${r.skipped ? ` (${r.skipped} other file${r.skipped === 1 ? '' : 's'} skipped)` : ''}`, 'success')
+  return assets
+}
+
+export async function importFolderFromDialog(): Promise<void> {
+  try {
+    const r = await api.projectTools.openMediaFolder()
+    if (r) await importFolderResult(r)
   } catch (e) {
     toast(e instanceof Error ? e.message : String(e), 'error')
   }
@@ -116,7 +184,10 @@ export async function importDroppedFiles(files: FileList | File[], place?: DropP
     toast('Dropped files could not be read', 'error')
     return []
   }
-  const assets = await importPaths(paths, { includeExisting: !!place, quiet: !!place })
+  // Dropped folders are walked (MI-003); loose files pass through unchanged.
+  const expanded = await api.projectTools.expandFolders(paths).catch(() => null)
+  const hasFolders = !!expanded?.files.some((f) => f.folders.length)
+  const assets = hasFolders ? await importFolderResult(expanded!, { includeExisting: !!place, quiet: !!place }) : await importPaths(paths, { includeExisting: !!place, quiet: !!place })
   if (!place || !assets.length) return []
   return placeOnTimeline(assets, place)
 }

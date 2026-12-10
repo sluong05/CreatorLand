@@ -613,6 +613,15 @@ function drawAdjustmentLayer(c: CanvasRenderingContext2D, L: VisualLayer, frame:
   c.restore()
 }
 
+/** Preview only: grey checkerboard where the canvas is transparent (squares ~1/40 of the canvas height). */
+function drawCheckerboard(c: CanvasRenderingContext2D, w: number, h: number): void {
+  const sq = Math.max(4, h / 40)
+  c.fillStyle = '#9a9a9a'
+  c.fillRect(0, 0, w, h)
+  c.fillStyle = '#6a6a6a'
+  for (let y = 0, row = 0; y < h; y += sq, row++) for (let x = (row % 2) * sq; x < w; x += 2 * sq) c.fillRect(x, y, sq, sq)
+}
+
 /** Blurred, scaled-to-fill copy of the bottom-most media layer (CapCut "blur" canvas background). */
 function drawBlurBackground(c: CanvasRenderingContext2D, frame: ResolvedFrame, amount: number, o: RenderOptions) {
   const base = frame.layers.find((l) => l.type === 'video' || l.type === 'image')
@@ -642,8 +651,12 @@ export function renderFrame(c: CanvasRenderingContext2D, frame: ResolvedFrame, o
   c.setTransform(opts.scale, 0, 0, opts.scale, 0, 0)
   const bg = frame.background
   if (!opts.transparent) {
-    c.fillStyle = bg.type === 'color' ? bg.color : '#000000'
-    c.fillRect(0, 0, frame.width, frame.height)
+    if (bg.type === 'transparent' && opts.placeholders) drawCheckerboard(c, frame.width, frame.height)
+    else {
+      // A transparent background in an opaque output (MP4, JPG, …) is black.
+      c.fillStyle = bg.type === 'color' ? bg.color : '#000000'
+      c.fillRect(0, 0, frame.width, frame.height)
+    }
     if (bg.type === 'blur') drawBlurBackground(c, frame, bg.amount, opts)
   }
   c.imageSmoothingEnabled = true

@@ -24,6 +24,8 @@ export interface PreviewSettings {
   compare: boolean
   /** Divider position 0..1 of the canvas width. */
   compareSplit: number
+  /** Lower the quality automatically while playback drops frames (PF-005, adaptiveQuality.ts). */
+  adaptive: boolean
   set(patch: Partial<Omit<PreviewSettings, 'set'>>): void
 }
 
@@ -46,14 +48,15 @@ export const usePreviewSettings = create<PreviewSettings>()((set, get) => ({
   snapping: true,
   showScopes: false,
   scopeMode: 'waveform',
+  adaptive: false,
   ...load(),
   compare: false,
   compareSplit: 0.5,
   set(patch) {
     set(patch)
-    const { quality, zoom, showSafeAreas, showGrid, snapping, safeZone, showScopes, scopeMode } = get()
+    const { quality, zoom, showSafeAreas, showGrid, snapping, safeZone, showScopes, scopeMode, adaptive } = get()
     try {
-      localStorage.setItem(KEY, JSON.stringify({ quality, zoom, showSafeAreas, showGrid, snapping, safeZone, showScopes, scopeMode }))
+      localStorage.setItem(KEY, JSON.stringify({ quality, zoom, showSafeAreas, showGrid, snapping, safeZone, showScopes, scopeMode, adaptive }))
     } catch {
       /* storage unavailable */
     }

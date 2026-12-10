@@ -15,7 +15,7 @@ function run(label: string, fn: (p: Project) => void, mergeKey?: string): boolea
 
 export function CanvasBackgroundSection({ clip, project }: { clip: VideoClip | ImageClip; project: Project }) {
   const own = clip.visual.canvasBackground ?? null
-  const mode: Mode = own ? own.type : 'project'
+  const mode: Mode = own ? (own.type === 'transparent' ? 'none' : own.type) : 'project'
   // What the clip shows now (own override or the project's), used to seed a new choice.
   const shown: ClipCanvasBackground = own ?? project.settings.background
   const set = (bg: ClipCanvasBackground | null, label: string, key?: string) => run(label, (p) => void setClipCanvasBackground(p, [clip.id], bg), key)

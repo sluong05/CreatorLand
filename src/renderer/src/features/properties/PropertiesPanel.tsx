@@ -25,6 +25,7 @@ import { useState } from 'react'
 import { renameClip } from '../timeline/ClipView'
 import { isBlurRegion } from '@core/timeline/blurRegion'
 import { BlurRegionSection } from './BlurRegionSection'
+import { runCommand } from '../../app/commands'
 import { MultiClipProperties } from '../attributes/MultiClipProperties'
 import { TransitionProperties } from '../effects/TransitionProperties'
 import { ColorInput } from '../../ui/ColorInput'
@@ -299,13 +300,19 @@ function ProjectProperties({ project }: { project: Project }) {
             value={bg.type}
             aria-label="Canvas background type"
             onChange={(e) =>
-              editorStore.getState().apply('Canvas background', (p) => void (p.settings.background = e.target.value === 'blur' ? { type: 'blur', amount: 0.5 } : { type: 'color', color: '#000000' }))
+              editorStore
+                .getState()
+                .apply('Canvas background', (p) => void (p.settings.background = e.target.value === 'blur' ? { type: 'blur', amount: 0.5 } : e.target.value === 'transparent' ? { type: 'transparent' } : { type: 'color', color: '#000000' }))
             }
+            data-testid="project-background"
           >
             <option value="color">Color</option>
             <option value="blur">Blurred video</option>
+            <option value="transparent">Transparent</option>
           </select>
-          {bg.type === 'color' ? (
+          {bg.type === 'transparent' ? (
+            <em className="cl-hint">Exports as PNG, ProRes 4444 or WebM keep transparency</em>
+          ) : bg.type === 'color' ? (
             <ColorInput
               value={bg.color}
               aria-label="Canvas background color"
@@ -322,6 +329,15 @@ function ProjectProperties({ project }: { project: Project }) {
               onChange={(e) => editorStore.getState().apply('Background blur', (p) => void (p.settings.background = { type: 'blur', amount: Number(e.target.value) }), { mergeKey: 'bg-blur' })}
             />
           )}
+        </span>
+        <span>Cover</span>
+        <span className="prop-inline">
+          <button type="button" className="btn btn--small" data-testid="project-cover-btn" onClick={() => runCommand('editCover')}>
+            {project.cover ? 'Edit cover…' : 'Choose cover…'}
+          </button>
+          <button type="button" className="btn btn--small" data-testid="project-versions-btn" onClick={() => runCommand('projectVersions')}>
+            Versions…
+          </button>
         </span>
         <span>Media</span>
         <span>{Object.keys(project.media).length} files</span>

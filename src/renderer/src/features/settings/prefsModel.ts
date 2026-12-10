@@ -30,7 +30,35 @@ export interface AppPrefs {
   autoProxyProres: boolean
   /** Export preset the export dialog starts with ('last' = the settings of the previous export). */
   exportDefaultPreset: string
+  /** Version history: snapshots kept per project. */
+  versionsKeep: number
+  /** Version history: minutes between snapshots while editing. */
+  versionsIntervalMin: number
+  /** Copy imported media into the project's media folder (projects folder/Media/<project>). */
+  copyMediaOnImport: boolean
+  /** Canvas of new projects: a preset, or 'auto' = match the first clip added. */
+  newProjectAspect: NewProjectAspect
+  /** Frame rate of new projects, or 'match' = the first video's rate. */
+  newProjectFps: NewProjectFps
+  /** Interface size (zoom factor 0.8 … 1.25). */
+  uiScale: number
+  /** Timeline scrolls to keep the playhead visible during playback. */
+  timelineFollowPlayhead: boolean
+  /** Timeline zoom of a newly opened project: px per second (0 = fit the project, -1 = keep the current zoom). */
+  timelineDefaultZoom: number
+  /** Thumbnails on video/photo clips. */
+  timelineThumbnails: boolean
+  /** Waveforms on audio clips. */
+  timelineWaveforms: boolean
 }
+
+export type NewProjectAspect = '16:9' | '9:16' | '1:1' | '4:5' | '4:3' | '21:9' | 'auto'
+export type NewProjectFps = 24 | 25 | 30 | 50 | 60 | 23.976 | 29.97 | 59.94 | 'match'
+export const NEW_PROJECT_ASPECTS: NewProjectAspect[] = ['auto', '16:9', '9:16', '1:1', '4:5', '4:3', '21:9']
+export const NEW_PROJECT_FPS: NewProjectFps[] = ['match', 23.976, 24, 25, 29.97, 30, 50, 59.94, 60]
+export const UI_SCALES = [0.8, 0.9, 1, 1.1, 1.25]
+/** px per second choices for the default timeline zoom (-1 = keep, 0 = fit). */
+export const TIMELINE_ZOOMS = [-1, 0, 25, 50, 100, 200]
 
 export const DEFAULT_PREFS: AppPrefs = {
   autosaveIntervalSec: 30,
@@ -43,7 +71,17 @@ export const DEFAULT_PREFS: AppPrefs = {
   autoProxyMinSize: 1440,
   autoProxyHevc: true,
   autoProxyProres: true,
-  exportDefaultPreset: 'last'
+  exportDefaultPreset: 'last',
+  versionsKeep: 20,
+  versionsIntervalMin: 5,
+  copyMediaOnImport: false,
+  newProjectAspect: '16:9',
+  newProjectFps: 30,
+  uiScale: 1,
+  timelineFollowPlayhead: true,
+  timelineDefaultZoom: -1,
+  timelineThumbnails: true,
+  timelineWaveforms: true
 }
 
 export const PREFS_KEY = 'creatorland.prefs.v1'
@@ -66,7 +104,17 @@ export function sanitizePrefs(raw: unknown): AppPrefs {
     autoProxyMinSize: ([720, 1080, 1440, 2160] as const).find((s) => s === r.autoProxyMinSize) ?? d.autoProxyMinSize,
     autoProxyHevc: bool(r.autoProxyHevc, d.autoProxyHevc),
     autoProxyProres: bool(r.autoProxyProres, d.autoProxyProres),
-    exportDefaultPreset: typeof r.exportDefaultPreset === 'string' && r.exportDefaultPreset.length < 200 ? r.exportDefaultPreset : d.exportDefaultPreset
+    exportDefaultPreset: typeof r.exportDefaultPreset === 'string' && r.exportDefaultPreset.length < 200 ? r.exportDefaultPreset : d.exportDefaultPreset,
+    versionsKeep: Math.round(clampNum(r.versionsKeep, 1, 200, d.versionsKeep)),
+    versionsIntervalMin: Math.round(clampNum(r.versionsIntervalMin, 1, 120, d.versionsIntervalMin)),
+    copyMediaOnImport: bool(r.copyMediaOnImport, d.copyMediaOnImport),
+    newProjectAspect: NEW_PROJECT_ASPECTS.find((a) => a === r.newProjectAspect) ?? d.newProjectAspect,
+    newProjectFps: NEW_PROJECT_FPS.find((f) => f === r.newProjectFps) ?? d.newProjectFps,
+    uiScale: UI_SCALES.find((s) => s === r.uiScale) ?? (typeof r.uiScale === 'number' && Number.isFinite(r.uiScale) ? Math.min(1.25, Math.max(0.8, Math.round(r.uiScale * 20) / 20)) : d.uiScale),
+    timelineFollowPlayhead: bool(r.timelineFollowPlayhead, d.timelineFollowPlayhead),
+    timelineDefaultZoom: TIMELINE_ZOOMS.find((z) => z === r.timelineDefaultZoom) ?? d.timelineDefaultZoom,
+    timelineThumbnails: bool(r.timelineThumbnails, d.timelineThumbnails),
+    timelineWaveforms: bool(r.timelineWaveforms, d.timelineWaveforms)
   }
 }
 

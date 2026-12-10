@@ -21,6 +21,7 @@ import { emptyHistory, pushHistory, redoHistory, undoHistory, type HistoryState 
 import { groupMembers, projectDuration } from '../model/queries'
 import { syncTrackingAfterEdit } from '../tracking/attach'
 import { afterEditLinkage } from '../timeline/magnet'
+import { applyMatchFirstClip } from '../composition/matchFirstClip'
 
 setAutoFreeze(true)
 
@@ -158,6 +159,8 @@ export function createEditorStore(initial?: Project): EditorStore {
         syncTrackingAfterEdit(prev, d as Project)
         // Main-track magnet (no gaps on Main) and linkage (overlays follow their main clip).
         afterEditLinkage(prev, d as Project, { linkage: opts.linkage })
+        // New "match first clip" projects take the first video/photo's size and frame rate.
+        if (d.settings.matchFirstClip) applyMatchFirstClip(d as Project)
       })
       set((s) => ({
         project: next,

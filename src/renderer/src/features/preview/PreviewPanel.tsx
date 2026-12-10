@@ -20,6 +20,7 @@ import { transitionBlendStats } from './render/transitionBlender'
 import { mixAudioOffline } from '../audio/audioEngine'
 import { playback } from './playback'
 import { usePreviewSettings, type PreviewQuality, type PreviewZoom } from './previewSettings'
+import { AdaptiveQuality, effectiveQuality, type QualityLevel } from './adaptiveQuality'
 import { AudioMeter } from './AudioMeter'
 import { MixerButton } from '../audio/Mixer'
 import { onLutLoaded } from '../effects/lutStore'
@@ -71,7 +72,10 @@ export function PreviewPanel() {
   const project = useEditor((s) => s.project)
   const playhead = useEditor((s) => s.playhead)
   const playing = useEditor((s) => s.playing)
-  const { quality, zoom, showSafeAreas, showGrid, snapping, safeZone, showScopes, compare, set: setPreview } = usePreviewSettings()
+  const { quality, zoom, showSafeAreas, showGrid, snapping, safeZone, showScopes, compare, adaptive, set: setPreview } = usePreviewSettings()
+  // PF-005: the level the adaptive controller asks for while playing (1 = the user's setting).
+  const [autoLevel, setAutoLevel] = useState<QualityLevel>(1)
+  const shownQuality = effectiveQuality(quality, adaptive && playing, autoLevel)
   const useProxies = useUi((s) => s.useProxies)
   const { width: W, height: H, fps, aspectPreset } = project.settings
   const duration = projectDuration(project)
@@ -84,10 +88,12 @@ export function PreviewPanel() {
   const cssH = Math.max(1, Math.floor(H * viewScale))
   const dpr = window.devicePixelRatio || 1
   // Backing store: never more than the project resolution × DPR.
-  const renderScale = Math.min(viewScale * dpr, dpr) * quality
+  const renderScale = Math.min(viewScale * dpr, dpr) * shownQuality
   const backW = Math.max(1, Math.round(W * renderScale))
   const backH = Math.max(1, Math.round(H * renderScale))
 
+  const adaptiveRef = useRef(new AdaptiveQuality())
+  const autoLevelRef = useRef<QualityLevel>(1)
   const rendererRef = useRef<FrameRenderer | null>(null)
   const dirtyRef = useRef(true)
   const scaleRef = useRef(renderScale)
@@ -132,9 +138,26 @@ export function PreviewPanel() {
     }
     let shown: number | null = null
     let raf = 0
+    let lastPlayed = 0
+    const adaptiveCtl = adaptiveRef.current
     const loop = () => {
+      const tick = playback.tick()
+      // Adaptive preview: time between played frames vs the timeline's frame budget.
+      if (playback.playing && !playback.shuttling && usePreviewSettings.getState().adaptive) {
+        const now = performance.now()
+        if (lastPlayed) {
+          const budget = Math.max(1000 / 60, 1000 / editorStore.getState().project.settings.fps)
+          const lvl = adaptiveCtl.frame(now - lastPlayed, budget)
+          if (lvl !== autoLevelRef.current) setAutoLevel((autoLevelRef.current = lvl))
+        }
+        lastPlayed = now
+      } else if (lastPlayed) {
+        lastPlayed = 0
+        adaptiveCtl.reset()
+        if (autoLevelRef.current !== 1) setAutoLevel((autoLevelRef.current = 1))
+      }
       // Skimming (hover over the timeline) wins; a looping hover preview (transition, animation, template) loops its window while paused.
-      const t = skimTime(playback.playing) ?? hoverLoopTime(playback.tick(), playback.playing)
+      const t = skimTime(playback.playing) ?? hoverLoopTime(tick, playback.playing)
       if (dirtyRef.current || playback.playing || hoverPreviewAnimating()) {
         shown = t
         dirtyRef.current = false
@@ -163,6 +186,16 @@ export function PreviewPanel() {
     // Test/diagnostic hooks (renderer-only; no privileged access).
     const snapshots = new Map<string, Uint8ClampedArray>()
     const hooks = {
+      /** PF-004 / PF-005: canvas backing size and the adaptive state. */
+      quality: () => ({ backWidth: canvas.width, backHeight: canvas.height, level: autoLevelRef.current, stats: { ...adaptiveCtl.stats } }),
+      /** Feed the adaptive controller frame intervals (ms) as if playing (e2e: simulates a slow machine). */
+      feedAdaptive: (intervals: number[], budgetMs = 1000 / 30) => {
+        for (const ms of intervals) {
+          const lvl = adaptiveCtl.frame(ms, budgetMs)
+          if (lvl !== autoLevelRef.current) setAutoLevel((autoLevelRef.current = lvl))
+        }
+        return autoLevelRef.current
+      },
       debug: () => ({ ...playback.debug(), videoElements: renderer.pool.size, blendedLive: renderer.stats.blendedLive, processor: getSharedProcessor().kind, gpuError: LayerProcessor.lastError, ...effectDiagnostics() }),
       /** Frame-accurate render of time t (µs) at project resolution; returns RGBA of pixel (x, y). */
       async pixelAt(t: number, x: number, y: number, processor: 'auto' | 'cpu' = 'auto') {
@@ -399,6 +432,11 @@ export function PreviewPanel() {
             <input type="checkbox" data-testid="toggle-compare" checked={compare} onChange={(e) => setPreview({ compare: e.target.checked })} />
             Compare
           </label>
+          {adaptive && playing && autoLevel < quality && (
+            <span className="preview__auto-quality mono" data-testid="adaptive-badge" data-tooltip="Adaptive preview lowered the quality to keep playback smooth (Settings › Playback)">
+              Auto {autoLevel === 0.5 ? '1/2' : '1/4'}
+            </span>
+          )}
           <span className="preview__res mono">
             {W}×{H} · {fps}fps
           </span>

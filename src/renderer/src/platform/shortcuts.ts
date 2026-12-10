@@ -91,6 +91,12 @@ export type CommandId =
   | 'recordVoiceover'
   | 'toggleScopes'
   | 'toggleCompare'
+  | 'editCover'
+  | 'projectVersions'
+  | 'importFolder'
+  | 'uiZoomIn'
+  | 'uiZoomOut'
+  | 'uiZoomReset'
 
 export type ShortcutMap = Record<CommandId, string[]>
 
@@ -179,7 +185,13 @@ export const DEFAULT_SHORTCUTS: ShortcutMap = {
   toggleAudioScrub: ['Shift+S'],
   recordVoiceover: ['R'],
   toggleScopes: ['Alt+Shift+W'],
-  toggleCompare: ['Alt+B']
+  toggleCompare: ['Alt+B'],
+  editCover: [],
+  projectVersions: [],
+  importFolder: ['Mod+Shift+I'],
+  uiZoomIn: ['Mod+Alt+='],
+  uiZoomOut: ['Mod+Alt+-'],
+  uiZoomReset: ['Mod+Alt+0']
 }
 
 /** Native-menu items that are not editor commands (shown by name). */

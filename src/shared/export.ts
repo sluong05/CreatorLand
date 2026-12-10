@@ -7,7 +7,7 @@
  * code as the preview (see docs/ARCHITECTURE.md §5 and §5.2).
  */
 
-export type ExportFormat = 'mp4' | 'mov' | 'webm' | 'mp3' | 'wav' | 'png' | 'jpg' | 'm4a' | 'flac'
+export type ExportFormat = 'mp4' | 'mov' | 'webm' | 'mp3' | 'wav' | 'png' | 'jpg' | 'm4a' | 'flac' | 'gif'
 export type VideoCodec = 'h264' | 'hevc' | 'prores' | 'vp9'
 export type AudioCodec = 'aac' | 'opus' | 'pcm' | 'mp3' | 'flac'
 export type ProresProfile = 'proxy' | 'lt' | 'standard' | 'hq' | '4444'
@@ -57,6 +57,22 @@ export interface ExportSettings {
    * a -1 dBTP true-peak ceiling (AU-057). Null/absent = off (the mix as heard).
    */
   loudnessTarget?: number | null
+  /**
+   * Keep transparency (no canvas background): PNG (RGBA), MOV ProRes 4444 (yuva444p10le),
+   * WebM VP9 (yuva420p). Ignored (dropped by `normalizeSettings`) for other formats.
+   */
+  alpha?: boolean
+  /** GIF: times to play (0 = loop forever, 1 = once, n = n times). Default 0. */
+  gifLoop?: number
+  /** GIF: palette dithering. Default 'sierra'. */
+  gifDither?: GifDither
+  /**
+   * The project's cover (JPEG in the export cache, written by main `export:writeCover`):
+   * embedded as the MP4's attached picture (thumbnail) and/or saved as a sidecar.
+   */
+  coverImagePath?: string
+  /** Also save the cover next to the video as `<name>-cover.jpg` (MP4 / MOV / WebM). */
+  coverSidecar?: boolean
 }
 
 /** Master loudness presets for export (AU-057). */
@@ -68,6 +84,8 @@ export const LOUDNESS_TARGETS: { lufs: number | null; label: string }[] = [
 ]
 /** True-peak ceiling applied with a loudness target (dBTP). */
 export const LOUDNESS_TRUE_PEAK = -1
+
+export type GifDither = 'sierra' | 'bayer' | 'none'
 
 export type ExportJobState = 'queued' | 'preparing' | 'rendering' | 'finishing' | 'done' | 'failed' | 'cancelled'
 
@@ -147,8 +165,31 @@ export const EXPORT_FORMATS: { id: ExportFormat; label: string; kind: 'video' | 
   { id: 'm4a', label: 'M4A / AAC (audio only)', kind: 'audio', ext: 'm4a' },
   { id: 'flac', label: 'FLAC (audio only, lossless)', kind: 'audio', ext: 'flac' },
   { id: 'png', label: 'PNG image', kind: 'image', ext: 'png' },
-  { id: 'jpg', label: 'JPG image', kind: 'image', ext: 'jpg' }
+  { id: 'jpg', label: 'JPG image', kind: 'image', ext: 'jpg' },
+  { id: 'gif', label: 'GIF (animated)', kind: 'video', ext: 'gif' }
 ]
+
+/** Short-side sizes offered for GIF export (GIFs are small by nature). */
+export const GIF_SIZE_PRESETS = [240, 320, 480, 720]
+export const GIF_DEFAULT_FPS = 15
+
+/** Formats (and codecs) that can keep an alpha channel. */
+export function supportsAlpha(s: Pick<ExportSettings, 'format' | 'videoCodec' | 'proresProfile'>): boolean {
+  if (s.format === 'png') return true
+  if (s.format === 'webm') return s.videoCodec === 'vp9'
+  if (s.format === 'mov') return s.videoCodec === 'prores' && s.proresProfile === '4444'
+  return false
+}
+
+/** Containers that can carry a cover picture (attached_pic): MP4 only (FFmpeg's MOV muxer drops it). */
+export function supportsCover(format: ExportFormat): boolean {
+  return format === 'mp4'
+}
+
+/** Video formats whose cover can be saved next to the file (`<name>-cover.jpg`). */
+export function supportsCoverSidecar(format: ExportFormat): boolean {
+  return format === 'mp4' || format === 'mov' || format === 'webm'
+}
 
 export function formatKind(f: ExportFormat): 'video' | 'audio' | 'image' {
   return EXPORT_FORMATS.find((x) => x.id === f)?.kind ?? 'video'
@@ -281,12 +322,22 @@ export function normalizeSettings(s: ExportSettings): ExportSettings {
     if (!VIDEO_CODECS_FOR[out.format].includes(out.videoCodec)) out.videoCodec = VIDEO_CODECS_FOR[out.format][0]
     if (!AUDIO_CODECS_FOR[out.format].includes(out.audioCodec)) out.audioCodec = AUDIO_CODECS_FOR[out.format][0]
   }
+  if (out.format === 'gif') {
+    out.includeAudio = false
+    out.hardware = false
+    const loop = Math.round(Number(out.gifLoop ?? 0))
+    out.gifLoop = Number.isFinite(loop) ? Math.min(65535, Math.max(0, loop)) : 0
+    if (out.gifDither !== 'bayer' && out.gifDither !== 'none') out.gifDither = 'sierra'
+  }
+  out.alpha = !!out.alpha && supportsAlpha(out)
+  if (!supportsCoverSidecar(out.format)) out.coverSidecar = false
+  if (!supportsCover(out.format) && !out.coverSidecar) delete out.coverImagePath
   if (out.format === 'mp3') out.audioCodec = 'mp3'
   if (out.format === 'wav') out.audioCodec = 'pcm'
   if (out.format === 'm4a') out.audioCodec = 'aac'
   if (out.format === 'flac') out.audioCodec = 'flac'
   if (out.loudnessTarget != null && !(Number.isFinite(out.loudnessTarget) && out.loudnessTarget >= -40 && out.loudnessTarget <= -5)) out.loudnessTarget = null
-  const evenNeeded = out.format !== 'png' && out.format !== 'jpg'
+  const evenNeeded = out.format !== 'png' && out.format !== 'jpg' && out.format !== 'gif'
   out.width = Math.round(out.width)
   out.height = Math.round(out.height)
   if (evenNeeded) {

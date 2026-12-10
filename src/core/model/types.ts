@@ -55,6 +55,35 @@ export interface Project {
    * Absent or null = no range. Always in < out when set.
    */
   range?: TimelineRange | null
+  /**
+   * Cover / thumbnail (core/cover/cover.ts): a frame of the timeline or an imported
+   * photo, with optional text. Shown on the dashboard card, embedded in MP4 exports.
+   * Absent or null = automatic (first visual clip).
+   */
+  cover?: ProjectCover | null
+}
+
+export interface ProjectCover {
+  source: 'frame' | 'image'
+  /** source 'frame': timeline time (µs) of the frame. */
+  time: Micros
+  /** source 'image': an imported photo. */
+  mediaId?: Id
+  text?: CoverText | null
+}
+
+export type CoverTextStyle = 'plain' | 'outline' | 'banner'
+
+export interface CoverText {
+  text: string
+  style: CoverTextStyle
+  /** #rrggbb */
+  color: string
+  /** Font size as a fraction of the canvas height (0.03 … 0.3). */
+  size: number
+  /** Vertical centre of the text block, fraction of the canvas height (0 … 1). */
+  y: number
+  bold: boolean
 }
 
 /** A span of the timeline, [in, out) in µs. */
@@ -89,6 +118,12 @@ export interface ProjectSettings {
    * separated audio, move with that clip (core/timeline/magnet.ts). Absent = on.
    */
   linkage?: boolean
+  /**
+   * New project "match first clip" (PR-008, core/composition/matchFirstClip.ts): the first
+   * video/photo added sets the canvas size and frame rate ('format') or only the frame
+   * rate ('fps'), then this is cleared. Absent = fixed settings.
+   */
+  matchFirstClip?: 'format' | 'fps' | null
 }
 
 export interface DuckingSettings {
@@ -104,6 +139,11 @@ export type CanvasBackground =
   | { type: 'color'; color: string }
   /** Blurred, scaled copy of the bottom-most visible video layer. */
   | { type: 'blur'; amount: number }
+  /**
+   * No background: the preview shows a checkerboard, transparent exports (PNG, ProRes 4444,
+   * WebM VP9 alpha) keep alpha 0 there, opaque exports show black.
+   */
+  | { type: 'transparent' }
 
 // ---------------------------------------------------------------------------
 // Media
@@ -172,6 +212,11 @@ export interface MediaAsset {
    * `imageTime`). Absent = a still image.
    */
   animation?: { frames: number; duration: Micros }
+  /**
+   * Source In/Out marked in the media preview (MI-009, core/media/sourceRange.ts): new clips
+   * of this video/audio use only [in, out) of the file. Absent/null = the whole file.
+   */
+  sourceRange?: { in: Micros; out: Micros } | null
 }
 
 export interface SpeechAnalysis {

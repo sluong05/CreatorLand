@@ -37,6 +37,7 @@ import { clipMenu, laneMenu, rulerMenu } from './menus'
 import { useTimelineUi } from './timelineUi'
 import { MAX_ZOOM, MIN_ZOOM } from '@core/store/editorStore'
 import { editorStore, useEditor } from '../../state/editor'
+import { usePrefs } from '../settings/appPrefs'
 import { TIMELINE_ZOOM_FIT_EVENT, runCommand, toastInserted } from '../../app/commands'
 import { IconButton } from '../../ui/IconButton'
 import { openContextMenu } from '../../ui/ContextMenu'
@@ -308,6 +309,20 @@ export function TimelinePanel() {
     return () => window.removeEventListener(TIMELINE_ZOOM_FIT_EVENT, fit)
   }, [])
 
+  // Zoom when a project is opened (Settings › Editing › Timeline): keep, fit, or a fixed px/s.
+  const projectId = useEditor((s) => s.project.id)
+  useEffect(() => {
+    const z = usePrefs.getState().timelineDefaultZoom
+    if (z < 0) return
+    const id = window.setTimeout(() => {
+      const d = projectDuration(editorStore.getState().project)
+      if (z === 0) {
+        if (d > 0) window.dispatchEvent(new Event(TIMELINE_ZOOM_FIT_EVENT))
+      } else editorStore.getState().setZoom(z)
+    }, 0)
+    return () => window.clearTimeout(id)
+  }, [projectId])
+
   // Keep the playhead in view while playing, and when it jumps off-screen (edit-point navigation).
   useEffect(() => {
     const el = scrollRef.current
@@ -315,7 +330,8 @@ export function TimelinePanel() {
     const x = toX(playhead, pps)
     const w = el.clientWidth - HEADER_W
     if (editorStore.getState().playing) {
-      if (x > el.scrollLeft + w - 40) el.scrollLeft = x - 80
+      // Settings › Editing › Timeline › Follow the playhead (PR-011).
+      if (usePrefs.getState().timelineFollowPlayhead && x > el.scrollLeft + w - 40) el.scrollLeft = x - 80
     } else if (x < el.scrollLeft || x > el.scrollLeft + w) {
       el.scrollLeft = Math.max(0, x - w / 2)
     }

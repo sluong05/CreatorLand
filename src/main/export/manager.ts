@@ -23,7 +23,7 @@
 import { applyLoudnessTarget } from './loudness'
 import type { ChildProcess } from 'node:child_process'
 import { once } from 'node:events'
-import { closeSync, existsSync, mkdirSync, openSync, readdirSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync, writeSync } from 'node:fs'
+import { closeSync, existsSync, readFileSync, mkdirSync, openSync, readdirSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync, writeSync } from 'node:fs'
 import { basename, dirname, extname, join, normalize } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { app, BrowserWindow, powerSaveBlocker, type WebContents } from 'electron'
@@ -46,6 +46,8 @@ import { lutProbePicture } from '../../core/export/hlgProbe'
 import { exportCapabilities } from './encoders'
 import { EtaEstimator } from './eta'
 import { addToHistory, loadHistory, saveHistory } from './history'
+import { notifyExportFinished, showExportProgress } from './notify'
+import { isCoverPath } from '../ipc/projectTools'
 
 interface ProjectLike {
   name?: string
@@ -209,6 +211,8 @@ export class ExportManager {
     if (wouldOverwriteMedia(out, project)) throw new Error('Refusing to overwrite an imported media file. Choose another name.')
     if ([this.running, ...this.queue].some((r) => r && normalize(r.job.outputPath) === out)) throw new Error('Another queued export writes to the same file')
     settings.outputPath = out
+    // Covers come only from main's own cover folder (rendered by the editor, projectTools:writeCover).
+    if (settings.coverImagePath && !isCoverPath(settings.coverImagePath)) throw new Error('Cover image not found. Open the cover again and retry.')
 
     const plan = buildPlan(settings, project.settings.width, project.settings.height)
     const caps = await exportCapabilities()
@@ -972,6 +976,18 @@ export class ExportManager {
     if (!files.length || !files.every((f) => existsSync(f))) return this.fail(rt, 'FFmpeg finished but wrote no output')
     rt.job.outputFiles = files
     rt.job.fileSize = files.reduce((n, f) => n + statSync(f).size, 0)
+    const cover = rt.job.settings.coverImagePath
+    if (cover && rt.job.settings.coverSidecar) {
+      // "<name>-cover.jpg" next to the video (never over an existing file of another export).
+      const ext = extname(rt.job.outputPath)
+      const side = `${rt.job.outputPath.slice(0, rt.job.outputPath.length - ext.length)}-cover.jpg`
+      try {
+        writeFileSync(side, readFileSync(cover))
+        rt.job.outputFiles = [...files, side]
+      } catch (e) {
+        rt.job.notes.push(`Cover image not saved: ${e instanceof Error ? e.message : String(e)}`)
+      }
+    }
     rt.job.progress = 1
     rt.job.framesDone = rt.plan.frames
     this.cleanupRuntime(rt)
@@ -1045,6 +1061,7 @@ export class ExportManager {
     this.history = addToHistory(this.history, { ...rt.job })
     saveHistory(this.history)
     this.emit(rt, true)
+    if (state !== 'cancelled') notifyExportFinished(rt.job)
     if (this.running === rt) {
       this.running = null
       this.pump()
@@ -1057,6 +1074,9 @@ export class ExportManager {
     if (!force && now - rt.lastEmit < 100) return
     rt.lastEmit = now
     const workers = new Set([this.running?.workerId].filter((x): x is number => x != null))
+    // Dock / taskbar progress follows the running job.
+    const active = this.running && this.running.job.state !== 'done' && this.running.job.state !== 'failed' && this.running.job.state !== 'cancelled'
+    showExportProgress(active ? this.running!.job.progress : null, this.queue.length, workers)
     for (const w of BrowserWindow.getAllWindows()) {
       if (w.isDestroyed() || workers.has(w.webContents.id)) continue
       w.webContents.send(IPC.exportUpdate, { ...rt.job })

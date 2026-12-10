@@ -9,10 +9,11 @@ import { join } from 'node:path'
 import { app, BrowserWindow, nativeTheme } from 'electron'
 import { registerAllIpc } from './ipc/register'
 import { handleMediaProtocol, registerMediaSchemePrivileges } from './media/protocol'
-import { buildMenu } from './menu'
+import { buildMenu, setRecentProjects } from './menu'
+import { clearRecents, onRecentsChanged } from './ipc/project'
 import { installSessionPolicies } from './security'
 import { bindElectronApp } from './services/appPaths'
-import { installOpenFileHandling, openFilesFromArgv, registerOpenFilesIpc } from './openFiles'
+import { installOpenFileHandling, openFilesFromArgv, registerOpenFilesIpc, requestOpenFile } from './openFiles'
 
 app.setName('CreatorLand')
 bindElectronApp(app)
@@ -78,6 +79,7 @@ if (!gotLock) {
     registerAllIpc()
     registerOpenFilesIpc()
     buildMenu(() => mainWindow)
+    onRecentsChanged((paths) => setRecentProjects(paths, { open: (p) => requestOpenFile(p), clear: () => void clearRecents() }))
     if (devIcon && process.platform === 'darwin') app.dock?.setIcon(devIcon)
     createWindow()
     // Windows/Linux and `CreatorLand path/to/project.cland` from a terminal (macOS uses open-file).

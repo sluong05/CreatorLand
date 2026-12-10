@@ -11,6 +11,7 @@
 import { create } from 'zustand'
 import { setDefaultImageDuration } from '@core/model/factories'
 import { editorStore } from '../../state/editor'
+import { api } from '../../platform/api'
 import { DEFAULT_PREFS, PREFS_KEY, autoProxyReason as autoProxyFor, sanitizePrefs, type AppPrefs } from './prefsModel'
 
 export { DEFAULT_PREFS, PREFS_KEY, sanitizePrefs, type AppPrefs, type AutoProxyMinSize } from './prefsModel'
@@ -45,8 +46,10 @@ export const usePrefs = create<PrefsState>()((set, get) => ({
       /* storage unavailable */
     }
     applyCoreDefaults(next)
-    if ('snappingDefault' in patch) editorStore.getState().setSnapping(next.snappingDefault)
-    if ('rippleDefault' in patch) editorStore.getState().setRippleMode(next.rippleDefault)
+    if ('snappingDefault' in patch && editorStore.getState().snapping !== next.snappingDefault) editorStore.getState().setSnapping(next.snappingDefault)
+    if ('rippleDefault' in patch && editorStore.getState().rippleMode !== next.rippleDefault) editorStore.getState().setRippleMode(next.rippleDefault)
+    if ('uiScale' in patch) api.projectTools.setZoom(next.uiScale)
+    if ('versionsKeep' in patch || 'versionsIntervalMin' in patch) void api.projectTools.setVersionPolicy({ keep: next.versionsKeep, intervalMin: next.versionsIntervalMin })
   },
   reset() {
     get().set({ ...DEFAULT_PREFS })
@@ -68,6 +71,14 @@ export function applyPrefsAtStartup(): void {
   applyCoreDefaults(p)
   editorStore.getState().setSnapping(p.snappingDefault)
   editorStore.getState().setRippleMode(p.rippleDefault)
+  api.projectTools.setZoom(p.uiScale)
+  void api.projectTools.setVersionPolicy({ keep: p.versionsKeep, intervalMin: p.versionsIntervalMin })
+  // PR-011: the snapping / ripple toggles are remembered (the next launch starts the way you left them).
+  editorStore.subscribe((s, prev) => {
+    const cur = usePrefs.getState()
+    if (s.snapping !== prev.snapping && s.snapping !== cur.snappingDefault) cur.set({ snappingDefault: s.snapping })
+    if (s.rippleMode !== prev.rippleMode && s.rippleMode !== cur.rippleDefault) cur.set({ rippleDefault: s.rippleMode })
+  })
 }
 
 /** Milliseconds between automatic project-file saves. */
