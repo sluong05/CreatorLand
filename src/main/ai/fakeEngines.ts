@@ -8,6 +8,7 @@
 import type { CaptionSegment } from '../../shared/ai'
 import type { Engines } from './engine'
 import { markInstalled } from './models'
+import { erbWidths } from '../../core/audio/deepFilter'
 
 export function fakeEngines(): Engines {
   return {
@@ -56,6 +57,36 @@ export function fakeEngines(): Engines {
           return out
         }
       }
+    },
+    async enhancer() {
+      // Stand-in "network": an ERB-band gate (bands less than 6 dB over their running mean,
+      // i.e. steady noise, are muted) with a pass-through deep filter, run through the real DSP path.
+      return async (featErb, _featSpec, frames) => {
+        const mask = new Float32Array(frames * 32)
+        for (let i = 0; i < mask.length; i++) mask[i] = featErb[i] * 40 > 6 ? 1 : 0
+        const band: number[] = []
+        erbWidths().forEach((w, b) => band.push(...new Array<number>(w).fill(b)))
+        const coefs = new Float32Array(frames * 96 * 10)
+        for (let t = 0; t < frames; t++) for (let f = 0; f < 96; f++) coefs[(t * 96 + f) * 10 + 4] = mask[t * 32 + band[f]] // tap at frame t
+        return { mask, coefs }
+      }
+    },
+    async kokoro() {
+      // Test stand-in: a 0.25 s tone per word with 0.1 s gaps (never offered outside tests).
+      return {
+        async speak(text) {
+          const words = text.split(/\s+/).filter(Boolean).length
+          const rate = 24000
+          const out = new Float32Array(Math.max(1, words) * Math.round(rate * 0.35))
+          for (let w = 0; w < words; w++) for (let i = 0; i < rate * 0.25; i++) out[w * Math.round(rate * 0.35) + i] = 0.3 * Math.sin((2 * Math.PI * 220 * i) / rate)
+          return out
+        }
+      }
+    },
+    async translator(id) {
+      // Test stand-in: tags each text with the target language (never offered outside tests).
+      const to = id.split('-').pop()
+      return { translate: async (texts) => texts.map((t) => `[${to}] ${t}`) }
     },
     async download(id, onProgress) {
       for (let i = 1; i <= 4; i++) {

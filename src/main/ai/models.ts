@@ -11,8 +11,10 @@ import { createReadStream, mkdirSync } from 'node:fs'
 import { readdir, rm, stat, writeFile, readFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { join, relative, sep } from 'node:path'
-import type { AiModelId, AiModelInfo, ModelVerifyResult } from '../../shared/ai'
+import type { AiModelId, AiModelInfo, AiModelPurpose, ModelVerifyResult } from '../../shared/ai'
 import { stateDir } from '../services/appPaths'
+import { LANGUAGE_NAMES, TRANSLATION_PAIRS } from '../../core/ai/translate'
+import { KOKORO_FILE_NAMES } from './kokoroFiles'
 
 /** A model file downloaded directly (not through transformers.js), checked against its SHA-256. */
 export interface ModelFile {
@@ -20,11 +22,13 @@ export interface ModelFile {
   url: string
   sha256: string
   bytes: number
+  /** A .tar.gz whose listed members are unpacked next to it (flattened) after the checksum passed. */
+  extract?: string[]
 }
 
 export interface ModelSpec {
   id: AiModelId
-  purpose: 'speech' | 'cutout' | 'object'
+  purpose: AiModelPurpose
   label: string
   description: string
   sizeMb: number
@@ -116,7 +120,75 @@ export const MODEL_SPECS: readonly ModelSpec[] = [
       }
     ],
     input: { size: 320, mean: [0.485, 0.456, 0.406], std: [0.229, 0.224, 0.225] }
-  }
+  },
+  {
+    id: 'deepfilternet3',
+    purpose: 'enhance',
+    label: 'Voice: DeepFilterNet 3 noise removal',
+    description: 'Neural speech enhancement for "Reduce noise" (AI mode): removes background noise from voices far better than the standard filter. Faster than real time on the CPU.',
+    sizeMb: 8,
+    license: 'MIT / Apache-2.0 (DeepFilterNet)',
+    repo: 'Rikorose/DeepFilterNet',
+    dtype: 'fp32',
+    files: [
+      {
+        name: 'DeepFilterNet3_onnx.tar.gz',
+        // Pinned to a commit so the checksum stays valid.
+        url: 'https://raw.githubusercontent.com/Rikorose/DeepFilterNet/7b14b895fe7fc42cab72b4a4c1e49c982bd6404b/models/DeepFilterNet3_onnx.tar.gz',
+        sha256: 'c94d91f70911001c946e0fabb4aa9adc37045f45a03b56008cb0c8244cb63616',
+        bytes: 7983136,
+        extract: ['enc.onnx', 'erb_dec.onnx', 'df_dec.onnx', 'config.ini']
+      }
+    ]
+  },
+  {
+    id: 'kokoro-82m',
+    purpose: 'tts',
+    label: 'Voice: Kokoro natural text to speech (English)',
+    description: '19 natural-sounding US English voices for text to speech, generated on this computer. Pronunciation comes from a 180,000-word dictionary; unusual names may be read in pieces.',
+    sizeMb: 118,
+    license: 'Apache-2.0 (Kokoro-82M, misaki lexicon); MIT (ONNX export)',
+    repo: 'hexgrad/Kokoro-82M',
+    dtype: 'q8',
+    files: [
+      {
+        name: KOKORO_FILE_NAMES.model,
+        url: 'https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/kokoro-v1.0.int8.onnx',
+        sha256: '6e742170d309016e5891a994e1ce1559c702a2ccd0075e67ef7157974f6406cb',
+        bytes: 92361271
+      },
+      {
+        name: KOKORO_FILE_NAMES.voices,
+        url: 'https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/voices-v1.0.bin',
+        sha256: 'bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d',
+        bytes: 28214398
+      },
+      {
+        name: KOKORO_FILE_NAMES.lexicons[0],
+        url: 'https://raw.githubusercontent.com/hexgrad/misaki/fba1236595f2d2bf21d414ba6e57d25256afada3/misaki/data/us_gold.json',
+        sha256: 'dc414872a49a28ae6c141463d502fd945f3b2fde040484fdc47d00cc4612686f',
+        bytes: 3000469
+      },
+      {
+        name: KOKORO_FILE_NAMES.lexicons[1],
+        url: 'https://raw.githubusercontent.com/hexgrad/misaki/fba1236595f2d2bf21d414ba6e57d25256afada3/misaki/data/us_silver.json',
+        sha256: 'de8f67be911bb6c659187b4a65fd966b6a30e56350e0f790d763210b053ac475',
+        bytes: 3099517
+      }
+    ]
+  },
+  ...TRANSLATION_PAIRS.map(
+    (pair): ModelSpec => ({
+      id: `opus-mt-${pair.from}-${pair.to}` as AiModelId,
+      purpose: 'translate',
+      label: `Translate: ${LANGUAGE_NAMES[pair.from]} → ${LANGUAGE_NAMES[pair.to]}`,
+      description: `Translates captions from ${LANGUAGE_NAMES[pair.from]} to ${LANGUAGE_NAMES[pair.to]} for bilingual or translated subtitles (Opus-MT, Helsinki-NLP).`,
+      sizeMb: 80,
+      license: 'CC-BY-4.0 (Opus-MT, Helsinki-NLP)',
+      repo: `Xenova/opus-mt-${pair.from}-${pair.to}`,
+      dtype: 'q8'
+    })
+  )
 ]
 
 /** Folder holding a model's files: `<models>/<repo>` (transformers.js layout) or `<models>/files/<id>`. */

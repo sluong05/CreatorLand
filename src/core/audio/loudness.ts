@@ -31,22 +31,28 @@ export interface LoudnessSpan {
   denoise: number | null
   /** Voice enhance amount (changes loudness), null when off. */
   enhance?: number | null
+  /** Neural noise reduction strength (replaces `denoise`), null/absent when off. */
+  neural?: number | null
 }
 
 /** The source span (and processing) a clip's normalization needs measured. */
 export function loudnessSpan(clip: Pick<AudibleClip, 'sourceIn' | 'duration' | 'speed' | 'audio'>): LoudnessSpan {
+  const dn = clip.audio.denoise?.enabled ? Math.round(clip.audio.denoise.strength * 100) / 100 : null
+  const ai = !!clip.audio.denoise?.ai
   return {
     sourceIn: clip.sourceIn,
     sourceOut: clip.sourceIn + clip.duration * clip.speed,
-    denoise: clip.audio.denoise?.enabled ? Math.round(clip.audio.denoise.strength * 100) / 100 : null,
-    enhance: clip.audio.voiceEnhance?.enabled ? Math.round(clip.audio.voiceEnhance.amount * 100) / 100 : null
+    denoise: ai ? null : dn,
+    enhance: clip.audio.voiceEnhance?.enabled ? Math.round(clip.audio.voiceEnhance.amount * 100) / 100 : null,
+    ...(ai && dn != null ? { neural: dn } : {})
   }
 }
 
 export function loudnessKey(span: LoudnessSpan): string {
   // Keys without voice enhance keep their old form, so stored measurements stay valid.
   const base = `${Math.round(span.sourceIn / 1000)}:${Math.round(span.sourceOut / 1000)}:${span.denoise ?? '-'}`
-  return span.enhance != null ? `${base}:ve${span.enhance}` : base
+  const ve = span.enhance != null ? `${base}:ve${span.enhance}` : base
+  return span.neural != null ? `${ve}:nn${span.neural}` : ve
 }
 
 /** Stored measurement for the clip's current span, if any. */

@@ -16,6 +16,7 @@ export function pcmKey(path: string, proc?: PcmProcessing | null): string {
   let key = path
   if (proc?.denoise != null) key += `|dn${Math.round(proc.denoise * 100)}`
   if (proc?.enhance != null) key += `|ve${Math.round(proc.enhance * 100)}`
+  if (proc?.neural != null) key += `|nn${Math.round(proc.neural * 100)}`
   if (proc?.voice) key += `|vx${voiceEffectKey(proc.voice)}`
   return key
 }
@@ -38,6 +39,13 @@ export class PcmStore {
       this.infos.set(key, p)
     }
     return p
+  }
+
+  /** Drop cached info and chunks whose key matches (e.g. after the neural model was installed, `|nn`). */
+  forget(match: (key: string) => boolean): void {
+    for (const k of [...this.infos.keys()]) if (match(k)) this.infos.delete(k)
+    for (const k of [...this.known.keys()]) if (match(k)) this.known.delete(k)
+    for (const k of [...this.chunks.keys()]) if (match(k.slice(k.indexOf(':') + 1))) this.chunks.delete(k)
   }
 
   /** Info if already known (undefined = still decoding / not requested). */

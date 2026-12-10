@@ -5,15 +5,18 @@
  * engines, so this file has no Electron imports.
  */
 import { createHash } from 'node:crypto'
-import { rm, stat } from 'node:fs/promises'
+import { rm, stat, writeFile } from 'node:fs/promises'
 import { basename, extname, join } from 'node:path'
+import { NEURAL_VOICE_PREFIX } from '../../shared/ai'
 import type { AiJobResult, AiJobSpec, AiModelId, CaptionSegment, ReframeSampleOut } from '../../shared/ai'
 import { produceAtomically } from '../media/cache'
 import { probeMedia } from '../media/probe'
 import type { Engines, MattingEngine } from './engine'
-import { installedRepo, isInstalled, markInstalled, modelSpec, modelsDir } from './models'
+import { installedRepo, isInstalled, markInstalled, modelSource, modelSpec, modelsDir } from './models'
 import { quietestCut } from './pcmCuts'
 import { PersonMatter } from './personMatte'
+import { enhancePcmFile } from './enhanceTask'
+import { KOKORO_RATE, KOKORO_VOICES, wavBytes } from './kokoro'
 
 export { quietestCut }
 import { CancelledError, generatedDir, readFrames, readPcm16k, workingSize, writeFrames } from './streams'
@@ -37,6 +40,17 @@ export async function runTask(spec: AiJobSpec, ctx: TaskContext): Promise<AiJobR
       return cutoutTask(spec, ctx)
     case 'reframe':
       return reframeTask(spec, ctx)
+    case 'translate':
+      return translateTask(spec, ctx)
+    case 'tts':
+      return neuralSpeechTask(spec, ctx)
+    case 'enhance': {
+      await requireModel('deepfilternet3')
+      ctx.progress(0.01, 'Loading voice model')
+      const run = await ctx.engines.enhancer()
+      await enhancePcmFile(spec.input, spec.output, spec.frames, run, spec.strength, (f) => ctx.progress(0.02 + 0.97 * f, 'Removing background noise'), ctx.signal)
+      return { kind: 'enhance', path: spec.output }
+    }
     default:
       throw new Error(`The AI worker does not run ${spec.kind} jobs`)
   }
@@ -44,7 +58,7 @@ export async function runTask(spec: AiJobSpec, ctx: TaskContext): Promise<AiJobR
 
 async function downloadTask(modelId: AiModelId, ctx: TaskContext): Promise<AiJobResult> {
   const spec = modelSpec(modelId)
-  ctx.progress(0, `Connecting to huggingface.co for ${spec.label}`)
+  ctx.progress(0, `Connecting to ${modelSource(spec)} for ${spec.label}`)
   const previous = (await isInstalled(spec.id)) ? await installedRepo(spec.id) : null
   await ctx.engines.download(spec.id, (f, d) => ctx.progress(f, d))
   if (ctx.signal.aborted) throw new CancelledError()
@@ -52,6 +66,47 @@ async function downloadTask(modelId: AiModelId, ctx: TaskContext): Promise<AiJob
   // Updating an outdated speech model: the old export's files are no longer used.
   if (previous && previous !== spec.repo) await rm(join(modelsDir(), ...previous.split('/')), { recursive: true, force: true }).catch(() => undefined)
   return { kind: 'download', modelId: spec.id }
+}
+
+/** Kokoro neural text to speech → 24 kHz WAV in Generated/Speech (same naming as the macOS voices). */
+async function neuralSpeechTask(spec: Extract<AiJobSpec, { kind: 'tts' }>, ctx: TaskContext): Promise<AiJobResult> {
+  const voice = (spec.voice ?? '').startsWith(NEURAL_VOICE_PREFIX) ? spec.voice!.slice(NEURAL_VOICE_PREFIX.length) : ''
+  if (!KOKORO_VOICES.some((v) => v.id === voice)) throw new Error('Unknown voice')
+  const clean = spec.text.replace(/\s+/g, ' ').trim()
+  if (!clean) throw new Error('Type some text to read out')
+  if (clean.length > 20_000) throw new Error('Text is too long (20,000 characters max)')
+  await requireModel('kokoro-82m')
+  const out = join(generatedDir('Speech'), generatedName(clean.slice(0, 40), 'speech', [clean, spec.voice, spec.rate ?? 1], 'wav'))
+  return {
+    kind: 'tts',
+    path: await produceAtomically(out, async (tmp) => {
+      ctx.progress(0.02, 'Loading voice')
+      const engine = await ctx.engines.kokoro()
+      const audio = await engine.speak(clean, voice, spec.rate ?? 1, ctx.signal, (f) => ctx.progress(0.05 + 0.9 * f, 'Speaking'))
+      if (ctx.signal.aborted) throw new CancelledError()
+      await writeFile(tmp, wavBytes(audio, KOKORO_RATE))
+    })
+  }
+}
+
+/** Texts per model call: keeps progress moving and memory bounded. */
+const TRANSLATE_BATCH = 8
+
+async function translateTask(spec: Extract<AiJobSpec, { kind: 'translate' }>, ctx: TaskContext): Promise<AiJobResult> {
+  if (modelSpec(spec.modelId).purpose !== 'translate') throw new Error('Choose a translation model')
+  await requireModel(spec.modelId)
+  ctx.progress(0.01, 'Loading translation model')
+  const engine = await ctx.engines.translator(spec.modelId)
+  const out: string[] = []
+  for (let i = 0; i < spec.texts.length; i += TRANSLATE_BATCH) {
+    if (ctx.signal.aborted) throw new CancelledError()
+    const batch = spec.texts.slice(i, i + TRANSLATE_BATCH)
+    const r = await engine.translate(batch.map((t) => t.replace(/\s*\n\s*/g, ' ').trim()))
+    if (r.length !== batch.length) throw new Error('The translation model returned the wrong number of lines')
+    out.push(...r.map((t) => t.trim()))
+    ctx.progress(0.05 + 0.94 * (out.length / spec.texts.length), `Translating caption ${out.length} of ${spec.texts.length}`)
+  }
+  return { kind: 'translate', texts: out }
 }
 
 async function requireModel(id: AiModelId): Promise<void> {
@@ -221,10 +276,12 @@ async function reframeTask(spec: Extract<AiJobSpec, { kind: 'reframe' }>, ctx: T
   const dispW = swap ? probe.height : probe.width
   const dispH = swap ? probe.width : probe.height
   const person = await isInstalled('modnet')
+  // Without the person model, an installed general-object model finds the main subject (AI-009).
+  const objModel = person ? null : await objectModel()
   const rate = Math.min(10, Math.max(1, spec.samplesPerSecond ?? 4))
-  const { width, height } = workingSize(dispW, dispH, person ? 512 : 160)
-  ctx.progress(0.01, person ? 'Loading person model' : 'Tracking motion (download the person cutout model for better tracking)')
-  const engine = person ? await ctx.engines.matting() : null
+  const { width, height } = workingSize(dispW, dispH, person || objModel ? 512 : 160)
+  ctx.progress(0.01, person ? 'Loading person model' : objModel ? 'Loading object cutout model' : 'Tracking motion (download the person cutout model for better tracking)')
+  const engine = person ? await ctx.engines.matting() : objModel ? await ctx.engines.objectMatting(objModel) : null
   const total = Math.max(1, Math.round((spec.span.duration / 1e6) * rate))
   const src = readFrames(spec.span.path, { startUs: spec.span.start, durUs: spec.span.duration, width, height, fps: rate, signal: ctx.signal })
   const samples: ReframeSampleOut[] = []
@@ -247,5 +304,5 @@ async function reframeTask(spec: Extract<AiJobSpec, { kind: 'reframe' }>, ctx: T
     n++
     if (n % 4 === 0) ctx.progress(0.02 + 0.96 * Math.min(1, n / total), `Finding the subject (${n}/${total})`)
   }
-  return { kind: 'reframe', samples, width: dispW, height: dispH, method: engine ? 'person' : 'motion' }
+  return { kind: 'reframe', samples, width: dispW, height: dispH, method: person ? 'person' : objModel ? 'object' : 'motion' }
 }

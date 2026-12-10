@@ -992,6 +992,8 @@ export interface AudioSegment {
   denoise: number | null
   /** Voice enhance amount 0..1 applied to the decoded source after denoise (null = off). */
   enhance: number | null
+  /** Neural (DeepFilterNet) noise reduction strength 0..1, instead of `denoise` (optional, null = off). */
+  neural?: number | null
   /** Voice changer effect baked into the decoded source (AU-023), optional = none. */
   voice?: VoiceEffect | null
   clip: AudibleClip
@@ -1080,7 +1082,8 @@ export function resolveAudio(p: Project, opts: { sequenceChain?: readonly Id[] }
         fadeOut: c.audio.fadeOut,
         duck: c.audio.duckUnderVoice && !track.voiceover && !c.audio.speech ? clipDuckEnvelope(duckEnv, c.audio.duckDb) : null,
         eq: activeBands(c.audio.eq ?? []),
-        denoise: c.audio.denoise?.enabled ? clamp(c.audio.denoise.strength, 0, 1) : null,
+        denoise: c.audio.denoise?.enabled && !c.audio.denoise.ai ? clamp(c.audio.denoise.strength, 0, 1) : null,
+        ...(c.audio.denoise?.enabled && c.audio.denoise.ai ? { neural: clamp(c.audio.denoise.strength, 0, 1) } : {}),
         enhance: c.audio.voiceEnhance?.enabled ? clamp(c.audio.voiceEnhance.amount, 0, 1) : null,
         voice: normalizeVoiceEffect(c.audio.voiceEffect),
         clip: c,

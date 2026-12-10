@@ -5,11 +5,12 @@
  */
 import { usePrefs } from '../settings/appPrefs'
 import { useEffect, useMemo, useState } from 'react'
-import { Captions, Crop, Crosshair, Download, FolderOpen, Mic, PersonStanding, RotateCw, Scissors, ShieldCheck, Trash2, Wand2, X } from 'lucide-react'
+import { Captions, Crop, Languages, Crosshair, Download, FolderOpen, Mic, PersonStanding, RotateCw, Scissors, ShieldCheck, Trash2, Wand2, X } from 'lucide-react'
 import { CAPTION_LANGUAGES, CAPTION_LENGTHS } from '@core/ai/captions'
 import { CAPTION_STYLE_PRESETS } from '@core/text/words'
 import { BODY_EFFECTS } from '@core/effects/bodyEffects'
 import type { AspectPreset } from '@core/model/types'
+import type { TranslationLayout } from '@core/ai/translate'
 import { VOICE_PRESETS, type AiJob, type AiModelId, type AiModelInfo, type CutoutSubject } from '@shared/ai'
 import { useEditor } from '../../state/editor'
 import { api } from '../../platform/api'
@@ -28,6 +29,7 @@ import {
   removeBackground,
   verifyModel,
   speak,
+  translateCaptions,
   useAi
 } from './aiActions'
 import './ai.css'
@@ -35,6 +37,75 @@ import { useTextStyles } from '../text/textStyles'
 import { openFollowCam } from '../motion/FollowCamDialog'
 
 const mb = (bytes?: number, approx?: number) => (bytes ? `${Math.round(bytes / 1048576)} MB` : `about ${approx} MB`)
+
+/** AI-003: translate a caption track into a second language (bilingual or translated captions). */
+function TranslateSection({ models }: { models: AiModelInfo[] }) {
+  const project = useEditor((s) => s.project)
+  const selection = useEditor((s) => s.selection)
+  const tracks = project.tracks
+  const captionTracks = useMemo(() => tracks.filter((t) => t.kind === 'text' && t.subtitles), [tracks])
+  const installed = useMemo(() => models.filter((m) => m.purpose === 'translate' && m.installed), [models])
+  const selectedTrack = selection.clipIds.map((id) => project.clips[id]?.trackId).find((id) => captionTracks.some((t) => t.id === id))
+  const [trackId, setTrackId] = useState('')
+  const [modelId, setModelId] = useState('')
+  const [layout, setLayout] = useState<TranslationLayout>('bilingual')
+  const [busy, setBusy] = useState(false)
+  const track = captionTracks.find((t) => t.id === trackId)?.id ?? selectedTrack ?? captionTracks[0]?.id
+  const model = installed.find((m) => m.id === modelId)?.id ?? installed[0]?.id
+  return (
+    <Section icon={<Languages size={16} />} title="Translate captions" testId="ai-translate">
+      {!installed.length ? (
+        <p className="ai-hint">Download a “Translate: …” model below to translate captions into another language without the internet.</p>
+      ) : !captionTracks.length ? (
+        <p className="ai-hint">Make captions first (Auto captions above, or import subtitles). Then translate them here.</p>
+      ) : (
+        <>
+          <label className="ai-field">
+            <span>Captions</span>
+            <select value={track} onChange={(e) => setTrackId(e.target.value)} data-testid="ai-translate-track">
+              {captionTracks.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="ai-field">
+            <span>Language</span>
+            <select value={model} onChange={(e) => setModelId(e.target.value)} data-testid="ai-translate-model">
+              {installed.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.label.replace('Translate: ', '')}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="ai-field">
+            <span>Layout</span>
+            <select value={layout} onChange={(e) => setLayout(e.target.value as TranslationLayout)} data-testid="ai-translate-layout">
+              <option value="bilingual">Bilingual (translation under the original)</option>
+              <option value="replace">Translation only (hide the original track)</option>
+            </select>
+          </label>
+          <button
+            type="button"
+            className="ai-btn ai-btn--primary"
+            data-testid="ai-translate-run"
+            disabled={busy || !track || !model}
+            onClick={() => {
+              if (!track || !model) return
+              setBusy(true)
+              void translateCaptions({ trackId: track, modelId: model, layout }).finally(() => setBusy(false))
+            }}
+          >
+            Translate
+          </button>
+          <p className="ai-hint">The translation goes on a new subtitle track with the same timing, so you can edit, restyle or export it (SRT) on its own.</p>
+        </>
+      )}
+    </Section>
+  )
+}
 
 function Section({ icon, title, children, testId }: { icon: React.ReactNode; title: string; children: React.ReactNode; testId: string }) {
   return (
@@ -148,7 +219,9 @@ export function AiPanel() {
   const savedStyles = useTextStyles((s) => s.styles)
   const loadSavedStyles = useTextStyles((s) => s.load)
   useEffect(() => void loadSavedStyles(), [loadSavedStyles])
-  const [voice, setVoice] = useState('')
+  const [voiceChoice, setVoice] = useState('')
+  // Without macOS voices the first natural voice is the default.
+  const voice = voiceChoice || (voices.some((v) => !v.label) ? '' : (voices[0]?.name ?? ''))
   const [rate, setRate] = useState(1)
   const [ttsText, setTtsText] = useState('')
   const [aspect, setAspect] = useState<Exclude<AspectPreset, 'custom'>>('9:16')
@@ -256,16 +329,18 @@ export function AiPanel() {
         )}
       </Section>
 
+      <TranslateSection models={models} />
+
       <Section icon={<Mic size={16} />} title="Text to speech" testId="ai-tts">
         {status?.ttsAvailable ? (
           <>
             <label className="ai-field">
               <span>Voice</span>
               <select value={voice} onChange={(e) => setVoice(e.target.value)} data-testid="ai-voice">
-                <option value="">System voice</option>
+                {voices.some((v) => !v.label) && <option value="">System voice</option>}
                 {englishVoices.map((v) => (
                   <option key={v.name} value={v.name}>
-                    {v.name} ({v.locale})
+                    {v.label ? `Natural: ${v.label}` : `${v.name} (${v.locale})`}
                   </option>
                 ))}
               </select>
@@ -283,10 +358,13 @@ export function AiPanel() {
                 Read selected text
               </button>
             </div>
-            <p className="ai-hint">Uses the voices built into macOS. Add more in System Settings › Accessibility › Spoken Content.</p>
+            <p className="ai-hint">
+              {voices.some((v) => v.label) ? 'Natural voices are generated on this computer (Kokoro). ' : 'Download “Voice: Kokoro” below for natural-sounding voices. '}
+              {voices.some((v) => !v.label) ? 'System voices are the ones built into macOS (add more in System Settings › Accessibility › Spoken Content).' : ''}
+            </p>
           </>
         ) : (
-          <p className="ai-hint">Text to speech uses the voices built into macOS, so it works on a Mac only.</p>
+          <p className="ai-hint">Download “Voice: Kokoro” below for natural voices generated on this computer (macOS also offers its built-in voices).</p>
         )}
       </Section>
 
@@ -340,8 +418,8 @@ export function AiPanel() {
               className="ai-chip"
               data-testid={`ai-body-${b.id}`}
               data-tooltip={b.description}
-              disabled={!cutoutReady}
-              onClick={() => void applyBodyEffectToSelection(b.id, b.id === 'spotlight' || b.id === 'background-blur' ? {} : { hue: bodyHue })}
+              disabled={!cutoutReady && !objectReady}
+              onClick={() => void applyBodyEffectToSelection(b.id, b.id === 'spotlight' || b.id === 'background-blur' || b.id === 'clone' ? {} : b.id === 'flame' ? { hue: bodyHue === 190 ? 22 : bodyHue } : { hue: bodyHue })}
             >
               {b.name}
             </button>
@@ -352,9 +430,9 @@ export function AiPanel() {
           <input type="range" min={0} max={360} step={1} value={bodyHue} aria-label="Body effect color" data-testid="ai-body-hue" onChange={(e) => setBodyHue(Number(e.target.value))} style={{ accentColor: `hsl(${bodyHue} 90% 60%)` }} />
         </label>
         <p className="ai-hint">
-          {cutoutReady
-            ? 'Select a clip with a player, then pick an effect. The player is cut out once (cached) and the effect is built from grouped layers you can tweak. Outline, Aura and Silhouette are also in Effects → Body.'
-            : 'Download the person cutout model below to use these.'}
+          {cutoutReady || objectReady
+            ? `Select a clip with a player, then pick an effect. The player is cut out once (cached${cutoutReady ? '' : ', with the object cutout model'}) and the effect is built from grouped layers you can tweak. Outline, Aura and Silhouette are also in Effects → Body.`
+            : 'Download the person cutout model (or an object cutout model) below to use these.'}
         </p>
       </Section>
 
@@ -382,7 +460,7 @@ export function AiPanel() {
         <button type="button" className="ai-btn ai-btn--primary" data-testid="ai-reframe-run" onClick={() => void autoReframe(aspect, smoothing)}>
           Reframe
         </button>
-        <p className="ai-hint">Changes the canvas shape and moves each video so the action stays in frame (selected clips, or all videos). {cutoutReady ? 'Follows people.' : 'Follows motion; download the person cutout model to follow people.'} The camera path is keyframes you can edit.</p>
+        <p className="ai-hint">Changes the canvas shape and moves each video so the action stays in frame (selected clips, or all videos). {cutoutReady ? 'Follows people.' : objectReady ? 'Follows the main subject (object cutout model); download the person cutout model to follow people.' : 'Follows motion; download the person cutout model to follow people.'} The camera path is keyframes you can edit.</p>
       </Section>
 
       <Section icon={<Download size={16} />} title="AI models (optional downloads)" testId="ai-models">

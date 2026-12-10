@@ -1122,7 +1122,11 @@ export interface AudioProps {
   /** When true, speed changes keep original pitch. */
   preservePitch: boolean
   eq: EqBand[]
-  denoise: { enabled: boolean; strength: number }
+  /**
+   * Noise reduction. `ai` = the optional DeepFilterNet 3 neural model (AU-015 / AI-013) instead of
+   * FFmpeg's afftdn; falls back to afftdn while the model isn't installed. Absent = false.
+   */
+  denoise: { enabled: boolean; strength: number; ai?: boolean }
   /**
    * Voice enhance (rumble cut, de-mud, presence, gentle compression), baked
    * into the decoded audio like denoise (main/media/audioPcm.ts). Amount 0..1.

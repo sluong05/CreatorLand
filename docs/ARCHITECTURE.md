@@ -684,6 +684,23 @@ All run on the Mac; no cloud APIs.
 - IPC: `shared/smartCut.ts` (`window.creatorland.smartCut`). UI: `features/smartcut` (tab "Smart cut"),
   `features/text/CaptionTools.tsx` (subtitle list). Commands `removeSilences` (Mod+Alt+S) and `splitScenes`
   (Mod+Alt+D), also in the Edit menu (no menu accelerator, so the shortcut stays rebindable). e2e `tests/e2e/speech.e2e.cjs`.
+### 5c.2 Neural audio, translation, natural voices (stream 3G)
+
+- **AI noise removal** (`core/audio/deepFilter.ts`, `main/ai/deepFilterEngine.ts`, `main/ai/enhanceTask.ts`): DeepFilterNet 3's
+  three ONNX networks (model `deepfilternet3`, a pinned .tar.gz from GitHub unpacked by `main/ai/tarGz.ts`). The DSP is TS
+  (960-pt mixed-radix STFT, Vorbis window, 32 ERB features + 96 unit-normed bins, ERB gains + 5-tap deep filter, network
+  outputs read 2 frames ahead, 20 s blocks with 2 s warm-up and 100 ms cross-fades). `audio.denoise.ai` → `AudioSegment.neural`
+  → `PcmProcessing.neural` (`.nnNN` cache key) → `audioPcm.ts` calls the `NeuralEnhancer` registered by ai/ipc.ts (an `enhance`
+  AI job, main-only) before the FFmpeg chain. Model missing / pass failed → afftdn at the same strength. The renderer drops
+  `|nn` PCM chunks when a download finishes.
+- **Translation** (`core/ai/translate.ts`, job `translate`): `opus-mt-<from>-<to>` transformers.js models; `addTranslatedTrack`
+  copies each cue to a new subtitle track (same times): bilingual (smaller, under the line, or the original lifted) or replace
+  (original track hidden).
+- **Kokoro voices** (`main/ai/kokoro.ts`, `core/ai/g2p.ts`): `kokoro-82m` = int8 ONNX + voice pack + misaki US lexicons (pinned
+  GitHub downloads). Dictionary G2P, no eSpeak. Voices `kokoro:<id>` run as heavy jobs in the worker; 24 kHz WAV in Generated/Speech.
+- **Object-model fallback**: reframe (`method: 'object'`) and body-effect cutouts use ISNet / U²-Net when MODNet is missing.
+  Body effects `clone` and `flame`.
+
 ## 5g. Video / canvas tools (stream 1G)
 
 - **Reverse** (`core/speed/speedOps.ts` `setClipsReverse`, command `reverseClip`): flips `clip.reverse` on
