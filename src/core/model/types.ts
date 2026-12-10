@@ -416,6 +416,11 @@ export type BlendMode =
   | 'difference'
   | 'exclusion'
   | 'add'
+  /** Non-separable modes (W3C compositing): hue / saturation / colour of the layer with the other components of what is below. */
+  | 'hue'
+  | 'saturation'
+  | 'color'
+  | 'luminosity'
 
 export interface Border {
   enabled: boolean

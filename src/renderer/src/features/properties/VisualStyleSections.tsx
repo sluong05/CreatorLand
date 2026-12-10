@@ -59,7 +59,11 @@ const BLEND_MODES: { id: BlendMode; label: string }[] = [
   { id: 'soft-light', label: 'Soft light' },
   { id: 'difference', label: 'Difference' },
   { id: 'exclusion', label: 'Exclusion' },
-  { id: 'add', label: 'Add' }
+  { id: 'add', label: 'Add' },
+  { id: 'hue', label: 'Hue' },
+  { id: 'saturation', label: 'Saturation' },
+  { id: 'color', label: 'Color' },
+  { id: 'luminosity', label: 'Luminosity' }
 ]
 
 let seq = 0
