@@ -219,7 +219,11 @@ const launch = () =>
   const ramp = win.locator(`.clip[data-clip-id="${PIC.id}"] [data-testid="clip-anim-in"]`)
   await ramp.waitFor()
   assert.ok(Math.abs(Number(await ramp.getAttribute('data-width')) - pps) <= 1, '1 s ramp is 1 s wide')
-  const grip = await win.locator(`.clip[data-clip-id="${PIC.id}"] [data-testid="clip-anim-in-grip"]`).boundingBox()
+  // hover() waits until the grip is stable and actually receives the pointer (the selected
+  // clip re-lays out on a slow runner), then the box is read at that settled position.
+  const gripLoc = win.locator(`.clip[data-clip-id="${PIC.id}"] [data-testid="clip-anim-in-grip"]`)
+  await gripLoc.hover()
+  const grip = await gripLoc.boundingBox()
   const pastBefore = (await st()).past
   await win.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2)
   await win.mouse.down()
