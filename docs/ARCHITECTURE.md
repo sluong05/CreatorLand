@@ -135,6 +135,29 @@ changing meaning requires bumping `PROJECT_SCHEMA_VERSION` and a step in `migrat
   (`features/timeline/menus.ts`) and `canvasMenu` (`features/preview/canvasMenu.ts`). Add entries
   with `clipMenu.register(id, ctx => items, order)`.
 
+### 4.0b Timeline tools and edit modes (stream 2C: `core/timeline/editTools.ts`, `features/timeline/editModes.ts`)
+
+- Core ops (all mutate a draft, one undo step each): `clipsBeside` ([ / ]), `nudgeClips` (frame
+  nudge, lands on the frame grid), `splitAllAt`, `bladeAt`, `linkAction`/`linkAudio`/`unlinkAudio`
+  (`AudioClip.linkedClipId`; only a video's own separated sound can be re-linked),
+  `clearTrackRange` + `overwriteClips` (overwrite: clips cut at the range edges keep their ids),
+  `moveToNewTrackAbove` (overlay drop on a taken spot), `dropMediaOnTrack` (library media insert /
+  overwrite on Main). Quick actions live in `core/composition/quickActions.ts` (mirror, rotate by
+  90° keeping animated rotation's shape, crop to an aspect via `cropForAspect`); `cropDrag` takes an
+  optional `aspect` (`lockCropAspect`). Keyframe copy/paste: `core/timeline/keyframeClipboard.ts`.
+- Editor-only modes (`useEditModes`, not in the project): `tool` ('select' | 'blade'), `skimming`
+  and `dropMode` ('insert' | 'overwrite'; Shift flips it on a drop), the latter two in localStorage.
+  `hoverT` is the frame under the timeline pointer; `PreviewPanel` draws `skimTime() ?? clock`
+  while paused (`__clPreview.shownTime()` reports the drawn time for tests). The crop ratio lock is
+  `features/preview/cropRatio.ts`.
+- Commands: `app/editCommands.ts` (`EDIT_COMMANDS`, routed from `runCommand`). Keymap presets:
+  `platform/keymapPresets.ts` (presets only add to/override defaults; app-menu combos always stay
+  with their menu command). Freeze frame keeps ⌘⇧F (app menu) and the window's own full screen owns
+  ⌃⌘F, so Fullscreen preview defaults to ⌘⌥F (Esc leaves it).
+- Keyboard: clips are focusable (`role=button`, one tab stop) and `features/timeline/timelineKeyboard.ts`
+  handles arrows/Return on a focused clip; mouse clicks never focus clips. Context menus
+  (`ui/ContextMenu.tsx`) take ↑/↓/Home/End/→/←/Return/Esc.
+
 ### 4.1 Keyframes (`core/model/keyframes.ts`, `core/timeline/keyframeOps.ts`, `core/animation/*`)
 
 - Data: `clip.keyframes[path] = Keyframe[]` (`{ id, time, value, easing }`), sorted, times clip-local µs in

@@ -111,6 +111,21 @@ integration) is gathered into one ~20 minute script: [MAC-TEST.md](MAC-TEST.md).
 | Copy / paste attributes (⌘⌥C / ⌘⌥V, Edit menu, clip right-click): dialog to tick groups (transform, opacity & blend, style, adjust & colour, filter, effects, animation, mask, chroma key, speed, audio, text style), last choice remembered, all selected clips, one undo step | ✅ | unit `attributes.test.ts` (groups, keyframe clamp, effect id remap, speed, locked tracks); attributes-e2e (context menu copy, menu paste, untick transform, A and B render identically in preview GPU/CPU and exported stills, undo/redo, remembered choice, saved in .cland) |
 | Apply to all (Adjust, Filter, Effects, Animation, Audio, Text sections): copies the group to every clip of the same kind on the track, one undo step | ✅ | unit `attributes.test.ts`; attributes-e2e (filter applied to all main-track clips) |
 | Multi-clip property editing: shared sections (transform, layer, adjust, filter, animation, speed, audio, text style), "—" for differing values, one undo step per change (slider drags merge) | ✅ | unit (`setAnimatableOnClips`, `commonValue`); attributes-e2e (mixed brightness shown as —, opacity/animation/mute on 2 clips, single-step undo) |
+| Skimming (S, toolbar): hovering over the timeline shows that frame in the player, the playhead stays; leaving restores it | ✅ | tl2c-e2e step 1 (`shownTime`, skim line) |
+| Select (A) / Blade (B) tools: blade click cuts the clip under the pointer (snapping applies), ⇧ cuts every track; preview line | ✅ | unit `editTools.test.ts` + tl2c-e2e step 2 |
+| Select left / right of the playhead ([ / ]); Split all tracks (⌘⇧B, clip menu) | ✅ | unit + tl2c-e2e step 3 |
+| Move / trim readout next to the pointer (start or duration and the change) | ✅ | tl2c-e2e step 4 |
+| Nudge selected clips ⌥←/⌥→ (1 frame), ⌥⇧←/→ (10); repeated presses one undo step; refused at a neighbour | ✅ | unit + tl2c-e2e step 5 |
+| Group / Ungroup keys (⌘G / ⌘⇧G); V enables / disables | ✅ | tl2c-e2e step 5 |
+| Link / Unlink separated audio (clip menu, ⌘L) | ✅ | unit + tl2c-e2e step 6 (unlinked audio stays when the video moves) |
+| Insert vs overwrite on the main track (toolbar toggle, ⇧ flips; library drops and clip drags) | ✅ | unit + tl2c-e2e step 7 |
+| Dragging an overlay onto a taken spot puts it on a new track above (⇧ ripple-inserts instead) | ✅ | unit + tl2c-e2e step 8 |
+| Keyframe keys: ⌥K add/remove for the last touched property group, ⌥[ / ⌥] previous/next; box-select diamonds on the keyframe lane, move together; ⌘C/⌘V copy/paste keys at the playhead | ✅ | unit (clipboard) + tl2c-e2e step 9 |
+| Fullscreen preview ⌘⌥F, Esc exits | ✅ | tl2c-e2e step 10 |
+| Context menus by keyboard (↑/↓, →/← submenus, Return, Esc) | ✅ | tl2c-e2e step 11 |
+| Keyboard-only timeline: Tab to a clip, arrows move the selection, Return opens properties | ✅ | tl2c-e2e step 12 |
+| Keymap presets (CreatorLand, Premiere Pro-style, Final Cut Pro-style) in Settings › Shortcuts | ✅ | unit `keymapPresets.test.ts` + tl2c-e2e step 13 |
+| Toolbar quick actions: mirror, rotate 90°, crop with ratio presets (ratio stays locked while crop-dragging), reverse | ✅ | unit + tl2c-e2e step 14 (saved and reopened) |
 
 ## 5–6. Layering, transforms, photo editing
 
