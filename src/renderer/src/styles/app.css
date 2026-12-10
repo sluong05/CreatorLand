@@ -1265,6 +1265,17 @@
   margin: 4px 6px;
   background: var(--line-strong);
 }
+.context-menu__parent {
+  position: relative;
+}
+.context-menu__item.is-open {
+  background: var(--bg-3);
+}
+.context-menu--sub {
+  position: absolute;
+  left: calc(100% + 2px);
+  top: -4px;
+}
 .toasts {
   position: fixed;
   left: 50%;

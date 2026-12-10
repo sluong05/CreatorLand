@@ -13,6 +13,54 @@ import { previewSourcePath } from '@core/model/mediaPaths'
 import { displayLevel, peaksForSpan, useThumbnails, useWaveform, type ThumbStrip } from './clipVisuals'
 import { toX } from './geometry'
 import { ClipKeyframes } from './ClipKeyframes'
+import { useTimelineUi } from './timelineUi'
+import { editorStore } from '../../state/editor'
+import { toast } from '../../state/ui'
+
+/** Longest clip name kept (longer names are cut). */
+export const MAX_CLIP_NAME = 200
+
+/** Rename a clip (one undo step); empty names are ignored. Returns true if the name changed. */
+export function renameClip(id: string, name: string): boolean {
+  const clean = name.replace(/\s+/g, ' ').trim().slice(0, MAX_CLIP_NAME)
+  const c = editorStore.getState().project.clips[id]
+  if (!c || !clean || clean === c.name) return false
+  const r = editorStore.getState().apply('Rename clip', (p) => {
+    const d = p.clips[id]
+    if (d) d.name = clean
+  })
+  if (!r.ok) toast(r.error, 'error')
+  return r.ok
+}
+
+/** Inline name editor shown on the clip (context menu Rename…, F2). */
+function ClipRename({ clip }: { clip: Clip }) {
+  const done = () => useTimelineUi.getState().startRename(null)
+  return (
+    <input
+      className="clip__rename"
+      data-testid="clip-rename"
+      autoFocus
+      defaultValue={clip.name}
+      aria-label="Clip name"
+      onFocus={(e) => e.currentTarget.select()}
+      onPointerDown={(e) => e.stopPropagation()}
+      onContextMenu={(e) => e.stopPropagation()}
+      onBlur={(e) => {
+        renameClip(clip.id, e.currentTarget.value)
+        done()
+      }}
+      onKeyDown={(e) => {
+        e.stopPropagation()
+        if (e.key === 'Enter') e.currentTarget.blur()
+        if (e.key === 'Escape') {
+          e.currentTarget.value = clip.name
+          e.currentTarget.blur()
+        }
+      }}
+    />
+  )
+}
 
 export type ClipDragKind = 'move' | 'trim-start' | 'trim-end'
 
@@ -86,6 +134,7 @@ function ClipViewImpl({ clip, media, pps, view0, view1, height, selected, onPoin
   const strip = useThumbnails(isVideo && !media!.missing ? media! : null)
   const hasWave = !!media && !media.missing && media.hasAudio && ((clip.type === 'video' && !clip.audioDetached && !clip.freezeFrame) || clip.type === 'audio')
   const bodyH = height - 6
+  const renaming = useTimelineUi((s) => s.renamingClipId === clip.id)
   return (
     <div
       className={`clip clip--${clip.type}${selected ? ' is-selected' : ''}${clip.enabled ? '' : ' is-disabled'}${clip.groupId ? ' is-grouped' : ''}${media?.missing ? ' is-missing' : ''}`}
@@ -103,7 +152,7 @@ function ClipViewImpl({ clip, media, pps, view0, view1, height, selected, onPoin
         <WaveformCanvas clip={clip as VideoClip | AudioClip} media={media} pps={pps} view0={view0} view1={view1} className={clip.type === 'audio' ? 'clip__wave' : 'clip__wave clip__wave--under'} />
       )}
       <div className="clip__handle clip__handle--start" onPointerDown={(e) => onPointerDown(e, clip, 'trim-start')} />
-      <span className="clip__label">{clip.type === 'text' ? clip.text.content || clip.name : clip.name}</span>
+      {renaming ? <ClipRename clip={clip} /> : <span className="clip__label">{clip.type === 'text' ? clip.text.content || clip.name : clip.name}</span>}
       {'speed' in clip && clip.speed !== 1 && <span className="clip__badge">{clip.speed}×</span>}
       {'reverse' in clip && clip.reverse && <span className="clip__badge">Reverse</span>}
       {media?.missing && <span className="clip__badge clip__badge--warn">Missing media</span>}

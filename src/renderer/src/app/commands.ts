@@ -19,6 +19,7 @@ import { importMediaFromDialog } from '../features/library/importMedia'
 import { useExport } from '../features/export/exportStore'
 import { deleteSelectedKeyframes } from '../features/keyframes/keyframeState'
 import { goHome, newProject, openProject, packageProject, saveAsTemplate, saveProject, saveProjectAs, useSession } from '../state/session'
+import { deleteSelectedGap, isTimelineCommand, runTimelineCommand, timelineCommandLabels } from './timelineCommands'
 
 const s = () => editorStore.getState()
 
@@ -86,7 +87,8 @@ export const commandLabels: Record<CommandId, string> = {
   toggleRipple: 'Toggle ripple editing',
   toggleSnapping: 'Toggle snapping',
   deselect: 'Deselect all',
-  shortcutsDialog: 'Keyboard shortcuts…'
+  shortcutsDialog: 'Keyboard shortcuts…',
+  ...timelineCommandLabels
 }
 
 /** UI-level requests that a panel handles (it knows its own size/DOM). */
@@ -106,6 +108,7 @@ export function runCommand(cmd: CommandId): void {
     toast(NOT_YET[cmd]!, 'info')
     return
   }
+  if (isTimelineCommand(cmd)) return runTimelineCommand(cmd)
   switch (cmd) {
     case 'save':
       return void saveProject()
@@ -149,6 +152,7 @@ export function runCommand(cmd: CommandId): void {
       return insertSelectionAtPlayhead()
     case 'delete':
       if (deleteSelectedKeyframes()) return
+      if (deleteSelectedGap()) return
       // In ripple mode a plain delete closes the gap too.
       if (st.selection.clipIds.length) report(st.deleteSelection(st.rippleMode))
       return
@@ -159,7 +163,13 @@ export function runCommand(cmd: CommandId): void {
       return st.selectAll()
     case 'playPause':
       if (!st.playing && st.playhead >= projectDuration(st.project)) st.setPlayhead(0)
-      return st.setPlaying(!st.playing)
+      // Space always plays at normal speed (J/K/L shuttle changes the rate).
+      if (st.playing) {
+        st.setPlaying(false)
+        return st.setPlayRate(1)
+      }
+      st.setPlayRate(1)
+      return st.setPlaying(true)
     case 'frameBack':
       st.setPlaying(false)
       return st.setPlayhead(stepFrames(st.playhead, -1, fps))

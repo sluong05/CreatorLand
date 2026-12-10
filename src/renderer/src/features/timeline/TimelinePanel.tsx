@@ -15,11 +15,12 @@
  * - Performance: only clips and ticks inside (or one viewport around) the
  *   visible window are rendered; clip views are memoized.
  */
+import { ArrowLeftToLine, ArrowRightToLine, Link, PanelBottom } from 'lucide-react'
 import { BetweenVerticalStart, Magnet, Maximize2, MapPin, Scissors, Snowflake, Trash2, Film, Type, Music, ZoomIn, ZoomOut, WrapText, SlidersHorizontal, ScanFace } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { clipEnd, projectDuration, trackAcceptsClip, trackIndex } from '@core/model/queries'
 import { formatTimecode, snapToFrame, type Micros } from '@core/model/time'
-import type { Clip, Id, Marker, Track } from '@core/model/types'
+import type { Clip, Id, Marker, Project, Track } from '@core/model/types'
 import { addTrack, groupClips, moveClips, moveTrack, removeMarker, setClipsEnabled, trimClipEnd, trimClipStart, ungroupClips, updateMarker } from '@core/timeline/operations'
 import { clipsInBox, visibleRange } from '@core/timeline/navigation'
 import { addAdjustmentLayer, adjustmentSpan } from '@core/timeline/adjustment'
@@ -27,7 +28,12 @@ import { addBlurRegion, blurRegionSpan } from '@core/timeline/blurRegion'
 import { useBlurDraw } from '../mask/BlurRegionOverlay'
 import { newTrackIndex, placeMediaSequence, trackKindForClipType } from '@core/timeline/placement'
 import { collectSnapPoints, snapEdges } from '@core/timeline/snapping'
-import { insertPointFor, rippleInsertClips, type RippleInsertResult } from '@core/timeline/rippleInsert'
+import { insertPointFor, mainTrack, rippleInsertClips, type RippleInsertResult } from '@core/timeline/rippleInsert'
+import { linkageOn, linkedCompanions, magnetOn, mainInsertSlot, reorderMainTrack } from '@core/timeline/magnet'
+import { gapAt } from '@core/timeline/playheadEdits'
+import { timelineRange } from '@core/timeline/range'
+import { clipMenu, laneMenu, rulerMenu } from './menus'
+import { useTimelineUi } from './timelineUi'
 import { MAX_ZOOM, MIN_ZOOM } from '@core/store/editorStore'
 import { editorStore, useEditor } from '../../state/editor'
 import { TIMELINE_ZOOM_FIT_EVENT, runCommand, toastInserted } from '../../app/commands'
@@ -41,6 +47,7 @@ import { toast } from '../../state/ui'
 import { ClipView, type ClipDragKind } from './ClipView'
 import { TrackHeader, applyOrToast } from './TrackHeader'
 import { HEADER_W, RULER_H, SNAP_PX, TRACK_H, fitZoom, maxZoomFor, toT, toX, visibleTicks } from './geometry'
+import './timeline.css'
 
 export const MEDIA_DRAG_TYPE = 'application/x-creatorland-media'
 
@@ -83,6 +90,12 @@ interface DragState {
   anchorStart: Micros
   /** Pointer is over an occupied spot on another track: dropping ripple-inserts there. */
   insert: InsertHint | null
+  /** Linked clips (attached overlays, separated audio) carried along in time, not across tracks. */
+  companions: Id[]
+  /** Main-track magnet drag: nothing moves until the drop (reorder on Main, or move elsewhere). */
+  magnetDrag: boolean
+  /** Duration of the grabbed clip at gesture start (ripple trim-start is computed from it). */
+  clipDuration: Micros
 }
 
 interface InsertHint {
@@ -102,6 +115,29 @@ interface Marquee {
 
 const trackKindFor = (c: Clip) => trackKindForClipType(c.type)
 
+/**
+ * Move clips (and, in time only, their linked companions) in one recipe.
+ * Companions that can't move (a taken spot, before 0) stay put rather than
+ * blocking the drag. moveClips validates before mutating, so a failed try
+ * leaves the draft untouched.
+ */
+function moveWithCompanions(pr: Project, ids: readonly Id[], companions: readonly Id[], dd: Micros, dt: number): void {
+  moveClips(pr, ids, dd, dt)
+  const live = companions.filter((id) => pr.clips[id])
+  if (!live.length || dd === 0) return
+  try {
+    moveClips(pr, live, dd, 0)
+  } catch {
+    for (const id of live) {
+      try {
+        moveClips(pr, [id], dd, 0)
+      } catch {
+        /* blocked: this one stays where it is */
+      }
+    }
+  }
+}
+
 export function TimelinePanel() {
   const project = useEditor((s) => s.project)
   const pps = useEditor((s) => s.pxPerSecond)
@@ -109,6 +145,10 @@ export function TimelinePanel() {
   const selection = useEditor((s) => s.selection.clipIds)
   const rippleMode = useEditor((s) => s.rippleMode)
   const snapping = useEditor((s) => s.snapping)
+  const magnet = useEditor((s) => s.project.settings.mainMagnet === true)
+  const linkage = useEditor((s) => s.project.settings.linkage !== false)
+  const range = useEditor((s) => timelineRange(s.project))
+  const gapSel = useTimelineUi((s) => s.gap)
   const scrollRef = useRef<HTMLDivElement>(null)
   const drag = useRef<DragState | null>(null)
   const [snapLine, setSnapLine] = useState<Micros | null>(null)
@@ -332,6 +372,11 @@ export function TimelinePanel() {
       if (!st.selection.clipIds.includes(clip.id)) st.select([clip.id])
       const ids = kind === 'move' ? editorStore.getState().selection.clipIds : [clip.id]
       const clips = ids.map((id) => p.clips[id]).filter(Boolean)
+      // Main-track magnet: dragging Main clips reorders them (applied on drop).
+      const mainId = mainTrack(p)?.id ?? null
+      const magnetDrag = kind === 'move' && magnetOn(p) && !!mainId && clips.length > 0 && clips.every((c) => c.trackId === mainId)
+      // Linkage: attached overlays and separated audio travel with the dragged clips.
+      const companions = kind === 'move' && !magnetDrag && linkageOn(p) ? linkedCompanions(p, ids) : []
       drag.current = {
         kind,
         ids,
@@ -345,11 +390,14 @@ export function TimelinePanel() {
         appliedTrackDelta: 0,
         key: nextKey('drag'),
         edges: kind === 'move' ? clips.flatMap((c) => [c.start, clipEnd(c)]) : kind === 'trim-start' ? [clip.start] : [clipEnd(clip)],
-        snapPoints: collectSnapPoints(p, { playhead: st.playhead, exclude: new Set(ids) }),
+        snapPoints: collectSnapPoints(p, { playhead: st.playhead, exclude: new Set([...ids, ...companions]) }),
         moved: false,
         newTrack: null,
         anchorStart: clips.length ? Math.min(...clips.map((c) => c.start)) : clip.start,
-        insert: null
+        insert: null,
+        companions,
+        magnetDrag,
+        clipDuration: clip.duration
       }
       const target = e.currentTarget as HTMLElement
       target.setPointerCapture(e.pointerId)
@@ -371,6 +419,24 @@ export function TimelinePanel() {
           delta = snapToFrame(edge + delta, fpsNow) - edge
         }
         setSnapLine(snap.point)
+        if (d.kind === 'move' && d.magnetDrag) {
+          // Nothing moves yet: show where the drop lands (a slot on Main, or a spot on another track).
+          const pr = s.project
+          const ti = Math.min(Math.max(rawTrackIndexAt(ev.clientY), 0), pr.tracks.length - 1)
+          const target = pr.tracks[ti]
+          const at = Math.max(0, d.anchorStart + delta)
+          const moving = d.ids.map((id) => pr.clips[id]).filter(Boolean)
+          const length = Math.max(...moving.map(clipEnd)) - Math.min(...moving.map((c) => c.start))
+          const fits = target && !target.locked && moving.every((c) => trackAcceptsClip(target.kind, c.type))
+          d.appliedDelta = delta
+          d.appliedTrackDelta = ti - d.originTrackIndex
+          const hint = !fits ? null : target.id === mainTrack(pr)?.id ? { trackId: target.id, at: mainInsertSlot(pr, d.ids, at).at, length } : { trackId: target.id, at, length }
+          if (hint?.trackId !== d.insert?.trackId || hint?.at !== d.insert?.at) {
+            d.insert = hint
+            setInsertHint(hint)
+          }
+          return
+        }
         if (d.kind === 'move') {
           const raw = rawTrackIndexAt(ev.clientY)
           const sameTrack = new Set(d.ids.map((id) => s.project.clips[id]?.trackId)).size === 1
@@ -386,7 +452,12 @@ export function TimelinePanel() {
             setInsertHint(null)
           }
           if (dd === 0 && dt === 0) return
-          const r = s.apply('Move clips', (pr) => moveClips(pr, d.ids, dd, dt), { mergeKey: d.key })
+          // With the magnet on, dropping onto Main always inserts (Main stays gap-free and in order).
+          const mainNow = mainTrack(s.project)
+          const forceInsert = dt !== 0 && magnetOn(s.project) && !!mainNow && s.project.tracks[targetIndex]?.id === mainNow.id
+          const r = forceInsert
+            ? { ok: false as const, error: '' }
+            : s.apply('Move clips', (pr) => moveWithCompanions(pr, d.ids, d.companions, dd, dt), { mergeKey: d.key, linkage: false })
           if (r.ok) {
             d.appliedDelta = delta
             d.appliedTrackDelta += dt
@@ -397,7 +468,7 @@ export function TimelinePanel() {
           } else {
             if (dd !== 0) {
               // Track change blocked: try horizontal only.
-              const r2 = s.apply('Move clips', (pr) => moveClips(pr, d.ids, dd, 0), { mergeKey: d.key })
+              const r2 = s.apply('Move clips', (pr) => moveWithCompanions(pr, d.ids, d.companions, dd, 0), { mergeKey: d.key, linkage: false })
               if (r2.ok) d.appliedDelta = delta
             }
             // The spot on the other track is taken: dropping there inserts and pushes everything after it right.
@@ -418,10 +489,20 @@ export function TimelinePanel() {
               setInsertHint(null)
             }
           }
-        } else if (d.kind === 'trim-start') {
-          s.apply('Trim clip', (pr) => trimClipStart(pr, d.ids[0], d.clipStart + delta, { ripple: s.rippleMode }), { mergeKey: d.key })
         } else {
-          s.apply('Trim clip', (pr) => trimClipEnd(pr, d.ids[0], d.clipEnd + delta, { ripple: s.rippleMode }), { mergeKey: d.key })
+          // Main-track clips trim as ripple while the magnet is on (Main never opens a gap).
+          const ripple = s.rippleMode || (magnetOn(s.project) && s.project.clips[d.ids[0]]?.trackId === mainTrack(s.project)?.id)
+          if (d.kind === 'trim-start' && ripple) {
+            // Ripple keeps the clip's start, so aim for a duration (each step of the gesture re-applies from the last).
+            s.apply('Trim clip', (pr) => {
+              const c = pr.clips[d.ids[0]]
+              if (c) trimClipStart(pr, c.id, c.start + c.duration - (d.clipDuration - delta), { ripple: true })
+            }, { mergeKey: d.key })
+          } else if (d.kind === 'trim-start') {
+            s.apply('Trim clip', (pr) => trimClipStart(pr, d.ids[0], d.clipStart + delta), { mergeKey: d.key })
+          } else {
+            s.apply('Trim clip', (pr) => trimClipEnd(pr, d.ids[0], d.clipEnd + delta, { ripple }), { mergeKey: d.key })
+          }
         }
       }
       const up = () => {
@@ -435,6 +516,27 @@ export function TimelinePanel() {
         target.removeEventListener('pointercancel', up)
         // A plain click on a clip (no drag) also seeks to the clicked time.
         if (d && !d.moved && d.kind === 'move') seekToClientX(d.originX)
+        if (d?.kind === 'move' && d.moved && d.magnetDrag) {
+          const pr = editorStore.getState().project
+          const target = pr.tracks[d.originTrackIndex + d.appliedTrackDelta]
+          const at = Math.max(0, d.anchorStart + d.appliedDelta)
+          if (!d.insert || !target) return
+          if (target.id === mainTrack(pr)?.id) applyOrToast('Reorder clips', (p2) => reorderMainTrack(p2, d.ids, at), d.key)
+          else
+            applyOrToast(
+              'Move clips',
+              (p2) => {
+                try {
+                  moveClips(p2, d.ids, d.appliedDelta, d.appliedTrackDelta)
+                } catch {
+                  // That spot is taken: insert there and push the rest right.
+                  rippleInsertClips(p2, d.ids, target.id, insertPointFor(p2, target.id, at, new Set(d.ids)))
+                }
+              },
+              d.key
+            )
+          return
+        }
         if (d?.kind === 'move' && d.moved && d.insert) {
           const ins = d.insert
           const r = applyOrToast('Insert clip', (pr) => rippleInsertClips(pr, d.ids, ins.trackId, ins.at), d.key)
@@ -465,32 +567,33 @@ export function TimelinePanel() {
   const onClipContextMenu = useCallback((e: React.MouseEvent, clip: Clip) => {
     const st = editorStore.getState()
     if (!st.selection.clipIds.includes(clip.id)) st.select([clip.id])
-    const ids = editorStore.getState().selection.clipIds
-    const p = editorStore.getState().project
-    const grouped = ids.some((id) => p.clips[id]?.groupId)
-    openContextMenu(e, [
-      { label: 'Split at playhead', shortcut: sc('split'), onSelect: () => runCommand('split') },
-      ...(clip.type === 'video' ? [{ label: 'Freeze frame', shortcut: sc('freezeFrame'), onSelect: () => runCommand('freezeFrame') }] : []),
-      { label: 'Insert at playhead', shortcut: sc('insertAtPlayhead'), onSelect: () => runCommand('insertAtPlayhead') },
-      ...(clip.type === 'video' || clip.type === 'image' || clip.type === 'audio' ? [{ label: 'Replace clip…', onSelect: () => useEditTemplates.getState().openReplace(clip.id) }] : []),
-      { label: 'Duplicate', shortcut: sc('duplicate'), onSelect: () => runCommand('duplicate') },
-      { label: 'Copy', shortcut: sc('copy'), onSelect: () => runCommand('copy') },
-      { label: 'Cut', shortcut: sc('cut'), onSelect: () => runCommand('cut') },
-      'separator',
-      { label: clip.enabled ? 'Disable clip' : 'Enable clip', onSelect: () => applyOrToast(clip.enabled ? 'Disable clip' : 'Enable clip', (pr) => setClipsEnabled(pr, ids, !clip.enabled)) },
-      grouped ? { label: 'Ungroup', onSelect: () => applyOrToast('Ungroup', (pr) => ungroupClips(pr, ids)) } : { label: 'Group', disabled: ids.length < 2, onSelect: () => applyOrToast('Group', (pr) => void groupClips(pr, ids)) },
-      'separator',
-      { label: 'Delete', shortcut: sc('delete'), danger: true, onSelect: () => runCommand('delete') },
-      { label: 'Ripple delete', shortcut: sc('rippleDelete'), danger: true, onSelect: () => runCommand('rippleDelete') }
-    ])
+    const s2 = editorStore.getState()
+    // Sections live in ./menus (other features register more there).
+    openContextMenu(e, clipMenu.items({ clip, ids: s2.selection.clipIds, project: s2.project }))
   }, [])
+
+  /** Empty lane space: Paste here, Close gap, marker, In/Out, select track... */
+  const onLanesContextMenu = (e: React.MouseEvent) => {
+    const el = e.target as HTMLElement
+    if (!(el === e.currentTarget || el.classList.contains('lane') || el.classList.contains('gap-selection'))) return
+    const p = editorStore.getState().project
+    const track = p.tracks[rawTrackIndexAt(e.clientY)]
+    if (!track) return
+    const t = snapToFrame(timeAt(e.clientX), p.settings.fps)
+    if (gapAt(p, track.id, t)) useTimelineUi.getState().selectGap({ trackId: track.id, t })
+    openContextMenu(e, laneMenu.items({ trackId: track.id, t, project: p }))
+  }
+  const onRulerContextMenu = (e: React.MouseEvent) => {
+    const p = editorStore.getState().project
+    openContextMenu(e, rulerMenu.items({ t: snapToFrame(timeAt(e.clientX), p.settings.fps), project: p }))
+  }
 
   // --- marquee (box) selection on empty lane space ---
   const lanesRef = useRef<HTMLDivElement>(null)
   const onLanesPointerDown = (e: React.PointerEvent) => {
     if (e.button !== 0) return
     const el = e.target as HTMLElement
-    if (!(el === e.currentTarget || el.classList.contains('lane'))) return
+    if (!(el === e.currentTarget || el.classList.contains('lane') || el.classList.contains('gap-selection'))) return
     const lanes = lanesRef.current!
     const additive = e.shiftKey || e.metaKey || e.ctrlKey
     const st = editorStore.getState()
@@ -523,8 +626,13 @@ export function TimelinePanel() {
       lanes.removeEventListener('pointercancel', up)
       setMarquee(null)
       if (!moved) {
-        // A click (not a box-select drag) on empty track space seeks there.
+        // A click (not a box-select drag) on empty track space seeks there,
+        // and selects the gap it landed in (Delete closes it).
         if (!additive) editorStore.getState().clearSelection()
+        const p = editorStore.getState().project
+        const track = p.tracks[rawTrackIndexAt(e.clientY)]
+        const t = timeAt(e.clientX)
+        useTimelineUi.getState().selectGap(!additive && track && gapAt(p, track.id, t) ? { trackId: track.id, t } : null)
         seekToClientX(e.clientX)
       }
     }
@@ -623,11 +731,29 @@ export function TimelinePanel() {
           onClick={() => runCommand('insertAtPlayhead')}
           disabled={!selection.length}
         />
+        <IconButton icon={<ArrowLeftToLine size={15} />} label="Delete left: trim the clip from its start to the playhead" shortcut={sc('deleteLeft')} className="timeline__delete-left" onClick={() => runCommand('deleteLeft')} />
+        <IconButton icon={<ArrowRightToLine size={15} />} label="Delete right: trim the clip from the playhead to its end" shortcut={sc('deleteRight')} className="timeline__delete-right" onClick={() => runCommand('deleteRight')} />
         <IconButton icon={<Trash2 size={15} />} label={rippleMode ? 'Delete (ripple)' : 'Delete'} shortcut={sc('delete')} onClick={() => runCommand('delete')} disabled={!selection.length} />
         <IconButton icon={<MapPin size={15} />} label="Add marker" shortcut={sc('addMarker')} onClick={() => runCommand('addMarker')} />
         <span className="toolbar__divider" />
         <IconButton icon={<WrapText size={15} />} label={rippleMode ? 'Ripple editing on: trims and deletes close gaps' : 'Ripple editing off'} shortcut={sc('toggleRipple')} active={rippleMode} className="timeline__ripple" onClick={() => runCommand('toggleRipple')} />
         <IconButton icon={<Magnet size={15} />} label={snapping ? 'Snapping on (hold ⌥ to bypass)' : 'Snapping off'} shortcut={sc('toggleSnapping')} active={snapping} className="timeline__snap" onClick={() => runCommand('toggleSnapping')} />
+        <IconButton
+          icon={<PanelBottom size={15} />}
+          label={magnet ? 'Main track magnet on: the main track stays gap-free; drag to reorder' : 'Main track magnet off'}
+          shortcut={sc('toggleMagnet')}
+          active={magnet}
+          className="timeline__magnet"
+          onClick={() => runCommand('toggleMagnet')}
+        />
+        <IconButton
+          icon={<Link size={15} />}
+          label={linkage ? 'Linkage on: clips above a main-track clip, and separated audio, move with it' : 'Linkage off'}
+          shortcut={sc('toggleLinkage')}
+          active={linkage}
+          className="timeline__linkage"
+          onClick={() => runCommand('toggleLinkage')}
+        />
         <span className="toolbar__divider" />
         <button type="button" className="btn" onClick={() => applyOrToast('Add video track', (p) => void addTrack(p, 'video'))} data-tooltip="Add a video/photo track on top">
           <Film size={13} /> Video track
@@ -708,7 +834,17 @@ export function TimelinePanel() {
             <div className="timeline__corner" style={{ width: HEADER_W }}>
               <span className="mono">{project.tracks.length} tracks</span>
             </div>
-            <div className="timeline__ruler" style={{ width: contentWidth }} onPointerDown={onRulerDown}>
+            <div className="timeline__ruler" style={{ width: contentWidth }} onPointerDown={onRulerDown} onContextMenu={onRulerContextMenu}>
+              {range && (
+                <div
+                  className="ruler-range"
+                  data-testid="ruler-range"
+                  data-in={range.in}
+                  data-out={range.out}
+                  style={{ left: toX(range.in, pps), width: Math.max(1, toX(range.out - range.in, pps)) }}
+                  title={`In ${formatTimecode(range.in, fps)} · Out ${formatTimecode(range.out, fps)}`}
+                />
+              )}
               {ticks.map((t) => (
                 <div key={t.x} className={`tick${t.label ? ' tick--major' : ''}`} style={{ left: t.x }}>
                   {t.label && <span>{t.label}</span>}
@@ -753,7 +889,7 @@ export function TimelinePanel() {
                 <TrackHeader key={t.id} track={t} index={i} count={project.tracks.length} onReorderStart={onReorderStart} />
               ))}
             </div>
-            <div className="timeline__lanes" ref={lanesRef} style={{ width: contentWidth }} onPointerDown={onLanesPointerDown} data-clip-count={Object.keys(project.clips).length} data-duration={duration}>
+            <div className="timeline__lanes" ref={lanesRef} style={{ width: contentWidth }} onPointerDown={onLanesPointerDown} onContextMenu={onLanesContextMenu} data-clip-count={Object.keys(project.clips).length} data-duration={duration}>
               {project.tracks.map((t, ti) => {
                 const clips = clipsByTrack.get(t.id) ?? []
                 const top = trackTops[ti].top
@@ -789,6 +925,21 @@ export function TimelinePanel() {
                   style={{ left: Math.min(marquee.x0, marquee.x1), top: Math.min(marquee.y0, marquee.y1), width: Math.abs(marquee.x1 - marquee.x0), height: Math.abs(marquee.y1 - marquee.y0) }}
                 />
               )}
+              {gapSel && (() => {
+                const ti = project.tracks.findIndex((t) => t.id === gapSel.trackId)
+                const g = ti >= 0 ? gapAt(project, gapSel.trackId, gapSel.t) : null
+                if (!g) return null
+                return (
+                  <div
+                    className="gap-selection"
+                    data-testid="gap-selection"
+                    data-start={g.start}
+                    data-end={g.end}
+                    style={{ left: toX(g.start, pps), width: Math.max(2, toX(g.end - g.start, pps)), top: trackTops[ti].top + 2, height: trackTops[ti].height - 4 }}
+                  />
+                )
+              })()}
+              {range && <div className="lanes-range" style={{ left: toX(range.in, pps), width: Math.max(1, toX(range.out - range.in, pps)), height: totalTracksH }} />}
               {newTrackHint && <div className="new-track-hint" style={{ top: newTrackHint === 'above' ? 0 : totalTracksH }} />}
               {insertHint && (() => {
                 const ti = project.tracks.findIndex((t) => t.id === insertHint.trackId)

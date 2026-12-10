@@ -41,6 +41,19 @@ export type CommandId =
   | 'toggleSnapping'
   | 'deselect'
   | 'shortcutsDialog'
+  | 'deleteLeft'
+  | 'deleteRight'
+  | 'markIn'
+  | 'markOut'
+  | 'clearRange'
+  | 'playRange'
+  | 'toggleMagnet'
+  | 'toggleLinkage'
+  | 'shuttleReverse'
+  | 'shuttleStop'
+  | 'shuttleForward'
+  | 'renameClip'
+  | 'separateAudio'
 
 export type ShortcutMap = Record<CommandId, string[]>
 
@@ -78,7 +91,20 @@ export const DEFAULT_SHORTCUTS: ShortcutMap = {
   toggleRipple: ['Mod+Shift+R'],
   toggleSnapping: ['N'],
   deselect: ['Escape'],
-  shortcutsDialog: ['Mod+/']
+  shortcutsDialog: ['Mod+/'],
+  deleteLeft: ['Q'],
+  deleteRight: ['W'],
+  markIn: ['I'],
+  markOut: ['O'],
+  clearRange: ['Alt+X'],
+  playRange: ['Shift+Space'],
+  toggleMagnet: ['P'],
+  toggleLinkage: ['`', 'Shift+~'],
+  shuttleReverse: ['J'],
+  shuttleStop: ['K'],
+  shuttleForward: ['L'],
+  renameClip: ['F2'],
+  separateAudio: ['Alt+Shift+S']
 }
 
 /** Native-menu items that are not editor commands (shown by name). */

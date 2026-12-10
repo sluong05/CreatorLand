@@ -1,0 +1,53 @@
+/* Timeline additions: In/Out range, selected gap, inline clip rename. */
+.ruler-range {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: var(--accent-soft);
+  border-left: 2px solid var(--accent);
+  border-right: 2px solid var(--accent);
+}
+.lanes-range {
+  position: absolute;
+  top: 0;
+  z-index: 0;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--accent) 5%, transparent);
+  border-left: 1px dashed var(--accent);
+  border-right: 1px dashed var(--accent);
+}
+.gap-selection {
+  position: absolute;
+  z-index: 1;
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  background: repeating-linear-gradient(135deg, var(--accent-soft) 0 6px, transparent 6px 12px);
+  cursor: pointer;
+}
+.clip__rename {
+  position: relative;
+  z-index: 3;
+  width: calc(100% - 16px);
+  min-width: 60px;
+  max-width: 260px;
+  height: 18px;
+  padding: 0 4px;
+  font-size: 11px;
+  color: var(--text-0);
+  background: var(--bg-0);
+  border: 1px solid var(--accent);
+  border-radius: 3px;
+  pointer-events: auto;
+}
+.prop-name {
+  cursor: text;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.prop-name__input {
+  width: 100%;
+  font-size: 12px;
+}

@@ -11,6 +11,10 @@ export interface MenuItem {
   disabled?: boolean
   danger?: boolean
   onSelect?: () => void
+  /** Nested items, shown to the side on hover (e.g. Speed > 0.5×, 1×, 2×). */
+  submenu?: MenuEntry[]
+  /** For tests: data-testid on the item. */
+  testId?: string
 }
 export type MenuEntry = MenuItem | 'separator'
 
@@ -54,9 +58,39 @@ export function ContextMenuLayer() {
   if (!menu) return null
   return (
     <div className="context-menu" ref={ref} style={{ left: pos.x, top: pos.y }} role="menu">
-      {menu.items.map((item, i) =>
+      <MenuItems items={menu.items} />
+    </div>
+  )
+}
+
+function MenuItems({ items }: { items: MenuEntry[] }) {
+  const [openSub, setOpenSub] = useState<number | null>(null)
+  return (
+    <>
+      {items.map((item, i) =>
         item === 'separator' ? (
           <div key={i} className="context-menu__sep" />
+        ) : item.submenu ? (
+          <div key={i} className="context-menu__parent" onMouseEnter={() => setOpenSub(i)} onMouseLeave={() => setOpenSub((o) => (o === i ? null : o))}>
+            <button
+              type="button"
+              role="menuitem"
+              aria-haspopup="menu"
+              aria-expanded={openSub === i}
+              className={`context-menu__item${openSub === i ? ' is-open' : ''}`}
+              disabled={item.disabled}
+              data-testid={item.testId}
+              onClick={() => setOpenSub((o) => (o === i ? null : i))}
+            >
+              <span>{item.label}</span>
+              <span className="context-menu__shortcut">›</span>
+            </button>
+            {openSub === i && !item.disabled && (
+              <div className="context-menu context-menu--sub" role="menu">
+                <MenuItems items={item.submenu} />
+              </div>
+            )}
+          </div>
         ) : (
           <button
             key={i}
@@ -64,6 +98,8 @@ export function ContextMenuLayer() {
             role="menuitem"
             className={`context-menu__item${item.danger ? ' is-danger' : ''}`}
             disabled={item.disabled}
+            data-testid={item.testId}
+            onMouseEnter={() => setOpenSub(null)}
             onClick={() => {
               closeContextMenu()
               item.onSelect?.()
@@ -74,6 +110,6 @@ export function ContextMenuLayer() {
           </button>
         )
       )}
-    </div>
+    </>
   )
 }

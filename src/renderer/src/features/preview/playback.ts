@@ -8,6 +8,11 @@
  *
  * Seeking during playback (ruler click, frame step) re-anchors; edits during
  * playback re-plan the audio mix without moving the clock.
+ *
+ * Shuttle (J/K/L, `playRate` in the editor store): any rate other than 1×
+ * runs on the performance clock scaled by the rate, with audio muted, and the
+ * preview seeks frame by frame (forward or backward). "Play range" stops at
+ * the range's Out point (`stopAt`).
  */
 import { projectDuration } from '@core/model/queries'
 import type { Micros } from '@core/model/time'
@@ -22,6 +27,10 @@ class PlaybackController {
   private lastSet: Micros = -1
   private project: Project | null = null
   playing = false
+  /** Transport rate while playing (1 = normal; negative = reverse; muted unless 1). */
+  rate = 1
+  /** Stop here instead of at the end (Play range). Cleared on stop or seek. */
+  stopAt: Micros | null = null
 
   private engine(): AudioEngine | null {
     if (this.audio || this.audioFailed) return this.audio
@@ -42,11 +51,23 @@ class PlaybackController {
     const st = editorStore.getState()
     this.project = st.project
     this.playing = true
+    this.rate = st.playRate
+    // Our own start position is not a user seek (tick runs while audio resumes).
+    this.lastSet = st.playhead
     let t = st.playhead
-    if (t >= projectDuration(st.project)) t = 0
+    if (this.rate > 0 && t >= projectDuration(st.project)) t = 0
+    if (this.rate !== 1) {
+      // Shuttle: picture only, on a scaled clock.
+      this.audio?.stop()
+      this.perfAnchor = { perf: performance.now(), t }
+      this.lastSet = t
+      st.setPlayhead(t)
+      return
+    }
     const a = this.engine()
     const running = a ? await a.resume() : false
     if (!this.playing) return // stopped while resuming
+    if (this.rate !== 1) return // shuttle started while resuming (retime anchored it)
     if (a && running) {
       this.perfAnchor = null
       a.start(st.project, t)
@@ -61,12 +82,52 @@ class PlaybackController {
     this.playing = false
     this.audio?.stop()
     this.perfAnchor = null
+    this.stopAt = null
+  }
+
+  /** The shuttle rate changed while playing: continue from the current time at the new rate. */
+  retime(rate: number): void {
+    if (!this.playing || rate === this.rate) {
+      this.rate = rate
+      return
+    }
+    const st = editorStore.getState()
+    const t = Math.round(this.now() ?? st.playhead)
+    const wasNormal = this.rate === 1
+    this.rate = rate
+    if (rate === 1) {
+      // Back to 1×: hand the clock to audio again (or keep the performance clock without audio).
+      const a = this.engine()
+      if (a && a.ctx.state === 'running') {
+        this.perfAnchor = null
+        a.start(st.project, t)
+      } else {
+        this.perfAnchor = { perf: performance.now(), t }
+        void a?.resume().then((ok) => {
+          const now = this.now()
+          if (!ok || !this.playing || this.rate !== 1 || !this.perfAnchor || now == null) return
+          this.perfAnchor = null
+          a.start(editorStore.getState().project, Math.round(now))
+        })
+      }
+    } else {
+      if (wasNormal) this.audio?.stop()
+      this.perfAnchor = { perf: performance.now(), t }
+    }
+    this.lastSet = t
+    st.setPlayhead(t)
+    this.lastSet = editorStore.getState().playhead
   }
 
   /** Current clock time (µs) or null when not playing. */
   private now(): number | null {
-    if (this.perfAnchor) return this.perfAnchor.t + (performance.now() - this.perfAnchor.perf) * 1000
+    if (this.perfAnchor) return this.perfAnchor.t + (performance.now() - this.perfAnchor.perf) * 1000 * this.rate
     return this.audio?.timelineNow() ?? null
+  }
+
+  /** Playing at a rate other than 1× (frames are shown by seeking). */
+  get shuttling(): boolean {
+    return this.playing && this.rate !== 1
   }
 
   /**
@@ -79,6 +140,7 @@ class PlaybackController {
     // The user moved the playhead (ruler, arrows): re-anchor there.
     if (this.lastSet >= 0 && st.playhead !== this.lastSet) {
       const t = st.playhead
+      this.stopAt = null
       if (this.perfAnchor) this.perfAnchor = { perf: performance.now(), t }
       else this.audio?.start(st.project, t)
       this.lastSet = t
@@ -91,12 +153,13 @@ class PlaybackController {
     }
     const now = this.now()
     if (now == null) return st.playhead
-    const end = projectDuration(st.project)
-    if (now >= end) {
-      st.setPlayhead(end)
+    const end = Math.min(projectDuration(st.project), this.stopAt ?? Infinity)
+    if (now >= end || (this.rate < 0 && now <= 0)) {
+      const at = this.rate < 0 && now <= 0 ? 0 : end
+      st.setPlayhead(at)
       st.setPlaying(false)
       this.stop()
-      return end
+      return at
     }
     const t = Math.round(now)
     st.setPlayhead(t)
@@ -131,4 +194,5 @@ export const playback = new PlaybackController()
 editorStore.subscribe((s, prev) => {
   if (s.playing && !prev.playing) void playback.start()
   else if (!s.playing && prev.playing) playback.stop()
+  else if (s.playing && s.playRate !== prev.playRate) playback.retime(s.playRate)
 })

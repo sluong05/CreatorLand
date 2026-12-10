@@ -18,6 +18,8 @@ import { MotionSections, MultiSelectionTools } from '../motion/MotionSections'
 import { EffectsProperties } from '../effects/EffectsProperties'
 import { coverWholeTimeline } from '@core/timeline/adjustment'
 import { toast } from '../../state/ui'
+import { useState } from 'react'
+import { renameClip } from '../timeline/ClipView'
 import { isBlurRegion } from '@core/timeline/blurRegion'
 import { BlurRegionSection } from './BlurRegionSection'
 
@@ -113,6 +115,47 @@ function AdjustmentLayerSection({ clip }: { clip: VisualClip }) {
   )
 }
 
+/** The clip's name: double-click (or Enter when focused) to rename. */
+function ClipNameField({ clip }: { clip: Clip }) {
+  const [editing, setEditing] = useState(false)
+  if (!editing)
+    return (
+      <span
+        className="prop-name"
+        data-testid="prop-clip-name"
+        tabIndex={0}
+        title="Double-click to rename"
+        onDoubleClick={() => setEditing(true)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') setEditing(true)
+        }}
+      >
+        {clip.name}
+      </span>
+    )
+  return (
+    <input
+      className="prop-name__input"
+      data-testid="prop-clip-name-input"
+      autoFocus
+      defaultValue={clip.name}
+      aria-label="Clip name"
+      onFocus={(e) => e.currentTarget.select()}
+      onBlur={(e) => {
+        renameClip(clip.id, e.currentTarget.value)
+        setEditing(false)
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') e.currentTarget.blur()
+        if (e.key === 'Escape') {
+          e.currentTarget.value = clip.name
+          e.currentTarget.blur()
+        }
+      }}
+    />
+  )
+}
+
 function ClipProperties({ clip, project }: { clip: Clip; project: Project }) {
   const fps = project.settings.fps
   const region = isBlurRegion(clip) as boolean
@@ -122,7 +165,7 @@ function ClipProperties({ clip, project }: { clip: Clip; project: Project }) {
         <div className="prop-section__title">{region ? 'Blur region' : clip.type === 'adjustment' ? 'Adjustment layer' : `${clip.type[0].toUpperCase() + clip.type.slice(1)} clip`}</div>
         <div className="prop-kv">
           <span>Name</span>
-          <span>{clip.name}</span>
+          <ClipNameField key={clip.id} clip={clip} />
           <span>Start</span>
           <span className="mono">{formatTimecode(clip.start, fps)}</span>
           <span>Duration</span>

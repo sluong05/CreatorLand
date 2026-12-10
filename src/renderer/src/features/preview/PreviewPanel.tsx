@@ -108,7 +108,8 @@ export function PreviewPanel() {
         dirtyRef.current = false
         // Hover previews draw a derived project (no undo step, never exported).
         const project = previewProject(editorStore.getState().project)
-        const playing = playback.playing
+        // Shuttle (J/L at other rates, reverse) shows exact frames by seeking.
+        const playing = playback.playing && !playback.shuttling
         renderer.drawLive(ctx, project, t, scaleRef.current, playing, (f) => hoverFrameHook(f, project, playing))
       }
       raf = requestAnimationFrame(loop)

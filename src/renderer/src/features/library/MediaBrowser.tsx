@@ -21,6 +21,7 @@ import { cancelMediaJob, ensureJobSubscription, jobKey, startMediaJob, useMediaJ
 import { usePoster } from './posters'
 import { findMissingInFolder, relinkOne } from './relink'
 import '../../styles/library.css'
+import { REVEAL_MEDIA_EVENT } from '../timeline/timelineUi'
 
 const FOLDER_DRAG_TYPE = 'application/x-creatorland-folder'
 
@@ -218,6 +219,21 @@ export function MediaBrowser({ kinds }: { kinds: MediaKind[] }) {
   const setUseProxies = useUi((s) => s.setUseProxies)
 
   useEffect(ensureJobSubscription, [])
+  // Clip menu "Show in media library": open the item's folder, select it and scroll to it.
+  useEffect(() => {
+    const reveal = (e: Event) => {
+      const id = (e as CustomEvent<Id>).detail
+      const m = editorStore.getState().project.media[id]
+      if (!m || !kinds.includes(m.kind)) return
+      setQuery('')
+      setFilter('all')
+      setFolderId(m.folderId ?? null)
+      setSelected(id)
+      requestAnimationFrame(() => document.querySelector(`.media-card[data-media-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'nearest' }))
+    }
+    window.addEventListener(REVEAL_MEDIA_EVENT, reveal)
+    return () => window.removeEventListener(REVEAL_MEDIA_EVENT, reveal)
+  }, [kinds])
   // The folder may be deleted (or undone away) while open.
   const currentFolder = folderId && project.mediaFolders[folderId] ? folderId : null
   useEffect(() => setImportFolder(currentFolder), [currentFolder])

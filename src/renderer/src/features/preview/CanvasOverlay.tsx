@@ -33,6 +33,8 @@ import { MaskOverlay } from '../mask/MaskOverlay'
 import { usePenMode } from '../mask/penMode'
 import { BlurRegionOverlay, useBlurDraw } from '../mask/BlurRegionOverlay'
 import { isBlurRegion } from '@core/timeline/blurRegion'
+import { openContextMenu } from '../../ui/ContextMenu'
+import { canvasMenu } from './canvasMenu'
 
 /** Which clip (if any) is in on-canvas crop mode; shared with the properties panel's Crop button. */
 export const useCropMode = create<{ clipId: string | null; set(id: string | null): void }>()((set) => ({
@@ -303,6 +305,15 @@ export function CanvasOverlay({ width, height, viewScale }: { width: number; hei
     }
   }
 
+  /** Right-click: select the layer under the pointer (keeping a selection it is part of) and show the canvas menu. */
+  const onContextMenu = (e: React.MouseEvent) => {
+    const st = editorStore.getState()
+    const hit = hitTestLayers(frame, toCanvas(e), (l) => lockedTracks.has(l.trackId))
+    if (hit && !st.selection.clipIds.includes(hit.clipId)) st.select([hit.clipId])
+    const s2 = editorStore.getState()
+    openContextMenu(e, canvasMenu.items({ clipId: hit?.clipId ?? null, ids: s2.selection.clipIds, project: s2.project }))
+  }
+
   const poly = (box: LayerBox) =>
     layerCorners(box)
       .map((c) => `${c.x},${c.y}`)
@@ -327,6 +338,7 @@ export function CanvasOverlay({ width, height, viewScale }: { width: number; hei
       onPointerUp={endGesture}
       onPointerCancel={endGesture}
       onDoubleClick={onDoubleClick}
+      onContextMenu={onContextMenu}
     >
       {showGrid && (
         <g className="canvas-overlay__grid" strokeWidth={px}>

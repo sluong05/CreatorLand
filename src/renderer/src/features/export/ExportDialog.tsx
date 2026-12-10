@@ -7,6 +7,7 @@ import { CheckCircle2, FolderOpen, Play, X, XCircle } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { clipEnd, projectDuration } from '@core/model/queries'
 import { formatTimecode } from '@core/model/time'
+import { timelineRange } from '@core/timeline/range'
 import type { Project } from '@core/model/types'
 import {
   AUDIO_CODECS_FOR,
@@ -36,7 +37,7 @@ import { useExport } from './exportStore'
 import './export.css'
 
 const PREFS_KEY = 'creatorland.export.v1'
-type RangeMode = 'all' | 'selection' | 'custom' | 'playhead'
+type RangeMode = 'all' | 'selection' | 'custom' | 'playhead' | 'marks'
 
 function loadPrefs(): Partial<ExportSettings> {
   try {
@@ -97,6 +98,9 @@ function ExportDialogBody() {
   const playhead = useEditor((s) => s.playhead)
   const duration = projectDuration(project)
   const selRange = selectionRange(project, selection)
+  // Timeline In/Out (I / O): the default range when set.
+  const marks = timelineRange(project)
+  const defaultMode: RangeMode = marks ? 'marks' : selRange ? 'selection' : 'all'
 
   const sourceFps = footageFps(project)
   const [fpsChoice, setFpsChoice] = useState<FpsChoice>(() => (loadFpsChoice() === 'source' && sourceFps ? 'source' : 'project'))
@@ -106,7 +110,7 @@ function ExportDialogBody() {
     const fps = fpsChoice === 'source' && sourceFps ? sourceFps : base.fps
     return normalizeSettings({ ...base, ...prefs, range: base.range, outputPath: '', width: base.width, height: base.height, fps })
   })
-  const [rangeMode, setRangeMode] = useState<RangeMode>(selRange ? 'selection' : 'all')
+  const [rangeMode, setRangeMode] = useState<RangeMode>(defaultMode)
   const [custom, setCustom] = useState({ start: 0, end: secs(duration) })
   const [resPreset, setResPreset] = useState<string>('project')
   const [fileName, setFileName] = useState(project.name || 'Untitled')
@@ -118,7 +122,7 @@ function ExportDialogBody() {
   // Keep image exports on the playhead by default, video/audio on the whole project.
   useEffect(() => {
     if (kind === 'image' && settings.frameMode === 'single') setRangeMode('playhead')
-    else if (rangeMode === 'playhead') setRangeMode(selRange ? 'selection' : 'all')
+    else if (rangeMode === 'playhead') setRangeMode(defaultMode)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [kind, settings.frameMode])
 
@@ -126,6 +130,8 @@ function ExportDialogBody() {
     switch (rangeMode) {
       case 'selection':
         return selRange ?? { start: 0, end: duration }
+      case 'marks':
+        return marks ? { start: marks.in, end: marks.out } : { start: 0, end: duration }
       case 'custom':
         return { start: Math.round(custom.start * 1e6), end: Math.round(custom.end * 1e6) }
       case 'playhead': {
@@ -135,7 +141,7 @@ function ExportDialogBody() {
       default:
         return { start: 0, end: duration }
     }
-  }, [rangeMode, selRange?.start, selRange?.end, custom.start, custom.end, playhead, duration, settings.fps])
+  }, [rangeMode, marks?.in, marks?.out, selRange?.start, selRange?.end, custom.start, custom.end, playhead, duration, settings.fps])
 
   const applyPreset = (id: string) => {
     setResPreset(id)
@@ -423,6 +429,9 @@ function ExportDialogBody() {
                   ) : (
                     <>
                       <option value="all">Whole project</option>
+                      <option value="marks" disabled={!marks}>
+                        In/Out range{marks ? ` (${formatTimecode(marks.in, project.settings.fps)} → ${formatTimecode(marks.out, project.settings.fps)})` : ' (set with I / O)'}
+                      </option>
                       <option value="selection" disabled={!selRange}>
                         Selected clips
                       </option>
