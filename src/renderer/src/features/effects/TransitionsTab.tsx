@@ -8,6 +8,10 @@ import { shapeRevealPath } from '../preview/render/compositor'
 import { applyTransitionHere } from './apply'
 import { CategoryChips, useCategory } from './LibraryGrid'
 import { useTransitionFrames } from './liveThumbs'
+import { assetDragProps } from './assetDrag'
+import { openContextMenu } from '../../ui/ContextMenu'
+import { applyToAllCuts, libraryTargetTrack } from '../timeline/transitionActions'
+import { toast } from '../../state/ui'
 
 const TW = 112
 const TH = 63
@@ -117,7 +121,7 @@ function drawPreview(g: CanvasRenderingContext2D, type: TransitionType, p: numbe
   })
 }
 
-function TransitionCard({ type, name, onPick, active, tiles }: { type: TransitionType; name: string; onPick(): void; active: boolean; tiles: Tiles | null }) {
+function TransitionCard({ type, name, onPick, onAll, duration, active, tiles }: { type: TransitionType; name: string; onPick(): void; onAll(): void; duration: number; active: boolean; tiles: Tiles | null }) {
   const ref = useRef<HTMLCanvasElement>(null)
   const [hover, setHover] = useState(false)
   useEffect(() => {
@@ -145,7 +149,14 @@ function TransitionCard({ type, name, onPick, active, tiles }: { type: Transitio
       onMouseEnter={() => setHover(true)}
       onMouseLeave={() => setHover(false)}
       data-testid={`transition-${type}`}
-      title={name}
+      title={`${name}: click to add at the cut, or drag onto a cut`}
+      {...assetDragProps(() => ({ kind: 'transition', type, duration }))}
+      onContextMenu={(e) =>
+        openContextMenu(e, [
+          { label: 'Add at the cut near the playhead', onSelect: onPick },
+          { label: 'Apply to all cuts', onSelect: onAll }
+        ])
+      }
     >
       <span className="fx-card__thumb">
         <canvas ref={ref} width={TW} height={TH} />
@@ -173,10 +184,23 @@ export function TransitionsTab() {
         <input type="range" min={0.2} max={3} step={0.1} value={dur} onChange={(e) => setDur(Number(e.target.value))} aria-label="Transition duration" />
         <span>{dur.toFixed(1)}s</span>
       </label>
-      <p className="fx-hint">Put two clips back to back, move the playhead near the cut (or select one of the clips), then click a transition. Hover to preview it between your two clips.</p>
+      <p className="fx-hint">Drag a transition onto a cut, or put the playhead near a cut (or select one of the clips) and click it. Right-click for Apply to all cuts. Hover to preview it between your two clips.</p>
       <div className="fx-grid">
         {TRANSITIONS.filter((t) => cat === 'all' || t.category === cat).map((t) => (
-          <TransitionCard key={t.type} type={t.type} name={t.name} active={used === t.type} tiles={tiles} onPick={() => applyTransitionHere(t.type, Math.round(dur * 1e6))} />
+          <TransitionCard
+            key={t.type}
+            type={t.type}
+            name={t.name}
+            active={used === t.type}
+            tiles={tiles}
+            duration={Math.round(dur * 1e6)}
+            onPick={() => applyTransitionHere(t.type, Math.round(dur * 1e6))}
+            onAll={() => {
+              const track = libraryTargetTrack()
+              if (!track) return toast('Add clips to a video track first', 'error')
+              applyToAllCuts(track, t.type, Math.round(dur * 1e6))
+            }}
+          />
         ))}
       </div>
     </div>

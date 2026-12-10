@@ -18,6 +18,7 @@ import { isEditableTarget, type CommandId } from '../platform/shortcuts'
 import { importMediaFromDialog } from '../features/library/importMedia'
 import { useExport } from '../features/export/exportStore'
 import { deleteSelectedKeyframes } from '../features/keyframes/keyframeState'
+import { applySelectedTransitionToAll, removeSelectedTransition } from '../features/timeline/transitionActions'
 import { goHome, newProject, openProject, packageProject, saveAsTemplate, saveProject, saveProjectAs, useSession } from '../state/session'
 
 const s = () => editorStore.getState()
@@ -86,7 +87,8 @@ export const commandLabels: Record<CommandId, string> = {
   toggleRipple: 'Toggle ripple editing',
   toggleSnapping: 'Toggle snapping',
   deselect: 'Deselect all',
-  shortcutsDialog: 'Keyboard shortcuts…'
+  shortcutsDialog: 'Keyboard shortcuts…',
+  applyTransitionToAll: 'Apply selected transition to all cuts on its track'
 }
 
 /** UI-level requests that a panel handles (it knows its own size/DOM). */
@@ -149,10 +151,12 @@ export function runCommand(cmd: CommandId): void {
       return insertSelectionAtPlayhead()
     case 'delete':
       if (deleteSelectedKeyframes()) return
+      if (!st.selection.clipIds.length && st.selection.transitionId) return removeSelectedTransition()
       // In ripple mode a plain delete closes the gap too.
       if (st.selection.clipIds.length) report(st.deleteSelection(st.rippleMode))
       return
     case 'rippleDelete':
+      if (!st.selection.clipIds.length && st.selection.transitionId) return removeSelectedTransition()
       if (st.selection.clipIds.length) report(st.deleteSelection(true))
       return
     case 'selectAll':
@@ -208,6 +212,8 @@ export function runCommand(cmd: CommandId): void {
       return st.clearSelection()
     case 'shortcutsDialog':
       return void window.dispatchEvent(new Event(SHORTCUTS_DIALOG_EVENT))
+    case 'applyTransitionToAll':
+      return applySelectedTransitionToAll()
   }
 }
 

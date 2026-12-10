@@ -19,6 +19,7 @@ import { api } from '../../platform/api'
 import { openContextMenu, type MenuEntry } from '../../ui/ContextMenu'
 import { TemplateThumb } from './TemplateThumb'
 import { useUserTemplates } from './userTemplates'
+import { assetDragProps } from '../effects/assetDrag'
 import './text.css'
 
 const st = () => editorStore.getState()
@@ -116,6 +117,7 @@ function TemplatesSection() {
       type="button"
       className="template-card"
       data-testid={`template-${tpl.id}`}
+      {...assetDragProps({ kind: 'textTemplate', id: tpl.id })}
       onClick={() => insert(tpl)}
       data-tooltip={`Add “${tpl.name}” at the playhead`}
       onContextMenu={(e) => {
@@ -282,13 +284,13 @@ export function TextLibrary() {
     <div className="text-lib">
       <Section title="Text">
         <div className="library-presets library-presets--flush">
-          <button type="button" className="preset-card" onClick={() => addTextAtPlayhead({ content: 'Default text', fontSize: 0.07 })}>
+          <button type="button" className="preset-card" data-testid="text-preset-default" {...assetDragProps({ kind: 'text', text: { content: 'Default text', fontSize: 0.07 }, label: 'Add text' })} onClick={() => addTextAtPlayhead({ content: 'Default text', fontSize: 0.07 })}>
             <span className="preset-card__preview" style={{ fontSize: 18, fontWeight: 700 }}>
               Default text
             </span>
             <span>Add text</span>
           </button>
-          <button type="button" className="preset-card" onClick={() => addTextAtPlayhead({ content: 'Title', fontSize: 0.12, fontWeight: 800 }, 'Add title')}>
+          <button type="button" className="preset-card" data-testid="text-preset-title" {...assetDragProps({ kind: 'text', text: { content: 'Title', fontSize: 0.12, fontWeight: 800 }, label: 'Add title' })} onClick={() => addTextAtPlayhead({ content: 'Title', fontSize: 0.12, fontWeight: 800 }, 'Add title')}>
             <span className="preset-card__preview" style={{ fontSize: 24, fontWeight: 800 }}>
               Title
             </span>

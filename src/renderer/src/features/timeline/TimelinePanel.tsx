@@ -41,6 +41,8 @@ import { toast } from '../../state/ui'
 import { ClipView, type ClipDragKind } from './ClipView'
 import { TrackHeader, applyOrToast } from './TrackHeader'
 import { HEADER_W, RULER_H, SNAP_PX, TRACK_H, fitZoom, maxZoomFor, toT, toX, visibleTicks } from './geometry'
+import { TransitionBadges } from './TransitionBadges'
+import { ASSET_DRAG_TYPE, activeAssetDrag, assetDropTarget, clearAssetDrag, decodeAssetRef, dropAsset, type AssetDropTarget } from '../effects/assetDrag'
 
 export const MEDIA_DRAG_TYPE = 'application/x-creatorland-media'
 
@@ -118,6 +120,7 @@ export function TimelinePanel() {
   const [view, setView] = useState({ left: 0, width: 1200, top: 0, height: 300 })
   const [renamingMarker, setRenamingMarker] = useState<Id | null>(null)
   const [reorder, setReorder] = useState<{ id: Id; y: number; target: number } | null>(null)
+  const [assetHint, setAssetHint] = useState<AssetDropTarget | null>(null)
   const zoomAnchor = useRef<{ t: Micros; screenX: number } | null>(null)
   const prevPps = useRef(pps)
   const fps = project.settings.fps
@@ -562,8 +565,49 @@ export function TimelinePanel() {
     [trackTops]
   )
 
+  // --- library items (transitions, effects, filters, stickers, text): where would they land? ---
+  /** Pixels around a cut that still count as "on the cut" when dropping a transition. */
+  const CUT_REACH_PX = 30
+  const assetTargetAt = (clientX: number, clientY: number, ref = activeAssetDrag()) => {
+    if (!ref) return null
+    const p = editorStore.getState().project
+    const raw = rawTrackIndexAt(clientY)
+    const trackId = p.tracks[raw]?.id ?? null
+    return assetDropTarget(p, ref, snapToFrame(timeAt(clientX), fps), trackId, toT(CUT_REACH_PX, pps))
+  }
+  useEffect(() => {
+    // A library drag that ends anywhere (dropped elsewhere, cancelled) clears the drop highlight.
+    const end = () => setAssetHint(null)
+    window.addEventListener('dragend', end)
+    window.addEventListener('drop', end)
+    return () => {
+      window.removeEventListener('dragend', end)
+      window.removeEventListener('drop', end)
+    }
+  }, [])
+  const onAssetDragOver = (e: React.DragEvent) => {
+    e.preventDefault()
+    e.dataTransfer.dropEffect = 'copy'
+    const t = assetTargetAt(e.clientX, e.clientY)
+    setAssetHint((old) => {
+      if (!t || !old || t.kind !== old.kind) return t
+      if (t.kind === 'cut' && old.kind === 'cut') return t.cut.toClipId === old.cut.toClipId ? old : t
+      if (t.kind === 'clip' && old.kind === 'clip') return t.clip.id === old.clip.id ? old : t
+      return t
+    })
+  }
+
   // --- drop media from the library, or files from Finder (imported first) ---
   const onDrop = (e: React.DragEvent) => {
+    const asset = decodeAssetRef(e.dataTransfer.getData(ASSET_DRAG_TYPE))
+    if (asset) {
+      e.preventDefault()
+      e.stopPropagation()
+      setAssetHint(null)
+      clearAssetDrag()
+      void dropAsset(asset, assetTargetAt(e.clientX, e.clientY, asset))
+      return
+    }
     const mediaId = e.dataTransfer.getData(MEDIA_DRAG_TYPE)
     const sound = decodeSoundRef(e.dataTransfer.getData(SOUND_DRAG_TYPE))
     const files = e.dataTransfer.files
@@ -690,12 +734,16 @@ export function TimelinePanel() {
         className="timeline__scroll"
         ref={scrollRef}
         onDragOver={(e) => {
+          if (e.dataTransfer.types.includes(ASSET_DRAG_TYPE)) return onAssetDragOver(e)
           if (e.dataTransfer.types.includes(MEDIA_DRAG_TYPE) || e.dataTransfer.types.includes(SOUND_DRAG_TYPE) || e.dataTransfer.types.includes('Files')) {
             e.preventDefault()
             e.dataTransfer.dropEffect = 'copy'
           }
         }}
         onDrop={onDrop}
+        onDragLeave={(e) => {
+          if (assetHint && !e.currentTarget.contains(e.relatedTarget as Node | null)) setAssetHint(null)
+        }}
         onWheel={(e) => {
           if (e.ctrlKey || e.metaKey) {
             e.preventDefault()
@@ -776,6 +824,7 @@ export function TimelinePanel() {
                         onContextMenu={onClipContextMenu}
                       />
                     ))}
+                    {laneVisible && <TransitionBadges trackId={t.id} pps={pps} locked={t.locked} view0={view0} view1={view1} />}
                   </div>
                 )
               })}
@@ -790,6 +839,21 @@ export function TimelinePanel() {
                 />
               )}
               {newTrackHint && <div className="new-track-hint" style={{ top: newTrackHint === 'above' ? 0 : totalTracksH }} />}
+              {assetHint && (() => {
+                const trackOf = (id: Id | null | undefined) => project.tracks.findIndex((t) => t.id === id)
+                if (assetHint.kind === 'cut') {
+                  const ti = trackOf(project.clips[assetHint.cut.fromClipId]?.trackId)
+                  if (ti < 0) return null
+                  return <div className="drop-cut" data-testid="drop-cut" data-at={assetHint.cut.time} style={{ left: toX(assetHint.cut.time, pps), top: trackTops[ti].top + 2, height: trackTops[ti].height - 4 }} />
+                }
+                if (assetHint.kind === 'clip') {
+                  const ti = trackOf(assetHint.clip.trackId)
+                  if (ti < 0) return null
+                  return <div className="drop-clip" data-testid="drop-clip" data-clip-id={assetHint.clip.id} style={{ left: toX(assetHint.clip.start, pps), width: Math.max(4, toX(assetHint.clip.duration, pps)), top: trackTops[ti].top + 2, height: trackTops[ti].height - 4 }} />
+                }
+                const ti = trackOf(assetHint.trackId)
+                return <div className="drop-cut" data-testid="drop-spot" data-at={assetHint.at} style={{ left: toX(assetHint.at, pps), top: ti < 0 ? 0 : trackTops[ti].top + 2, height: ti < 0 ? totalTracksH : trackTops[ti].height - 4 }} />
+              })()}
               {insertHint && (() => {
                 const ti = project.tracks.findIndex((t) => t.id === insertHint.trackId)
                 if (ti < 0) return null

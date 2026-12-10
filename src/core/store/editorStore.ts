@@ -33,6 +33,8 @@ export interface ApplyOptions {
 export interface Selection {
   clipIds: Id[]
   trackId: Id | null
+  /** A transition selected on the timeline (exclusive with clipIds; selecting clips clears it). */
+  transitionId?: Id | null
 }
 
 export interface EditorState {
@@ -75,6 +77,8 @@ export interface EditorState {
   select(clipIds: Id[], opts?: { additive?: boolean; expandGroups?: boolean }): void
   selectTrack(trackId: Id | null): void
   clearSelection(): void
+  /** Select one transition (clears the clip selection); null deselects it. */
+  selectTransition(id: Id | null): void
   selectAll(): void
   setPlayhead(t: Micros): void
   setPlaying(playing: boolean): void
@@ -100,7 +104,8 @@ export function isDirty(s: Pick<EditorState, 'revision' | 'savedRevision'>): boo
 function pruneSelection(project: Project, sel: Selection): Selection {
   return {
     clipIds: sel.clipIds.filter((id) => project.clips[id]),
-    trackId: sel.trackId && project.tracks.some((t) => t.id === sel.trackId) ? sel.trackId : null
+    trackId: sel.trackId && project.tracks.some((t) => t.id === sel.trackId) ? sel.trackId : null,
+    transitionId: sel.transitionId && project.transitions[sel.transitionId] ? sel.transitionId : null
   }
 }
 
@@ -217,7 +222,7 @@ export function createEditorStore(initial?: Project): EditorStore {
         else ids.forEach((id) => cur.add(id))
         ids = [...cur]
       }
-      set({ selection: { ...selection, clipIds: ids } })
+      set({ selection: { ...selection, clipIds: ids, transitionId: null } })
     },
 
     selectTrack(trackId) {
@@ -228,8 +233,13 @@ export function createEditorStore(initial?: Project): EditorStore {
       set({ selection: { clipIds: [], trackId: null } })
     },
 
+    selectTransition(id) {
+      const ok = id && get().project.transitions[id] ? id : null
+      set((s) => ({ selection: { ...s.selection, clipIds: [], transitionId: ok } }))
+    },
+
     selectAll() {
-      set((s) => ({ selection: { ...s.selection, clipIds: Object.keys(s.project.clips) } }))
+      set((s) => ({ selection: { ...s.selection, clipIds: Object.keys(s.project.clips), transitionId: null } }))
     },
 
     setPlayhead(t) {
