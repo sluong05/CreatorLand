@@ -417,7 +417,10 @@ export async function mixAudioOffline(projectIn: Project, from: Micros, to: Micr
   // Echo / reverb tails reach across chunk edges: pre-roll at least that long too.
   let tail = MIX_PREROLL
   for (const c of Object.values(project.clips)) if ((c.type === 'audio' || c.type === 'video') && c.enabled) tail = Math.max(tail, fxTailUs(c.audio.fx))
-  const prerollUs = Math.floor(Math.min(from, tail) / 125) * 125
+  // Start on the timeline's 8 ms grid (= 384 frames, three 128-frame render quanta): every
+  // render then sees the same quantum boundaries, so Chromium's quantum-granular node tails
+  // (a filter feeding a reverb) cut at the same instant whichever chunk is rendered.
+  const prerollUs = from <= tail ? from : from - Math.floor((from - tail) / 8000) * 8000
   const preFrames = Math.round((prerollUs * PCM_SAMPLE_RATE) / 1e6)
   const ctx = new OfflineAudioContext(2, frames + preFrames, PCM_SAMPLE_RATE)
   const start = from - prerollUs

@@ -10,6 +10,7 @@ import { Circle, Mic, Square } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { findOrCreateVoiceoverTrack } from '@core/audio/operations'
 import { createAudioClip } from '@core/model/factories'
+import { recordingPlacement } from '@core/audio/recording'
 import { addClip } from '@core/timeline/operations'
 import { formatTimecode } from '@core/model/time'
 import { editorStore, useEditor } from '../../state/editor'
@@ -33,18 +34,6 @@ export function inputLatencyUs(stream: MediaStream, ctx: BaseAudioContext): numb
 type Phase = 'idle' | 'countdown' | 'recording' | 'saving'
 
 const MIME_CANDIDATES = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4']
-
-/**
- * Where a recording goes so it lines up with the picture (AU-033): the
- * recorded sound reaches the file `latencyUs` after it was made, so the clip
- * starts that much earlier; if that is before 0 the head is trimmed instead.
- */
-export function recordingPlacement(start: number, latencyUs: number, mediaDuration: number): { start: number; sourceIn: number } {
-  const lat = Math.max(0, Math.round(latencyUs))
-  const at = start - lat
-  if (at >= 0) return { start: at, sourceIn: 0 }
-  return { start: 0, sourceIn: Math.min(-at, Math.max(0, mediaDuration - 100_000)) }
-}
 
 /** Place an imported recording on a voice-over track at `start`, compensating `latencyUs`. Returns the new clip id. */
 export function placeRecording(mediaId: string, start: number, latencyUs = 0): string | null {

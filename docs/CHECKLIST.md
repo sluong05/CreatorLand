@@ -66,6 +66,7 @@ integration) is gathered into one ~20 minute script: [MAC-TEST.md](MAC-TEST.md).
 | Library multi-select (⌘/Shift click, ⌘A, batch add / proxies / move / remove with in-use warning) | ✅ | unit (`rangeSelection`, `removeMediaAssets`) + appshell-e2e (selection-order add as one undo step, remove-unused-only) |
 | Animated GIF / WebP play in a loop | ✅ | appshell-e2e: 10-frame GIF shows frames 0 / 3 / 3 (looped) at 0 / 0.35 / 1.35 s in the preview and the exported MP4; animated WebP uses the same ImageDecoder path (not e2e-tested) |
 | Automatic proxies on import (size / HEVC / ProRes rules) | ✅ | unit (`autoProxyReason`) + appshell-e2e (1080p import with the 720p rule gets a proxy) |
+| Video in the library → "Extract audio to library" (lossless FLAC in Generated/Audio, aligned like the mix) or "Add audio only to timeline" | ✅ | e2e `audio2d` (extracted file as long as the video; audio-only clip sounds the same as the video's audio) |
 
 ## 4. Multitrack timeline
 
@@ -195,7 +196,8 @@ node graph and gain curves as live playback (`features/audio/mixGraph.ts`). e2e 
 | Record voice-over with the microphone | ✅ | main unit (WebM → WAV, Recordings folder) + e2e with Chromium's fake microphone: clip on a voice-over track at the playhead, ~2 s, has signal. macOS permission prompt needs a check on a Mac |
 | Reverse audio | ✅ | e2e: silence-then-tone file reversed puts the tone first |
 | Display waveforms on clips | ⬜ | waveform data exists (phase 2); drawing on clips is the timeline's work |
-| Recording sync with playback | 🟡 | clip starts where the playhead was when capture began; input latency (~tens of ms) isn't compensated |
+| Recording sync with playback (input latency measured + manual Sync offset in ms) | 🟡 | unit (placement trims the head at 0) + e2e (fake mic: take moved earlier by latency + 100 ms). No loopback test on real hardware |
+| Record button in the timeline toolbar and R shortcut (press again to stop) | ✅ | e2e `audio2d` (toolbar mic starts, second click stops, clip on a voice-over track) |
 | Multitrack audio playback (Web Audio, sample-accurate, any length via PCM cache) | ✅ | e2e: audio clock runs, sources scheduled; offline mix RMS matches source, clip volume, track mute |
 | Speed / reverse in audio playback | ✅ | unit (plan + WSOLA stretch: 440 Hz stays 440 Hz at 0.5×/2×) + e2e (export mix of a ramped clip keeps 1 kHz) |
 | Keep pitch on speed change (on by default) / pitch shift in semitones | ✅ | unit (2× keeps pitch, +12 st doubles it, durations exact); e2e (keep pitch off → pitch follows speed, 1 kHz → ~250 Hz at 0.25×) |
@@ -203,6 +205,12 @@ node graph and gain curves as live playback (`features/audio/mixGraph.ts`). e2e 
 | Fade handles at the clip's top corners (frame-snapped, fades never overlap), ramps drawn on the clip | ✅ | unit (fade math) + e2e (drag 1 s → fadeIn 1,000,000 µs, shown in Properties, mix and exported WAV match the linear fade shape) |
 | Waveform on clips follows the envelope (volume keys × fades × normalization) | ✅ | e2e: 1 s fade-in waveform rises from (almost) nothing |
 | Audio crossfade under video transitions (equal-power; clips extended into their source handles, dip to/from the cut when there is no handle) | ✅ | unit (spans, handles, keys on clip time, muted side, reversed clips) + e2e (constant RMS through a 1 s dissolve in the mix and in the exported WAV; each side at -3 dB at the cut) |
+| Voice changer as a clip setting: 27 presets (None restores), pitch / timbre / intensity; baked into a cached processed copy (like denoise) so preview = export | ✅ | main unit `tests/main/voiceEffects.test.ts` (every preset renders with and without rubberband, same length, robot 100 vs 50 % differ, None = original) + e2e (chipmunk +7 st in the mix, switch preset, 50 % mix, export == preview, None without undo; AI tab chips use the same setting) |
+| Audio effects on any clip: low-pass / high-pass / band-pass filter (keyframable cutoff), echo, reverb, distortion, keyframable wet mix; live in the mix graph | ✅ | unit `tests/core/audioTools2.test.ts` (normalize, keyed cutoff, tails, deterministic reverb) + e2e (low-pass keyed 20 kHz → 400 Hz: 4 kHz down > 20 dB in mix and export; reverb tail; chunked export seamless) |
+| Audio scrubbing (short grains while dragging the ruler; toolbar toggle, ⇧S) | ✅ | e2e (meters show the tone while scrubbing on, silent off) |
+| Track height (drag the header's bottom edge, double-click resets; saved with the project) | ✅ | unit (clamp, migration) + e2e (52 → 104 px, waveform doubles, undo) |
+| Waveform follows ducking and transition crossfades | ✅ | e2e (waveform lower under a voice-over) |
+| Copy / paste audio attributes (EQ, denoise, enhance, voice effect, audio effects + their keyframes) | ✅ | unit (batch 1 attributes `audio` group copies everything incl. the new fields) |
 | Pan (-100 L … 100 R, keyframable) and channel select (stereo / left only / right only / mono mix / swap) | ✅ | unit (StereoPannerNode twin, channel matrices, migration defaults) + e2e (L-tone file: left only gives equal L/R, pan -1 silences R, pan keyframes in the mix and exported WAV) |
 
 ## 9–11. Video controls, text, transitions, effects
@@ -295,6 +303,8 @@ node graph and gain curves as live playback (`features/audio/mixGraph.ts`). e2e 
 | Audio mix in export equals the preview mix | ✅ | e2e: MP4/WAV tone at source level, length = video length; mono keeps level |
 | MP4 (H.264/HEVC + AAC), MOV (H.264/HEVC/ProRes + AAC/PCM), WebM (VP9 + Opus) | ✅ | e2e probes codec/tag/fps of each; unit tests for every argument set |
 | MP3 and WAV (16/24-bit, mono/stereo) audio-only export | ✅ | e2e |
+| M4A (AAC) and FLAC (16/24-bit) audio-only export; MP3 hidden when the FFmpeg build lacks libmp3lame | ✅ | unit (args) + e2e `audio2d` (M4A probes as AAC ~192 kb/s, FLAC bit-identical to WAV) |
+| Master loudness target on export (-14 / -16 / -23 LUFS, -1 dBTP ceiling) | ✅ | main unit (three targets ±0.5 LU, TP ≤ -1) + e2e (exported WAV -14 ±0.5 LUFS, TP ≤ -1) |
 | PNG/JPG frame export (playhead frame or numbered sequence) | ✅ | e2e |
 | VideoToolbox hardware encoding (H.264/HEVC/ProRes) on Apple Silicon | 🟡 | Encoder picked only after a test encode passes, else software + note (unit-tested). **Not yet run on a Mac**; the bundled macOS FFmpeg must include VideoToolbox |
 | Resolution presets 480p–4K, custom size (letterbox if aspect differs) | ✅ | unit (preset math) + e2e (720p, 360×360 letterbox, 4K job started) |
@@ -402,9 +412,11 @@ export read the same thing. E2E: `tests/e2e/motion.e2e.cjs` drives each feature 
 | Followers refresh when the tracked clip is moved, trimmed, re-timed or re-tracked | ✅ | unit (store) |
 | Beat detection (tempo + beats + bars) | ✅ | unit (synthetic 120 BPM) + main test (real decode, 100 BPM) + e2e (UI shows 100.1 BPM) |
 | Beat / bar markers | ✅ | e2e (markers land on the clicks) |
-| Snapping to beats while dragging | 🟡 | snap points include beats (unit); not e2e-tested |
+| Snapping to beats while dragging | ✅ | unit (snap points include detected and hand-added beats) + e2e `audio2d` (a clip dragged 4 px past a beat starts exactly on it) |
 | Cut clips to the beat (n beats each, keeps in-points) | ✅ | unit + e2e |
-| Beat ticks drawn on audio clips in the timeline | ⬜ | markers show them on the ruler for now |
+| Beat ticks drawn on audio clips in the timeline (bars taller, hand-added marked) | ✅ | e2e `audio2d` (marks at the beat x-positions, still aligned after trimming the clip start) |
+| Manual beats: B adds a beat at the playhead (also while playing), click a mark on the selected clip removes it, Reset edits | ✅ | unit `tests/core/audioBeats2.test.ts` (source-time storage through trim/speed, remove/restore, migration) + e2e (B, B while playing, click removes, undo/redo) |
+| Fit music to video: shorten/lengthen on bar lines (keeps the song's ending), crossfaded cuts, fade-out when trimmed | ✅ | unit (3-min song → 45 s within one bar of the natural ending, downbeat cuts, loop to extend, crossfades resolve) + e2e (ends with the video, parts start on downbeats, no RMS spike at the cut, one undo) |
 | Multi-camera: sync angles by audio | ✅ | unit (synthetic) + main test (AAC vs WAV, 2.5 s offset within 30 ms) + e2e |
 | Program track + continuous audio from one angle | ✅ | unit + e2e |
 | Switch angle at the playhead (click tile or keys 1–9), change a clip's angle | ✅ | unit + e2e (key "2" cuts to camera B; export renderer shows red before, blue after) |

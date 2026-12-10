@@ -47,7 +47,7 @@ export const VOICE_EFFECTS: readonly VoicePresetDef[] = [
   { id: 'higher', label: 'Higher', pitch: 4, formant: 0, fx: [] },
   { id: 'lower', label: 'Lower', pitch: -4, formant: 0, fx: [] },
   { id: 'giant', label: 'Giant', pitch: -7, formant: -10, fx: ['bass=g=4', 'aecho=0.8:0.5:25:0.25'] },
-  { id: 'vinyl', label: 'Old record', pitch: 0, fx: ['highpass=f=90', 'lowpass=f=5500', 'vibrato=f=0.6:d=0.03', "aeval='val(ch)+0.05*(random(ch)-0.5)*gt(random(ch+2),0.9993)':c=same", 'volume=1.2'] },
+  { id: 'vinyl', label: 'Old record', pitch: 0, fx: ['highpass=f=90', 'lowpass=f=5500', 'vibrato=f=0.6:d=0.03', 'acrusher=bits=12:mix=0.15', 'volume=1.2'] },
   { id: 'lofi', label: 'Lo-fi', pitch: 0, fx: ['highpass=f=150', 'lowpass=f=3200', 'acrusher=bits=9:mix=0.35', 'volume=1.4'] },
   { id: 'underwater', label: 'Underwater', pitch: -1, fx: ['lowpass=f=450', 'lowpass=f=600', 'vibrato=f=1.2:d=0.12', 'aecho=0.8:0.6:35:0.3', 'volume=1.8'] },
   { id: 'radio', label: 'Pocket radio', pitch: 0, fx: ['highpass=f=600', 'lowpass=f=4200', 'acompressor=threshold=0.08:ratio=6', 'acrusher=bits=10:mix=0.2', 'volume=2'] },

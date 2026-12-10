@@ -332,6 +332,36 @@ piece source (audioPlan piece, PCM buffer [+ stretch/pitch: speed thread])
   imported and placed at the start playhead on a voice-over track (`findOrCreateVoiceoverTrack`).
   `audio:micAccess` asks macOS for microphone permission (Info.plist has the usage string).
 
+#### 5.3.1 Batch 2D audio tools
+- Beats: `core/beats/beatOps.ts` `mediaBeats` merges detected beats with hand edits
+  (`MediaAsset.beatEdits {added, removed}`, source µs, so split/trimmed clips of one file share
+  them). `clipBeats` (snapping, markers, cut-to-beat) and the clip marks (`ClipBeats.tsx`) use it.
+  Command `addBeat` (B) adds at the playhead; a click on a mark of the selected clip removes it.
+- Fit music (`core/beats/fitMusic.ts`): `planFit` picks downbeat pairs to remove (shorten, keeps the
+  natural ending) or repeat (extend); the clip becomes back-to-back parts of the same file joined by
+  `cross-dissolve` transitions on the audio track (resolved to equal-power audio crossfades, AU-006);
+  the end is trimmed with a fade-out. `setTransition` still refuses audio clips (UI); fit inserts them directly.
+- Voice changer: `AudioProps.voiceEffect {preset, pitch, timbre, intensity}` →
+  `AudioSegment.voice` → `PcmProcessing.voice` → main bakes `core/audio/voiceEffects.ts`
+  `voiceChain` into a cached processed PCM variant (same length, pad/trim). Pitch/formant use
+  `rubberband` when the FFmpeg build has it (`hasFilter`), else asetrate+atempo and a tone tilt.
+  Pitch-shifting presets move onsets by up to ~15 ms (WSOLA); filters/echo presets are 0-latency.
+- Live effects: `AudioProps.fx` (filter, echo, reverb, distortion, `mix`) built per clip by
+  `mixGraph.buildFx` after the EQ; `audio.fx.filter.cutoff` / `audio.fx.mix` keyframes are sampled
+  every 10 ms into `setValueCurveAtTime` from a `MixClock` (live: engine anchor; offline: render
+  start). Reverb IRs are seeded noise (identical in preview and export). The offline mix pre-rolls
+  by the longest effect tail (`fxTailUs`) so chunked exports stay seamless.
+- Scrubbing: `AudioEngine.scrubGrain` plays a 70 ms grain of the mix through a throw-away
+  `MixGraph` into the master tap (meters see it); `playback.scrub` keeps one grain in flight.
+- Track height: `Track.height` (px, 28–240, absent = default per kind, `core/model/trackHeight.ts`).
+- Export: `ExportSettings.loudnessTarget` (LUFS) → main `export/loudness.ts` measures the raw mix,
+  applies gain + a 4×-oversampled limiter (-1 dBTP), re-checks once. Formats `m4a` (AAC, ipod
+  muxer) and `flac` added.
+- Extract audio: `audio:extract` writes `Generated/Audio/<name> (audio <hash>).flac` from the
+  decoded PCM (so it lines up like the mix); "Add audio only" puts an AudioClip on the video media.
+- Recording: `inputLatencyUs` (track `latency` or context base latency) + the user's Sync offset
+  (`features/audio/audioPrefs.ts`) shifts the take earlier (`core/audio/recording.ts`).
+
 ### 5.2 Export pipeline (`src/main/export`, `features/export`)
 
 ```
