@@ -23,6 +23,8 @@ import { NumberField } from '../../ui/NumberField'
 import { AnimatedField } from '../keyframes/AnimatedField'
 import { IconButton } from '../../ui/IconButton'
 import { useCropMode } from '../preview/CanvasOverlay'
+import { applyCropRatio, useCropRatio } from '../preview/cropRatio'
+import { CROP_RATIOS } from '@core/composition/quickActions'
 import { measureText } from '../preview/textLayout'
 import { MaskSection } from './MaskSection'
 import { Pipette } from 'lucide-react'
@@ -199,6 +201,7 @@ export function VisualStyleSections({ clip }: { clip: VisualClip }) {
             >
               Reset crop
             </button>
+            <CropRatioSelect clipId={clip.id} />
           </div>
           <div className="prop-grid">
             {(['left', 'top', 'right', 'bottom'] as const).map((s) => (
@@ -273,5 +276,31 @@ export function VisualStyleSections({ clip }: { clip: VisualClip }) {
         </PropSection>
       )}
     </>
+  )
+}
+
+/** Crop ratio presets (VE-011): a centred crop at the ratio; crop-dragging then keeps it. */
+function CropRatioSelect({ clipId }: { clipId: string }) {
+  const locked = useCropRatio((s) => (s.clipId === clipId ? s.aspect : null))
+  return (
+    <select
+      aria-label="Crop ratio"
+      data-testid="crop-ratio"
+      data-tooltip="Crop to a ratio (dragging the crop handles then keeps it)"
+      value={locked === null ? 'free' : String(locked)}
+      onChange={(e) => {
+        const v = e.target.value
+        if (v === 'free') return useCropRatio.getState().set(null, null)
+        const preset = CROP_RATIOS.find((r) => String(r.aspect) === v)
+        if (preset) applyCropRatio([clipId], preset.aspect)
+      }}
+    >
+      <option value="free">Free</option>
+      {CROP_RATIOS.filter((r) => r.aspect !== null).map((r) => (
+        <option key={r.label} value={String(r.aspect)}>
+          {r.label}
+        </option>
+      ))}
+    </select>
   )
 }

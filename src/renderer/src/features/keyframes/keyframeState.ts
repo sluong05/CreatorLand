@@ -38,7 +38,7 @@ if (typeof window !== 'undefined') {
     'pointerdown',
     (e) => {
       const el = e.target as Element | null
-      if (useKeyframeSelection.getState().refs.length && !el?.closest?.('.clip__kf, .properties, .context-menu')) useKeyframeSelection.getState().clear()
+      if (useKeyframeSelection.getState().refs.length && !el?.closest?.('.clip__kf, .clip__kf-lane, .properties, .context-menu')) useKeyframeSelection.getState().clear()
     },
     true
   )

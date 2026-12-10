@@ -42,6 +42,7 @@ import { useSafeArea } from '../text/safeAreaPref'
 import { SAFE_AREAS, captionPositionsLinked, propagateCaptionMove } from '@core/text/captionTools'
 import { getTrack } from '@core/model/queries'
 import { safeZone } from '@core/composition/safeZones'
+import { lockedCropAspect } from './cropRatio'
 
 /** Which clip (if any) is in on-canvas crop mode; shared with the properties panel's Crop button. */
 export const useCropMode = create<{ clipId: string | null; set(id: string | null): void }>()((set) => ({
@@ -329,7 +330,8 @@ export function CanvasOverlay({ width, height, viewScale }: { width: number; hei
         scaleX: g.sx,
         scaleY: g.sy,
         handle: g.handle,
-        pointer: p
+        pointer: p,
+        aspect: lockedCropAspect(g.id)
       })
       st.apply(
         'Crop',

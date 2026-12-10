@@ -18,6 +18,7 @@ import {
   type ShortcutMap
 } from '../../platform/shortcuts'
 import { commandLabels } from '../../app/commands'
+import { KEYMAP_PRESETS, matchingPreset, presetById } from '../../platform/keymapPresets'
 
 const GROUPS: { title: string; cmds: CommandId[] }[] = [
   { title: 'Playback & navigation', cmds: ['playPause', 'frameBack', 'frameForward', 'secondBack', 'secondForward', 'prevEdit', 'nextEdit', 'prevMarker', 'nextMarker', 'jumpStart', 'jumpEnd'] },
@@ -27,7 +28,11 @@ const GROUPS: { title: string; cmds: CommandId[] }[] = [
   { title: 'Trim, range, shuttle & main track', cmds: ['deleteLeft', 'deleteRight', 'markIn', 'markOut', 'clearRange', 'playRange', 'shuttleReverse', 'shuttleStop', 'shuttleForward', 'toggleMagnet', 'toggleLinkage', 'renameClip', 'separateAudio'] },
   { title: 'Transitions', cmds: ['applyTransitionToAll'] },
   { title: 'Clip tools', cmds: ['copyAttributes', 'pasteAttributes', 'reverseClip', 'autoAdjust', 'removeSilences', 'splitScenes'] },
-  { title: 'Window & player', cmds: ['toggleLibraryPanel', 'togglePropertiesPanel', 'toggleTimelinePanel', 'resetLayout', 'goToTime', 'toggleSafeZones'] }
+  { title: 'Window & player', cmds: ['toggleLibraryPanel', 'togglePropertiesPanel', 'toggleTimelinePanel', 'resetLayout', 'goToTime', 'toggleSafeZones'] },
+  {
+    title: 'Tools, selection & keyframes',
+    cmds: ['toolSelect', 'toolBlade', 'toggleSkimming', 'selectLeft', 'selectRight', 'splitAll', 'nudgeLeft', 'nudgeRight', 'nudgeLeftMore', 'nudgeRightMore', 'group', 'ungroup', 'toggleEnabled', 'toggleLink', 'toggleDropMode', 'toggleKeyframe', 'prevKeyframe', 'nextKeyframe', 'fullscreenPreview']
+  }
 ]
 
 /**
@@ -89,6 +94,27 @@ export function ShortcutsEditor({ onClose }: { onClose(): void }) {
       <div className="shortcuts__bar">
         <Keyboard size={15} />
         <input className="shortcuts__filter" placeholder="Search commands" aria-label="Search commands" value={filter} onChange={(e) => setFilter(e.target.value)} />
+        <select
+          className="shortcuts__preset"
+          aria-label="Keymap preset"
+          data-testid="keymap-preset"
+          data-tooltip={matchingPreset(map)?.description ?? 'Your own keys. Pick a preset to start over from it'}
+          value={matchingPreset(map)?.id ?? 'custom'}
+          onChange={(e) => {
+            const preset = presetById(e.target.value)
+            if (!preset) return
+            setError(null)
+            setRecording(null)
+            setShortcuts({ ...preset.map })
+          }}
+        >
+          {KEYMAP_PRESETS.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.label}
+            </option>
+          ))}
+          {!matchingPreset(map) && <option value="custom">Custom</option>}
+        </select>
         <button type="button" className="btn" onClick={() => setShortcuts({ ...DEFAULT_SHORTCUTS })} data-tooltip="Restore every default shortcut">
           <RotateCcw size={13} /> Reset all
         </button>

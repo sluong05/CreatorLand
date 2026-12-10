@@ -51,3 +51,60 @@
   width: 100%;
   font-size: 12px;
 }
+
+/* Stream 2C: blade tool, skimming line, drag readout, drop modes, keyboard focus. */
+.timeline--blade .clip,
+.timeline--blade .clip__handle {
+  cursor: crosshair;
+}
+.blade-line {
+  position: absolute;
+  z-index: 8;
+  width: 0;
+  border-left: 1px dashed var(--danger);
+  pointer-events: none;
+}
+.skim-line {
+  position: absolute;
+  z-index: 8;
+  width: 1px;
+  background: var(--text-1);
+  opacity: 0.8;
+  pointer-events: none;
+}
+.skim-line__time {
+  position: absolute;
+  top: 2px;
+  left: 4px;
+  padding: 0 4px;
+  border-radius: 3px;
+  font-size: 10px;
+  white-space: nowrap;
+  color: var(--text-0);
+  background: var(--bg-overlay);
+}
+.drag-readout {
+  position: fixed;
+  z-index: 1000;
+  padding: 3px 7px;
+  border-radius: 4px;
+  font-size: 11px;
+  white-space: pre;
+  pointer-events: none;
+  color: var(--text-0);
+  background: var(--bg-overlay);
+  border: 1px solid var(--line-strong);
+}
+.insert-ghost--overwrite {
+  border-color: var(--warn);
+}
+.insert-ghost--overwrite span {
+  background: var(--warn);
+}
+.insert-ghost--newTrack {
+  border-style: dotted;
+}
+.clip:focus-visible {
+  outline: 2px solid var(--text-0);
+  outline-offset: 1px;
+}

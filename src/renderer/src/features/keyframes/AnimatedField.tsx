@@ -11,6 +11,7 @@ import { editorStore, useEditor } from '../../state/editor'
 import { NumberField } from '../../ui/NumberField'
 import { KeyframeButton } from './KeyframeButton'
 import { applyKf, clipLocal } from './keyframeState'
+import { noteKeyframeGroup } from './keyframeKeys'
 
 /** Write `value` to `path` on clip `id` at the current playhead (keyframe if animated). */
 export function setAnimatedValue(id: Id, label: string, path: string, value: number, mergeKey: string, also?: (c: Clip, local: number) => void): void {
@@ -55,7 +56,8 @@ export function AnimatedField({ clip, path, label, undoLabel, keyLabel, keyPaths
   const { local } = clipLocal(clip, playhead)
   const value = evaluateProperty(clip, path, Math.min(local, Math.max(0, clip.duration - 1))) ?? 0
   return (
-    <div className="kf-field">
+    // ⌥K keyframes the group the user last touched (KB-031).
+    <div className="kf-field" onFocusCapture={() => noteKeyframeGroup(keyPaths ?? [path], keyLabel ?? label)} onPointerDownCapture={() => noteKeyframeGroup(keyPaths ?? [path], keyLabel ?? label)}>
       <NumberField label={label} value={value} {...field} onChange={onChange ?? ((v, k) => setAnimatedValue(clip.id, undoLabel ?? label, path, v, k))} />
       {diamond && <KeyframeButton clip={clip} paths={keyPaths ?? [path]} label={keyLabel ?? label} nav={false} />}
     </div>

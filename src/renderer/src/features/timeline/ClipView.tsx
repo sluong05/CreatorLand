@@ -19,6 +19,7 @@ import { findLoudness, normalizeGain } from '@core/audio/loudness'
 import { useTimelineUi } from './timelineUi'
 import { editorStore } from '../../state/editor'
 import { toast } from '../../state/ui'
+import { clipAriaLabel, onClipKeyDown } from './timelineKeyboard'
 
 /** Longest clip name kept (longer names are cut). */
 export const MAX_CLIP_NAME = 200
@@ -76,6 +77,8 @@ export interface ClipViewProps {
   view1: Micros
   height: number
   selected: boolean
+  /** This clip is the timeline's keyboard tab stop (PR-016). */
+  tabStop?: boolean
   onPointerDown(e: React.PointerEvent, clip: Clip, kind: ClipDragKind): void
   onContextMenu(e: React.MouseEvent, clip: Clip): void
 }
@@ -132,7 +135,7 @@ function WaveformCanvas({ clip, media, pps, view0, view1, className }: { clip: V
   return <canvas ref={ref} className={className} style={{ left, width }} />
 }
 
-function ClipViewImpl({ clip, media, pps, view0, view1, height, selected, onPointerDown, onContextMenu }: ClipViewProps) {
+function ClipViewImpl({ clip, media, pps, view0, view1, height, selected, tabStop, onPointerDown, onContextMenu }: ClipViewProps) {
   const left = toX(clip.start, pps)
   const width = Math.max(2, toX(clip.duration, pps))
   const path = media && !media.missing ? previewSourcePath(media) : null
@@ -149,6 +152,18 @@ function ClipViewImpl({ clip, media, pps, view0, view1, height, selected, onPoin
       onContextMenu={(e) => onContextMenu(e, clip)}
       data-clip-id={clip.id}
       data-start={clip.start}
+      role="button"
+      tabIndex={tabStop ? 0 : -1}
+      aria-label={clipAriaLabel(clip)}
+      aria-pressed={selected}
+      onKeyDown={(e) => onClipKeyDown(e, clip)}
+      // Clicks don't take keyboard focus (arrows keep stepping frames after a click).
+      onMouseDown={(e) => {
+        if (e.target instanceof HTMLInputElement) return
+        e.preventDefault()
+        // Like a click on plain space: whatever had focus (a field, another clip) loses it.
+        if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+      }}
     >
       {clip.type === 'video' && media && strip && (
         <VideoThumbs clip={clip} media={media} strip={strip} pps={pps} view0={view0} view1={view1} height={hasWave ? Math.round(bodyH * 0.62) : bodyH} />

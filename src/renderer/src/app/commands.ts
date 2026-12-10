@@ -27,6 +27,9 @@ import { removeSilencesCommand, splitScenesCommand } from '../features/smartcut/
 import { isColorClip, runAutoAdjust } from '../features/color/colorTools'
 import { goHome, newProject, openProject, packageProject, saveAsTemplate, saveProject, saveProjectAs, useSession } from '../state/session'
 import { deleteSelectedGap, isTimelineCommand, runTimelineCommand, timelineCommandLabels } from './timelineCommands'
+import { editCommandLabels, isEditCommand, runEditCommand } from './editCommands'
+import { copySelectedKeyframes, noteClipsCopied, pasteKeyframesIfCopied } from '../features/keyframes/keyframeKeys'
+import { useEditModes } from '../features/timeline/editModes'
 
 const s = () => editorStore.getState()
 
@@ -119,7 +122,8 @@ export const commandLabels: Record<CommandId, string> = {
   toggleTimelinePanel: 'Show / hide the timeline',
   resetLayout: 'Reset layout (sizes and hidden panels)',
   goToTime: 'Go to time (type a timecode)',
-  toggleSafeZones: 'Show / hide safe zones in the player'
+  toggleSafeZones: 'Show / hide safe zones in the player',
+  ...editCommandLabels
 }
 
 /** UI-level requests that a panel handles (it knows its own size/DOM). */
@@ -144,6 +148,7 @@ export function runCommand(cmd: CommandId): void {
     return
   }
   if (isTimelineCommand(cmd)) return runTimelineCommand(cmd)
+  if (isEditCommand(cmd)) return runEditCommand(cmd)
   switch (cmd) {
     case 'save':
       return void saveProject()
@@ -158,15 +163,23 @@ export function runCommand(cmd: CommandId): void {
       return
     }
     case 'copy': {
+      // Timeline diamonds selected: copy those keyframes (KF-010).
+      if (copySelectedKeyframes()) return
       const n = st.copySelection()
+      if (n) noteClipsCopied()
       if (n) toast(`Copied ${n} clip${n > 1 ? 's' : ''}`)
       return
     }
     case 'cut': {
-      if (st.copySelection()) report(st.deleteSelection())
+      if (copySelectedKeyframes()) return void deleteSelectedKeyframes()
+      if (st.copySelection()) {
+        noteClipsCopied()
+        report(st.deleteSelection())
+      }
       return
     }
     case 'paste':
+      if (pasteKeyframesIfCopied()) return
       return report(st.paste())
     case 'duplicate':
       return report(st.duplicateSelection())
@@ -193,6 +206,8 @@ export function runCommand(cmd: CommandId): void {
       if (st.selection.clipIds.length) report(st.deleteSelection(st.rippleMode))
       return
     case 'rippleDelete':
+      if (deleteSelectedKeyframes()) return
+      if (deleteSelectedGap()) return
       if (!st.selection.clipIds.length && st.selection.transitionId) return removeSelectedTransition()
       if (st.selection.clipIds.length) report(st.deleteSelection(true))
       return
@@ -252,6 +267,7 @@ export function runCommand(cmd: CommandId): void {
       st.setSnapping(!st.snapping)
       return toast(st.snapping ? 'Snapping off' : 'Snapping on')
     case 'deselect':
+      useEditModes.getState().setTool('select')
       return st.clearSelection()
     case 'shortcutsDialog':
       return void window.dispatchEvent(new Event(SHORTCUTS_DIALOG_EVENT))

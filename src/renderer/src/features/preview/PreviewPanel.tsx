@@ -26,6 +26,9 @@ import { onLutLoaded } from '../effects/lutStore'
 import { hoverFrameHook, hoverPreviewAnimating, hoverPreviewTime, onHoverPreviewChange, previewProject } from '../effects/hoverPreview'
 import { CanvasOverlay } from './CanvasOverlay'
 import { openFollowCam } from '../motion/FollowCamDialog'
+import { useEditModes, skimTime } from '../timeline/editModes'
+import { FULLSCREEN_PREVIEW_EVENT } from '../../app/editCommands'
+import { formatCombo, getShortcuts } from '../../platform/shortcuts'
 
 
 function useElementSize(ref: React.RefObject<HTMLElement | null>) {
@@ -106,12 +109,18 @@ export function PreviewPanel() {
     ensureReversedPreviews(editorStore.getState().project)
     const unsubLut = onLutLoaded(() => (dirtyRef.current = true))
     const unsubHover = onHoverPreviewChange(() => (dirtyRef.current = true))
+    // Skimming (TL-005): the frame under the timeline pointer, without moving the playhead.
+    const unsubSkim = useEditModes.subscribe((m, pm) => {
+      if (m.hoverT !== pm.hoverT || m.skimming !== pm.skimming) dirtyRef.current = true
+    })
+    let shown: number | null = null
     let raf = 0
     const loop = () => {
       const tick = playback.tick()
-      // A looping hover preview (animation / template) shows its own stretch while paused.
-      const t = (playback.playing ? null : hoverPreviewTime()) ?? tick
+      // Skimming (hover over the timeline) wins; a looping hover preview (animation / template) shows its own stretch while paused.
+      const t = skimTime(playback.playing) ?? (playback.playing ? null : hoverPreviewTime()) ?? tick
       if (dirtyRef.current || playback.playing || hoverPreviewAnimating()) {
+        shown = t
         dirtyRef.current = false
         // Hover previews draw a derived project (no undo step, never exported).
         const project = previewProject(editorStore.getState().project)
@@ -230,6 +239,8 @@ export function PreviewPanel() {
       },
       /** How many shader-transition blends ran on each path (e2e checks the GPU one is used). */
       blendStats: () => ({ ...transitionBlendStats }),
+      /** Timeline time of the frame the player last drew (the skim time while skimming). */
+      shownTime: () => shown,
       editor: editorStore
     }
     ;(window as unknown as { __clPreview: typeof hooks }).__clPreview = hooks
@@ -238,8 +249,26 @@ export function PreviewPanel() {
       unsub()
       unsubLut()
       unsubHover()
+      unsubSkim()
       renderer.dispose()
       rendererRef.current = null
+    }
+  }, [])
+
+  // Fullscreen preview shortcut (KB-032); Esc leaves fullscreen before anything else sees it.
+  useEffect(() => {
+    const toggle = () => toggleFullscreen(stageRef.current)
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || !document.fullscreenElement) return
+      e.preventDefault()
+      e.stopPropagation()
+      void document.exitFullscreen().catch(() => undefined)
+    }
+    window.addEventListener(FULLSCREEN_PREVIEW_EVENT, toggle)
+    window.addEventListener('keydown', onKey, true)
+    return () => {
+      window.removeEventListener(FULLSCREEN_PREVIEW_EVENT, toggle)
+      window.removeEventListener('keydown', onKey, true)
     }
   }, [])
 
@@ -369,7 +398,7 @@ export function PreviewPanel() {
         <div className="transport__right">
           <AudioMeter />
           <MixerButton />
-          <IconButton icon={<Maximize size={14} />} label="Fullscreen preview" onClick={() => toggleFullscreen(stageRef.current)} />
+          <IconButton icon={<Maximize size={14} />} label="Fullscreen preview (Esc exits)" shortcut={getShortcuts().fullscreenPreview[0] ? formatCombo(getShortcuts().fullscreenPreview[0]) : undefined} className="preview__fullscreen" onClick={() => toggleFullscreen(stageRef.current)} />
         </div>
       </div>
     </section>

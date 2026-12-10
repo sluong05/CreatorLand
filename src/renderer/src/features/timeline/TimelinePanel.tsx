@@ -51,6 +51,12 @@ import { HEADER_W, RULER_H, SNAP_PX, TRACK_H, fitZoom, maxZoomFor, toT, toX, vis
 import './timeline.css'
 import { TransitionBadges } from './TransitionBadges'
 import { ASSET_DRAG_TYPE, activeAssetDrag, assetDropTarget, clearAssetDrag, decodeAssetRef, dropAsset, type AssetDropTarget } from '../effects/assetDrag'
+import { bladeAt, dropMediaOnTrack, mediaDropCollides, moveToNewTrackAbove, overwriteClips } from '@core/timeline/editTools'
+import { TimelineToolbarExtras } from './TimelineToolbarExtras'
+import { HoverLine } from './HoverLine'
+import { effectiveDropMode, useEditModes } from './editModes'
+import { TIMELINE_FOCUS_CLIP_EVENT, signedTimecode } from './timelineKeyboard'
+import './editMenus'
 
 export const MEDIA_DRAG_TYPE = 'application/x-creatorland-media'
 
@@ -106,6 +112,8 @@ interface InsertHint {
   at: Micros
   /** Length of the dragged clips (the room the insert makes). */
   length: Micros
+  /** What the drop does there: insert (push the rest right), overwrite (main track), or a new track above (overlays). */
+  mode?: 'insert' | 'overwrite' | 'newTrack'
 }
 
 interface Marquee {
@@ -162,6 +170,9 @@ export function TimelinePanel() {
   const [renamingMarker, setRenamingMarker] = useState<Id | null>(null)
   const [reorder, setReorder] = useState<{ id: Id; y: number; target: number } | null>(null)
   const [assetHint, setAssetHint] = useState<AssetDropTarget | null>(null)
+  /** Move/trim readout next to the pointer while dragging (TL-012). */
+  const [readout, setReadout] = useState<{ x: number; y: number; text: string; start: Micros; duration: Micros } | null>(null)
+  const tool = useEditModes((s) => s.tool)
   const zoomAnchor = useRef<{ t: Micros; screenX: number } | null>(null)
   const prevPps = useRef(pps)
   const fps = project.settings.fps
@@ -186,6 +197,42 @@ export function TimelinePanel() {
     for (const arr of m.values()) arr.sort((a, b) => a.start - b.start)
     return m
   }, [project.clips])
+
+  /** Keyboard tab stop among the clips (PR-016): the selected clip, else the first clip from the top. */
+  const tabStopId = useMemo(() => {
+    const sel = selection.find((id) => project.clips[id])
+    if (sel) return sel
+    for (const t of project.tracks) {
+      const arr = clipsByTrack.get(t.id)
+      if (arr?.length) return arr[0].id
+    }
+    return null
+  }, [selection, project.clips, project.tracks, clipsByTrack])
+
+  // Keyboard navigation asks for a clip to be scrolled into view and focused.
+  useEffect(() => {
+    const onFocusClip = (e: Event) => {
+      const id = (e as CustomEvent<string>).detail
+      const el = scrollRef.current
+      const st = editorStore.getState()
+      const c = st.project.clips[id]
+      if (!el || !c) return
+      const x = toX(c.start, st.pxPerSecond)
+      if (x < el.scrollLeft || x > el.scrollLeft + el.clientWidth - HEADER_W - 20) el.scrollLeft = Math.max(0, x - 40)
+      let tries = 0
+      const tryFocus = () => {
+        const node = el.querySelector<HTMLElement>(`[data-clip-id="${CSS.escape(id)}"]`)
+        if (node) {
+          node.focus({ preventScroll: true })
+          node.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+        } else if (tries++ < 10) requestAnimationFrame(tryFocus)
+      }
+      // Focus at once when the clip is on screen, so fast key repeats keep walking from it.
+      tryFocus()
+    }
+    window.addEventListener(TIMELINE_FOCUS_CLIP_EVENT, onFocusClip)
+    return () => window.removeEventListener(TIMELINE_FOCUS_CLIP_EVENT, onFocusClip)
+  }, [])
 
   const trackTops = useMemo(() => {
     let y = 0
@@ -368,6 +415,16 @@ export function TimelinePanel() {
       e.stopPropagation()
       const st = editorStore.getState()
       const p = st.project
+      // Blade tool (TL-006): cut this clip (⇧: every track) at the frame under the pointer.
+      if (useEditModes.getState().tool === 'blade') {
+        let t = timeAt(e.clientX)
+        const snap = e.altKey || !st.snapping ? null : snapEdges([t], collectSnapPoints(p, { playhead: st.playhead }), toT(SNAP_PX, st.pxPerSecond)).point
+        t = snap ?? snapToFrame(t, p.settings.fps)
+        const r = st.apply(e.shiftKey ? 'Split all tracks' : 'Split', (d) => bladeAt(d, clip.id, t, e.shiftKey))
+        if (!r.ok) toast(r.error, 'error')
+        else if (!r.value.length) toast('Too close to the edge of the clip to cut there')
+        return
+      }
       const additive = e.shiftKey || e.metaKey || e.ctrlKey
       if (additive) {
         st.select([clip.id], { additive: true })
@@ -406,7 +463,23 @@ export function TimelinePanel() {
       const target = e.currentTarget as HTMLElement
       target.setPointerCapture(e.pointerId)
       const fpsNow = p.settings.fps
+      const showReadout = (ev: PointerEvent) => {
+        const d = drag.current
+        const c = d && d.moved ? editorStore.getState().project.clips[d.ids[0]] : undefined
+        if (!d || !c) return
+        if (d.kind === 'move') {
+          const start = d.insert ? d.insert.at + (d.clipStart - d.anchorStart) : c.start
+          const what = d.insert?.mode === 'overwrite' ? 'Overwrite at' : d.insert?.mode === 'newTrack' ? 'New track at' : d.insert ? 'Insert at' : 'Start'
+          setReadout({ x: ev.clientX, y: ev.clientY, start, duration: c.duration, text: `${what} ${formatTimecode(start, fpsNow)}  ${signedTimecode(start - d.clipStart, fpsNow)}` })
+        } else {
+          setReadout({ x: ev.clientX, y: ev.clientY, start: c.start, duration: c.duration, text: `Duration ${formatTimecode(c.duration, fpsNow)}  ${signedTimecode(c.duration - d.clipDuration, fpsNow)}` })
+        }
+      }
       const move = (ev: PointerEvent) => {
+        step(ev)
+        showReadout(ev)
+      }
+      const step = (ev: PointerEvent) => {
         const d = drag.current
         if (!d) return
         if (!d.moved && Math.abs(ev.clientX - d.originX) < 3 && Math.abs(ev.clientY - d.originY) < 3) return
@@ -481,11 +554,14 @@ export function TimelinePanel() {
             const sameTrack = new Set(d.ids.map((id) => pr.clips[id]?.trackId)).size === 1
             const fits = target && !target.locked && d.ids.every((id) => pr.clips[id] && trackAcceptsClip(target.kind, pr.clips[id].type))
             if (dt !== 0 && sameTrack && fits) {
-              const at = insertPointFor(pr, target.id, d.anchorStart + delta, new Set(d.ids))
-              if (d.insert?.trackId !== target.id || d.insert.at !== at) {
+              // Main track: insert or overwrite (toolbar mode, ⇧ flips it). Overlay tracks: a new track above (TL-016), ⇧ inserts.
+              const isMain = target.id === mainTrack(pr)?.id
+              const mode = isMain ? effectiveDropMode(ev.shiftKey) : ev.shiftKey ? 'insert' : 'newTrack'
+              const at = mode === 'insert' ? insertPointFor(pr, target.id, d.anchorStart + delta, new Set(d.ids)) : snapToFrame(Math.max(0, d.anchorStart + delta), fpsNow)
+              if (d.insert?.trackId !== target.id || d.insert.at !== at || d.insert.mode !== mode) {
                 const moving = d.ids.map((id) => pr.clips[id])
                 const length = Math.max(...moving.map(clipEnd)) - Math.min(...moving.map((c) => c.start))
-                d.insert = { trackId: target.id, at, length }
+                d.insert = { trackId: target.id, at, length, mode }
                 setInsertHint(d.insert)
               }
             } else if (d.insert) {
@@ -515,6 +591,7 @@ export function TimelinePanel() {
         setSnapLine(null)
         setNewTrackHint(null)
         setInsertHint(null)
+        setReadout(null)
         target.removeEventListener('pointermove', move)
         target.removeEventListener('pointerup', up)
         target.removeEventListener('pointercancel', up)
@@ -543,8 +620,20 @@ export function TimelinePanel() {
         }
         if (d?.kind === 'move' && d.moved && d.insert) {
           const ins = d.insert
-          const r = applyOrToast('Insert clip', (pr) => rippleInsertClips(pr, d.ids, ins.trackId, ins.at), d.key)
-          if (r.ok) toastInserted(r.value as RippleInsertResult, fpsNow)
+          if (ins.mode === 'overwrite') applyOrToast('Overwrite', (pr) => void overwriteClips(pr, d.ids, ins.trackId, ins.at), d.key)
+          else if (ins.mode === 'newTrack')
+            applyOrToast(
+              'Move clips to a new track',
+              (pr) => {
+                const now = Math.min(...d.ids.map((id) => pr.clips[id].start))
+                moveToNewTrackAbove(pr, d.ids, ins.trackId, ins.at - now)
+              },
+              d.key
+            )
+          else {
+            const r = applyOrToast('Insert clip', (pr) => rippleInsertClips(pr, d.ids, ins.trackId, ins.at), d.key)
+            if (r.ok) toastInserted(r.value as RippleInsertResult, fpsNow)
+          }
         }
         if (d?.kind === 'move' && d.newTrack) {
           const where = d.newTrack
@@ -565,7 +654,7 @@ export function TimelinePanel() {
       target.addEventListener('pointerup', up)
       target.addEventListener('pointercancel', up)
     },
-    [rawTrackIndexAt, seekToClientX]
+    [rawTrackIndexAt, seekToClientX, timeAt]
   )
 
   const onClipContextMenu = useCallback((e: React.MouseEvent, clip: Clip) => {
@@ -746,6 +835,18 @@ export function TimelinePanel() {
     }
     const media = project.media[mediaId]
     if (!media) return
+    // Onto a taken spot of the main track: insert (push the rest right) or overwrite (TL-047; ⇧ flips the mode).
+    const main = mainTrack(project)
+    if (main && place.preferTrackId === main.id && !main.locked && media.kind !== 'audio' && mediaDropCollides(project, media, main.id, start)) {
+      const mode = effectiveDropMode(e.shiftKey)
+      const r = applyOrToast(mode === 'insert' ? `Insert ${media.name}` : `Overwrite with ${media.name}`, (p) => dropMediaOnTrack(p, media, main.id, start, mode))
+      if (r.ok) {
+        const v = r.value as { ids: Id[]; at: Micros; length: Micros }
+        editorStore.getState().select(v.ids)
+        if (mode === 'insert') toastInserted(v, fps)
+      }
+      return
+    }
     const r = applyOrToast(`Add ${media.name}`, (p) => placeMediaSequence(p, [media], start, place))
     if (r.ok) editorStore.getState().select(r.value as Id[])
   }
@@ -764,7 +865,7 @@ export function TimelinePanel() {
   const zoomSlider = (Math.log(pps / MIN_ZOOM) / Math.log(MAX_ZOOM / MIN_ZOOM)) * 100
 
   return (
-    <section className="panel timeline" aria-label="Timeline">
+    <section className={`panel timeline${tool === 'blade' ? ' timeline--blade' : ''}`} aria-label="Timeline">
       <div className="timeline__toolbar">
         <IconButton icon={<Scissors size={15} />} label="Split" shortcut={sc('split')} onClick={() => runCommand('split')} />
         <IconButton icon={<Snowflake size={15} />} label="Freeze frame" shortcut={sc('freezeFrame')} className="timeline__freeze" onClick={() => runCommand('freezeFrame')} />
@@ -799,6 +900,7 @@ export function TimelinePanel() {
           className="timeline__linkage"
           onClick={() => runCommand('toggleLinkage')}
         />
+        <TimelineToolbarExtras />
         <span className="toolbar__divider" />
         <button type="button" className="btn" onClick={() => applyOrToast('Add video track', (p) => void addTrack(p, 'video'))} data-tooltip="Add a video/photo track on top">
           <Film size={13} /> Video track
@@ -868,6 +970,16 @@ export function TimelinePanel() {
           }
         }}
         onDrop={onDrop}
+        onPointerMove={(e) => {
+          // Skimming / blade preview line (TL-005, TL-006): only while no button is held.
+          const modes = useEditModes.getState()
+          if (!modes.skimming && modes.tool !== 'blade') return
+          const el = scrollRef.current
+          const r = el?.getBoundingClientRect()
+          if (!el || !r || e.buttons !== 0 || e.clientX - r.left < HEADER_W) return modes.setHover(null)
+          modes.setHover(snapToFrame(timeAt(e.clientX), fps), rawTrackIndexAt(e.clientY), e.shiftKey)
+        }}
+        onPointerLeave={() => useEditModes.getState().setHover(null)}
         onDragLeave={(e) => {
           if (assetHint && !e.currentTarget.contains(e.relatedTarget as Node | null)) setAssetHint(null)
         }}
@@ -957,6 +1069,7 @@ export function TimelinePanel() {
                         view1={drawView1}
                         height={TRACK_H[t.kind]}
                         selected={selectedSet.has(c.id)}
+                        tabStop={c.id === tabStopId}
                         onPointerDown={onClipPointerDown}
                         onContextMenu={onClipContextMenu}
                       />
@@ -1011,10 +1124,10 @@ export function TimelinePanel() {
                 if (ti < 0) return null
                 return (
                   <>
-                    <div className="insert-ghost" style={{ left: toX(insertHint.at, pps), top: trackTops[ti].top + 2, height: trackTops[ti].height - 4, width: Math.max(4, toX(insertHint.length, pps)) }}>
-                      <span>Insert here</span>
+                    <div className={`insert-ghost${insertHint.mode && insertHint.mode !== 'insert' ? ` insert-ghost--${insertHint.mode}` : ''}`} style={{ left: toX(insertHint.at, pps), top: trackTops[ti].top + 2, height: trackTops[ti].height - 4, width: Math.max(4, toX(insertHint.length, pps)) }}>
+                      <span>{insertHint.mode === 'overwrite' ? 'Overwrite' : insertHint.mode === 'newTrack' ? 'New track above' : 'Insert here'}</span>
                     </div>
-                    <div className="insert-hint" data-testid="insert-hint" data-at={insertHint.at} style={{ left: toX(insertHint.at, pps), top: trackTops[ti].top, height: trackTops[ti].height }} />
+                    <div className="insert-hint" data-testid="insert-hint" data-mode={insertHint.mode ?? 'insert'} data-at={insertHint.at} style={{ left: toX(insertHint.at, pps), top: trackTops[ti].top, height: trackTops[ti].height }} />
                   </>
                 )
               })()}
@@ -1025,6 +1138,12 @@ export function TimelinePanel() {
               className="reorder-line"
               style={{ top: RULER_H + (reorder.target < trackTops.length ? trackTops[reorder.target].top : totalTracksH), width: HEADER_W + view.width }}
             />
+          )}
+<HoverLine pps={pps} tracks={trackTops} totalH={totalTracksH} />
+          {readout && (
+            <div className="drag-readout mono" data-testid="drag-readout" data-start={readout.start} data-duration={readout.duration} style={{ left: readout.x + 14, top: readout.y + 16 }}>
+              {readout.text}
+            </div>
           )}
           {snapLine !== null && <div className="snap-line" style={{ left: HEADER_W + toX(snapLine, pps), top: RULER_H, height: totalTracksH }} />}
           <div className="playhead" style={{ left: HEADER_W + toX(playhead, pps), height: RULER_H + totalTracksH + 40 }}>

@@ -67,6 +67,25 @@ export type CommandId =
   | 'resetLayout'
   | 'goToTime'
   | 'toggleSafeZones'
+  | 'toggleSkimming'
+  | 'toolSelect'
+  | 'toolBlade'
+  | 'selectLeft'
+  | 'selectRight'
+  | 'splitAll'
+  | 'nudgeLeft'
+  | 'nudgeRight'
+  | 'nudgeLeftMore'
+  | 'nudgeRightMore'
+  | 'group'
+  | 'ungroup'
+  | 'toggleEnabled'
+  | 'toggleLink'
+  | 'toggleDropMode'
+  | 'toggleKeyframe'
+  | 'prevKeyframe'
+  | 'nextKeyframe'
+  | 'fullscreenPreview'
 
 export type ShortcutMap = Record<CommandId, string[]>
 
@@ -130,7 +149,27 @@ export const DEFAULT_SHORTCUTS: ShortcutMap = {
   toggleTimelinePanel: ['Mod+3'],
   resetLayout: [],
   goToTime: ['Mod+G'],
-  toggleSafeZones: []
+  toggleSafeZones: [],
+  toggleSkimming: ['S'],
+  toolSelect: ['A'],
+  toolBlade: ['B'],
+  selectLeft: ['['],
+  selectRight: [']'],
+  splitAll: ['Mod+Shift+B'],
+  nudgeLeft: ['Alt+ArrowLeft'],
+  nudgeRight: ['Alt+ArrowRight'],
+  nudgeLeftMore: ['Alt+Shift+ArrowLeft'],
+  nudgeRightMore: ['Alt+Shift+ArrowRight'],
+  group: ['Mod+G'],
+  ungroup: ['Mod+Shift+G'],
+  toggleEnabled: ['V'],
+  toggleLink: ['Mod+L'],
+  toggleDropMode: [],
+  toggleKeyframe: ['Alt+K'],
+  prevKeyframe: ['Alt+['],
+  nextKeyframe: ['Alt+]'],
+  // ⌘⇧F is Freeze frame (app menu) and ⌃⌘F is the window's own full screen, so the preview gets ⌘⌥F.
+  fullscreenPreview: ['Mod+Alt+F']
 }
 
 /** Native-menu items that are not editor commands (shown by name). */
@@ -265,6 +304,20 @@ export function normalizeCombo(combo: string): string {
     .join('+')
 }
 
+const ALT_PUNCTUATION: Record<string, string> = {
+  BracketLeft: '[',
+  BracketRight: ']',
+  Semicolon: ';',
+  Quote: "'",
+  Comma: ',',
+  Period: '.',
+  Slash: '/',
+  Backslash: '\\',
+  Minus: '-',
+  Equal: '=',
+  Backquote: '`'
+}
+
 /** Canonical combo string for a KeyboardEvent, e.g. "mod+shift+z". */
 export function eventCombo(e: Pick<KeyboardEvent, 'key' | 'code' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey'>, mac = isMac): string {
   const mod = mac ? e.metaKey : e.ctrlKey
@@ -272,6 +325,8 @@ export function eventCombo(e: Pick<KeyboardEvent, 'key' | 'code' | 'metaKey' | '
   if (e.code === 'Space' || key === ' ') key = 'space'
   else if (key.length === 1) key = key.toLowerCase()
   if (e.code?.startsWith('Key') && e.code.length === 4) key = e.code.slice(3).toLowerCase()
+  // ⌥ turns punctuation into other characters on macOS (⌥[ types “): use the physical key.
+  else if (e.altKey && e.code && ALT_PUNCTUATION[e.code]) key = ALT_PUNCTUATION[e.code]
   if (key === '+') key = '='
   return [mod ? 'mod' : '', e.altKey ? 'alt' : '', e.shiftKey ? 'shift' : '', key.toLowerCase()].filter(Boolean).join('+')
 }
