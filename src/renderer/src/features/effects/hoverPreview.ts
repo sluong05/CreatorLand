@@ -150,3 +150,6 @@ export function hoverFrameHook(frame: ResolvedFrame, project: Project, playing: 
     })
   }
 }
+
+// Test hook (renderer-only): which hover preview is showing.
+;(window as unknown as { __clHover?: unknown }).__clHover = { current: () => (current ? { key: current.key, loop: current.loop ?? null } : null) }

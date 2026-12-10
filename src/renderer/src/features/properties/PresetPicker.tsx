@@ -39,6 +39,7 @@ export function saveUserPreset(clipId: Id, kind: PresetKind, name: string): User
 
 export function PresetPicker({ clipId, kind }: { clipId: Id; kind: PresetKind }) {
   const [open, setOpen] = useState(false)
+  const [pos, setPos] = useState<{ top: number; left: number } | null>(null)
   const [name, setName] = useState('')
   const wrap = useRef<HTMLSpanElement>(null)
   const lib = useUserLibrary((s) => s.lib)
@@ -60,11 +61,15 @@ export function PresetPicker({ clipId, kind }: { clipId: Id; kind: PresetKind })
   }
   return (
     <span className="preset-picker" ref={wrap}>
-      <button type="button" className="btn btn--small" aria-expanded={open} data-testid={`presets-${kind}`} data-tooltip={`Save or apply your own ${PRESET_KIND_LABEL[kind].toLowerCase()} presets`} onClick={() => setOpen((o) => !o)}>
+      <button type="button" className="btn btn--small" aria-expanded={open} data-testid={`presets-${kind}`} data-tooltip={`Save or apply your own ${PRESET_KIND_LABEL[kind].toLowerCase()} presets`} onClick={() => {
+          const r = wrap.current?.getBoundingClientRect()
+          if (r) setPos({ top: Math.min(r.bottom + 4, window.innerHeight - 290), left: Math.max(8, Math.min(r.right - 220, window.innerWidth - 228)) })
+          setOpen((o) => !o)
+        }}>
         <Bookmark size={11} /> Presets
       </button>
       {open && (
-        <span className="preset-picker__pop" role="dialog" aria-label={`${PRESET_KIND_LABEL[kind]} presets`} data-testid={`presets-pop-${kind}`}>
+        <span className="preset-picker__pop" role="dialog" style={pos ? { position: 'fixed', top: pos.top, left: pos.left, right: 'auto' } : undefined} aria-label={`${PRESET_KIND_LABEL[kind]} presets`} data-testid={`presets-pop-${kind}`}>
           <span className="preset-picker__save">
             <input
               type="text"

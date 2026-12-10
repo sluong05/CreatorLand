@@ -14,6 +14,7 @@ type NativeProps = Omit<React.InputHTMLAttributes<HTMLInputElement>, 'value' | '
 
 export function ColorInput({ value, onChange, ...rest }: NativeProps & { value: string; onChange(v: string): void }) {
   const [open, setOpen] = useState(false)
+  const [pos, setPos] = useState<{ top: number; left: number } | null>(null)
   const wrap = useRef<HTMLSpanElement>(null)
   const input = useRef<HTMLInputElement>(null)
   const brand = useUserLibrary((s) => s.lib.brand.colors)
@@ -54,11 +55,15 @@ export function ColorInput({ value, onChange, ...rest }: NativeProps & { value: 
   return (
     <span className="color-input" ref={wrap}>
       <input ref={input} type="color" value={hex} onChange={(e) => onChange(e.target.value)} {...rest} />
-      <button type="button" className="color-input__more" aria-label={`Brand and recent colours for ${label}`} aria-expanded={open} disabled={rest.disabled} data-testid="color-swatches-toggle" onClick={() => setOpen((o) => !o)}>
+      <button type="button" className="color-input__more" aria-label={`Brand and recent colours for ${label}`} aria-expanded={open} disabled={rest.disabled} data-testid="color-swatches-toggle" onClick={() => {
+          const r = wrap.current?.getBoundingClientRect()
+          if (r) setPos({ top: Math.min(r.bottom + 4, window.innerHeight - 120), left: Math.max(8, Math.min(r.right - 180, window.innerWidth - 188)) })
+          setOpen((o) => !o)
+        }}>
         <ChevronDown size={11} />
       </button>
       {open && (
-        <span className="color-input__pop" role="dialog" aria-label="Colour swatches" data-testid="color-swatches">
+        <span className="color-input__pop" role="dialog" style={pos ? { position: 'fixed', top: pos.top, left: pos.left, right: 'auto' } : undefined} aria-label="Colour swatches" data-testid="color-swatches">
           <span className="color-input__head">Brand kit</span>
           <span className="color-input__row">
             {brand.map((c) => swatch(c, 'brand'))}
