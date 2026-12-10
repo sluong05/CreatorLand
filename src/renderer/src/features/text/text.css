@@ -530,6 +530,7 @@
   display: flex;
   gap: 6px;
   margin-top: 6px;
+}
 
 /* TX-023 selection styling */
 .text-runs {
