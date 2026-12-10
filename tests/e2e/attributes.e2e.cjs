@@ -113,7 +113,8 @@ const S = (s) => Math.round(s * 1e6)
   log('pasted Adjust + Filter onto B, transform untouched, one undo step')
 
   // ---- 3. B renders exactly like A: preview GPU and CPU, and exported stills.
-  await snap('b-gpu', S(2.5), 'auto')
+  const kind = await snap('b-gpu', S(2.5), 'auto')
+  log('auto pixel path:', kind)
   assert.equal(await snap('b-cpu', S(2.5), 'cpu'), 'cpu')
   const ab = await diff('a-look', 'b-gpu')
   const gc = await diff('b-gpu', 'b-cpu')

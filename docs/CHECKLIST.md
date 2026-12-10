@@ -95,6 +95,9 @@ integration) is gathered into one ~20 minute script: [MAC-TEST.md](MAC-TEST.md).
 | Click anywhere on the timeline to seek (ruler, empty track space, clips), frame-snapped; preview follows | ✅ | dropseek-e2e: empty-lane click seeks + deselects, clip click selects + seeks and the preview canvas changes, clip drag and box select don't seek |
 | Higher tracks render above lower | ✅ | unit (resolver layer order) |
 | Performance with long timelines | ✅ | tl-e2e: 3,072 clips over 1 h 59 m; only clips near the viewport are in the DOM (<200), scrolling ~17 ms/frame median, ~17 ms per drag step (Linux CI VM). Zoom is capped so the timeline stays within Chromium's layout limits for very long projects |
+| Copy / paste attributes (⌘⌥C / ⌘⌥V, Edit menu, clip right-click): dialog to tick groups (transform, opacity & blend, style, adjust & colour, filter, effects, animation, mask, chroma key, speed, audio, text style), last choice remembered, all selected clips, one undo step | ✅ | unit `attributes.test.ts` (groups, keyframe clamp, effect id remap, speed, locked tracks); attributes-e2e (context menu copy, menu paste, untick transform, A and B render identically in preview GPU/CPU and exported stills, undo/redo, remembered choice, saved in .cland) |
+| Apply to all (Adjust, Filter, Effects, Animation, Audio, Text sections): copies the group to every clip of the same kind on the track, one undo step | ✅ | unit `attributes.test.ts`; attributes-e2e (filter applied to all main-track clips) |
+| Multi-clip property editing: shared sections (transform, layer, adjust, filter, animation, speed, audio, text style), "—" for differing values, one undo step per change (slider drags merge) | ✅ | unit (`setAnimatableOnClips`, `commonValue`); attributes-e2e (mixed brightness shown as —, opacity/animation/mute on 2 clips, single-step undo) |
 
 ## 5–6. Layering, transforms, photo editing
 
