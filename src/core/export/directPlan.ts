@@ -160,6 +160,7 @@ export function plainBaseProblem(L: VisualLayer, frame: ResolvedFrame, placed = 
   if (L.cornerRadius > 0 || (L.border.enabled && L.border.width > 0) || L.shadow.enabled || L.backgroundColor) return 'video border, corners or shadow'
   if (L.mask.shape !== 'none' || L.chromaKey.enabled || L.masks?.length || L.lumaKey?.enabled) return 'video mask or chroma key'
   if (L.trackMatte) return 'track matte'
+  if (L.photoFrame) return 'photo frame'
   if (L.filter && L.filter.intensity > 0) return 'video filter'
   if (L.lut && L.lut.intensity > 0) return 'video LUT'
   if (L.effects.length) return 'video effects'

@@ -569,3 +569,32 @@ describe('photo slideshow builder (PH-022)', () => {
     expect(Object.keys(p.transitions)).toHaveLength(0)
   })
 })
+
+describe('photo frames (PH-018)', () => {
+  it('sets / clears a frame, resolves it on the layer, refuses direct export; painter grows outward', async () => {
+    const { setPhotoFrame, paintPhotoFrame, PHOTO_FRAME_STYLES } = await import('@core/composition/photoFrame')
+    const { plainBaseProblem } = await import('@core/export/directPlan')
+    const { p, clip } = imageProject()
+    expect(() => setPhotoFrame(p, [clip.id], { style: 'nope' as never, color: '#ffffff' })).toThrow()
+    setPhotoFrame(p, [clip.id], { style: 'instant', color: '#F6F3EC' })
+    expect(p.clips[clip.id]).toMatchObject({ visual: { photoFrame: { style: 'instant', color: '#f6f3ec' } } })
+    expect(resolveFrame(p, S(1)).layers[0].photoFrame?.style).toBe('instant')
+    setPhotoFrame(p, [clip.id], null)
+    expect((p.clips[clip.id] as ImageClip).visual.photoFrame).toBeUndefined()
+    const v = addClip(p, createClipForMedia(p.media.med_v, { trackId: addTrack(p, 'video', 0).id, start: 0 })) as VideoClip
+    setPhotoFrame(p, [v.id], { style: 'film', color: '#121212' })
+    const f = resolveFrame(p, S(1))
+    expect(plainBaseProblem(f.layers.find((l) => l.clipId === v.id)!, f, true)).toBe('photo frame')
+    for (const s of PHOTO_FRAME_STYLES) {
+      const rects: number[][] = []
+      const g = { fillStyle: '' as unknown, strokeStyle: '' as unknown, lineWidth: 0, fillRect: (...a: number[]) => void rects.push(a), strokeRect() {}, beginPath() {}, roundRect: (...a: number[]) => void rects.push(a), fill() {} }
+      paintPhotoFrame(g, { style: s.id, color: s.color }, 200, 100)
+      const [x, y, w, h] = rects[0]
+      expect(x).toBeLessThan(-100)
+      expect(y).toBeLessThan(-50)
+      expect(x + w).toBeGreaterThan(100)
+      expect(y + h).toBeGreaterThan(50)
+      if (s.id === 'instant') expect(y + h - 50).toBeGreaterThan(3 * (-50 - y))
+    }
+  })
+})

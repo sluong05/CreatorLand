@@ -2,7 +2,7 @@ import { FlipHorizontal2, FlipVertical2, Lock, Unlock } from 'lucide-react'
 import { CompoundSection } from '../compound/CompoundSection'
 import { CanvasSizeFields } from './CanvasSizeFields'
 import { BackgroundStyleFields, CanvasBackgroundSection, firstPhotoBackground } from './CanvasBackgroundSection'
-import { LivePhotoSection } from './PhotoSections'
+import { LivePhotoSection, PhotoFrameSection } from './PhotoSections'
 import { defaultPattern, setProjectBackground } from '@core/composition/canvasBackground'
 import { TimecodeField } from '../../ui/TimecodeField'
 import { moveClip, trimClipEnd } from '@core/timeline/operations'
@@ -242,7 +242,7 @@ function ClipProperties({ clip, project }: { clip: Clip; project: Project }) {
       {clip.type === 'compound' && <CompoundSection clip={clip} project={project} />}
       {clip.type !== 'audio' && clip.type !== 'adjustment' && <VisualSection clip={clip} />}
       {clip.type !== 'audio' && <VisualStyleSections clip={clip} />}
-      <PropSection id="canvasBg">{(clip.type === 'video' || clip.type === 'image') && <CanvasBackgroundSection clip={clip} project={project} />}{clip.type === 'image' && <LivePhotoSection clip={clip} project={project} />}</PropSection>
+      <PropSection id="canvasBg">{(clip.type === 'video' || clip.type === 'image') && <CanvasBackgroundSection clip={clip} project={project} />}{(clip.type === 'video' || clip.type === 'image') && <PhotoFrameSection clip={clip} />}{clip.type === 'image' && <LivePhotoSection clip={clip} project={project} />}</PropSection>
       <PropSection id="adjust">{(clip.type === 'video' || clip.type === 'image' || clip.type === 'compound' || (clip.type === 'adjustment' && !region)) && <AdjustSection clip={clip} />}</PropSection>
       <PropSection id="color">{(clip.type === 'video' || clip.type === 'image' || clip.type === 'compound' || (clip.type === 'adjustment' && !region)) && <ColorSection clip={clip} />}</PropSection>
       <PropSection id="animation">{(clip.type === 'video' || clip.type === 'image' || clip.type === 'shape' || clip.type === 'compound') && <AnimationSection clip={clip} />}</PropSection>

@@ -801,6 +801,44 @@ const S = (s) => Math.round(s * 1e6)
   }
   log('slideshow ok')
 
+  // ---- 17. PH-018: photo frames around a photo (export render, GPU = CPU, undo)
+  {
+    await edit((p) => { for (const k of Object.keys(p.clips)) delete p.clips[k]; p.transitions = {}; p.settings.background = { type: 'color', color: '#000000' } })
+    await setPlayhead(0)
+    await win.dblclick('.media-card:has-text("red.png")')
+    await win.waitForFunction(() => Object.values(window.__clPreview.editor.getState().project.clips).some((c) => c.type === 'image'))
+    const fidr = (await clips()).find((c) => c.type === 'image').id
+    await edit((p, cid) => Object.assign(p.clips[cid].visual.transform, { scaleX: 0.5, scaleY: 0.5 }), fidr)
+    await select(fidr)
+    await win.waitForSelector('[data-testid="photo-frame-section"]', { timeout: 10000 })
+    await win.click('[data-testid="photo-frame-section"] [data-frame="instant"]')
+    c = await clipById(fidr)
+    assert.deepEqual(c.visual.photoFrame, { style: 'instant', color: '#f6f3ec' })
+    // Photo 320×180 in the middle; the print border is 0.06×180 at the sides and 0.24×180 below.
+    const photo = await both(S(0.5), 320, 180)
+    const chin = await both(S(0.5), 320, 295)
+    const side = await both(S(0.5), 155, 180)
+    const out = await both(S(0.5), 320, 330)
+    assert.ok(photo[0] > 200 && photo[1] < 40, `photo inside the frame (${photo})`)
+    assert.ok(chin[0] > 225 && chin[1] > 225 && chin[2] > 215, `wide bottom border (${chin})`)
+    assert.ok(side[0] > 225 && side[1] > 225, `side border (${side})`)
+    assert.ok(out[0] < 30, `background past the frame (${out})`)
+    await parity('frame-instant', S(0.5))
+    for (const st of ['film', 'gallery', 'card']) {
+      await win.click(`[data-testid="photo-frame-section"] [data-frame="${st}"]`)
+      await parity(`frame-${st}`, S(0.5))
+      if (st === 'gallery') {
+        const top = await both(S(0.5), 320, 78)
+        assert.ok(top[0] < 120 && top[0] > 20, `gallery moulding above the photo (${top})`)
+      }
+    }
+    await win.click('[data-testid="photo-frame-section"] [data-frame="none"]')
+    assert.equal((await clipById(fidr)).visual.photoFrame, undefined)
+    await P(() => window.__clPreview.editor.getState().undo())
+    assert.equal((await clipById(fidr)).visual.photoFrame.style, 'card', 'undo brings the last frame back')
+  }
+  log('photo frames ok')
+
   // @@NEXT@@
 
   const relevant = errors.filter((e) => !/Autofill|DevTools/.test(e))

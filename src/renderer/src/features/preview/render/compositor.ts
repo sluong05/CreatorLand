@@ -21,6 +21,7 @@ import { gradeUniforms } from '@core/effects/colorGrade'
 import { PIXEL_BLENDS, blendPixelOver } from '@core/effects/blendModes'
 import { backgroundImageLayer, type ResolvedFrame, type VisualLayer } from '@core/composition/resolve'
 import { paintPattern } from '@core/composition/canvasBackground'
+import { paintPhotoFrame, photoFrameInsets } from '@core/composition/photoFrame'
 import type { BlendMode, Shadow } from '@core/model/types'
 import { LayerProcessor, needsProcessing, type PixelProcessor, type ProcessParams } from './layerProcessor'
 import { CpuProcessor } from './cpuProcessor'
@@ -387,6 +388,12 @@ function drawLayer(c: CanvasRenderingContext2D, L: VisualLayer, frame: ResolvedF
   } else {
     applyShadow(c, L.shadow, H, o.scale)
     let shadowPending = L.shadow.enabled
+    if (L.photoFrame) {
+      // Decorative frame (PH-018) behind the picture; it takes the layer's shadow.
+      paintPhotoFrame(c, L.photoFrame, w, h)
+      clearShadow(c)
+      shadowPending = false
+    }
     if (L.backgroundColor) {
       c.fillStyle = L.backgroundColor
       roundedRectPath(c, x, y, w, h, radius)
@@ -431,6 +438,10 @@ function layerBounds(L: VisualLayer, frame: ResolvedFrame, scale: number): { x0:
   const ex = Math.abs(hw * Math.cos(r)) + Math.abs(hh * Math.sin(r))
   const ey = Math.abs(hw * Math.sin(r)) + Math.abs(hh * Math.cos(r))
   let pad = 0.03 * H + (L.border.enabled ? L.border.width * H : 0)
+  if (L.photoFrame) {
+    const i = photoFrameInsets(L.photoFrame.style)
+    pad += Math.max(i.left, i.top, i.right, i.bottom) * Math.min(hw, hh) * 2
+  }
   if (L.shadow.enabled) pad += (L.shadow.blur * 2.5 + Math.max(Math.abs(L.shadow.offsetX), Math.abs(L.shadow.offsetY))) * H
   pad += ((L.transition?.blur ?? 0) * H + (L.adjustments.blur ?? 0) * 0.02 * H) * 3
   if (L.text) {

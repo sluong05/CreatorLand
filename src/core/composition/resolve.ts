@@ -27,7 +27,9 @@ import { clamp, usToSeconds, type Micros } from '../model/time'
 import { estimateMeasure, layoutText } from '../text/layout'
 import { comboMotion, effectMotion, inOutMotion, isComboPreset, loopMotion } from '../effects/animations'
 import { extendedTransitionStyle } from '../effects/transitions'
+import { isPhotoFrame } from './photoFrame'
 import { COLOR_ANIMATABLE_PATHS, createColorGrade, gradeIsNeutral, HSL_HUES, WHEELS } from '../effects/colorGrade'
+import type { PhotoFrame } from '../model/types'
 import type {
   AnimationPreset,
   AudibleClip,
@@ -152,6 +154,8 @@ export interface VisualLayer {
   border: Border
   shadow: Shadow
   backgroundColor: string | null
+  /** Decorative frame around the picture (PH-018). */
+  photoFrame?: PhotoFrame
   mask: Mask
   /** Extra masks combined with `mask` (MK-017), evaluated at this frame; absent = none. */
   masks?: ExtraMask[]
@@ -731,6 +735,7 @@ function buildLayer(p: Project, clip: VisualClip, t: Micros, z: number, opts: Re
     border: v.border,
     shadow: v.shadow,
     backgroundColor: v.backgroundColor,
+    ...(v.photoFrame && isPhotoFrame(v.photoFrame) && (clip.type === 'image' || clip.type === 'video') ? { photoFrame: v.photoFrame } : {}),
     mask: {
       ...maskWithDefaults(v.mask),
       points: v.mask.shape === 'pen' ? pointsAt(clip, local) : (v.mask.points ?? []),

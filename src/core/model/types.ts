@@ -190,6 +190,14 @@ export type CanvasBackground =
   /** An imported photo, scaled to fill the canvas (VE-024). Missing media = black. */
   | { type: 'image'; mediaId: Id }
 
+/** Decorative photo frame styles (PH-018). */
+export type PhotoFrameStyle = 'instant' | 'film' | 'gallery' | 'card'
+export interface PhotoFrame {
+  style: PhotoFrameStyle
+  /** Main frame colour (#rrggbb). */
+  color: string
+}
+
 /** Generated canvas background patterns (core/composition/canvasBackground.ts). */
 export type BackgroundPatternId = 'stripes' | 'diagonal' | 'dots' | 'grid' | 'checks' | 'linear-gradient' | 'radial-gradient'
 
@@ -1031,6 +1039,8 @@ export interface VisualProps {
    * areas): overrides `settings.background`. Absent/null = the project's.
    */
   canvasBackground?: ClipCanvasBackground | null
+  /** Decorative frame drawn around the picture (PH-018, core/composition/photoFrame.ts). Absent = none. */
+  photoFrame?: PhotoFrame | null
   /**
    * Edge refinement of the layer's transparency (cutouts, chroma key; MK-013),
    * in canvas px at project resolution: `choke` > 0 shrinks the edge, < 0
