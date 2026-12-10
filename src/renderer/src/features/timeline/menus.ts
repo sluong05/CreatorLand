@@ -22,6 +22,7 @@ import { formatCombo, getShortcuts, type CommandId } from '../../platform/shortc
 import { useEditTemplates } from '../templates/editTemplatesState'
 import { applyOrToast } from './TrackHeader'
 import { revealMedia, useTimelineUi } from './timelineUi'
+import { copyAttributesFrom, useAttributes } from '../attributes/attributesState'
 
 /** Display label for a command's first shortcut (live; customizable). */
 export const shortcutLabel = (cmd: CommandId): string | undefined => {
@@ -60,6 +61,15 @@ clipMenu.register(
     cmdItem('Duplicate', 'duplicate')
   ],
   10
+)
+
+clipMenu.register(
+  'attributes',
+  ({ clip }) => [
+    { label: 'Copy attributes', shortcut: shortcutLabel('copyAttributes'), onSelect: () => copyAttributesFrom(clip.id) },
+    { label: 'Paste attributes…', shortcut: shortcutLabel('pasteAttributes'), disabled: !useAttributes.getState().snapshot, onSelect: () => runCommand('pasteAttributes') }
+  ],
+  15
 )
 
 clipMenu.register(

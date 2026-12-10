@@ -13,6 +13,7 @@ import { toast, useUi } from '../../state/ui'
 import { IconButton } from '../../ui/IconButton'
 import { lutError } from './lutStore'
 import { AnimatedField } from '../keyframes/AnimatedField'
+import { ApplyToAllButton } from '../attributes/ApplyToAllButton'
 
 let gesture = 0
 
@@ -51,7 +52,10 @@ export function EffectsProperties({ clip }: { clip: VisualClip }) {
   const loop = v.animationLoop?.preset ?? 'none'
   return (
     <div className="prop-section" data-testid="effects-properties">
-      <div className="prop-section__title">Filter</div>
+      <div className="prop-title-row">
+        <span className="prop-section__title">Filter</span>
+        <ApplyToAllButton clipId={clip.id} group="filter" />
+      </div>
       {v.filter ? (
         <div className="fx-prop">
           <div className="fx-prop__head">
@@ -75,7 +79,10 @@ export function EffectsProperties({ clip }: { clip: VisualClip }) {
         </button>
       )}
 
-      <div className="prop-section__title">Effects</div>
+      <div className="prop-title-row">
+        <span className="prop-section__title">Effects</span>
+        <ApplyToAllButton clipId={clip.id} group="effects" />
+      </div>
       {!v.effects.length && (
         <button type="button" className="btn btn--small" onClick={() => setTab('effects')}>
           Add an effect…

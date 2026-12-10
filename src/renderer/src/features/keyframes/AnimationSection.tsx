@@ -13,6 +13,7 @@ import type { AnimationPreset, ClipAnimation, VisualClip } from '@core/model/typ
 import { NumberField } from '../../ui/NumberField'
 import { toast } from '../../state/ui'
 import { applyKf } from './keyframeState'
+import { ApplyToAllButton } from '../attributes/ApplyToAllButton'
 
 const IN_OUT: { id: AnimationPreset; label: string }[] = [
   { id: 'none', label: 'None' },
@@ -78,7 +79,10 @@ export function AnimationSection({ clip }: { clip: VisualClip }) {
   }
   return (
     <div className="prop-section" data-testid="animation-section">
-      <div className="prop-section__title">Animation</div>
+      <div className="prop-title-row">
+        <span className="prop-section__title">Animation</span>
+        <ApplyToAllButton clipId={clip.id} group="animation" />
+      </div>
       <AnimRow clip={clip} which="animationIn" label="In" />
       <AnimRow clip={clip} which="animationOut" label="Out" />
       <label className="prop-check">

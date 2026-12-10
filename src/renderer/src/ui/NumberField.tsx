@@ -16,12 +16,14 @@ interface Props {
   suffix?: string
   /** Displayed = value * displayScale (e.g. 100 for percentages). */
   displayScale?: number
+  /** Multi-selection whose values differ: shows "—" until a value is typed or scrubbed. */
+  mixed?: boolean
 }
 
 let gestureSeq = 0
 
-export function NumberField({ label, value, onChange, step = 1, min = -Infinity, max = Infinity, precision = 0, suffix, displayScale = 1 }: Props) {
-  const shown = (value * displayScale).toFixed(precision)
+export function NumberField({ label, value, onChange, step = 1, min = -Infinity, max = Infinity, precision = 0, suffix, displayScale = 1, mixed = false }: Props) {
+  const shown = mixed ? '—' : (value * displayScale).toFixed(precision)
   const [text, setText] = useState(shown)
   const focused = useRef(false)
   useEffect(() => {

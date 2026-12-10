@@ -161,6 +161,29 @@ changing meaning requires bumping `PROJECT_SCHEMA_VERSION` and a step in `migrat
   (`core/animation/presets.ts`: fade, slide, zoom, pan, Ken Burns variants) writes ordinary editable keys
   relative to the layer's current value.
 
+### 4.2 Attribute groups (`core/timeline/attributes.ts`, `features/attributes`)
+- ONE definition of which clip fields form each copyable group (`ATTRIBUTE_GROUPS`): transform
+  (fit/transform/crop), blend (opacity/blend mode), style (corners/border/shadow/background fill),
+  adjust (`visual.adjustments` + `visual.color`), filter, effects (+ motion blur), animation
+  (in/out/loop presets), mask, chroma key, speed (`speed`/`speedCurve`), audio (whole `AudioProps`)
+  and text style (`TextProps` minus `content`/`words`). Each group lists field paths (whole
+  sub-objects are copied, so fields added inside them later travel automatically) and keyframe
+  path prefixes. `clipAttributeGroups(clip)` says which groups a clip carries (blur regions: blend
+  and mask only; freeze frames: no speed).
+- `extractGroup`/`extractAttributes` snapshot values + clip-local keyframes (JSON-safe);
+  `applyGroupToClip` writes a group (target's keys of that group replaced, new key ids, keys past
+  the target's end clamped with `sliceKeyframes`, effect ids remapped with their keyframes, in/out
+  preset lengths fitted, tracking/follow-cam detached when the transform is pasted);
+  `pasteAttributes(p, ids, snapshot, groups)` does many clips (speed first via
+  `setClipSpeed`/`setSpeedCurve`, skipped with a reason when it does not fit; locked tracks
+  skipped); `applyGroupToAll(p, sourceId, group)` targets clips of the same kind on the same track.
+- Multi-clip editing helpers: `commonValue` (value or `MIXED`), `sharedGroups`, `editClips`,
+  `setAnimatableOnClips` (keyframe at the playhead on animated clips, static value otherwise).
+- UI: commands `copyAttributes` (⌘⌥C) / `pasteAttributes` (⌘⌥V, Edit menu + clip context menu)
+  open `PasteAttributesDialog` (last ticked groups remembered in localStorage);
+  `ApplyToAllButton` in the Adjust, Filter, Effects, Animation, Audio and Text sections;
+  `MultiClipProperties` replaces the multi-selection placeholder in the Properties panel.
+
 ## 5. Preview / export parity (the most important rule)
 
 Both the preview and the exporter must get "what is on screen/heard at time t" from
