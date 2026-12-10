@@ -101,6 +101,7 @@ export type CommandId =
   | 'breakApartCompound'
   | 'openCompound'
   | 'closeCompound'
+  | 'autoCut'
 
 export type ShortcutMap = Record<CommandId, string[]>
 
@@ -199,7 +200,8 @@ export const DEFAULT_SHORTCUTS: ShortcutMap = {
   createCompound: ['Alt+G'],
   breakApartCompound: ['Alt+Shift+G'],
   openCompound: [],
-  closeCompound: []
+  closeCompound: [],
+  autoCut: []
 }
 
 /** Native-menu items that are not editor commands (shown by name). */

@@ -199,13 +199,16 @@ export const commandLabels: Record<CommandId, string> = {
   createCompound: 'Create compound clip',
   breakApartCompound: 'Break apart compound clip',
   openCompound: 'Edit compound clip contents',
-  closeCompound: 'Leave compound clip (back to parent timeline)'
+  closeCompound: 'Leave compound clip (back to parent timeline)',
+  autoCut: 'AutoCut clips to the music beat…'
 }
 
 /** Opens the cover designer (features/cover/CoverDialog.tsx). */
 export const COVER_DIALOG_EVENT = 'creatorland:cover-dialog'
 /** Opens version history (features/versions/VersionsDialog.tsx). */
 export const VERSIONS_DIALOG_EVENT = 'creatorland:versions-dialog'
+/** Opens AutoCut (features/motion/AutoCutDialog.tsx); detail { musicId? }. */
+export const AUTO_CUT_DIALOG_EVENT = 'creatorland:auto-cut-dialog'
 
 /** UI-level requests that a panel handles (it knows its own size/DOM). */
 export const TIMELINE_ZOOM_FIT_EVENT = 'creatorland:timeline-zoom-fit'
@@ -393,6 +396,8 @@ export function runCommand(cmd: CommandId): void {
       const ps = usePreviewSettings.getState()
       return ps.set({ compare: !ps.compare })
     }
+    case 'autoCut':
+      return void window.dispatchEvent(new CustomEvent(AUTO_CUT_DIALOG_EVENT))
     case 'editCover':
       return void window.dispatchEvent(new Event(COVER_DIALOG_EVENT))
     case 'projectVersions':
