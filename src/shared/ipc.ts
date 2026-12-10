@@ -14,6 +14,7 @@
 import type { BeatAnalysis, MediaKind, Project, StabilizeAnalysis, TrackSample } from '../core/model/types'
 import type { GraphicTemplate } from '../core/text/templates'
 import type { EditTemplate } from '../core/templates/editTemplates'
+import type { ColorPreset } from '../core/effects/colorPresets'
 import type { ExportCapabilities, ExportJob, ExportSettings, ExportWorkerInit } from './export'
 import type { AiApi } from './ai'
 import type { SfxCatalog } from './sfx'
@@ -38,6 +39,10 @@ export const IPC = {
   editTemplatesRename: 'editTemplates:rename',
   editTemplatesDelete: 'editTemplates:delete',
   editTemplatesReveal: 'editTemplates:reveal',
+  colorPresetsList: 'colorPresets:list',
+  colorPresetsSave: 'colorPresets:save',
+  colorPresetsRename: 'colorPresets:rename',
+  colorPresetsDelete: 'colorPresets:delete',
   subtitlesOpen: 'subtitles:open',
   subtitlesSave: 'subtitles:save',
   mediaPoster: 'media:poster',
@@ -593,6 +598,13 @@ export interface CreatorLandApi {
   }
   /** Offline AI tools (captions, text-to-speech, voice changer, cutout, reframe). */
   ai: AiApi
+  /** Saved colour presets (Adjust + grade + LUT + filter), stored in the app data folder. */
+  colorPresets: {
+    list(): Promise<ColorPreset[]>
+    save(preset: ColorPreset): Promise<Result<ColorPreset>>
+    rename(id: string, name: string): Promise<Result<ColorPreset>>
+    delete(id: string): Promise<boolean>
+  }
 }
 
 /** Kinds of user content packs. */

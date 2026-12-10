@@ -166,6 +166,12 @@ const api: CreatorLandApi = {
     delete: (id) => ipcRenderer.invoke(IPC.editTemplatesDelete, id),
     reveal: () => ipcRenderer.invoke(IPC.editTemplatesReveal)
   },
+  colorPresets: {
+    list: () => ipcRenderer.invoke(IPC.colorPresetsList),
+    save: (p) => ipcRenderer.invoke(IPC.colorPresetsSave, p),
+    rename: (id, name) => ipcRenderer.invoke(IPC.colorPresetsRename, id, name),
+    delete: (id) => ipcRenderer.invoke(IPC.colorPresetsDelete, id)
+  },
   ai: {
     status: () => ipcRenderer.invoke(AI_IPC.status),
     voices: () => ipcRenderer.invoke(AI_IPC.voices),

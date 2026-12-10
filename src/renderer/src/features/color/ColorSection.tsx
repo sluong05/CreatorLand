@@ -27,9 +27,10 @@ import { AnimatedField } from '../keyframes/AnimatedField'
 import { KeyframeButton } from '../keyframes/KeyframeButton'
 import { applyKf, clipLocal } from '../keyframes/keyframeState'
 import { ColorMatchPanel } from './ColorTools'
+import { ColorPresetsPanel } from './ColorPresets'
 import './color.css'
 
-type Tab = 'hsl' | 'curves' | 'wheels' | 'match'
+type Tab = 'hsl' | 'curves' | 'wheels' | 'match' | 'presets'
 
 /** Make sure the clip has a color grade object (projects from before color tools have none). */
 function ensureColor(c: Clip): ColorGrade | null {
@@ -81,7 +82,8 @@ export function ColorSection({ clip }: { clip: VisualClip }) {
             ['hsl', 'HSL'],
             ['curves', 'Curves'],
             ['wheels', 'Wheels'],
-            ['match', 'Match']
+            ['match', 'Match'],
+            ['presets', 'Presets']
           ] as const
         ).map(([k, label]) => (
           <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'is-on' : ''} data-testid={`color-tab-${k}`} onClick={() => setTab(k)}>
@@ -93,6 +95,7 @@ export function ColorSection({ clip }: { clip: VisualClip }) {
       {tab === 'curves' && <CurvesPanel clip={clip} />}
       {tab === 'wheels' && <WheelsPanel clip={clip} />}
       {tab === 'match' && <ColorMatchPanel clip={clip} />}
+      {tab === 'presets' && <ColorPresetsPanel clip={clip} />}
     </div>
   )
 }

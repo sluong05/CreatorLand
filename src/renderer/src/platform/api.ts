@@ -94,6 +94,12 @@ const browserStub: CreatorLandApi = {
     delete: async () => false,
     reveal: async () => undefined
   },
+  colorPresets: {
+    list: async () => [],
+    save: async () => NEEDS_DESKTOP,
+    rename: async () => NEEDS_DESKTOP,
+    delete: async () => false
+  },
   ai: {
     status: unavailable,
     voices: async () => [],
