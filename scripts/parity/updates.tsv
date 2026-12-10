@@ -234,3 +234,126 @@ MK-012	FULL	2	object cutout on video
 FX-028	PARTIAL	2	no manual refine brush
 MK-013	FULL	2	edge shrink/feather/temporal smoothing
 AI-040	FULL	2	model manager: licence, size, path, checksum, re-download
+VE-041	FULL	3	stream 3A
+VE-044	FULL	3	stream 3A
+TR-023	FULL	3	stream 3A
+VE-026	FULL	3	stream 3A
+VE-018	FULL	3	stream 3A
+VE-042	FULL	3	stream 3A
+KB-023	FULL	3	stream 3A
+KB-024	FULL	3	stream 3A
+KB-025	FULL	3	stream 3A
+KB-029	FULL	3	stream 3A
+KB-030	FULL	3	stream 3A
+KB-005	FULL	3	stream 3A
+KB-028	FULL	3	stream 3A
+KB-033	FULL	3	stream 3A
+KB-034	FULL	3	stream 3A
+KB-035	FULL	3	stream 3A
+KB-036	FULL	3	stream 3A
+KB-038	FULL	3	stream 3A
+KB-039	FULL	3	stream 3A
+KB-002	FULL	3	stream 3A
+UI-016	FULL	3	stream 3A
+UI-025	FULL	3	stream 3A
+PM-014	FULL	3	stream 3A
+UI-023	FULL	3	stream 3A
+UI-024	FULL	3	stream 3A
+PF-016	FULL	3	stream 3A
+EX-015	FULL	3	stream 3A
+TL-031	FULL	3	stream 3A
+TL-034	FULL	3	stream 3A
+TL-043	FULL	3	stream 3A
+TL-050	FULL	3	stream 3A
+UI-007	FULL	3	stream 3A
+KB-021	PARTIAL	3	Cmd+Shift+A deselects; Opt+X kept for Clear In/Out
+TL-052	PARTIAL	3	scroll to selected done; track collapse not done
+PR-010	FULL	3	stream 3B
+PR-019	FULL	3	stream 3B
+PR-020	FULL	3	stream 3B
+PR-018	FULL	3	stream 3B
+PR-021	FULL	3	stream 3B
+PR-022	FULL	3	stream 3B
+PR-005	FULL	3	stream 3B
+PR-006	FULL	3	stream 3B
+PM-007	FULL	3	stream 3B
+PR-011	FULL	3	stream 3B
+PR-012	FULL	3	stream 3B
+PR-014	FULL	3	stream 3B
+PF-003	FULL	3	stream 3B
+PM-003	FULL	3	stream 3B
+PM-004	FULL	3	stream 3B
+MI-013	FULL	3	stream 3B
+MI-021	FULL	3	stream 3B
+CO-011	FULL	3	stream 3B
+TP-005	FULL	3	stream 3B
+TP-023	FULL	3	stream 3B
+TP-007	FULL	3	stream 3B
+MK-017	FULL	3	stream 3C
+MK-020	FULL	3	stream 3C
+MK-021	FULL	3	stream 3C
+MK-007	FULL	3	stream 3C
+KF-005	FULL	3	stream 3C
+MK-002	FULL	3	stream 3C
+MK-019	FULL	3	stream 3C
+MK-015	FULL	3	stream 3C
+FX-016	FULL	3	stream 3C
+CO-005	FULL	3	stream 3C
+CO-009	FULL	3	stream 3C
+CO-022	FULL	3	stream 3C
+VE-012	FULL	3	stream 3C
+KF-013	FULL	3	stream 3C
+KF-020	FULL	3	stream 3C
+VE-024	FULL	3	stream 3C
+VE-030	FULL	3	stream 3C
+FX-024	FULL	3	stream 3C
+AI-032	FULL	3	stream 3C
+PH-026	FULL	3	stream 3C
+PH-023	FULL	3	stream 3C
+PH-018	FULL	3	stream 3C
+PH-022	FULL	3	stream 3C
+TX-023	FULL	3	stream 3D
+TX-006	FULL	3	stream 3D
+TX-009	FULL	3	stream 3D
+TX-008	FULL	3	stream 3D
+TX-020	FULL	3	stream 3D
+TX-045	FULL	3	stream 3D
+TX-030	FULL	3	stream 3D
+TX-053	FULL	3	stream 3D
+TX-056	FULL	3	stream 3D
+TP-001	FULL	3	stream 3D
+TR-016	FULL	3	stream 3D
+TR-017	FULL	3	stream 3D
+KF-015	FULL	3	stream 3D
+KF-016	FULL	3	stream 3D
+AI-020	FULL	3	stream 3D
+AU-006	FULL	3	stream 3E
+AU-022	FULL	3	stream 3E
+AU-019	FULL	3	stream 3E
+AU-034	FULL	3	stream 3E
+AU-038	FULL	3	stream 3E
+AU-048	FULL	3	stream 3E
+AU-060	FULL	3	stream 3E
+MI-023	FULL	3	stream 3E
+MI-024	FULL	3	stream 3E
+MI-028	FULL	3	stream 3E
+EX-003	FULL	3	stream 3E
+EX-011	FULL	3	stream 3E
+EX-020	FULL	3	stream 3E
+EX-025	FULL	3	stream 3E
+EX-031	FULL	3	stream 3E
+EX-018	FULL	3	stream 3E
+PF-017	FULL	3	stream 3E
+PF-006	FULL	3	stream 3F render cache
+KB-047	FULL	3	stream 3F render cache
+EX-029	FULL	3	stream 3F render cache
+PF-018	FULL	3	stream 3F render cache
+AU-015	FULL	3	DeepFilterNet optional model, +12 dB SNR measured
+AI-013	FULL	3	neural voice enhance (DeepFilterNet)
+AI-015	FULL	3	Kokoro TTS optional model, licence-clean
+TX-029	FULL	3	neural TTS (Kokoro)
+AI-028	FULL	3	body effects on object matte fallback
+FX-017	FULL	3	body effects
+VE-045	FULL	3	body effects
+AI-003	PARTIAL	3	translation engine + UI; real Opus-MT weights untested (huggingface blocked)
+AI-009	PARTIAL	3	reframe falls back to object model when MODNet missing
