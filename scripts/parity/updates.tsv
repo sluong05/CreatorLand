@@ -1,0 +1,86 @@
+# id	status	batch	note
+TL-008	FULL	1	Q/W delete left/right (unit timelineMagnet.test.ts + e2e timeline1a)
+KB-014	FULL	1	Q/W
+VE-002	FULL	1	Q/W
+TL-035	FULL	1	I/O range, ⌥X, ⇧Space play range, ruler shading, saved in project (e2e timeline1a)
+KB-009	FULL	1	I/O marks
+EX-016	FULL	1	export dialog defaults to the In/Out range; exact frame count (e2e timeline1a)
+TL-014	FULL	1	click a gap to select, Delete closes it
+TL-002	FULL	1	main-track magnet P, saved in project
+KB-026	PARTIAL	1	magnet P and linkage ` done; preview axis S still missing
+TL-004	FULL	1	linkage: overlays starting inside a main clip and separated audio follow it
+KB-004	FULL	1	J/K/L shuttle (picture only at rates other than 1x)
+TL-044	FULL	1	rename clips (menu, F2, properties)
+KB-046	FULL	1	rename
+KB-040	FULL	1	clip context menu registry
+KB-041	FULL	1	paste + paste attributes in clip menu
+KB-042	FULL	1	separate/restore audio in clip menu
+KB-043	FULL	1	speed submenu and reverse in clip menu
+KB-045	FULL	1	show in media library
+KB-049	FULL	1	empty timeline / ruler menus
+KB-051	FULL	1	preview canvas menu
+AU-012	FULL	1	audio actions in clip menu
+TL-022	FULL	1	copy/paste attributes with group dialog (unit attributes.test.ts + e2e attributes)
+KB-018	FULL	1	⌘⌥C / ⌘⌥V
+VE-034	FULL	1	copy/paste attributes
+CO-020	FULL	1	copy/paste adjust, filter, effects, animation
+TP-021	FULL	1	copy/paste incl. text style
+TP-022	FULL	1	Apply to all per section
+AU-017	FULL	1	audio Apply to all + multi-clip audio edits
+VE-035	FULL	1	multi-clip property editing, mixed values shown as —
+TL-041	FULL	1	transition badges on the timeline: select, edit, delete (e2e transitionsTimeline)
+TR-009	FULL	1	transitions on the timeline
+TR-008	FULL	1	drag badge edges / duration field
+TR-010	FULL	1	apply transition to all cuts
+TL-042	FULL	1	apply transition to all cuts
+TR-011	FULL	1	drag a transition onto a cut
+UI-008	PARTIAL	1	effects/filters/stickers/text/transitions drag onto the timeline; shapes still click-only
+TP-020	FULL	1	drag library items onto timeline
+TL-039	FULL	1	volume line + fade handles on clips (e2e audioenvelope)
+AU-003	FULL	1	drag volume line (segment drag between keys not built)
+AU-005	FULL	1	fade handles
+AU-042	PARTIAL	1	waveform follows volume/keys/fades/normalize; ducking + crossfades not drawn
+AU-006	PARTIAL	1	equal-power crossfade under video transitions (preview + export); overlapping clips on one audio track not possible (track model)
+AU-055	FULL	1	pan (keyframable) + channel mode
+AI-005	FULL	1	remove pauses (Smart cut tab; e2e speech incl. export)
+AU-053	FULL	1	remove silences
+AI-007	FULL	1	transcript panel: delete words to cut (fake recognizer in e2e)
+TX-047	FULL	1	edit video by editing transcript
+AI-006	PARTIAL	1	filler/repeat detection + removal; real Whisper may drop fillers before they can be found (not prompted to keep them)
+AI-021	FULL	1	FFmpeg scene detection, cancellable, cached; split clip + linked audio
+TX-041	FULL	1	find & replace in captions/text
+TX-039	FULL	1	split/merge captions
+TX-042	FULL	1	caption length presets + re-split
+TX-040	FULL	1	batch select/delete captions
+CO-002	FULL	1	vibrance (GPU = CPU, e2e colortools)
+CO-003	FULL	1	whites/blacks
+CO-012	FULL	1	auto adjust (strong casts >20% only partly removed)
+AI-025	FULL	1	auto adjust
+CO-013	FULL	1	colour match (Lab mean/std onto Adjust sliders)
+CO-015	FULL	1	saved colour presets
+CO-010	FULL	1	separate LUT slot, .3dl + 1D .cube
+VE-005	FULL	1	reverse video in UI; smooth playback via cached reversed proxy; exact export
+VE-006	FULL	1	speed 0.1–100x + duration field (silent above 10x)
+KF-014	FULL	1	speed 0.1–100x + duration
+VE-020	FULL	1	aspect presets incl. Original, 3:4, 2:1, 2.35:1, 1.85:1
+VE-021	FULL	1	custom canvas size
+PM-016	FULL	1	custom resolution + presets
+VE-022	FULL	1	per-clip colour background (pixel-tested preview + export)
+VE-023	FULL	1	per-clip blur background
+MK-006	FULL	1	chroma-key eyedropper on the preview
+MK-010	FULL	1	on-canvas mask handles (move, resize, rotate, feather, round)
+VE-040	FULL	1	7 new in/out presets + 6 combos
+TR-018	FULL	1	clip In animations
+TR-019	FULL	1	clip Out animations
+TR-020	FULL	1	combo animations
+PR-001	FULL	1	Settings window with 7 pages, every setting applies (e2e appshell)
+PM-020	FULL	1	preferences
+PR-003	FULL	1	cache sizes + clear per category
+PR-017	FULL	1	:focus-visible rings
+MI-004	PARTIAL	1	AVI/MPG/3GP/MXF/FLV/WMV/VOB/OGV imported via conversion; MPEG-TS (.ts/.mts/.m2ts) untested (Linux ffmpeg crashes on TS)
+MI-015	FULL	1	library multi-select + batch add/proxy/move/remove (multi-card drag not built)
+EX-024	FULL	1	offline media check before export with relink
+EX-019	FULL	1	export presets: 5 built-in + user presets
+PF-002	FULL	1	auto proxies by rule
+TP-017	FULL	1	animated GIF stickers play in preview + export
+MI-006	PARTIAL	1	animated GIF plays (tested); animated WebP same code, untested

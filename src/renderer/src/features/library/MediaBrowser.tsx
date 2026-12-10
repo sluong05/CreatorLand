@@ -258,7 +258,7 @@ export function MediaBrowser({ kinds }: { kinds: MediaKind[] }) {
       setQuery('')
       setFilter('all')
       setFolderId(m.folderId ?? null)
-      setSelected(id)
+      setSelected([id])
       requestAnimationFrame(() => document.querySelector(`.media-card[data-media-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'nearest' }))
     }
     window.addEventListener(REVEAL_MEDIA_EVENT, reveal)

@@ -114,7 +114,6 @@ export function App() {
       <FollowCamDialog />
       <UnsavedDialog />
       <Toasts />
-      <ShortcutsDialog />
       <PasteAttributesDialog />
       <SettingsDialog />
     </div>
