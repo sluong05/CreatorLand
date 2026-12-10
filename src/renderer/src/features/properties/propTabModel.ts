@@ -60,7 +60,7 @@ export const KIND_TABS: Record<PropKind, PropTabId[]> = {
   shape: ['basic', 'mask', 'animation', 'effects'],
   adjustment: ['basic', 'mask', 'adjust', 'effects'],
   region: ['basic', 'mask'],
-  compound: ['basic', 'mask', 'adjust', 'animation', 'effects', 'speed', 'audio']
+  compound: ['basic', 'cutout', 'mask', 'adjust', 'animation', 'effects', 'speed', 'motion', 'audio']
 }
 
 const VISUAL_MEDIA: Partial<Record<SectionId, PropTabId>> = {

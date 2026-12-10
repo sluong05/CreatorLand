@@ -163,7 +163,7 @@ export const DEFAULT_SHORTCUTS: ShortcutMap = {
   togglePropertiesPanel: ['Mod+2'],
   toggleTimelinePanel: ['Mod+3'],
   resetLayout: [],
-  goToTime: ['Mod+G'],
+  goToTime: ['Mod+J'],
   toggleSafeZones: [],
   toggleSkimming: ['S'],
   toolSelect: ['A'],
