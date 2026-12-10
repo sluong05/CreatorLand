@@ -33,7 +33,8 @@ integration) is gathered into one ~20 minute script: [MAC-TEST.md](MAC-TEST.md).
 | --- | --- | --- |
 | Dark CapCut-inspired workspace, original branding | ✅ | Screenshot review in e2e run |
 | Top toolbar: project name (rename), undo, redo | ✅ | e2e: undo/redo buttons and labels |
-| Toolbar: save, settings, export buttons | 🟡 | Save and Export work (e2e); settings still shows a phase notice |
+| Toolbar: save, settings, export buttons | ✅ | Save and Export (e2e); Settings window with General / Editing / Playback & proxies / Export / Shortcuts / Storage & cache / AI models pages, every pref takes effect (unit `tests/core/appShell.test.ts` + `tests/e2e/appshell.e2e.cjs`) |
+| Keyboard focus rings (:focus-visible, accent) | ✅ | appshell-e2e checks the ring on a Tab-focused toolbar button |
 | Left panel tabs: media, audio, text, stickers, sounds, transitions, effects, filters, AI | ✅ | all tabs functional; e2e drives each (`tests/e2e/effects.e2e.cjs` for the content-library tabs) |
 | Center preview canvas | ✅ | Real video frames, images, text, shapes; e2e checks exact decoded frames on the canvas |
 | Right properties panel | 🟡 | Transform, opacity, fit, flip, text content/size/color, volume, enable, project settings |
@@ -61,6 +62,10 @@ integration) is gathered into one ~20 minute script: [MAC-TEST.md](MAC-TEST.md).
 | Relink missing or moved files | ✅ | e2e: move footage, reopen → Missing badge → "Find missing media…" folder search relinks; replace file via picker (e2e); moved-with-project files found automatically (unit) |
 | Unsupported codecs converted locally | ✅ | MPEG-2 → H.264 background job with progress (unit + e2e); ProRes/ALAC/PCM-BE detection unit-tested, conversion of those not run on real files |
 | Proxy generation (≤540p H.264) + "use proxies" toggle | ✅ | unit (job, progress, cancel leaves no file) + e2e creates a proxy; preview thread consumes the toggle |
+| More containers: AVI, MPG/MPEG, TS/M2TS/MTS, 3GP, MXF, FLV, WMV, VOB, OGV; Opus/WMA audio | ✅ | rewrapped into MP4 (H.264/HEVC/AV1/VP9 copied) or converted to H.264 in the job queue; unit converts FLV/AVI/WMV/MPG/MXF/3GP with real FFmpeg (MPEG-TS skipped in CI: the Linux static FFmpeg build crashes on any TS file), appshell-e2e imports an MJPEG AVI and checks the converted frame in the preview |
+| Library multi-select (⌘/Shift click, ⌘A, batch add / proxies / move / remove with in-use warning) | ✅ | unit (`rangeSelection`, `removeMediaAssets`) + appshell-e2e (selection-order add as one undo step, remove-unused-only) |
+| Animated GIF / WebP play in a loop | ✅ | appshell-e2e: 10-frame GIF shows frames 0 / 3 / 3 (looped) at 0 / 0.35 / 1.35 s in the preview and the exported MP4; animated WebP uses the same ImageDecoder path (not e2e-tested) |
+| Automatic proxies on import (size / HEVC / ProRes rules) | ✅ | unit (`autoProxyReason`) + appshell-e2e (1080p import with the 720p rule gets a proxy) |
 
 ## 4. Multitrack timeline
 
@@ -272,6 +277,8 @@ node graph and gain curves as live playback (`features/audio/mixGraph.ts`). e2e 
 | Export speed | 🟡 | Fast path: timelines that are footage cuts + static titles/images are cut, composited and encoded by FFmpeg itself (titles drawn once per state): 20 cuts + title at 1080p 59.94 runs 27 → ~70 fps in the 4-core cloud container (libx264); e2e proves the frames equal the paused preview (cuts, gaps, title, colour variants, 59.94/30 fps) and that other timelines fall back. Fallback path: sequential WebCodecs decode instead of a seek per frame (4.9 → ~30 fps; 33 fps reported on Steven's Mac). The job shows which path ran and why. Transitions, PiP and effects no longer drop the whole export off the fast path: only their windows are rendered by the app and spliced in (1080p 59.94 minute with 9 transitions: 190 s → ~100 s in the container; e2e proves the result equals the frame-by-frame export and the paused preview for circle and spin). Everything the fast path can't cut (HDR, speed changes, animated titles, mostly PiP/effects) now goes through the GPU export path: GPU canvas → WebCodecs hardware encoder (VideoToolbox), FFmpeg only muxes; e2e proves the same frames and colours as the CPU export, HLG footage included. HLG (iPhone HDR) footage now takes the fast path with Chromium's tone mapping sampled as a 3D LUT through the footage's own decoder (e2e: matches the frame-by-frame export within ≈38 dB PSNR with H.264 HLG in the container; **HEVC on a Mac not verified yet**, CI was blocked). Static blur regions (Gaussian blur + mask) are blurred by FFmpeg instead of forcing frame-by-frame (e2e blurfast: ≈38–40 dB vs the app's blur, SDR and HLG). Follow-cam / reframed / zoomed / fitted footage (moving camera keyframes, 16:9 in a 9:16 Reel) is cropped by FFmpeg on the fast path (e2e followfast: same frames as the frame-by-frame export, no repeated or skipped frame at clip starts, SDR and HLG); only frames where the zoom itself animates are rendered by the app. **Neither path measured on Steven's Mac yet** (the macOS build workflow logs a 1080p timing) |
 | Export keeps running in the background / Mac doesn't sleep | ✅ | e2e: export with the editor window hidden runs at full speed; power-save blocker on during export and released after (e2e). Closing a laptop lid still sleeps the Mac |
 | Export frame rate defaults to the project; "Match source" (VFR 59.6 → 59.94) | ✅ | unit (`snapFps`, `footageFps`) + e2e (default "Project (30 fps)", Match source exports 60000/1001 and is remembered, project "Use 59.94 fps (footage)" button) |
+| Export presets (built-in platform presets, save/delete your own, default preset in Settings) | ✅ | unit (every built-in validates; save/load round trip) + appshell-e2e (vertical 1080×1920/30/H.264, saved WebM preset reappears as the Settings default) |
+| Offline-media check before export (list, Relink…, Search a folder…, Export anyway) | ✅ | unit (`mediaUsedInRange`) + appshell-e2e (file deleted after import is listed and marked missing) |
 
 ## 15. Performance
 
@@ -284,6 +291,7 @@ node graph and gain curves as live playback (`features/audio/mixGraph.ts`). e2e 
 | Decoded-audio PCM cache (one FFmpeg decode per file, streamed in chunks) | ✅ | e2e (offline mix + live playback read it) |
 | HW video decode (Chromium), HW encode (VideoToolbox, see §14) | 🟡 | encode path unit-tested; not yet run on a Mac |
 | Workers, virtualization | ⬜ | Phase 8 |
+| Cache size and clear per category (never user media/projects); in-use items regenerate | ✅ | unit (`tests/main/appShell.test.ts`) + appshell-e2e (clear thumbnails + proxies; proxy and thumbnails regenerate) |
 
 ## 16. Keyboard shortcuts
 
