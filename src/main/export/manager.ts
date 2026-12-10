@@ -50,6 +50,7 @@ import { notifyExportFinished, showExportProgress } from './notify'
 import { isCoverPath } from '../ipc/projectTools'
 import { isCacheKey } from '../../core/render/renderCache'
 import { findRendered, pruneRenderCache, renderCachePath, renderCacheTempPath } from '../render/store'
+import { storedFramesArgs, storedFramesReadArgs } from '../render/args'
 
 interface ProjectLike {
   name?: string
@@ -100,6 +101,13 @@ interface Runtime {
   hardwareRun: boolean
   /** Notes added by the current FFmpeg run (dropped if it is retried). */
   runNotes: string[]
+  /** Frame-by-frame export: size of the frames the worker sends (workerBegin). */
+  frameSize: { width: number; height: number } | null
+  /** EX-029: heavy segment being kept for later exports while its frames go to the encoder. */
+  frameStore: { proc: ChildProcess; tmp: string; key: string; remaining: number; exit: Promise<number | null> } | null
+  /** EX-029: frames / segments of this job fed from the render cache. */
+  framesReused: number
+  segmentsReused: number
 }
 
 /** Paths a user picked in the export save dialog (only these may be written). */
@@ -264,6 +272,10 @@ export class ExportManager {
       restart: false,
       hardwareRun: false,
       runNotes: [],
+      frameSize: null,
+      frameStore: null,
+      framesReused: 0,
+      segmentsReused: 0,
       cancelled: false,
       eta: new EtaEstimator(),
       lastEmit: 0,
@@ -412,6 +424,9 @@ export class ExportManager {
       rt.restart = false
       this.resetRun(rt, rt.runNotes)
     }
+    this.dropFrameStore(rt)
+    rt.framesReused = rt.segmentsReused = 0
+    rt.frameSize = renderWidth && renderHeight ? { width: renderWidth, height: renderHeight } : null
     const { plan, hardware, args } = await this.encodePlan(rt, { renderWidth, renderHeight, audioRawPath: rt.audioPath ?? undefined })
     rt.job.videoEncoder = plan.videoEncoder
     rt.job.audioEncoder = plan.audioEncoder
@@ -983,10 +998,16 @@ export class ExportManager {
     }
     if (!stdin || stdin.destroyed) throw new Error(this.ffmpegError(rt, null))
     if (!(data instanceof Uint8Array)) throw new Error('Invalid frame')
+    const store = rt.frameStore
+    const storeFull = store ? !this.storeFrame(store, data) : false
     if (!stdin.write(data)) {
       await Promise.race([once(stdin, 'drain'), rt.ffmpegExit])
       await Promise.resolve() // let the exit handler decide between retry and failure first
       if (rt.restart) return 'restart'
+    }
+    if (store && rt.frameStore === store) {
+      if (storeFull) await Promise.race([once(store.proc.stdin!, 'drain'), store.exit])
+      if (--store.remaining === 0) await this.finishFrameStore(rt, store)
     }
     rt.job.framesDone += 1
     const now = Date.now()
@@ -997,6 +1018,134 @@ export class ExportManager {
     rt.job.etaSec = rt.eta.eta(rt.plan.frames)
     this.emit(rt)
     return !rt.cancelled
+  }
+
+  /**
+   * EX-029, frame-by-frame export: the next `frames` frames form a heavy segment with content
+   * key `key`. If an earlier export kept it, decode its lossless RGBA straight into the encoder
+   * ('reused'); else 'miss', and with `store` tee the frames the worker sends into a new file.
+   */
+  async workerFrameSegment(sender: WebContents, jobId: unknown, key: unknown, frames: unknown, store: unknown): Promise<'reused' | 'miss' | 'restart' | false> {
+    const rt = this.workerJob(sender, jobId)
+    if (!rt) return false
+    if (rt.restart) return 'restart'
+    if (!Number.isInteger(frames) || (frames as number) < 1 || (frames as number) > rt.plan.frames) throw new Error('Invalid segment frames')
+    const n = frames as number
+    const size = rt.frameSize
+    const stdin = rt.ffmpeg?.stdin
+    if (!size || !stdin || stdin.destroyed || !isCacheKey(key)) return 'miss'
+    // A segment still being kept was cut short (should not happen): drop it.
+    this.dropFrameStore(rt)
+    const found = findRendered('export', key)
+    if (found) {
+      const fed = await this.feedStoredFrames(rt, found, n * size.width * size.height * 4)
+      if (fed === 'restart' || fed === false) return fed
+      if (fed === 'ok') {
+        rt.framesReused += n
+        rt.segmentsReused += 1
+        rt.job.framesDone += n
+        const now = Date.now()
+        rt.eta.update(rt.job.framesDone, now)
+        const base = rt.plan.hasAudio ? 0.05 : 0
+        rt.job.progress = base + (rt.job.framesDone / Math.max(1, rt.plan.frames)) * (0.99 - base)
+        rt.job.renderFps = rt.eta.rate()
+        rt.job.etaSec = rt.eta.eta(rt.plan.frames)
+        this.emit(rt)
+        return rt.cancelled ? false : 'reused'
+      }
+      // Unreadable file (nothing was sent): forget it and render the segment.
+      safeUnlink(found)
+    }
+    if (store === true) this.startFrameStore(rt, key, n, size)
+    return 'miss'
+  }
+
+  /**
+   * Stream a stored segment's RGBA frames into the encoder (with back-pressure; a 2 s
+   * segment can be hundreds of MB). Files are only renamed into place after FFmpeg wrote
+   * them completely, so a short or failed decode means a damaged disk: the file is removed
+   * and the export fails rather than writing a wrong picture ('bad' if nothing was sent).
+   */
+  private async feedStoredFrames(rt: Runtime, file: string, bytes: number): Promise<'ok' | 'bad' | 'restart' | false> {
+    const stdin = rt.ffmpeg?.stdin
+    if (!stdin || stdin.destroyed) throw new Error(this.ffmpegError(rt, null))
+    const dec = spawnFfmpeg(storedFramesReadArgs(file))
+    let got = 0
+    let over = false
+    dec.stderr?.resume()
+    const out = dec.stdout!
+    out.on('data', (d: Buffer) => {
+      if (over) return
+      if (got + d.length > bytes) {
+        over = true
+        dec.kill('SIGKILL')
+        return
+      }
+      got += d.length
+      if (!stdin.write(d)) {
+        out.pause()
+        void Promise.race([once(stdin, 'drain'), rt.ffmpegExit]).then(() => out.resume())
+      }
+    })
+    const code = await new Promise<number | null>((resolve) => {
+      dec.on('error', () => resolve(-1))
+      dec.on('close', (c) => resolve(c))
+    })
+    await Promise.resolve()
+    if (rt.restart) return 'restart'
+    if (rt.cancelled) return false
+    if (code === 0 && !over && got === bytes) return 'ok'
+    console.warn(`[export] stored segment unusable (exit ${code}, ${got} of ${bytes} bytes): ${file}`)
+    if (got === 0) return 'bad'
+    safeUnlink(file)
+    throw new Error('A stored render of this timeline was damaged and has been removed. Export again.')
+  }
+
+  private startFrameStore(rt: Runtime, key: string, frames: number, size: { width: number; height: number }): void {
+    try {
+      const tmp = renderCacheTempPath('export', key)
+      rmSync(tmp, { force: true })
+      const proc = spawnFfmpeg(storedFramesArgs(size.width, size.height, rt.plan.fps, tmp))
+      proc.stdin?.on('error', () => undefined)
+      proc.stderr?.resume()
+      const exit = new Promise<number | null>((resolve) => {
+        proc.on('error', () => resolve(-1))
+        proc.on('close', (c) => resolve(c))
+      })
+      rt.frameStore = { proc, tmp, key, remaining: frames, exit }
+    } catch (err) {
+      console.warn('[export] could not keep segment:', err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  /** Write one frame to the store; false = its pipe is full (wait for drain). */
+  private storeFrame(store: NonNullable<Runtime['frameStore']>, data: Uint8Array): boolean {
+    const st = store.proc.stdin
+    if (!st || st.destroyed) return true
+    return st.write(data)
+  }
+
+  private async finishFrameStore(rt: Runtime, store: NonNullable<Runtime['frameStore']>): Promise<void> {
+    rt.frameStore = null
+    store.proc.stdin?.end()
+    const code = await store.exit
+    try {
+      if (code !== 0) throw new Error(`FFmpeg exit ${code}`)
+      renameSync(store.tmp, renderCachePath('export', store.key))
+      pruneRenderCache('export', new Set([renderCachePath('export', store.key)]))
+    } catch (err) {
+      safeUnlink(store.tmp)
+      console.warn('[export] could not keep segment:', err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  /** Abandon a segment being kept (cancel, failure, restart). */
+  private dropFrameStore(rt: Runtime): void {
+    const store = rt.frameStore
+    if (!store) return
+    rt.frameStore = null
+    store.proc.kill('SIGKILL')
+    void store.exit.then(() => safeUnlink(store.tmp))
   }
 
   async workerFinish(sender: WebContents, jobId: unknown): Promise<void | 'restart'> {
@@ -1017,6 +1166,7 @@ export class ExportManager {
       return 'restart'
     }
     if (res.code !== 0) return this.fail(rt, this.ffmpegError(rt, res.code))
+    if (rt.framesReused) rt.job.notes.push(`${rt.framesReused} of ${rt.plan.frames} frames (${rt.segmentsReused} effect section${rt.segmentsReused === 1 ? '' : 's'}) reused from the render cache.`)
     this.completeOutput(rt)
   }
 
@@ -1082,6 +1232,7 @@ export class ExportManager {
   }
 
   private cleanupRuntime(rt: Runtime): void {
+    this.dropFrameStore(rt)
     if (rt.audioFd != null) {
       try {
         closeSync(rt.audioFd)

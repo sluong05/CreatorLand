@@ -12,8 +12,10 @@
  *  - EX-029: exporting the same timeline twice reuses the app-rendered
  *    transition windows from the cache; both files decode to identical frames
  *    (framemd5), the second export is timed.
- *  - PF-018: a soak of playing and scrubbing across 50 clips (SOAK_SECONDS,
- *    default 60) with renderer memory sampled; growth after warm-up < 1.5×.
+ *  - PF-018: a scripted session (SOAK_SECONDS, default 60) of playing, scrubbing
+ *    and editing (effects, opacity, scale, undo / redo) across 50 clips; renderer
+ *    RSS, JS heap after GC, GPU process memory and live WebGL objects sampled;
+ *    no growth beyond warm-up limits.
  *
  * Usage: npm run build && xvfb-run -a node tests/e2e/rendercache.e2e.cjs
  */
@@ -44,7 +46,7 @@ const frameT = (i) => Math.round((i * 1e6) / FPS)
 ;(async () => {
   const app = await _electron.launch({
     executablePath: require('electron'),
-    args: ['--no-sandbox', '--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--ignore-gpu-blocklist', `--user-data-dir=${path.join(SP, 'userdata')}`, '.'],
+    args: ['--no-sandbox', '--js-flags=--expose-gc', '--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--ignore-gpu-blocklist', `--user-data-dir=${path.join(SP, 'userdata')}`, '.'],
     env: { ...process.env, CREATORLAND_CACHE: path.join(SP, 'cache'), CREATORLAND_HOME: HOME, XDG_CONFIG_HOME: path.join(SP, 'xdg') }
   })
   const win = await app.firstWindow()
@@ -69,6 +71,14 @@ const frameT = (i) => Math.round((i * 1e6) / FPS)
   }
   const rc = () => P(() => window.__clRenderCache.state())
   const states = async () => (await rc()).segments.map((s) => s.state)
+  const renderDone = async (what) => waitFor(async () => {
+    const s = await rc()
+    if (!s.job) {
+      const st = await P(() => window.__clRenderCache.status())
+      if (st.job && st.job.state === 'failed') throw new Error(`render failed: ${st.job.error}`)
+    }
+    return !s.job && s.segments.every((x) => x.state === 'cached')
+  }, what, 300000)
   const scanned = () => P(() => window.__clRenderCache.ensureScanned())
   const setPlayhead = (t) => P((t) => window.__clPreview.editor.getState().setPlayhead(t), t)
   await P(([w, h, fps]) => window.__clPreview.editor.getState().apply('size', (p) => Object.assign(p.settings, { width: w, height: h, fps })), [W, H, FPS])
@@ -98,7 +108,7 @@ const frameT = (i) => Math.round((i * 1e6) / FPS)
   const t0 = Date.now()
   await send('renderPreview')
   await waitFor(async () => (await rc()).job, 'render job started', 10000).catch(() => null)
-  await waitFor(async () => { const s = await rc(); return !s.job && s.segments.every((x) => x.state === 'cached') }, 'all segments rendered', 180000)
+  await renderDone('all segments rendered')
   const renderSecs = (Date.now() - t0) / 1000
   await win.waitForSelector('[data-testid="render-bar"] [data-state="cached"]')
   let status = await P(() => window.__clRenderCache.status())
@@ -209,7 +219,7 @@ const frameT = (i) => Math.round((i * 1e6) / FPS)
   const comp = await P(() => Object.values(window.__clPreview.editor.getState().project.clips).find((c) => c.type === 'compound').id)
   await win.click(`.clip[data-clip-id="${comp}"]`, { button: "right" })
   await win.click('[data-testid="clip-menu-preprocess"]')
-  await waitFor(async () => { const s = await rc(); return !s.job && s.segments.every((x) => x.state === 'cached') }, 'compound pre-processed', 180000)
+  await renderDone('compound pre-processed')
   log('compound clip pre-processed')
 
   // ---- Settings › Storage lists the render cache and clears it
@@ -219,7 +229,8 @@ const frameT = (i) => Math.round((i * 1e6) / FPS)
   await waitFor(async () => Number(await win.getAttribute('[data-testid="cache-size-render"]', 'data-bytes')) > 0, 'render cache size shown')
   await win.click('[data-testid="cache-clear-render"]')
   await waitFor(async () => Number(await win.getAttribute('[data-testid="cache-size-render"]', 'data-bytes')) === 0, 'render cache cleared')
-  await win.keyboard.press('Escape')
+  // (The clear button disables itself, so focus has left the dialog: close with its button.)
+  await win.click('[aria-label="Close settings"]')
   await win.waitForSelector('[data-testid="settings-dialog"]', { state: 'detached' })
   await waitFor(async () => (await states()).every((s) => s === 'heavy'), 'cleared → needs render again')
   status = await P(() => window.__clRenderCache.status())
@@ -253,7 +264,10 @@ const frameT = (i) => Math.round((i * 1e6) / FPS)
       return window.creatorland.export.start(p, { ...s, outputPath: outPath })
     }, file)
     assert.ok(r.ok, r.error)
-    const job = await waitFor(() => P(async (n) => (await window.creatorland.export.list()).history.find((j) => j.name === n), file.replace(/\.[^.]+$/, '')).catch(() => null), `export ${file}`, 240000)
+    const job = await waitFor(() => P(async (f) => (await window.creatorland.export.list()).history.find((j) => j.outputPath === f), path.join(OUT, file)).catch(() => null), `export ${file}`, 240000).catch(async (e) => {
+      console.error('export state:', JSON.stringify(await P(() => window.creatorland.export.list()).catch(() => null)).slice(0, 3000))
+      throw e
+    })
     assert.equal(job.state, 'done', `${file}: ${job.error}`)
     return { job, secs: (Date.now() - t0) / 1000, out: path.join(OUT, file) }
   }
@@ -272,6 +286,22 @@ const frameT = (i) => Math.round((i * 1e6) / FPS)
   status = await P(() => window.__clRenderCache.status())
   assert.ok(status.export.files >= 1, 'export window kept in the render cache')
   log(`export reuse: identical frames; ${e1.secs.toFixed(1)} s → ${e2.secs.toFixed(1)} s`)
+  // Heavier: stacked effects on the first clip → its whole span is app-rendered; measure the reuse speed-up.
+  await P(() => window.__clPreview.editor.getState().apply('fx', (p) => {
+    const [a] = Object.values(p.clips).sort((x, y) => x.start - y.start)
+    a.visual.effects = [
+      { id: 'xfx1', type: 'invert', enabled: true, params: { amount: 1 } },
+      { id: 'xfx2', type: 'gaussian-blur', enabled: true, params: { radius: 0.01 } }
+    ]
+  }))
+  const e3 = await exportOnce('third.mp4')
+  const e4 = await exportOnce('fourth.mp4')
+  console.log('export 3:', e3.secs.toFixed(1), 's —', notes(e3.job))
+  console.log('export 4:', e4.secs.toFixed(1), 's —', notes(e4.job))
+  assert.match(notes(e4.job), /reused from the render cache/, 'effects window reused')
+  assert.deepEqual(md5(e4.out), md5(e3.out), 'effects export: identical frames')
+  assert.notDeepEqual(md5(e3.out), m1, 'the effects changed the picture (new key, not a stale reuse)')
+  log(`export reuse with effects: identical frames; ${e3.secs.toFixed(1)} s → ${e4.secs.toFixed(1)} s (${(e3.secs / e4.secs).toFixed(1)}×)`)
 
   // ---- PF-018: long-session soak (play + scrub across 50 clips), renderer memory
   await P(() => window.__clPreview.editor.getState().apply('fifty', (p) => {
@@ -287,39 +317,107 @@ const frameT = (i) => Math.round((i * 1e6) / FPS)
       t += 500000
     }
   }))
+  // Count live WebGL textures / framebuffers / buffers (GPU memory the app owns) from here on.
+  await P(() => {
+    const live = (window.__glLive = { tex: new Set(), fb: new Set(), buf: new Set(), texBytes: new Map(), made: 0, uploads: 0 })
+    for (const C of [WebGLRenderingContext, WebGL2RenderingContext]) {
+      const pr = C.prototype
+      const wrap = (make, del, set) => {
+        const m = pr[make]
+        const d = pr[del]
+        pr[make] = function (...a) { const o = m.apply(this, a); if (o) { set.add(o); live.made++ } return o }
+        pr[del] = function (o) { set.delete(o); live.texBytes.delete(o); return d.call(this, o) }
+      }
+      wrap('createTexture', 'deleteTexture', live.tex)
+      wrap('createFramebuffer', 'deleteFramebuffer', live.fb)
+      wrap('createBuffer', 'deleteBuffer', live.buf)
+      // Approximate texture bytes: last level-0 upload size × 4 bytes per pixel.
+      const bound = new WeakMap()
+      const bind = pr.bindTexture
+      pr.bindTexture = function (target, t) { bound.set(this, t); return bind.call(this, target, t) }
+      const up = pr.texImage2D
+      pr.texImage2D = function (...a) {
+        const t = bound.get(this)
+        live.uploads++
+        if (t && a[1] === 0) {
+          const src = a.length >= 9 ? { width: a[3], height: a[4] } : a[5]
+          const w = src && (src.videoWidth || src.displayWidth || src.width)
+          const h = src && (src.videoHeight || src.displayHeight || src.height)
+          if (w && h) live.texBytes.set(t, w * h * 4)
+        }
+        return up.apply(this, a)
+      }
+    }
+  })
   const mem = async () => {
     const m = await app.evaluate(({ app, BrowserWindow }) => {
       const pid = BrowserWindow.getAllWindows()[0].webContents.getOSProcessId()
-      const metric = app.getAppMetrics().find((x) => x.pid === pid)
-      return metric ? metric.memory.workingSetSize : 0
+      const all = app.getAppMetrics()
+      const metric = all.find((x) => x.pid === pid)
+      const gpu = all.filter((x) => x.type === 'GPU').reduce((n, x) => n + x.memory.workingSetSize, 0)
+      return { rss: metric ? metric.memory.workingSetSize : 0, gpu }
     })
-    const heap = await P(() => (performance.memory ? performance.memory.usedJSHeapSize : 0))
+    // Heap after a full GC: what is really retained, not garbage waiting for collection.
+    const r = await P(() => {
+      if (window.gc) window.gc()
+      const l = window.__glLive
+      let bytes = 0
+      for (const t of l.tex) bytes += l.texBytes.get(t) || 0
+      return { heap: performance.memory ? performance.memory.usedJSHeapSize : 0, made: l.made, uploads: l.uploads, tex: l.tex.size, fb: l.fb.size, buf: l.buf.size, texMB: bytes / 1048576, images: window.__clPreview.debug().imageCache }
+    })
     const d = await dbg()
-    return { rssMB: m / 1024, heapMB: heap / 1048576, videos: d.videoElements }
+    return { rssMB: m.rss / 1024, gpuMB: m.gpu / 1024, heapMB: r.heap / 1048576, made: r.made, uploads: r.uploads, videos: d.videoElements, tex: r.tex, fb: r.fb, buf: r.buf, texMB: r.texMB, images: r.images }
   }
+  const editor = (fn, arg) => P(fn, arg)
+  let editN = 0
+  // One minute of a user's session, scripted: play, scrub, edit (effects, opacity, scale, slip), undo / redo.
   const cycle = async () => {
     await setPlayhead(0)
     await send('playPause')
-    await win.waitForTimeout(4000)
+    await win.waitForTimeout(3000)
     await send('playPause')
-    for (let k = 0; k < 25; k++) {
+    for (let k = 0; k < 15; k++) {
       await setPlayhead(Math.floor(Math.random() * 25_000_000))
       await win.waitForTimeout(80)
     }
+    for (let k = 0; k < 6; k++) {
+      editN++
+      await editor((n) => {
+        const st = window.__clPreview.editor.getState()
+        const clips = Object.values(st.project.clips).filter((c) => c.type === 'video').sort((x, y) => x.start - y.start)
+        const c = clips[(n * 7) % clips.length]
+        switch (n % 6) {
+          case 0: st.apply('fx', (p) => { p.clips[c.id].visual.effects = [{ id: `sfx${n}`, type: 'invert', enabled: true, params: { amount: 1 } }] }); break
+          case 1: st.apply('fx off', (p) => { p.clips[c.id].visual.effects = [] }); break
+          case 2: st.apply('opacity', (p) => { p.clips[c.id].visual.opacity = 0.5 + (n % 5) / 10 }); break
+          case 3: st.apply('scale', (p) => { const tr = p.clips[c.id].visual.transform; tr.scaleX = tr.scaleY = 1 + (n % 4) / 10 }); break
+          case 4: st.apply('slip', (p) => { p.clips[c.id].sourceIn = (n * 33000) % 1500000 }); break
+          case 5: st.undo(); st.redo(); st.undo(); break
+        }
+      }, editN)
+      await win.waitForTimeout(60)
+    }
+    await scanned()
   }
   await cycle()
   await cycle()
   const warm = await mem()
   const samplesMem = [warm]
   const tSoak = Date.now()
+  let cycles = 0
   while ((Date.now() - tSoak) / 1000 < SOAK_SECONDS) {
     await cycle()
+    cycles++
     samplesMem.push(await mem())
   }
   const end = await mem()
-  console.log('soak memory (MB rss/heap, videos):', samplesMem.map((m) => `${m.rssMB.toFixed(0)}/${m.heapMB.toFixed(0)}/${m.videos}`).join(' '))
-  console.log(`soak ${SOAK_SECONDS}s: rss ${warm.rssMB.toFixed(0)} → ${end.rssMB.toFixed(0)} MB, js heap ${warm.heapMB.toFixed(0)} → ${end.heapMB.toFixed(0)} MB, video elements ${end.videos}`)
+  const fmt = (m) => `rss ${m.rssMB.toFixed(0)} MB, js heap ${m.heapMB.toFixed(1)} MB, GPU process ${m.gpuMB.toFixed(0)} MB, GL objects created since soak start ${m.made}, still alive: textures ${m.tex} (~${m.texMB.toFixed(0)} MB) / framebuffers ${m.fb} / buffers ${m.buf}; ${m.uploads} texture uploads; video elements ${m.videos}`
+  console.log('soak samples (rss/heap/gpu/tex):', samplesMem.map((m) => `${m.rssMB.toFixed(0)}/${m.heapMB.toFixed(0)}/${m.gpuMB.toFixed(0)}/${m.tex}`).join(' '))
+  console.log(`soak ${SOAK_SECONDS}s, ${cycles} cycles, ${editN} edits:\n  warm: ${fmt(warm)}\n  end:  ${fmt(end)}`)
+  console.log('  image caches at end:', JSON.stringify(end.images))
   assert.ok(end.rssMB <= warm.rssMB * 1.5, `renderer memory within 1.5× of the warm-up (${warm.rssMB.toFixed(0)} → ${end.rssMB.toFixed(0)} MB)`)
+  assert.ok(end.heapMB <= warm.heapMB * 1.3 + 15, `JS heap after GC stays flat (${warm.heapMB.toFixed(1)} → ${end.heapMB.toFixed(1)} MB)`)
+  assert.ok(end.tex <= warm.tex + 8 && end.fb <= warm.fb + 8, `GL objects stay bounded (textures ${warm.tex} → ${end.tex}, framebuffers ${warm.fb} → ${end.fb})`)
   assert.ok(end.videos <= 24, 'video element pool stays capped')
   log('soak ok')
 

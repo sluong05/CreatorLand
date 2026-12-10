@@ -17,3 +17,22 @@ export function previewSegmentArgs(width: number, height: number, fps: number, f
     '-movflags', '+faststart', '-an', '-f', 'mp4', file
   ]
 }
+
+/**
+ * EX-029: FFmpeg arguments that keep a frame-by-frame export's RGBA frames
+ * losslessly (FFV1, BGRA = a pure byte swizzle of RGBA, so decoding with
+ * `storedFramesReadArgs` gives back the exact bytes the renderer produced).
+ */
+export function storedFramesArgs(width: number, height: number, fps: number, file: string): string[] {
+  return [
+    '-hide_banner', '-loglevel', 'error', '-y',
+    '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${width}x${height}`, '-r', fpsRational(fps), '-i', 'pipe:0',
+    '-c:v', 'ffv1', '-level', '3', '-slices', '16', '-threads', '4', '-g', '1', '-pix_fmt', 'bgra',
+    '-f', 'matroska', file
+  ]
+}
+
+/** Decode a `storedFramesArgs` file back to raw RGBA on stdout. */
+export function storedFramesReadArgs(file: string): string[] {
+  return ['-hide_banner', '-loglevel', 'error', '-i', file, '-map', '0:v:0', '-f', 'rawvideo', '-pix_fmt', 'rgba', 'pipe:1']
+}

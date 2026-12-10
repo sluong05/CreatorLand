@@ -21,7 +21,7 @@ import { createExportRenderer, FrameRenderer } from '../preview/render/frameRend
 import { isDirectBlur, planDirect, renderedFrames, type BlurStage, type DirectPlan } from '@core/export/directPlan'
 import type { ResolvedFrame, VisualLayer } from '@core/composition/resolve'
 import { gpuExportEnabled, runGpuExport } from './gpuEncode'
-import { segmentKeyInput, sha256Hex } from '@core/render/renderCache'
+import { frameCost, HEAVY_COST, segmentFrameCount, segmentKeyInput, sha256Hex } from '@core/render/renderCache'
 import { getSharedProcessor } from '../preview/render/compositor'
 
 /** Frames sent to main but not yet accepted by FFmpeg while the next frame renders. */
@@ -364,8 +364,42 @@ export async function runExportWorker(jobId: string): Promise<void> {
         // IPC messages arrive in order, so frames reach FFmpeg in order even with several in flight.
         const inFlight: Promise<boolean | 'restart'>[] = []
         let restart = false
+        const segFrames = segmentFrameCount(init.plan.fps)
+        const keyCtx = { purpose: 'export' as const, width: r.canvas.width, height: r.canvas.height, fps: init.plan.fps, version: `${await renderVersion(sequentialEnabled())}|rgba${init.settings.alpha ? '+alpha' : ''}` }
         for (let i = 0; i < init.plan.frames && !restart; i++) {
           const t = init.plan.start + frameOffsetUs(i, init.plan.fps)
+          // EX-029: at each 2 s segment, a heavy one (effects, blur, ...) an earlier export
+          // kept is fed to the encoder by main instead of being rendered again.
+          if (i % segFrames === 0) {
+            const n = Math.min(segFrames, init.plan.frames - i)
+            const frames: ResolvedFrame[] = []
+            let cost = 0
+            for (let k = i; k < i + n; k++) {
+              const f = r.renderer.resolve(project, init.plan.start + frameOffsetUs(k, init.plan.fps))
+              cost = Math.max(cost, frameCost(f))
+              frames.push(f)
+            }
+            if (cost >= HEAVY_COST) {
+              // Frames already sent reach FFmpeg first.
+              for (const p of inFlight.splice(0)) {
+                const ok = await p
+                if (!ok) return
+                if (ok === 'restart') restart = true
+              }
+              if (restart) break
+              const key = await sha256Hex(segmentKeyInput(project, frames, keyCtx))
+              const res = await w.frameSegment(jobId, key, n, true)
+              if (res === false) return
+              if (res === 'restart') {
+                restart = true
+                break
+              }
+              if (res === 'reused') {
+                i += n - 1
+                continue
+              }
+            }
+          }
           const px = await r.renderAt(project, t)
           const sent = w.frame(jobId, new Uint8Array(px.data.buffer, px.data.byteOffset, px.data.byteLength))
           sent.catch(() => undefined) // awaited below; avoid an unhandled rejection if we stop early

@@ -110,6 +110,7 @@ const api: CreatorLandApi = {
       hlgProbe: (id, mediaId) => ipcRenderer.invoke(IPC.exportWorkerHlgProbe, id, mediaId),
       renderBegin: (id, index, frames, total, size, key) => ipcRenderer.invoke(IPC.exportWorkerRenderBegin, id, index, frames, total, size, key),
       renderReuse: (id, index, frames, total, size, key) => ipcRenderer.invoke(IPC.exportWorkerRenderReuse, id, index, frames, total, size, key),
+      frameSegment: (id, key, frames, store) => ipcRenderer.invoke(IPC.exportWorkerFrameSegment, id, key, frames, store),
       renderFrame: (id, data) => ipcRenderer.invoke(IPC.exportWorkerRenderFrame, id, data),
       renderEnd: (id) => ipcRenderer.invoke(IPC.exportWorkerRenderEnd, id),
       encodedBegin: (id, info) => ipcRenderer.invoke(IPC.exportWorkerEncodedBegin, id, info),

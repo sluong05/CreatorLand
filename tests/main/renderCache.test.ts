@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { binaryPaths } from '../../src/main/services/ffmpeg'
-import { previewSegmentArgs } from '../../src/main/render/args'
+import { previewSegmentArgs, storedFramesArgs, storedFramesReadArgs } from '../../src/main/render/args'
 import { findRendered, pruneRenderCache, renderCachePath, renderCacheUsage, removeStalePartials, renderCacheTempPath } from '../../src/main/render/store'
 
 const dir = mkdtempSync(join(tmpdir(), 'cl-rendercache-'))
@@ -68,5 +68,22 @@ describe('preview segment files', () => {
     expect([s.codec_name, s.width, s.height, s.color_space, Number(s.nb_frames), s.has_b_frames]).toEqual(['h264', 62, 34, 'bt709', frames, 0])
     const pts = probe.frames.map((f: { pts_time: string }) => Number(f.pts_time))
     pts.forEach((t: number, i: number) => expect(Math.abs(t - (i * 1001) / 30000)).toBeLessThan(1e-3))
+  })
+})
+
+describe('stored export frames (EX-029)', () => {
+  it('give back the exact RGBA bytes, alpha included', () => {
+    const ff = binaryPaths().ffmpeg!
+    const w = 37
+    const h = 21
+    const frames = 5
+    const raw = Buffer.alloc(w * h * 4 * frames)
+    for (let i = 0; i < raw.length; i++) raw[i] = (i * 2654435761) >>> 24
+    const out = join(dir, 'frames.mkv')
+    expect(spawnSync(ff, storedFramesArgs(w, h, 30, out), { input: raw }).status).toBe(0)
+    const back = spawnSync(ff, storedFramesReadArgs(out), { maxBuffer: 1 << 26 })
+    expect(back.status).toBe(0)
+    expect(back.stdout.length).toBe(raw.length)
+    expect(Buffer.compare(back.stdout, raw)).toBe(0)
   })
 })

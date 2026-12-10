@@ -96,6 +96,7 @@ export function registerExportIpc(): void {
   ipcMain.handle(IPC.exportWorkerHlgProbe, (e, id: unknown, mediaId: unknown) => m.workerHlgProbe(e.sender, id, mediaId))
   ipcMain.handle(IPC.exportWorkerRenderBegin, (e, id: unknown, index: unknown, frames: unknown, total: unknown, size: unknown, key: unknown) => m.workerRenderBegin(e.sender, id, index, frames, total, size, key))
   ipcMain.handle(IPC.exportWorkerRenderReuse, (e, id: unknown, index: unknown, frames: unknown, total: unknown, size: unknown, key: unknown) => m.workerRenderReuse(e.sender, id, index, frames, total, size, key))
+  ipcMain.handle(IPC.exportWorkerFrameSegment, (e, id: unknown, key: unknown, frames: unknown, store: unknown) => m.workerFrameSegment(e.sender, id, key, frames, store))
   ipcMain.handle(IPC.exportWorkerRenderFrame, (e, id: unknown, data: unknown) => m.workerRenderFrame(e.sender, id, data))
   ipcMain.handle(IPC.exportWorkerRenderEnd, (e, id: unknown) => m.workerRenderEnd(e.sender, id))
   ipcMain.handle(IPC.exportWorkerEncodedBegin, (e, id: unknown, info: unknown) => m.workerEncodedBegin(e.sender, id, info))

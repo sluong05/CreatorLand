@@ -121,6 +121,7 @@ export const IPC = {
   exportWorkerRenderFrame: 'export:workerRenderFrame',
   exportWorkerRenderEnd: 'export:workerRenderEnd',
   exportWorkerRenderReuse: 'export:workerRenderReuse',
+  exportWorkerFrameSegment: 'export:workerFrameSegment',
   exportWorkerEncodedBegin: 'export:workerEncodedBegin',
   exportWorkerEncodedChunk: 'export:workerEncodedChunk',
   exportWorkerEncodedAbort: 'export:workerEncodedAbort',
@@ -595,6 +596,14 @@ export interface CreatorLandApi {
        * 'miss' (render it with renderBegin; pass the key there so it is kept). False = cancelled.
        */
       renderReuse(jobId: string, index: number, frames: number, total: number, size: { width: number; height: number }, key: string): Promise<'reused' | 'miss' | false>
+      /**
+       * EX-029, frame-by-frame export: the next `frames` frames (one heavy 2 s segment) have
+       * content key `key`. If an earlier export stored them, main feeds them to the encoder
+       * itself ('reused': skip them; bit-identical lossless RGBA). Else 'miss': send them with
+       * frame() as usual; with `store` main also keeps them losslessly for later exports.
+       * False = cancelled.
+       */
+      frameSegment(jobId: string, key: string, frames: number, store: boolean): Promise<'reused' | 'miss' | 'restart' | false>
       /**
        * GPU export path: the worker encodes with WebCodecs (hardware encoder) and main only
        * muxes. encodedBegin once the first chunk exists, encodedChunk per chunk (Annex B,
