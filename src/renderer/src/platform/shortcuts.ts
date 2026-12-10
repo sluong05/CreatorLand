@@ -61,6 +61,10 @@ export type CommandId =
   | 'splitScenes'
   | 'autoAdjust'
   | 'reverseClip'
+  | 'createCompound'
+  | 'breakApartCompound'
+  | 'openCompound'
+  | 'closeCompound'
 
 export type ShortcutMap = Record<CommandId, string[]>
 
@@ -118,7 +122,11 @@ export const DEFAULT_SHORTCUTS: ShortcutMap = {
   removeSilences: ['Mod+Alt+S'],
   splitScenes: ['Mod+Alt+D'],
   autoAdjust: [],
-  reverseClip: ['Alt+Shift+R']
+  reverseClip: ['Alt+Shift+R'],
+  createCompound: ['Alt+G'],
+  breakApartCompound: ['Alt+Shift+G'],
+  openCompound: [],
+  closeCompound: []
 }
 
 /** Native-menu items that are not editor commands (shown by name). */

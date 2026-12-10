@@ -3,6 +3,8 @@
  * toolbar button) into store calls. Shortcuts and the native menu both route
  * through `runCommand`.
  */
+import { breakApartCompound, closeCompound, createCompound, openCompound } from '@core/timeline/compound'
+import { compoundTimeAt } from '@core/composition/resolve'
 import { addMarker } from '@core/timeline/operations'
 import { setClipsReverse } from '@core/speed/speedOps'
 import { ensureReversedPreviews } from '../features/library/mediaJobs'
@@ -66,6 +68,64 @@ export function toggleReverseSelection(ids: readonly string[] = s().selection.cl
   if (on) ensureReversedPreviews(s().project)
 }
 
+/** Replace the selected clips by one compound clip (one undo step) and select it. */
+export function createCompoundFromSelection(ids: readonly string[] = s().selection.clipIds): void {
+  const st = s()
+  const live = ids.filter((id) => st.project.clips[id])
+  if (!live.length) return toast('Select the clips to combine into a compound clip')
+  st.setPlaying(false)
+  const r = st.apply('Create compound clip', (p) => createCompound(p, live))
+  if (!r.ok) return report(r)
+  s().select([r.value], { expandGroups: false })
+}
+
+/** Restore the clips of the selected compound clips at their times. */
+export function breakApartSelection(ids: readonly string[] = s().selection.clipIds): void {
+  const st = s()
+  const targets = ids.filter((id) => st.project.clips[id]?.type === 'compound')
+  if (!targets.length) return toast('Select a compound clip to break apart')
+  st.setPlaying(false)
+  const r = st.apply('Break apart compound clip', (p) => targets.flatMap((id) => breakApartCompound(p, id)))
+  if (!r.ok) return report(r)
+  s().select(r.value, { expandGroups: false })
+}
+
+/** Open a compound clip for editing: the timeline shows its contents (breadcrumb to go back). */
+export function openCompoundClip(id: string): void {
+  const st = s()
+  const c = st.project.clips[id]
+  if (c?.type !== 'compound') return
+  st.setPlaying(false)
+  const playhead = st.playhead
+  const r = st.apply('Open compound clip', (p) => openCompound(p, id, playhead))
+  if (!r.ok) return report(r)
+  // Keep the same picture under the playhead: parent time → sequence time.
+  const local = Math.min(Math.max(0, playhead - c.start), Math.max(0, c.duration - 1))
+  s().clearSelection()
+  s().setPlayhead(compoundTimeAt(c, local))
+}
+
+/** Leave `levels` open compound clips (Infinity = back to the main timeline). */
+export function closeCompoundLevels(levels: number): void {
+  const st = s()
+  const depth = st.project.openSequences?.length ?? 0
+  if (!depth) return toast('No compound clip is open')
+  const n = Math.min(depth, levels)
+  st.setPlaying(false)
+  let back: { clipId: string; parentPlayhead: number } | null = null
+  const r = st.apply(n > 1 ? 'Back to main timeline' : 'Close compound clip', (p) => {
+    for (let i = 0; i < n; i++) back = closeCompound(p) ?? back
+    return back
+  })
+  if (!r.ok) return report(r)
+  const res = r.value as { clipId: string; parentPlayhead: number } | null
+  s().clearSelection()
+  if (res) {
+    s().setPlayhead(res.parentPlayhead)
+    if (s().project.clips[res.clipId]) s().select([res.clipId], { expandGroups: false })
+  }
+}
+
 function report(r: { ok: boolean; error?: string }): void {
   if (!r.ok && r.error) toast(r.error, 'error')
 }
@@ -112,7 +172,11 @@ export const commandLabels: Record<CommandId, string> = {
   removeSilences: 'Remove silences from selected clip',
   splitScenes: 'Split selected clip by scene',
   autoAdjust: 'Auto adjust colour of the selected clip',
-  reverseClip: 'Reverse clip (play backwards)'
+  reverseClip: 'Reverse clip (play backwards)',
+  createCompound: 'Create compound clip',
+  breakApartCompound: 'Break apart compound clip',
+  openCompound: 'Edit compound clip contents',
+  closeCompound: 'Leave compound clip (back to parent timeline)'
 }
 
 /** UI-level requests that a panel handles (it knows its own size/DOM). */
@@ -265,6 +329,17 @@ export function runCommand(cmd: CommandId): void {
     }
     case 'reverseClip':
       return toggleReverseSelection()
+    case 'createCompound':
+      return createCompoundFromSelection()
+    case 'breakApartCompound':
+      return breakApartSelection()
+    case 'openCompound': {
+      const id = st.selection.clipIds.find((i) => st.project.clips[i]?.type === 'compound')
+      if (!id) return toast('Select a compound clip to edit its contents')
+      return openCompoundClip(id)
+    }
+    case 'closeCompound':
+      return closeCompoundLevels(1)
   }
 }
 

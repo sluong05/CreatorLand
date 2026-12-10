@@ -1,4 +1,5 @@
 import { FlipHorizontal2, FlipVertical2, Lock, Unlock } from 'lucide-react'
+import { CompoundSection } from '../compound/CompoundSection'
 import { CanvasSizeFields } from './CanvasSizeFields'
 import { CanvasBackgroundSection } from './CanvasBackgroundSection'
 import { formatTimecode } from '@core/model/time'
@@ -188,12 +189,13 @@ function ClipProperties({ clip, project }: { clip: Clip; project: Project }) {
       </div>
       {region && clip.type === 'adjustment' && <BlurRegionSection clip={clip} project={project} />}
       {clip.type === 'adjustment' && !region && <AdjustmentLayerSection clip={clip} />}
+      {clip.type === 'compound' && <CompoundSection clip={clip} project={project} />}
       {clip.type !== 'audio' && clip.type !== 'adjustment' && <VisualSection clip={clip} />}
       {clip.type !== 'audio' && <VisualStyleSections clip={clip} />}
       {(clip.type === 'video' || clip.type === 'image') && <CanvasBackgroundSection clip={clip} project={project} />}
-      {(clip.type === 'video' || clip.type === 'image' || (clip.type === 'adjustment' && !region)) && <AdjustSection clip={clip} />}
-      {(clip.type === 'video' || clip.type === 'image' || (clip.type === 'adjustment' && !region)) && <ColorSection clip={clip} />}
-      {(clip.type === 'video' || clip.type === 'image' || clip.type === 'shape') && <AnimationSection clip={clip} />}
+      {(clip.type === 'video' || clip.type === 'image' || clip.type === 'compound' || (clip.type === 'adjustment' && !region)) && <AdjustSection clip={clip} />}
+      {(clip.type === 'video' || clip.type === 'image' || clip.type === 'compound' || (clip.type === 'adjustment' && !region)) && <ColorSection clip={clip} />}
+      {(clip.type === 'video' || clip.type === 'image' || clip.type === 'shape' || clip.type === 'compound') && <AnimationSection clip={clip} />}
       <MotionSections clip={clip} project={project} />
       {clip.type !== 'audio' && !region && <EffectsProperties clip={clip} />}
       {(clip.type === 'audio' || clip.type === 'video') && <AudioProperties clip={clip} project={project} />}

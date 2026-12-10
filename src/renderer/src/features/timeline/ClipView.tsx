@@ -4,6 +4,7 @@
  * not change keep their object identity (immer structural sharing), so a drag
  * only re-renders the clips that actually move.
  */
+import { openCompoundClip } from '../../app/commands'
 import { memo, useEffect, useRef } from 'react'
 import { sourceTimeAt } from '@core/composition/resolve'
 import type { Micros } from '@core/model/time'
@@ -147,6 +148,8 @@ function ClipViewImpl({ clip, media, pps, view0, view1, height, selected, onPoin
       style={{ left, width }}
       onPointerDown={(e) => onPointerDown(e, clip, 'move')}
       onContextMenu={(e) => onContextMenu(e, clip)}
+      onDoubleClick={clip.type === 'compound' ? () => openCompoundClip(clip.id) : undefined}
+      title={clip.type === 'compound' ? 'Compound clip: double-click to edit its contents' : undefined}
       data-clip-id={clip.id}
       data-start={clip.start}
     >
@@ -162,6 +165,7 @@ function ClipViewImpl({ clip, media, pps, view0, view1, height, selected, onPoin
       {'speed' in clip && clip.speed !== 1 && <span className="clip__badge">{clip.speed}×</span>}
       {'reverse' in clip && clip.reverse && <span className="clip__badge">Reverse</span>}
       {media?.missing && <span className="clip__badge clip__badge--warn">Missing media</span>}
+      {clip.type === 'compound' && <span className="clip__badge">Compound</span>}
       {hasWave && <ClipAudioEnvelope clip={clip as VideoClip | AudioClip} pps={pps} view0={view0} view1={view1} under={clip.type === 'video'} />}
       {selected && <ClipKeyframes clip={clip} pps={pps} />}
       <div className="clip__handle clip__handle--end" onPointerDown={(e) => onPointerDown(e, clip, 'trim-end')} />

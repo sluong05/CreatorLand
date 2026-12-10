@@ -173,8 +173,8 @@ describe('resolve recursion', () => {
     createCompound(p, [v, t])
     const plan = planDirect(30, (i) => resolveFrame(p, Math.round((i * 1e6) / 30)), (i) => Math.round((i * 1e6) / 30))
     // Either a full fallback reason or render segments, never a plain FFmpeg cut of the compound.
-    if ('reason' in plan) expect(plan.reason).toBeTruthy()
-    else expect(plan.segments.every((s) => s.kind !== 'video')).toBe(true)
+    if (!plan.ok) expect(plan.reason).toBeTruthy()
+    else expect(plan.plan.segments.every((s) => s.kind !== 'video')).toBe(true)
   })
 })
 
@@ -337,5 +337,24 @@ describe('copy / paste', () => {
     // Pasting into its own sequence is refused.
     a.getState().apply('Open', (d) => openCompound(d, id))
     expect(a.getState().paste().ok).toBe(false)
+  })
+})
+
+describe('templates', () => {
+  it('saves and applies a compound clip with its contents', async () => {
+    const { createEditTemplate, applyEditTemplate, parseEditTemplate } = await import('@core/templates/editTemplates')
+    const { p, v, t } = setup()
+    const id = createCompound(p, [v, t])
+    const tpl = parseEditTemplate(JSON.parse(JSON.stringify(createEditTemplate(p, [id], { name: 'C' }))))!
+    expect(tpl).not.toBeNull()
+    expect(Object.keys(tpl.project.sequences ?? {})).toHaveLength(1)
+    const target = baseProject()
+    const r = applyEditTemplate(target, tpl, { at: S(10), ripple: false })
+    const placed = r.clipIds.map((x) => target.clips[x]).find((c) => c.type === 'compound') as CompoundClip
+    expect(placed).toBeDefined()
+    expect(target.sequences![placed.sequenceId]).toBeDefined()
+    expect(validateProject(target)).toEqual([])
+    const f = resolveFrame(target, S(11.5))
+    expect(flattenLayers(f).some((l) => l.type === 'video' && l.sourceTime === S(2.5))).toBe(true)
   })
 })

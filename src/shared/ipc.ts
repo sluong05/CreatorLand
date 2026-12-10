@@ -184,6 +184,8 @@ export type MenuCommand =
   | 'pasteAttributes'
   | 'removeSilences'
   | 'splitScenes'
+  | 'createCompound'
+  | 'breakApartCompound'
   | 'delete'
   | 'save'
   | 'saveAs'

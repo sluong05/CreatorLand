@@ -15,6 +15,7 @@
  * - Performance: only clips and ticks inside (or one viewport around) the
  *   visible window are rendered; clip views are memoized.
  */
+import { CompoundBreadcrumb } from './CompoundBreadcrumb'
 import { ArrowLeftToLine, ArrowRightToLine, Link, PanelBottom } from 'lucide-react'
 import { BetweenVerticalStart, Magnet, Maximize2, MapPin, Scissors, Snowflake, Trash2, Film, Type, Music, ZoomIn, ZoomOut, WrapText, SlidersHorizontal, ScanFace } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -856,6 +857,7 @@ export function TimelinePanel() {
         />
         <IconButton icon={<ZoomIn size={15} />} label="Zoom in" shortcut={sc('zoomIn')} onClick={() => runCommand('zoomIn')} />
       </div>
+      <CompoundBreadcrumb />
       <div
         className="timeline__scroll"
         ref={scrollRef}

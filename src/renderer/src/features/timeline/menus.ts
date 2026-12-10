@@ -158,6 +158,29 @@ clipMenu.register(
   30
 )
 
+// Compound clips (TL-019 / KB-047): combine the selection, break apart, edit contents.
+clipMenu.register(
+  'compound',
+  ({ clip, ids, project }) => {
+    const items: MenuEntry[] = [cmdItem('Create compound clip', 'createCompound', { testId: 'clip-menu-compound' })]
+    if (clip.type === 'compound') {
+      items.push(cmdItem('Break apart compound clip', 'breakApartCompound', { testId: 'clip-menu-break-apart' }))
+      items.push({ label: 'Edit compound contents', testId: 'clip-menu-open-compound', disabled: ids.length !== 1, onSelect: () => runCommand('openCompound') })
+      const compounds = ids.filter((id) => project.clips[id]?.type === 'compound')
+      items.push({
+        label: 'Speed',
+        testId: 'clip-menu-compound-speed',
+        submenu: SPEED_PRESETS.map((v) => ({
+          label: `${clip.speed === v ? '✓ ' : ''}${v}×`,
+          onSelect: () => applyOrToast(`Speed ${v}×`, (p) => compounds.forEach((id) => setClipSpeed(p, id, v)))
+        }))
+      })
+    }
+    return items
+  },
+  35
+)
+
 clipMenu.register(
   'delete',
   () => [cmdItem('Delete', 'delete', { danger: true, testId: 'clip-menu-delete' }), cmdItem('Ripple delete', 'rippleDelete', { danger: true })],
