@@ -26,9 +26,10 @@ import { IconButton } from '../../ui/IconButton'
 import { AnimatedField } from '../keyframes/AnimatedField'
 import { KeyframeButton } from '../keyframes/KeyframeButton'
 import { applyKf, clipLocal } from '../keyframes/keyframeState'
+import { ColorMatchPanel } from './ColorTools'
 import './color.css'
 
-type Tab = 'hsl' | 'curves' | 'wheels'
+type Tab = 'hsl' | 'curves' | 'wheels' | 'match'
 
 /** Make sure the clip has a color grade object (projects from before color tools have none). */
 function ensureColor(c: Clip): ColorGrade | null {
@@ -79,7 +80,8 @@ export function ColorSection({ clip }: { clip: VisualClip }) {
           [
             ['hsl', 'HSL'],
             ['curves', 'Curves'],
-            ['wheels', 'Wheels']
+            ['wheels', 'Wheels'],
+            ['match', 'Match']
           ] as const
         ).map(([k, label]) => (
           <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'is-on' : ''} data-testid={`color-tab-${k}`} onClick={() => setTab(k)}>
@@ -90,6 +92,7 @@ export function ColorSection({ clip }: { clip: VisualClip }) {
       {tab === 'hsl' && <HslPanel clip={clip} />}
       {tab === 'curves' && <CurvesPanel clip={clip} />}
       {tab === 'wheels' && <WheelsPanel clip={clip} />}
+      {tab === 'match' && <ColorMatchPanel clip={clip} />}
     </div>
   )
 }

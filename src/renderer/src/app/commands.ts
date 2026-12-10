@@ -18,6 +18,7 @@ import { isEditableTarget, type CommandId } from '../platform/shortcuts'
 import { importMediaFromDialog } from '../features/library/importMedia'
 import { useExport } from '../features/export/exportStore'
 import { deleteSelectedKeyframes } from '../features/keyframes/keyframeState'
+import { isColorClip, runAutoAdjust } from '../features/color/colorTools'
 import { goHome, newProject, openProject, packageProject, saveAsTemplate, saveProject, saveProjectAs, useSession } from '../state/session'
 
 const s = () => editorStore.getState()
@@ -86,7 +87,8 @@ export const commandLabels: Record<CommandId, string> = {
   toggleRipple: 'Toggle ripple editing',
   toggleSnapping: 'Toggle snapping',
   deselect: 'Deselect all',
-  shortcutsDialog: 'Keyboard shortcuts…'
+  shortcutsDialog: 'Keyboard shortcuts…',
+  autoAdjust: 'Auto adjust colour of the selected clip'
 }
 
 /** UI-level requests that a panel handles (it knows its own size/DOM). */
@@ -208,6 +210,11 @@ export function runCommand(cmd: CommandId): void {
       return st.clearSelection()
     case 'shortcutsDialog':
       return void window.dispatchEvent(new Event(SHORTCUTS_DIALOG_EVENT))
+    case 'autoAdjust': {
+      const id = st.selection.clipIds.find((i) => isColorClip(st.project.clips[i]))
+      if (!id) return toast('Select a video or photo clip to auto adjust')
+      return void runAutoAdjust(id)
+    }
   }
 }
 

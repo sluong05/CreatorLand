@@ -41,6 +41,7 @@ export type CommandId =
   | 'toggleSnapping'
   | 'deselect'
   | 'shortcutsDialog'
+  | 'autoAdjust'
 
 export type ShortcutMap = Record<CommandId, string[]>
 
@@ -78,7 +79,8 @@ export const DEFAULT_SHORTCUTS: ShortcutMap = {
   toggleRipple: ['Mod+Shift+R'],
   toggleSnapping: ['N'],
   deselect: ['Escape'],
-  shortcutsDialog: ['Mod+/']
+  shortcutsDialog: ['Mod+/'],
+  autoAdjust: []
 }
 
 /** Native-menu items that are not editor commands (shown by name). */
