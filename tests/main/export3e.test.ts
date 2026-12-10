@@ -117,3 +117,15 @@ describe('batch ranges (EX-031)', () => {
     ])
   })
 })
+
+describe('intra-frame proxies (PF-017)', () => {
+  it('all-intra proxy args: GOP 1, no B-frames; normal proxies unchanged', async () => {
+    const { jobArgs } = await import('../../src/main/media/jobs')
+    const intra = jobArgs('proxy', 'video', { intra: true })
+    expect(intra[intra.indexOf('-g') + 1]).toBe('1')
+    expect(intra[intra.indexOf('-bf') + 1]).toBe('0')
+    const gop = jobArgs('proxy', 'video')
+    expect(gop[gop.indexOf('-g') + 1]).toBe('15')
+    expect(gop).not.toContain('-bf')
+  })
+})

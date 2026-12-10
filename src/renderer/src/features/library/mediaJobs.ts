@@ -12,6 +12,7 @@ import { api } from '../../platform/api'
 import { MP4_COPYABLE_VIDEO } from '@shared/mediaSupport'
 import { addDerived, derivedKey, missingDerived, type DerivedRequest } from '@core/media/derivedVideo'
 import { exportPath } from '../preview/render/mediaSource'
+import { usePrefs } from '../settings/appPrefs'
 
 interface JobsState {
   /** Latest job per `${kind}:${path}`. */
@@ -61,9 +62,11 @@ export function ensureJobSubscription(): void {
   })
 }
 
-export async function startMediaJob(kind: MediaJobKind, asset: Pick<MediaAsset, 'path' | 'kind' | 'videoCodec'>, opts: { videoPlayable?: boolean } = {}): Promise<void> {
+export async function startMediaJob(kind: MediaJobKind, asset: Pick<MediaAsset, 'path' | 'kind' | 'videoCodec'>, opts: { videoPlayable?: boolean; intra?: boolean } = {}): Promise<void> {
   ensureJobSubscription()
-  const r = await api.media.startJob(kind, asset.path, opts)
+  // PF-017: all-intra proxies when asked (multicam angles) or chosen in Settings.
+  const intra = kind === 'proxy' && (opts.intra ?? usePrefs.getState().proxyIntra)
+  const r = await api.media.startJob(kind, asset.path, { ...opts, ...(kind === 'proxy' ? { intra } : {}) })
   if (!r.ok) {
     toast(r.error, 'error')
     return

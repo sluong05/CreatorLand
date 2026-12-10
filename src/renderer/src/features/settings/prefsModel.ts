@@ -28,6 +28,8 @@ export interface AppPrefs {
   autoProxyHevc: boolean
   /** ... for ProRes / DNxHD and other intermediate codecs at any size. */
   autoProxyProres: boolean
+  /** PF-017: make proxies all-intra (every frame a key frame): instant seeks, ~3× larger. Multicam angles always get them. */
+  proxyIntra: boolean
   /** Export preset the export dialog starts with ('last' = the settings of the previous export). */
   exportDefaultPreset: string
   /** Version history: snapshots kept per project. */
@@ -71,6 +73,7 @@ export const DEFAULT_PREFS: AppPrefs = {
   autoProxyMinSize: 1440,
   autoProxyHevc: true,
   autoProxyProres: true,
+  proxyIntra: false,
   exportDefaultPreset: 'last',
   versionsKeep: 20,
   versionsIntervalMin: 5,
@@ -104,6 +107,7 @@ export function sanitizePrefs(raw: unknown): AppPrefs {
     autoProxyMinSize: ([720, 1080, 1440, 2160] as const).find((s) => s === r.autoProxyMinSize) ?? d.autoProxyMinSize,
     autoProxyHevc: bool(r.autoProxyHevc, d.autoProxyHevc),
     autoProxyProres: bool(r.autoProxyProres, d.autoProxyProres),
+    proxyIntra: bool(r.proxyIntra, d.proxyIntra),
     exportDefaultPreset: typeof r.exportDefaultPreset === 'string' && r.exportDefaultPreset.length < 200 ? r.exportDefaultPreset : d.exportDefaultPreset,
     versionsKeep: Math.round(clampNum(r.versionsKeep, 1, 200, d.versionsKeep)),
     versionsIntervalMin: Math.round(clampNum(r.versionsIntervalMin, 1, 120, d.versionsIntervalMin)),

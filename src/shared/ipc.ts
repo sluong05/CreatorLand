@@ -285,6 +285,8 @@ export interface MediaJob {
   error?: string
   /** 'derived' jobs: the render settings. */
   derived?: DerivedJobSpec
+  /** Proxy made of key frames only (PF-017): every frame decodes on its own, so seeks are instant. */
+  intra?: boolean
 }
 
 export interface ThumbnailStripResult {
@@ -532,7 +534,7 @@ export interface CreatorLandApi {
     /** Audio peaks (100/s). Rejects on error. */
     waveform(path: string, opts?: { decodePath?: string }): Promise<WaveformResult>
     /** Start (or join) a background proxy/conversion job. */
-    startJob(kind: MediaJobKind, path: string, opts?: { videoPlayable?: boolean; derived?: DerivedJobSpec }): Promise<Result<MediaJob>>
+    startJob(kind: MediaJobKind, path: string, opts?: { videoPlayable?: boolean; derived?: DerivedJobSpec; intra?: boolean }): Promise<Result<MediaJob>>
     cancelJob(jobId: string): Promise<boolean>
     onJob(cb: (job: MediaJob) => void): () => void
     /** Whether originals still exist unchanged (size compared). Registers the ones found. */
