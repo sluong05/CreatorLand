@@ -34,6 +34,7 @@ import { compareTargets, withoutColour } from '@core/composition/compare'
 import type { Project } from '@core/model/types'
 import { ScopesPanel, measurePreview, scopesSummary } from './ScopesPanel'
 import { CompareDivider } from './CompareDivider'
+import { previewRenderCache, startRenderCacheTracking } from '../renderCache/renderCacheStore'
 
 
 function useElementSize(ref: React.RefObject<HTMLElement | null>) {
@@ -107,8 +108,10 @@ export function PreviewPanel() {
     const renderer = new FrameRenderer({
       purpose: 'preview',
       useProxies: useUi.getState().useProxies,
-      onInvalidate: () => (dirtyRef.current = true)
+      onInvalidate: () => (dirtyRef.current = true),
+      renderCache: previewRenderCache
     })
+    const stopRenderCache = startRenderCacheTracking()
     rendererRef.current = renderer
     const unsub = editorStore.subscribe((s, p) => {
       if (s.project !== p.project || s.playhead !== p.playhead) dirtyRef.current = true
@@ -203,7 +206,7 @@ export function PreviewPanel() {
         }
         return autoLevelRef.current
       },
-      debug: () => ({ ...playback.debug(), videoElements: renderer.pool.size, blendedLive: renderer.stats.blendedLive, processor: getSharedProcessor().kind, gpuError: LayerProcessor.lastError, ...effectDiagnostics() }),
+      debug: () => ({ ...playback.debug(), videoElements: renderer.pool.size, blendedLive: renderer.stats.blendedLive, cacheFrames: renderer.stats.cacheFrames, lastCached: renderer.lastCached, processor: getSharedProcessor().kind, gpuError: LayerProcessor.lastError, ...effectDiagnostics() }),
       /** Frame-accurate render of time t (µs) at project resolution; returns RGBA of pixel (x, y). */
       async pixelAt(t: number, x: number, y: number, processor: 'auto' | 'cpu' = 'auto') {
         const p = editorStore.getState().project
@@ -328,6 +331,7 @@ export function PreviewPanel() {
       unsubHover()
       unsubSkim()
       unsubCompare()
+      stopRenderCache()
       renderer.dispose()
       rendererRef.current = null
     }

@@ -21,6 +21,7 @@ import type { UserLibrary } from '../core/library/userLibrary'
 import type { ExportCapabilities, ExportJob, ExportSettings, ExportWorkerInit } from './export'
 import type { AiApi } from './ai'
 import type { SmartCutApi } from './smartCut'
+import type { RenderCacheApi } from './renderCache'
 import type { SfxCatalog } from './sfx'
 
 export const IPC = {
@@ -119,6 +120,7 @@ export const IPC = {
   exportWorkerRenderBegin: 'export:workerRenderBegin',
   exportWorkerRenderFrame: 'export:workerRenderFrame',
   exportWorkerRenderEnd: 'export:workerRenderEnd',
+  exportWorkerRenderReuse: 'export:workerRenderReuse',
   exportWorkerEncodedBegin: 'export:workerEncodedBegin',
   exportWorkerEncodedChunk: 'export:workerEncodedChunk',
   exportWorkerEncodedAbort: 'export:workerEncodedAbort',
@@ -148,7 +150,7 @@ export const IPC = {
 } as const
 
 /** App cache categories (generated files the app can make again). */
-export type CacheCategory = 'thumbnails' | 'waveforms' | 'audio' | 'analysis' | 'proxies' | 'converted' | 'export' | 'derived'
+export type CacheCategory = 'thumbnails' | 'waveforms' | 'audio' | 'analysis' | 'proxies' | 'converted' | 'export' | 'derived' | 'render'
 
 export interface CacheCategoryStat {
   id: CacheCategory
@@ -584,9 +586,15 @@ export interface CreatorLandApi {
        * at a time, in timeline order: renderBegin, renderFrame × frames (RGBA of `size`),
        * renderEnd. `total` = rendered frames in the whole export (progress). False = cancelled.
        */
-      renderBegin(jobId: string, index: number, frames: number, total: number, size: { width: number; height: number }): Promise<boolean>
+      renderBegin(jobId: string, index: number, frames: number, total: number, size: { width: number; height: number }, key?: string): Promise<boolean>
       renderFrame(jobId: string, data: Uint8Array): Promise<boolean>
       renderEnd(jobId: string): Promise<'ok' | 'cancelled' | { fallback: string }>
+      /**
+       * EX-029: window `index` has content key `key` (core/render/renderCache.ts); if a window with
+       * that key was rendered by an earlier export it is reused ('reused', nothing to send), else
+       * 'miss' (render it with renderBegin; pass the key there so it is kept). False = cancelled.
+       */
+      renderReuse(jobId: string, index: number, frames: number, total: number, size: { width: number; height: number }, key: string): Promise<'reused' | 'miss' | false>
       /**
        * GPU export path: the worker encodes with WebCodecs (hardware encoder) and main only
        * muxes. encodedBegin once the first chunk exists, encodedChunk per chunk (Annex B,
@@ -685,6 +693,7 @@ export interface CreatorLandApi {
   smartCut: SmartCutApi
   /** Covers, version history, projects folder, folder import, copy media into project, UI zoom (shared/projectTools.ts). */
   projectTools: ProjectToolsApi
+  renderCache: RenderCacheApi
   /** Saved colour presets (Adjust + grade + LUT + filter), stored in the app data folder. */
   colorPresets: {
     list(): Promise<ColorPreset[]>

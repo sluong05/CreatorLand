@@ -16,6 +16,7 @@ import { cacheDir } from '../services/appPaths'
 import { forgetPcmCache } from '../media/audioPcm'
 import { cacheStats, clearCache, isCacheCategory } from '../media/cacheAdmin'
 import { exportManager } from './export'
+import { renderCacheManager } from '../render/ipc'
 
 function requireAllowed(p: unknown, what = 'File'): string {
   if (typeof p !== 'string' || !isAllowed(p)) throw new Error(`${what} has not been imported`)
@@ -135,6 +136,7 @@ export function registerMediaLibraryIpc(): void {
             if (mediaJobQueue().list().some((j) => j.kind === kind && (j.state === 'queued' || j.state === 'running'))) return 'a media job is running'
           }
           if (c === 'export' && exportManager().list().jobs.length) return 'an export is running'
+          if (c === 'render' && (renderCacheManager().busy() || exportManager().list().jobs.length)) return 'a render or export is running'
           return null
         }
       })

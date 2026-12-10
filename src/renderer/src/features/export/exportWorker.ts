@@ -21,6 +21,8 @@ import { createExportRenderer, FrameRenderer } from '../preview/render/frameRend
 import { isDirectBlur, planDirect, renderedFrames, type BlurStage, type DirectPlan } from '@core/export/directPlan'
 import type { ResolvedFrame, VisualLayer } from '@core/composition/resolve'
 import { gpuExportEnabled, runGpuExport } from './gpuEncode'
+import { segmentKeyInput, sha256Hex } from '@core/render/renderCache'
+import { getSharedProcessor } from '../preview/render/compositor'
 
 /** Frames sent to main but not yet accepted by FFmpeg while the next frame renders. */
 const FRAMES_IN_FLIGHT = 3
@@ -49,6 +51,18 @@ function directEnabled(): boolean {
 
 const yieldToLoop = () => new Promise<void>((r) => setTimeout(r, 0))
 
+/** EX-029: windows of the current export taken from the render cache instead of rendered. */
+const reusedWindows = { windows: 0, frames: 0 }
+
+/**
+ * What else decides the pixels of a rendered window besides its content: app and FFmpeg
+ * build (FFV1 storage), pixel processor (GPU / CPU) and the decode path.
+ */
+async function renderVersion(sequential: boolean): Promise<string> {
+  const info = await api.app.getInfo().catch(() => null)
+  return [info?.version ?? '?', info?.ffmpegVersion ?? '?', getSharedProcessor().kind, sequential ? 'seq' : 'seek'].join('|')
+}
+
 /**
  * Render the windows of a direct plan that FFmpeg can't draw alone
  * (transitions, picture-in-picture, effects) with the export renderer, exactly
@@ -58,12 +72,27 @@ async function renderWindows(init: ExportWorkerInit, project: Project, dp: Direc
   const w = api.export.worker
   const { plan } = init
   const total = renderedFrames(dp)
-  const r = createExportRenderer(project, plan.renderScale, { sequentialVideo: sequentialEnabled() })
+  const seqOn = sequentialEnabled()
+  const r = createExportRenderer(project, plan.renderScale, { sequentialVideo: seqOn })
+  const version = await renderVersion(seqOn)
   try {
     let index = 0
     for (const s of dp.segments) {
       if (s.kind !== 'render') continue
-      if (!(await w.renderBegin(init.jobId, index++, s.frames, total, { width: r.canvas.width, height: r.canvas.height }))) return 'cancelled'
+      const size = { width: r.canvas.width, height: r.canvas.height }
+      // EX-029: a window with exactly this content was rendered by an earlier export → reuse its file.
+      const frames: ResolvedFrame[] = []
+      for (let i = s.startFrame; i < s.startFrame + s.frames; i++) frames.push(r.renderer.resolve(project, plan.start + frameOffsetUs(i, plan.fps)))
+      const key = await sha256Hex(segmentKeyInput(project, frames, { purpose: 'export', ...size, fps: plan.fps, version }))
+      const reuse = await w.renderReuse(init.jobId, index, s.frames, total, size, key)
+      if (reuse === false) return 'cancelled'
+      if (reuse === 'reused') {
+        index++
+        reusedWindows.frames += s.frames
+        reusedWindows.windows++
+        continue
+      }
+      if (!(await w.renderBegin(init.jobId, index++, s.frames, total, size, key))) return 'cancelled'
       const inFlight: Promise<boolean>[] = []
       for (let i = s.startFrame; i < s.startFrame + s.frames; i++) {
         const px = await r.renderAt(project, plan.start + frameOffsetUs(i, plan.fps))
@@ -108,12 +137,14 @@ async function tryDirect(init: ExportWorkerInit, project: Project): Promise<'don
     const overlays: { frames: number; image: number }[] = []
     let note = 'Fast export: footage cut and encoded by FFmpeg.'
     const rendered = renderedFrames(dp)
+    reusedWindows.windows = reusedWindows.frames = 0
     if (rendered) {
       const res = await renderWindows(init, project, dp)
       if (res !== 'ok') return res
     }
     const windows = dp.segments.filter((s) => s.kind === 'render').length
-    const windowNote = rendered ? ` ${windows} transition/effect window${windows === 1 ? '' : 's'} (${rendered} frame${rendered === 1 ? '' : 's'}) rendered by the app.` : ''
+    const reusedNote = reusedWindows.windows ? ` ${reusedWindows.windows} of them (${reusedWindows.frames} frames) reused from the render cache.` : ''
+    const windowNote = rendered ? ` ${windows} transition/effect window${windows === 1 ? '' : 's'} (${rendered} frame${rendered === 1 ? '' : 's'}) rendered by the app.${reusedNote}` : ''
     const anyOverlay = dp.overlays.some((g) => g.renderFrame != null)
     if (anyOverlay) {
       const canvas = new OffscreenCanvas(width, height)

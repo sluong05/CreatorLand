@@ -288,6 +288,19 @@ export class VideoPool {
     }
   }
 
+  /** The element has a drawable frame and isn't seeking (PF-006 cached playback). */
+  hasFrame(key: string): boolean {
+    const e = this.entries.get(key)
+    return !!e && !e.error && e.el.readyState >= 2 && e.el.videoWidth > 0 && !e.el.seeking && e.seekTarget == null
+  }
+
+  /** Paused: the element shows the frame containing source time `time` (s) of a file with frames `frameDur` long. */
+  settledAt(key: string, time: number, frameDur: number): boolean {
+    const e = this.entries.get(key)
+    if (!e || !this.hasFrame(key) || !e.el.paused) return false
+    return Math.floor(e.el.currentTime / frameDur + 1e-3) === Math.floor(time / frameDur + 1e-3)
+  }
+
   /** Drawable frame for a clip, or null (not loaded / error). */
   frame(key: string): { image: HTMLVideoElement; width: number; height: number } | null {
     const e = this.entries.get(key)

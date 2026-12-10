@@ -4,6 +4,7 @@
  * through `runCommand`.
  */
 import { breakApartCompound, closeCompound, createCompound, openCompound } from '@core/timeline/compound'
+import { runCancelRender, runRenderPreview } from '../features/renderCache/renderCommands'
 import { compoundTimeAt } from '@core/composition/resolve'
 import { addMarker } from '@core/timeline/operations'
 import { setClipsReverse } from '@core/speed/speedOps'
@@ -199,7 +200,9 @@ export const commandLabels: Record<CommandId, string> = {
   createCompound: 'Create compound clip',
   breakApartCompound: 'Break apart compound clip',
   openCompound: 'Edit compound clip contents',
-  closeCompound: 'Leave compound clip (back to parent timeline)'
+  closeCompound: 'Leave compound clip (back to parent timeline)',
+  renderPreview: 'Render preview (In/Out range, selection or heavy sections)',
+  cancelRender: 'Cancel render preview'
 }
 
 /** Opens the cover designer (features/cover/CoverDialog.tsx). */
@@ -414,6 +417,10 @@ export function runCommand(cmd: CommandId): void {
     }
     case 'closeCompound':
       return closeCompoundLevels(1)
+    case 'renderPreview':
+      return runRenderPreview()
+    case 'cancelRender':
+      return runCancelRender()
   }
 }
 

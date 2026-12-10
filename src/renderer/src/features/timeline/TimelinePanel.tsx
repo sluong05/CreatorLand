@@ -54,6 +54,7 @@ import { useAudioSegments } from './audioSegments'
 import { AudioToolbarButtons } from './AudioToolbarButtons'
 import { trackHeight } from '@core/model/trackHeight'
 import { HEADER_W, RULER_H, SNAP_PX, fitZoom, maxZoomFor, toT, toX, visibleTicks } from './geometry'
+import { RenderBar } from '../renderCache/RenderBar'
 import './timeline.css'
 import { TransitionBadges } from './TransitionBadges'
 import { ASSET_DRAG_TYPE, activeAssetDrag, assetDropTarget, clearAssetDrag, decodeAssetRef, dropAsset, type AssetDropTarget } from '../effects/assetDrag'
@@ -1026,6 +1027,7 @@ export function TimelinePanel() {
               <span className="mono">{project.tracks.length} tracks</span>
             </div>
             <div className="timeline__ruler" style={{ width: contentWidth }} onPointerDown={onRulerDown} onContextMenu={onRulerContextMenu}>
+              <RenderBar pps={pps} fps={fps} />
               {range && (
                 <div
                   className="ruler-range"

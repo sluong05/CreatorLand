@@ -23,7 +23,7 @@
 import { applyLoudnessTarget } from './loudness'
 import type { ChildProcess } from 'node:child_process'
 import { once } from 'node:events'
-import { closeSync, existsSync, readFileSync, mkdirSync, openSync, readdirSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync, writeSync } from 'node:fs'
+import { closeSync, copyFileSync, existsSync, linkSync, readFileSync, mkdirSync, openSync, readdirSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync, writeSync } from 'node:fs'
 import { basename, dirname, extname, join, normalize } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { app, BrowserWindow, powerSaveBlocker, type WebContents } from 'electron'
@@ -48,6 +48,8 @@ import { EtaEstimator } from './eta'
 import { addToHistory, loadHistory, saveHistory } from './history'
 import { notifyExportFinished, showExportProgress } from './notify'
 import { isCoverPath } from '../ipc/projectTools'
+import { isCacheKey } from '../../core/render/renderCache'
+import { findRendered, pruneRenderCache, renderCachePath, renderCacheTempPath } from '../render/store'
 
 interface ProjectLike {
   name?: string
@@ -84,7 +86,7 @@ interface Runtime {
   overlayDir: string | null
   overlayFiles: string[]
   /** Direct render: windows the worker rendered (transitions, PiP, ...), in timeline order. */
-  renderParts: { path: string; frames: number; written: number; width: number; height: number; done: boolean }[]
+  renderParts: { path: string; frames: number; written: number; width: number; height: number; done: boolean; key?: string; reused?: boolean }[]
   renderProc: ChildProcess | null
   renderExit: Promise<{ code: number | null; signal: string | null }> | null
   /** Rendered frames planned for the whole job / written so far (progress). */
@@ -595,23 +597,17 @@ export class ExportManager {
    * Direct render: start storing rendered window `index` (`frames` RGBA frames of
    * `size`; `total` = rendered frames in the whole export, for progress).
    */
-  workerRenderBegin(sender: WebContents, jobId: unknown, index: unknown, frames: unknown, total: unknown, size: unknown): boolean {
+  workerRenderBegin(sender: WebContents, jobId: unknown, index: unknown, frames: unknown, total: unknown, size: unknown, key?: unknown): boolean {
     const rt = this.workerJob(sender, jobId)
     if (!rt) return false
-    if (index !== rt.renderParts.length || rt.renderProc) throw new Error('Invalid rendered window')
-    if (!Number.isInteger(frames) || (frames as number) < 1 || (frames as number) > rt.plan.frames) throw new Error('Invalid rendered window frames')
-    if (!Number.isInteger(total) || (total as number) < (frames as number) || (total as number) > rt.plan.frames) throw new Error('Invalid rendered window total')
-    const s = size as { width?: unknown; height?: unknown }
-    const width = Number(s?.width)
-    const height = Number(s?.height)
-    if (!Number.isInteger(width) || !Number.isInteger(height) || width < 2 || height < 2 || width > rt.job.settings.width || height > rt.job.settings.height) throw new Error('Invalid frame size')
+    const { width, height } = this.checkRenderWindow(rt, index, frames, total, size)
     if (!rt.overlayDir) {
       rt.overlayDir = join(cacheSubdir('export'), `${rt.job.id}-overlays`)
       mkdirSync(rt.overlayDir, { recursive: true })
     }
     const path = join(rt.overlayDir, `win_${String(index).padStart(4, '0')}.mkv`)
     rt.renderTotal = total as number
-    rt.renderParts.push({ path, frames: frames as number, written: 0, width, height, done: false })
+    rt.renderParts.push({ path, frames: frames as number, written: 0, width, height, done: false, ...(isCacheKey(key) ? { key } : {}) })
     const proc = spawnFfmpeg(renderPartArgs(width, height, rt.plan.fps, path))
     rt.renderProc = proc
     rt.stderr = ''
@@ -627,6 +623,40 @@ export class ExportManager {
       proc.on('close', (code, signal) => resolve({ code, signal }))
     })
     return true
+  }
+
+  /** Validates a rendered window's position, frame counts and size (renderBegin / renderReuse). */
+  private checkRenderWindow(rt: Runtime, index: unknown, frames: unknown, total: unknown, size: unknown): { width: number; height: number } {
+    if (index !== rt.renderParts.length || rt.renderProc) throw new Error('Invalid rendered window')
+    if (!Number.isInteger(frames) || (frames as number) < 1 || (frames as number) > rt.plan.frames) throw new Error('Invalid rendered window frames')
+    if (!Number.isInteger(total) || (total as number) < (frames as number) || (total as number) > rt.plan.frames) throw new Error('Invalid rendered window total')
+    const s = size as { width?: unknown; height?: unknown }
+    const width = Number(s?.width)
+    const height = Number(s?.height)
+    if (!Number.isInteger(width) || !Number.isInteger(height) || width < 2 || height < 2 || width > rt.job.settings.width || height > rt.job.settings.height) throw new Error('Invalid frame size')
+    return { width, height }
+  }
+
+  /**
+   * EX-029: reuse a window an earlier export rendered with the same content key
+   * (core/render/renderCache.ts: every resolved layer, clip, media file, size and
+   * frame rate). The stored file is the same lossless FFV1 the worker would make
+   * again, so the export is bit-identical. 'miss' = render it.
+   */
+  workerRenderReuse(sender: WebContents, jobId: unknown, index: unknown, frames: unknown, total: unknown, size: unknown, key: unknown): 'reused' | 'miss' | false {
+    const rt = this.workerJob(sender, jobId)
+    if (!rt) return false
+    const { width, height } = this.checkRenderWindow(rt, index, frames, total, size)
+    if (!isCacheKey(key)) return 'miss'
+    const found = findRendered('export', key)
+    if (!found) return 'miss'
+    rt.renderTotal = total as number
+    rt.renderParts.push({ path: found, frames: frames as number, written: frames as number, width, height, done: true, key, reused: true })
+    rt.renderWritten += frames as number
+    const base = rt.plan.hasAudio ? 0.05 : 0
+    rt.job.progress = base + (rt.renderWritten / Math.max(1, rt.renderTotal)) * (this.renderShareEnd(rt) - base)
+    this.emit(rt)
+    return 'reused'
   }
 
   /** Direct render: one RGBA frame of the current window. False = cancelled. */
@@ -664,7 +694,27 @@ export class ExportManager {
       return { fallback: `could not store rendered frames: ${why.slice(0, 200)}` }
     }
     part.done = true
+    if (part.key) this.keepRenderedWindow(rt, part.path, part.key)
     return 'ok'
+  }
+
+  /** EX-029: keep a freshly rendered window in the render cache (hard link, else copy) for later exports. */
+  private keepRenderedWindow(rt: Runtime, path: string, key: string): void {
+    try {
+      const final = renderCachePath('export', key)
+      if (existsSync(final)) return
+      const tmp = renderCacheTempPath('export', key)
+      rmSync(tmp, { force: true })
+      try {
+        linkSync(path, tmp)
+      } catch {
+        copyFileSync(path, tmp)
+      }
+      renameSync(tmp, final)
+      pruneRenderCache('export', new Set(rt.renderParts.map((p) => p.path).concat(final)))
+    } catch (err) {
+      console.warn('[export] could not keep the rendered window:', err instanceof Error ? err.message : String(err))
+    }
   }
 
   /** The job's scratch folder (overlays, rendered windows, LUTs), removed with the job. */
