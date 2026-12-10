@@ -52,3 +52,43 @@ describe('screen reader time (PR-018)', () => {
     expect(spokenTime(1_000_000, 25)).toBe('1 second, frame 0')
   })
 })
+
+import { createClipForMedia } from '@core/model/factories'
+import { addClip } from '@core/timeline/operations'
+import { createCompound } from '@core/timeline/compound'
+import { migrateProject } from '@core/model/migrations'
+import { queryMedia, removeMediaAssets, setMediaFavorite, unusedMediaIds, usedMediaIds } from '@core/media/library'
+import { baseProject, videoMedia, videoTrack } from './fixtures'
+
+describe('remove unused media (MI-013)', () => {
+  it('finds media nothing uses, counting compound clips and the cover', () => {
+    const p = baseProject()
+    for (const id of ['med_x', 'med_y', 'med_z']) p.media[id] = videoMedia(id)
+    const v = addClip(p, createClipForMedia(p.media.med_v, { trackId: videoTrack(p), start: 0 })).id
+    createCompound(p, [v]) // med_v now only used inside a nested sequence
+    p.cover = { source: 'image', time: 0, mediaId: 'med_i' }
+    expect(usedMediaIds(p).has('med_v')).toBe(true)
+    expect(unusedMediaIds(p).sort()).toEqual(['med_a', 'med_x', 'med_y', 'med_z'])
+    expect(unusedMediaIds(p, ['audio'])).toEqual(['med_a'])
+    expect(removeMediaAssets(p, unusedMediaIds(p))).toBe(4)
+    expect(Object.keys(p.media).sort()).toEqual(['med_i', 'med_v'])
+  })
+  it('refuses to remove media a compound clip still uses, even with its clips', () => {
+    const p = baseProject()
+    const v = addClip(p, createClipForMedia(p.media.med_v, { trackId: videoTrack(p), start: 0 })).id
+    createCompound(p, [v])
+    expect(() => removeMediaAssets(p, ['med_v'], { withClips: true })).toThrow(/compound/)
+  })
+})
+
+describe('starred media (MI-021)', () => {
+  it('stars, filters and survives save / reopen', () => {
+    const p = baseProject()
+    setMediaFavorite(p, ['med_a', 'med_i', 'nope'], true)
+    expect(queryMedia(p, { filter: 'favorites' }).map((m) => m.id).sort()).toEqual(['med_a', 'med_i'])
+    setMediaFavorite(p, ['med_i'], false)
+    expect(p.media.med_i.favorite).toBeUndefined()
+    const reopened = migrateProject(JSON.parse(JSON.stringify(p)))
+    expect(queryMedia(reopened, { filter: 'favorites' }).map((m) => m.id)).toEqual(['med_a'])
+  })
+})

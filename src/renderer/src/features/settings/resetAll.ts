@@ -32,6 +32,7 @@ export const PREFERENCE_KEYS = [
   'creatorland.export.v1',
   'creatorland.export.fpsChoice',
   'creatorland.home.sort',
+  'creatorland.home.view',
   'creatorland.mediaView.v1',
   'creatorland.propTabs.v1',
   'creatorland.smartcut.v1',

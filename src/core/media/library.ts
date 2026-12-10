@@ -5,7 +5,7 @@
  */
 import { createId } from '../model/ids'
 import type { Micros } from '../model/time'
-import type { Id, MediaAsset, MediaFolder, MediaKind, Project } from '../model/types'
+import type { Clip, Id, MediaAsset, MediaFolder, MediaKind, Project } from '../model/types'
 import { TimelineError, deleteClips } from '../timeline/operations'
 
 export function createFolder(p: Project, name: string, parentId: Id | null = null): MediaFolder {
@@ -157,7 +157,7 @@ export function mediaUsedUntil(p: Project, mediaId: Id): Micros {
 }
 
 export type MediaSort = 'date' | 'name' | 'duration' | 'size' | 'type'
-export type MediaFilter = 'all' | MediaKind | 'missing' | 'used' | 'unused'
+export type MediaFilter = 'all' | MediaKind | 'missing' | 'used' | 'unused' | 'favorites'
 
 export interface LibraryQuery {
   query?: string
@@ -178,6 +178,8 @@ export function queryMedia(p: Project, q: LibraryQuery): MediaAsset[] {
     if (q.kinds && !q.kinds.includes(m.kind)) return false
     if (used) {
       if (used.has(m.id) !== (q.filter === 'used')) return false
+    } else if (q.filter === 'favorites') {
+      if (!m.favorite) return false
     } else if (q.filter === 'missing' ? !m.missing : q.filter && q.filter !== 'all' && m.kind !== q.filter) return false
     if (q.folderId !== undefined && m.folderId !== q.folderId) return false
     if (text && !m.name.toLowerCase().includes(text) && !(m.path.split(/[\\/]/).pop() ?? '').toLowerCase().includes(text)) return false
@@ -221,18 +223,47 @@ export function rangeSelection(order: readonly Id[], anchor: Id | null, target: 
   return a <= b ? order.slice(a, b + 1) : order.slice(b, a + 1).reverse()
 }
 
-/** Ids among `mediaIds` that clips on the timeline use. */
-/** Ids of media that at least one clip on the timeline uses (MI-012 "used" badge and filter). */
+/** Media ids used by clips in `clips` into `acc`. */
+function collectMedia(clips: Record<Id, Clip> | undefined, acc: Set<Id>): void {
+  for (const c of Object.values(clips ?? {})) if ('mediaId' in c && c.mediaId) acc.add(c.mediaId)
+}
+
+/**
+ * Ids of media the project uses (MI-012 "used" badge and filter, MI-013): clips
+ * on the timeline, inside compound clips (nested sequences, and the parent
+ * timelines stashed while one is open), and the cover photo.
+ */
 export function usedMediaIds(p: Project): Set<Id> {
   const used = new Set<Id>()
-  for (const c of Object.values(p.clips)) if ('mediaId' in c && c.mediaId) used.add(c.mediaId)
+  collectMedia(p.clips, used)
+  for (const s of Object.values(p.sequences ?? {})) collectMedia(s.clips, used)
+  for (const f of p.openSequences ?? []) collectMedia(f.parent.clips, used)
+  if (p.cover?.source === 'image' && p.cover.mediaId) used.add(p.cover.mediaId)
   return used
 }
 
+/** Ids among `mediaIds` that the project uses (see usedMediaIds). */
 export function mediaInUse(p: Project, mediaIds: readonly Id[]): Id[] {
-  const used = new Set<Id>()
-  for (const c of Object.values(p.clips)) if ('mediaId' in c && c.mediaId) used.add(c.mediaId)
+  const used = usedMediaIds(p)
   return mediaIds.filter((id) => used.has(id))
+}
+
+/** Media nothing in the project uses (MI-013), optionally only of some kinds. */
+export function unusedMediaIds(p: Project, kinds?: readonly MediaKind[]): Id[] {
+  const used = usedMediaIds(p)
+  return Object.values(p.media)
+    .filter((m) => !used.has(m.id) && (!kinds || kinds.includes(m.kind)))
+    .map((m) => m.id)
+}
+
+/** Star or unstar media (MI-021). */
+export function setMediaFavorite(p: Project, mediaIds: readonly Id[], on: boolean): void {
+  for (const id of mediaIds) {
+    const m = p.media[id]
+    if (!m) continue
+    if (on) m.favorite = true
+    else delete m.favorite
+  }
 }
 
 /**
@@ -249,6 +280,9 @@ export function removeMediaAssets(p: Project, mediaIds: readonly Id[], opts: { w
       .filter((c) => 'mediaId' in c && set.has(c.mediaId))
       .map((c) => c.id)
     deleteClips(p, clipIds)
+    // Still used inside a compound clip or by the cover: removing it would break those.
+    const still = mediaInUse(p, ids)
+    if (still.length) throw new TimelineError(`${still.length === 1 ? 'This file is' : `${still.length} of these files are`} also used inside a compound clip or as the cover; remove it there first`)
   }
   for (const id of ids) delete p.media[id]
   return ids.length

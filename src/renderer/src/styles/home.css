@@ -208,7 +208,7 @@
   padding: 1px 5px;
   border-radius: 3px;
   background: rgba(0, 0, 0, 0.65);
-  color: var(--text-0);
+  color: var(--on-accent);
 }
 .project-card__duration {
   right: 6px;
@@ -241,4 +241,59 @@
 .unsaved-dialog__body p {
   color: var(--text-2);
   margin: 6px 0 0;
+}
+
+/* PM-003: list (details) view of the dashboard. */
+.home__view {
+  display: flex;
+  gap: 2px;
+}
+.home__view .is-active {
+  color: var(--accent);
+  background: var(--bg-3);
+}
+.project-grid--list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.project-list__head,
+.project-grid--list .project-card {
+  display: grid;
+  grid-template-columns: 64px minmax(160px, 2fr) 90px 170px 80px 70px;
+  align-items: center;
+  gap: 12px;
+  padding: 4px 8px;
+}
+.project-list__head {
+  color: var(--text-3);
+  font-size: 11px;
+  border-bottom: 1px solid var(--line);
+}
+.project-grid--list .project-card {
+  border-radius: var(--radius-sm);
+}
+.project-grid--list .project-card:hover,
+.project-grid--list .project-card.is-selected {
+  background: var(--bg-2);
+}
+.project-grid--list .project-card__cover {
+  aspect-ratio: 16 / 10;
+  border-radius: 4px;
+}
+.project-grid--list .project-card__duration,
+.project-grid--list .project-card__aspect,
+.project-grid--list .project-card__meta {
+  display: none;
+}
+.project-grid--list .project-card__name,
+.project-grid--list .project-card__rename {
+  margin-top: 0;
+}
+.project-card__col {
+  color: var(--text-2);
+  font-size: 11.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
