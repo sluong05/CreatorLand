@@ -128,6 +128,8 @@ export function buildMenu(getWindow: () => BrowserWindow | null): void {
         { type: 'separator' },
         { label: 'Import Media…', accelerator: 'CmdOrCtrl+I', click: send('import') },
         { label: 'Import Folder…', click: send('importFolder') },
+        { label: 'Record Screen…', click: send('recordScreen') },
+        { label: 'Record Camera…', click: send('recordCamera') },
         { label: 'Versions…', click: send('projectVersions') },
         { label: 'Cover…', click: send('editCover') },
         { label: 'Export…', accelerator: 'CmdOrCtrl+E', click: send('export') },

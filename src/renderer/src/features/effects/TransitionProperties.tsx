@@ -8,6 +8,7 @@ import type { Project, Transition, TransitionEasing, TransitionParams, Transitio
 import { TRANSITION_EASINGS, transitionParamSpec } from '@core/effects/transitionParams'
 import { ColorInput } from '../../ui/ColorInput'
 import { TRANSITIONS, TRANSITION_CATEGORIES } from '@core/effects/transitions'
+import { isAudioCrossfade } from '@core/audio/crossfade'
 import { MIN_TRANSITION, maxTransitionDuration, updateTransition } from '@core/timeline/transitions'
 import { editorStore } from '../../state/editor'
 import { toast } from '../../state/ui'
@@ -25,9 +26,11 @@ export function TransitionProperties({ tr, project }: { tr: Transition; project:
   const to = project.clips[tr.toClipId]
   const max = maxTransitionDuration(project, tr.fromClipId, tr.toClipId)
   const min = Math.min(MIN_TRANSITION, max)
+  // Audio tracks: the transition is an equal-power audio crossfade (AU-006); it has no picture style.
+  const audio = isAudioCrossfade(project, tr.id)
   return (
     <div className="prop-section" data-testid="transition-properties">
-      <div className="prop-section__title">Transition</div>
+      <div className="prop-section__title">{audio ? 'Audio crossfade' : 'Transition'}</div>
       <div className="prop-kv">
         <span>Between</span>
         <span title={`${from?.name ?? '?'} → ${to?.name ?? '?'}`}>
@@ -35,7 +38,8 @@ export function TransitionProperties({ tr, project }: { tr: Transition; project:
         </span>
         <span>Cut at</span>
         <span className="mono">{to ? formatTimecode(to.start, fps) : '–'}</span>
-        <span>Style</span>
+        {!audio && <span>Style</span>}
+        {!audio && (
         <span>
           <select
             value={tr.type}
@@ -54,6 +58,7 @@ export function TransitionProperties({ tr, project }: { tr: Transition; project:
             ))}
           </select>
         </span>
+        )}
       </div>
       <div className="prop-grid" data-testid="transition-duration">
         <NumberField label="Duration" value={tr.duration / 1e6} min={min / 1e6} max={max / 1e6} step={0.05} precision={2} suffix="s" onChange={(v, key) => update(tr, 'Transition duration', { duration: Math.round(v * 1e6) }, key)} />
@@ -61,9 +66,9 @@ export function TransitionProperties({ tr, project }: { tr: Transition; project:
       <TransitionOptions tr={tr} />
       <p className="library-note">Up to {(max / 1e6).toFixed(2)} s: half of it plays over each clip, so it can't be longer than the shorter clip. Drag the badge's edges on the timeline to change it too.</p>
       <div className="prop-row">
-        <button type="button" className="btn btn--small" data-testid="transition-apply-all" onClick={() => applyToAllCuts(tr.trackId, tr.type, tr.duration, tr)}>
+        {!audio && <button type="button" className="btn btn--small" data-testid="transition-apply-all" onClick={() => applyToAllCuts(tr.trackId, tr.type, tr.duration, tr)}>
           Apply to all cuts
-        </button>
+        </button>}
         <button type="button" className="btn btn--small" data-testid="transition-remove" onClick={() => removeTransitionById(tr.id)}>
           Remove
         </button>

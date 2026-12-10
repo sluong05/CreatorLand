@@ -62,6 +62,7 @@ export async function analyzeBeats(src: string): Promise<BeatAnalysis> {
       bpm: r.bpm,
       beats: r.beats.map((s) => Math.round(s * 1e6)),
       downbeats: r.downbeats,
+      strengths: r.strengths,
       version: BEAT_ANALYSIS_VERSION
     }
   })

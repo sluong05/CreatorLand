@@ -316,6 +316,8 @@ export interface BeatAnalysis {
   beats: Micros[]
   /** Every n-th beat that starts a bar (downbeat), indexes into `beats`. */
   downbeats: number[]
+  /** Onset strength of each beat 0..1 (analysis v2+; absent on older results). AU-038 sensitivity. */
+  strengths?: number[]
   /** Analysis algorithm version, so old results can be recomputed. */
   version: number
 }
@@ -1137,6 +1139,8 @@ export interface AudioProps {
   eqPreset?: string
   /** Duck (lower) this clip when voice-over clips play. */
   duckUnderVoice: boolean
+  /** Per-clip ducking depth in dB (negative) overriding `settings.ducking.amountDb`; absent = project default (AU-022). */
+  duckDb?: number
   /** Stereo pan -1 (left) .. 1 (right), 0 = centre. Keyframable as `audio.pan`. */
   pan?: number
   /** Which source channels are heard (applied before pan). Default 'stereo'. */

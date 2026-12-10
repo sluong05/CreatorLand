@@ -66,6 +66,7 @@ import { effectiveDropMode, useEditModes } from './editModes'
 import { TIMELINE_FOCUS_CLIP_EVENT, signedTimecode } from './timelineKeyboard'
 import './editMenus'
 import './menus3a'
+import '../audio/audioMenus'
 
 export const MEDIA_DRAG_TYPE = 'application/x-creatorland-media'
 

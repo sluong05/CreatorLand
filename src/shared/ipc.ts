@@ -28,6 +28,7 @@ import type { MenuState } from './menuState'
 export const IPC = {
   appGetInfo: 'app:getInfo',
   appNativeEdit: 'app:nativeEdit',
+  appCopyText: 'app:copyText',
   appSetTitle: 'app:setDocumentEdited',
   /** Project files macOS asked us to open (Finder double-click, Dock drop) waiting for the renderer. */
   appTakeOpenFiles: 'app:takeOpenFiles',
@@ -112,6 +113,7 @@ export const IPC = {
   exportCapabilities: 'export:capabilities',
   exportChooseOutput: 'export:chooseOutput',
   exportStart: 'export:start',
+  exportStartBatch: 'export:startBatch',
   exportCancel: 'export:cancel',
   exportList: 'export:list',
   exportClearHistory: 'export:clearHistory',
@@ -158,7 +160,14 @@ export const IPC = {
   libraryRenamePackFile: 'library:renamePackFile',
   libraryReadLut: 'library:readLut',
   /** main -> renderer: application menu command */
-  menuCommand: 'menu:command'
+  menuCommand: 'menu:command',
+  recordSources: 'record:sources',
+  recordSelectSource: 'record:selectSource',
+  recordAccess: 'record:access',
+  recordBegin: 'record:begin',
+  recordChunk: 'record:chunk',
+  recordFinish: 'record:finish',
+  recordCancel: 'record:cancel'
 } as const
 
 /** App cache categories (generated files the app can make again). */
@@ -215,6 +224,8 @@ export type MenuCommand =
   | 'resetLayout'
   | 'createCompound'
   | 'breakApartCompound'
+  | 'recordScreen'
+  | 'recordCamera'
   | 'delete'
   | 'save'
   | 'saveAs'
@@ -356,6 +367,8 @@ export interface MediaJob {
   error?: string
   /** 'derived' jobs: the render settings. */
   derived?: DerivedJobSpec
+  /** Proxy made of key frames only (PF-017): every frame decodes on its own, so seeks are instant. */
+  intra?: boolean
 }
 
 export interface ThumbnailStripResult {
@@ -467,6 +480,16 @@ export interface LoudnessResult {
 }
 
 export type MicAccess = 'granted' | 'denied' | 'restricted' | 'not-determined' | 'unknown'
+
+/** Screen / camera recording (MI-023 / MI-024, main/media/capture.ts). */
+export type CaptureKind = 'screen' | 'camera'
+export interface CaptureSource {
+  id: string
+  name: string
+  kind: 'screen' | 'window'
+  /** PNG data URL ('' when unavailable). */
+  thumbnail: string
+}
 /** Audio-sync result for one camera angle relative to the first: A time = this time + offsetSec. */
 export interface AngleSyncResult {
   offsetSec: number
@@ -531,6 +554,8 @@ export interface CreatorLandApi {
     getInfo(): Promise<AppInfo>
     /** Run a native edit command on the focused text field (used when an input has focus). */
     nativeEdit(cmd: NativeEditCommand): Promise<void>
+    /** Put plain text on the system clipboard (e.g. the chapter list, EX-025). */
+    copyText(text: string): Promise<boolean>
     /** Tell macOS whether the document has unsaved changes (dot in the close button). */
     setDocumentEdited(edited: boolean): Promise<void>
     /** Close the window without asking again (after the renderer handled unsaved changes). */
@@ -597,7 +622,7 @@ export interface CreatorLandApi {
     /** Audio peaks (100/s). Rejects on error. */
     waveform(path: string, opts?: { decodePath?: string }): Promise<WaveformResult>
     /** Start (or join) a background proxy/conversion job. */
-    startJob(kind: MediaJobKind, path: string, opts?: { videoPlayable?: boolean; derived?: DerivedJobSpec; /** Proxy short side: 540 (default), 720 or 1080 (PF-003). */ proxyHeight?: number }): Promise<Result<MediaJob>>
+    startJob(kind: MediaJobKind, path: string, opts?: { videoPlayable?: boolean; derived?: DerivedJobSpec; /** Proxy short side: 540 (default), 720 or 1080 (PF-003). */ proxyHeight?: number; /** All-intra proxy (PF-017). */ intra?: boolean }): Promise<Result<MediaJob>>
     cancelJob(jobId: string): Promise<boolean>
     onJob(cb: (job: MediaJob) => void): () => void
     /** Whether originals still exist unchanged (size compared). Registers the ones found. */
@@ -635,6 +660,8 @@ export interface CreatorLandApi {
     chooseOutput(suggestedName: string, format: ExportSettings['format']): Promise<string | null>
     /** Queue an export of a project snapshot. */
     start(project: unknown, settings: ExportSettings): Promise<Result<ExportJob>>
+    /** EX-031: one job per range, named `<chosen name> - <label>` next to the chosen file. */
+    startBatch(project: unknown, settings: ExportSettings, items: { start: number; end: number; label: string }[]): Promise<Result<ExportJob[]>>
     cancel(jobId: string): Promise<boolean>
     /** Active/queued jobs and the persisted history (newest first). */
     list(): Promise<{ jobs: ExportJob[]; history: ExportJob[] }>
@@ -687,6 +714,20 @@ export interface CreatorLandApi {
       /** Add a diagnostic note to the job (shown in the export queue). */
       note(jobId: string, note: string): Promise<void>
     }
+  }
+  record: {
+    /** Screens and windows that can be recorded. */
+    sources(): Promise<Result<CaptureSource[]>>
+    /** The source the next getDisplayMedia call records. */
+    selectSource(id: string): Promise<boolean>
+    /** macOS privacy status (asks for camera / microphone the first time). */
+    access(kind: CaptureKind | 'microphone'): Promise<MicAccess>
+    /** Start streaming a take to disk; returns its id. */
+    begin(kind: CaptureKind): Promise<Result<string>>
+    chunk(id: string, bytes: Uint8Array): Promise<Result<true>>
+    /** Convert the take to MP4 in <projects root>/Recordings; returns the registered path. */
+    finish(id: string): Promise<Result<string>>
+    cancel(id: string): Promise<void>
   }
   analysis: {
     /** Detect tempo and beats of a file's audio (cached). Beat times are source µs. */

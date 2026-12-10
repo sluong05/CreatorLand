@@ -21,7 +21,12 @@ import { renderDerived } from './derivedVideo'
 import { derivedKey, isDenoiseLevel } from '../../core/media/derivedVideo'
 
 /** FFmpeg arguments (between input and output) for each job kind. Exported for tests. */
-export function jobArgs(kind: MediaJobKind, mediaKind: 'video' | 'image' | 'audio', info: { videoPlayable?: boolean; proxyHeight?: number } = {}): string[] {
+export function jobArgs(kind: MediaJobKind, mediaKind: 'video' | 'image' | 'audio', info: { videoPlayable?: boolean; proxyHeight?: number; intra?: boolean } = {}): string[] {
+  if (kind === 'proxy' && info.intra) {
+    // PF-017 all-intra proxy: every frame is a key frame (no B-frames), so any seek decodes one frame.
+    const h = proxyHeight(info.proxyHeight)
+    return ['-map', '0:v:0', '-map', '0:a:0?', '-vf', `scale=-2:'min(${h},ih)'`, '-c:v', 'libx264', '-preset', 'veryfast', '-tune', 'fastdecode', '-crf', '23', '-g', '1', '-bf', '0', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart']
+  }
   if (kind === 'proxy') {
     // PF-003: the proxy's short side (540 / 720 / 1080), never upscaled.
     const h = proxyHeight(info.proxyHeight)
@@ -50,7 +55,7 @@ type Emit = (job: MediaJob) => void
 
 export class MediaJobQueue {
   private seq = 0
-  private queue: { job: MediaJob; videoPlayable: boolean; proxyHeight: number }[] = []
+  private queue: { job: MediaJob; videoPlayable: boolean; proxyHeight: number; intra: boolean }[] = []
   private running: Running | null = null
   private jobs = new Map<string, MediaJob>()
 
@@ -60,7 +65,7 @@ export class MediaJobQueue {
     return [...this.jobs.values()]
   }
 
-  async start(kind: MediaJobKind, path: string, opts: { videoPlayable?: boolean; derived?: DerivedJobSpec; proxyHeight?: number } = {}): Promise<MediaJob> {
+  async start(kind: MediaJobKind, path: string, opts: { videoPlayable?: boolean; derived?: DerivedJobSpec; proxyHeight?: number; intra?: boolean } = {}): Promise<MediaJob> {
     const mediaKind = mediaKindForPath(path)
     if (!mediaKind) throw new Error('Unsupported file type')
     if (kind === 'proxy' && mediaKind !== 'video') throw new Error('Proxies are only made for videos')
@@ -72,12 +77,14 @@ export class MediaJobQueue {
     const ext = kind === 'proxy' || kind === 'reverse' || kind === 'derived' ? 'mp4' : conversionExtension(mediaKind)
     const dir = kind === 'proxy' ? 'proxies' : kind === 'reverse' ? 'reversed' : kind === 'derived' ? 'derived' : 'converted'
     const ph = proxyHeight(opts.proxyHeight)
-    // 540p proxies keep their original name (made before PF-003); other sizes are separate files.
-    const name = derived ? `${key}-${derivedKey({ spec: derived, startUs: derived.startUs, endUs: derived.endUs })}` : kind === 'proxy' && ph !== 540 ? `${key}-${ph}p` : key
+    const intra = kind === 'proxy' && !!opts.intra
+    // 540p proxies keep their original name (made before PF-003); other sizes and all-intra proxies are separate files.
+    const proxyName = `${key}${ph !== 540 ? `-${ph}p` : ''}${intra ? '-intra' : ''}`
+    const name = derived ? `${key}-${derivedKey({ spec: derived, startUs: derived.startUs, endUs: derived.endUs })}` : kind === 'proxy' ? proxyName : key
     const outputPath = join(kind === 'proxy' ? proxyDir() : cacheSubdir(dir), `${name}.${ext}`)
     // Reuse a queued/running job for the same output.
     for (const j of this.jobs.values()) if (j.outputPath === outputPath && (j.state === 'queued' || j.state === 'running')) return j
-    const job: MediaJob = { id: `job_${++this.seq}`, kind, path, outputPath, state: 'queued', progress: 0, ...(derived ? { derived } : {}) }
+    const job: MediaJob = { id: `job_${++this.seq}`, kind, path, outputPath, state: 'queued', progress: 0, ...(derived ? { derived } : {}), ...(intra ? { intra } : {}) }
     this.jobs.set(job.id, job)
     if (await exists(outputPath)) {
       // A finished derived file records where its time 0 is (written next to it).
@@ -93,7 +100,7 @@ export class MediaJobQueue {
         return job
       }
     }
-    this.queue.push({ job, videoPlayable: !!opts.videoPlayable, proxyHeight: ph })
+    this.queue.push({ job, videoPlayable: !!opts.videoPlayable, proxyHeight: ph, intra })
     this.emit({ ...job })
     void this.pump()
     return job
@@ -136,7 +143,7 @@ export class MediaJobQueue {
     if (this.running) return
     const next = this.queue.shift()
     if (!next) return
-    const { job, videoPlayable, proxyHeight: ph } = next
+    const { job, videoPlayable, proxyHeight: ph, intra } = next
     const tmp = job.outputPath.replace(/(\.\w+)$/, `.partial-${process.pid}$1`)
     let cancelled = false
     let kill: () => void = () => {
@@ -198,7 +205,7 @@ export class MediaJobQueue {
       } else {
         const durOut = await runTool('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=nw=1:nk=1', job.path], { timeoutMs: 30_000 }).catch(() => '0')
         const durUs = Math.max(1, Number(durOut.trim()) * 1e6 || 1)
-        const args = ['-v', 'error', '-y', '-nostats', '-progress', 'pipe:1', '-i', job.path, ...jobArgs(job.kind, mediaKind, { videoPlayable, proxyHeight: ph }), tmp]
+        const args = ['-v', 'error', '-y', '-nostats', '-progress', 'pipe:1', '-i', job.path, ...jobArgs(job.kind, mediaKind, { videoPlayable, proxyHeight: ph, intra }), tmp]
         if (cancelled) throw new CancelledError()
         const proc = spawnFfmpeg(args)
         kill = () => {

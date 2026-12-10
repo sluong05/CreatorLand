@@ -9,6 +9,7 @@ import { useCardMotion } from '../../ui/useCardMotion'
 import { Circle, Download, Merge, Minus, MoveRight, Plus, Square, Star, Trash2, Triangle, Upload } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createShapeClip, createTextClip } from '@core/model/factories'
+import { MATTE_SWATCHES, addColorMatte } from '@core/media/colorMatte'
 import { formatTimecode } from '@core/model/time'
 import { clipEnd, clipsOnTrack } from '@core/model/queries'
 import { addClip, findOrCreateTrackFor } from '@core/timeline/operations'
@@ -61,6 +62,36 @@ export function addTextAtPlayhead(text: Partial<TextProps>, label = 'Add text'):
   })
   if (r.ok) s.select([r.value])
   else toast(r.error, 'error')
+}
+
+/** Full-canvas colour matte at the playhead (MI-028, core/media/colorMatte.ts). */
+export function addColorMatteAtPlayhead(color = '#000000'): void {
+  const s = st()
+  const r = s.apply('Add colour matte', (p) => addColorMatte(p, s.playhead, color))
+  if (r.ok) s.select([r.value])
+  else toast(r.error, 'error')
+}
+
+function ColorMatteSection() {
+  const [custom, setCustom] = useState('#1a1a1a')
+  return (
+    <Section title="Colour mattes">
+      <div className="shape-grid" data-testid="color-mattes">
+        {MATTE_SWATCHES.map((c) => (
+          <button key={c} type="button" className="shape-btn" data-testid={`matte-${c.slice(1)}`} onClick={() => addColorMatteAtPlayhead(c)} aria-label={`Add ${c} colour matte`} data-tooltip="Full-frame colour clip">
+            <span className="matte-swatch" style={{ background: c }} />
+            <span>{c}</span>
+          </button>
+        ))}
+        <label className="shape-btn" data-tooltip="Pick any colour, then add">
+          <input type="color" value={custom} aria-label="Matte colour" onChange={(e) => setCustom(e.target.value)} />
+          <button type="button" className="btn btn--small" onClick={() => addColorMatteAtPlayhead(custom)}>
+            Add
+          </button>
+        </label>
+      </div>
+    </Section>
+  )
 }
 
 function addShapeAtPlayhead(kind: ShapeKind, rounded = false): void {
@@ -559,6 +590,7 @@ export function TextLibrary() {
           ))}
         </div>
       </Section>
+      <ColorMatteSection />
       <SubtitlesSection />
     </div>
   )

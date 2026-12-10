@@ -17,6 +17,8 @@ export interface TimelineBeat {
   index: number
   /** Source time of the beat (µs). */
   src?: Micros
+  /** Onset strength 0..1 (AU-038). */
+  strength?: number
 }
 
 /** Timeline time at which source time `srcUs` of a media clip plays, or null if outside the clip. */
@@ -34,6 +36,8 @@ export interface SourceBeat {
   downbeat: boolean
   /** Index into the media's detected beat list, or -1 for a beat added by hand. */
   index: number
+  /** Onset strength 0..1 (1 for hand-added beats and analyses without strengths). */
+  strength?: number
 }
 
 /** Detected beats within this distance (µs) of a removed time count as removed. */
@@ -53,10 +57,10 @@ export function mediaBeats(media: MediaAsset | undefined): SourceBeat[] {
     const down = new Set(beats.downbeats)
     beats.beats.forEach((src, index) => {
       if (removed.some((r) => Math.abs(r - src) <= BEAT_EDIT_TOLERANCE)) return
-      out.push({ src, downbeat: down.has(index), index })
+      out.push({ src, downbeat: down.has(index), index, strength: beats.strengths?.[index] ?? 1 })
     })
   }
-  for (const src of edits?.added ?? []) out.push({ src, downbeat: false, index: -1 })
+  for (const src of edits?.added ?? []) out.push({ src, downbeat: false, index: -1, strength: 1 })
   return out.sort((a, b) => a.src - b.src)
 }
 
@@ -77,7 +81,7 @@ export function beatsInClip(clip: AudibleClip, media: MediaAsset | undefined): T
   const out: TimelineBeat[] = []
   for (const b of mediaBeats(media)) {
     const t = timelineTimeForSource(clip, b.src)
-    if (t != null && t >= clip.start && t < clipEnd(clip)) out.push({ t, downbeat: b.downbeat, index: b.index, src: b.src })
+    if (t != null && t >= clip.start && t < clipEnd(clip)) out.push({ t, downbeat: b.downbeat, index: b.index, src: b.src, strength: b.strength })
   }
   return out.sort((a, b) => a.t - b.t)
 }
@@ -162,6 +166,45 @@ export function projectBeats(p: Project): TimelineBeat[] {
   return out.sort((a, b) => a.t - b.t)
 }
 
+/** Beat modes (AU-038): how many beats, and how strong a beat must be. */
+export type BeatDensity = 'half' | 'normal' | 'double'
+export interface BeatMode {
+  density?: BeatDensity
+  /** 0..1: 1 keeps every beat, lower drops weak beats (onset strength below 1 − sensitivity). Bars are always kept. */
+  sensitivity?: number
+}
+
+/** Does this media's analysis carry beat strengths (so sensitivity applies)? */
+export function hasBeatStrengths(media: MediaAsset | undefined): boolean {
+  return !!media?.beats?.strengths?.length
+}
+
+/**
+ * Apply a beat mode to a clip's beats (timeline order): drop weak beats, then
+ * keep every other beat ('half', counted from the first bar so bars stay) or
+ * add the off-beat halfway between neighbours ('double'; not across gaps
+ * longer than twice the typical beat).
+ */
+export function applyBeatMode(beats: readonly TimelineBeat[], mode: BeatMode = {}): TimelineBeat[] {
+  const sens = Number.isFinite(mode.sensitivity) ? Math.max(0, Math.min(1, mode.sensitivity!)) : 1
+  let out = beats.filter((b) => b.downbeat || (b.strength ?? 1) >= 1 - sens - 1e-9)
+  if (mode.density === 'half') {
+    const first = Math.max(0, out.findIndex((b) => b.downbeat))
+    out = out.filter((b, i) => b.downbeat || (i - first) % 2 === 0)
+  } else if (mode.density === 'double' && out.length >= 2) {
+    const gaps = out.slice(1).map((b, i) => b.t - out[i].t).sort((a, b) => a - b)
+    const typical = gaps[Math.floor(gaps.length / 2)]
+    const more: TimelineBeat[] = []
+    out.forEach((b, i) => {
+      more.push(b)
+      const n = out[i + 1]
+      if (n && n.t - b.t <= typical * 2) more.push({ t: Math.round((b.t + n.t) / 2), downbeat: false, index: -2, strength: Math.min(b.strength ?? 1, n.strength ?? 1) / 2 })
+    })
+    out = more
+  }
+  return out
+}
+
 export const BEAT_MARKER_COLOR = '#3ec7ff'
 export const BAR_MARKER_COLOR = '#ff5ca8'
 
@@ -169,10 +212,10 @@ export const BAR_MARKER_COLOR = '#ff5ca8'
  * Add a marker on each beat (or each downbeat) of a clip. Existing markers
  * within 1 ms are not duplicated. Returns the number added.
  */
-export function addBeatMarkers(p: Project, clipId: Id, opts: { downbeatsOnly?: boolean } = {}): number {
+export function addBeatMarkers(p: Project, clipId: Id, opts: { downbeatsOnly?: boolean } & BeatMode = {}): number {
   const c = p.clips[clipId]
   if (!c) throw new Error('Clip not found')
-  const beats = clipBeats(p, c).filter((b) => !opts.downbeatsOnly || b.downbeat)
+  const beats = (opts.downbeatsOnly ? clipBeats(p, c) : applyBeatMode(clipBeats(p, c), opts)).filter((b) => !opts.downbeatsOnly || b.downbeat)
   if (beats.length === 0) throw new Error('No beats detected in this clip yet. Run "Detect beats" first.')
   let added = 0
   for (const b of beats) {
@@ -209,11 +252,11 @@ function maxDuration(p: Project, c: Clip): Micros {
  * length and the next clip starts on the following beat). Uses the beats of
  * `musicClipId`. Clips are trimmed at their end only, so each keeps its in-point.
  */
-export function cutToBeats(p: Project, clipIds: readonly Id[], musicClipId: Id, opts: { beatsPerClip?: number; downbeatsOnly?: boolean } = {}): void {
+export function cutToBeats(p: Project, clipIds: readonly Id[], musicClipId: Id, opts: { beatsPerClip?: number; downbeatsOnly?: boolean } & BeatMode = {}): void {
   const n = Math.max(1, Math.round(opts.beatsPerClip ?? 1))
   const music = p.clips[musicClipId]
   if (!music) throw new Error('Music clip not found')
-  const beats = clipBeats(p, music)
+  const beats = (opts.downbeatsOnly ? clipBeats(p, music) : applyBeatMode(clipBeats(p, music), opts))
     .filter((b) => !opts.downbeatsOnly || b.downbeat)
     .map((b) => b.t)
   if (beats.length < 2) throw new Error('No beats detected in the music yet. Run "Detect beats" first.')

@@ -127,6 +127,11 @@ export type CommandId =
   | 'gettingStarted'
   | 'slideshow'
   | 'autoCut'
+  | 'crossfadeAudio'
+  | 'syncAudioToVideo'
+  | 'recordScreen'
+  | 'recordCamera'
+  | 'addColorMatte'
 
 export type ShortcutMap = Record<CommandId, string[]>
 
@@ -251,7 +256,12 @@ export const DEFAULT_SHORTCUTS: ShortcutMap = {
   toggleFpsMeter: [],
   gettingStarted: [],
   slideshow: [],
-  autoCut: []
+  autoCut: [],
+  crossfadeAudio: ['Alt+Shift+X'],
+  syncAudioToVideo: [],
+  recordScreen: [],
+  recordCamera: [],
+  addColorMatte: []
 }
 
 /** Native-menu items that are not editor commands (shown by name). */

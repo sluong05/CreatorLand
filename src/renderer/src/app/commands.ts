@@ -39,6 +39,8 @@ import { withUndoToast } from './undoToast'
 import { GETTING_STARTED_EVENT } from './events3a'
 import { isEchoOfKey } from './menuSync'
 import { addMarkerAtPlayhead, isTimeline3aCommand, runTimeline3aCommand, timeline3aCommandLabels } from './timeline3aCommands'
+import { openVideoRecorder } from '../features/library/RecordVideoDialog'
+import { addColorMatteAtPlayhead } from '../features/text/TextLibrary'
 
 const s = () => editorStore.getState()
 
@@ -208,7 +210,10 @@ export const commandLabels: Record<CommandId, string> = {
   closeCompound: 'Leave compound clip (back to parent timeline)',
   ...timeline3aCommandLabels,
   slideshow: 'Photo slideshow…',
-  autoCut: 'AutoCut clips to the music beat…'
+  autoCut: 'AutoCut clips to the music beat…',
+  recordScreen: 'Record screen…',
+  recordCamera: 'Record camera…',
+  addColorMatte: 'Add colour matte at playhead'
 }
 
 /** Opens the cover designer (features/cover/CoverDialog.tsx). */
@@ -443,6 +448,12 @@ export function runCommand(cmd: CommandId): void {
       return closeCompoundLevels(1)
     case 'slideshow':
       return openSlideshowDialog()
+    case 'recordScreen':
+      return openVideoRecorder('screen')
+    case 'recordCamera':
+      return openVideoRecorder('camera')
+    case 'addColorMatte':
+      return addColorMatteAtPlayhead()
   }
 }
 

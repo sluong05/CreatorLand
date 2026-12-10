@@ -16,6 +16,7 @@ const api: CreatorLandApi = {
   app: {
     getInfo: () => ipcRenderer.invoke(IPC.appGetInfo),
     nativeEdit: (cmd) => ipcRenderer.invoke(IPC.appNativeEdit, cmd),
+    copyText: (text) => ipcRenderer.invoke(IPC.appCopyText, text),
     setDocumentEdited: (edited) => ipcRenderer.invoke(IPC.appSetTitle, edited),
     forceClose: () => ipcRenderer.invoke(IPC.appForceClose),
     setMenuState: (state) => ipcRenderer.invoke(IPC.appMenuState, state),
@@ -90,6 +91,7 @@ const api: CreatorLandApi = {
     capabilities: () => ipcRenderer.invoke(IPC.exportCapabilities),
     chooseOutput: (name, format) => ipcRenderer.invoke(IPC.exportChooseOutput, name, format),
     start: (project, settings) => ipcRenderer.invoke(IPC.exportStart, project, settings),
+    startBatch: (project, settings, items) => ipcRenderer.invoke(IPC.exportStartBatch, project, settings, items),
     cancel: (id) => ipcRenderer.invoke(IPC.exportCancel, id),
     list: () => ipcRenderer.invoke(IPC.exportList),
     clearHistory: () => ipcRenderer.invoke(IPC.exportClearHistory),
@@ -118,6 +120,15 @@ const api: CreatorLandApi = {
       encodedAbort: (id) => ipcRenderer.invoke(IPC.exportWorkerEncodedAbort, id),
       note: (id, note) => ipcRenderer.invoke(IPC.exportWorkerNote, id, note)
     }
+  },
+  record: {
+    sources: () => ipcRenderer.invoke(IPC.recordSources),
+    selectSource: (id) => ipcRenderer.invoke(IPC.recordSelectSource, id),
+    access: (kind) => ipcRenderer.invoke(IPC.recordAccess, kind),
+    begin: (kind) => ipcRenderer.invoke(IPC.recordBegin, kind),
+    chunk: (id, bytes) => ipcRenderer.invoke(IPC.recordChunk, id, bytes),
+    finish: (id) => ipcRenderer.invoke(IPC.recordFinish, id),
+    cancel: (id) => ipcRenderer.invoke(IPC.recordCancel, id)
   },
   analysis: {
     beats: (path) => ipcRenderer.invoke(IPC.analysisBeats, path),

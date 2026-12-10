@@ -11,7 +11,7 @@
  */
 import { fft } from './fft'
 
-export const BEAT_ANALYSIS_VERSION = 1
+export const BEAT_ANALYSIS_VERSION = 2
 
 export interface BeatResult {
   bpm: number
@@ -19,6 +19,8 @@ export interface BeatResult {
   beats: number[]
   /** Indexes into `beats` that start a bar. */
   downbeats: number[]
+  /** Onset strength of each beat, 0..1 (relative to the loud beats of the track; AU-038). */
+  strengths?: number[]
 }
 
 export interface OnsetEnvelope {
@@ -160,12 +162,14 @@ export function detectBeats(mono: Float32Array, sampleRate: number): BeatResult 
   const bpm = estimateTempo(env)
   const frames = trackBeats(env, bpm)
   // Refine each beat to the strongest onset within ±2 frames.
+  const peaks: number[] = []
   const beats = frames.map((f) => {
     let best = f
     for (let d = -2; d <= 2; d++) {
       const i = f + d
       if (i >= 0 && i < env.values.length && env.values[i] > env.values[best]) best = i
     }
+    peaks.push(Math.max(0, env.values[best] ?? 0))
     // Envelope frame i covers samples [i·hop, i·hop + frame); its onset is near the frame centre.
     return (best * 256 + 512) / sampleRate
   })
@@ -181,5 +185,13 @@ export function detectBeats(mono: Float32Array, sampleRate: number): BeatResult 
   }
   const downbeats: number[] = []
   for (let i = phase; i < beats.length; i += 4) downbeats.push(i)
-  return { bpm: Math.round(bpm * 10) / 10, beats, downbeats }
+  return { bpm: Math.round(bpm * 10) / 10, beats, downbeats, strengths: beatStrengths(peaks) }
+}
+
+/** Onset peaks → 0..1 strengths, relative to the 90th percentile (loud beats ≈ 1). */
+export function beatStrengths(peaks: readonly number[]): number[] {
+  if (!peaks.length) return []
+  const sorted = [...peaks].sort((a, b) => a - b)
+  const ref = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.9))] || 1
+  return peaks.map((v) => Math.round(Math.max(0, Math.min(1, v / ref)) * 1000) / 1000)
 }

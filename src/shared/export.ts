@@ -8,7 +8,7 @@
  */
 
 export type ExportFormat = 'mp4' | 'mov' | 'webm' | 'mp3' | 'wav' | 'png' | 'jpg' | 'm4a' | 'flac' | 'gif'
-export type VideoCodec = 'h264' | 'hevc' | 'prores' | 'vp9'
+export type VideoCodec = 'h264' | 'hevc' | 'prores' | 'vp9' | 'av1'
 export type AudioCodec = 'aac' | 'opus' | 'pcm' | 'mp3' | 'flac'
 export type ProresProfile = 'proxy' | 'lt' | 'standard' | 'hq' | '4444'
 export type QualityPreset = 'best' | 'high' | 'medium' | 'low'
@@ -84,6 +84,98 @@ export interface ExportSettings {
   softSubtitlesLanguage?: string
   /** Set by main: the file the subtitle text was written to. Never from the renderer. */
   subtitlePath?: string
+  /** Title metadata (MP4 / MOV / M4A / WebM; EX-025). */
+  title?: string
+  /** Chapters (MP4 / MOV; EX-025): start times relative to the range start (µs), sorted, first at 0. */
+  chapters?: ExportChapter[]
+  /** EX-011: also write the mix as a separate audio file next to the video (same range, same name). */
+  companionAudio?: CompanionAudioFormat | null
+  /** Main only (set by the export manager, never by the renderer): ffmetadata file with the chapters. */
+  metadataFile?: string
+}
+
+export interface ExportChapter {
+  /** µs from the start of the exported range. */
+  time: number
+  title: string
+}
+
+export type CompanionAudioFormat = 'wav' | 'mp3' | 'm4a'
+export const MAX_CHAPTERS = 256
+
+/** Formats that store chapters. */
+export function supportsChapters(format: ExportFormat): boolean {
+  return format === 'mp4' || format === 'mov'
+}
+
+/** Clean chapters for a range length: finite, inside the range, sorted, unique times, first at 0, titles trimmed. */
+export function sanitizeChapters(list: unknown, rangeLength: number): ExportChapter[] {
+  if (!Array.isArray(list)) return []
+  const out: ExportChapter[] = []
+  for (const c of list) {
+    const t = Math.round(Number((c as ExportChapter)?.time))
+    if (!Number.isFinite(t) || t < 0 || t >= rangeLength) continue
+    const title = String((c as ExportChapter)?.title ?? '').replace(/[\r\n]+/g, ' ').trim().slice(0, 100)
+    out.push({ time: t, title })
+  }
+  out.sort((a, b) => a.time - b.time)
+  const uniq = out.filter((c, i) => i === 0 || c.time - out[i - 1].time >= 1000)
+  if (uniq.length && uniq[0].time > 0) uniq.unshift({ time: 0, title: 'Intro' })
+  return uniq.slice(0, MAX_CHAPTERS).map((c, i) => ({ ...c, title: c.title || `Chapter ${i + 1}` }))
+}
+
+/** FFmetadata text (title + chapters, ms timebase), escaped as FFmpeg expects. */
+export function ffmetadataText(title: string | undefined, chapters: readonly ExportChapter[], rangeLength: number): string {
+  const esc = (v: string) => v.replace(/[=;#\\\n]/g, (m) => '\\' + m)
+  const lines = [';FFMETADATA1']
+  if (title) lines.push(`title=${esc(title)}`)
+  chapters.forEach((c, i) => {
+    const end = i + 1 < chapters.length ? chapters[i + 1].time : rangeLength
+    lines.push('[CHAPTER]', 'TIMEBASE=1/1000', `START=${Math.round(c.time / 1000)}`, `END=${Math.max(Math.round(c.time / 1000) + 1, Math.round(end / 1000))}`, `title=${esc(c.title)}`)
+  })
+  return lines.join('\n') + '\n'
+}
+
+/** Name of the companion audio file for a video output (same folder and name, audio extension). */
+export function companionAudioPath(videoPath: string, format: CompanionAudioFormat): string {
+  return videoPath.replace(/\.[^./\\]+$/, '') + '.' + format
+}
+
+/** Approximate bits per pixel per frame for constant-quality software encodes of typical footage (EX-020). */
+const BPP: Record<VideoCodec, Record<QualityPreset, number>> = {
+  h264: { best: 0.2, high: 0.12, medium: 0.06, low: 0.03 },
+  hevc: { best: 0.12, high: 0.07, medium: 0.035, low: 0.018 },
+  av1: { best: 0.1, high: 0.055, medium: 0.03, low: 0.015 },
+  vp9: { best: 0.12, high: 0.07, medium: 0.035, low: 0.018 },
+  prores: { best: 0, high: 0, medium: 0, low: 0 }
+}
+/** ProRes target data rates in Mbit/s at 1080p30 (Apple's white paper), scaled by pixels × fps. */
+const PRORES_MBPS: Record<ProresProfile, number> = { proxy: 45, lt: 102, standard: 147, hq: 220, '4444': 330 }
+
+/**
+ * Estimated output size in bytes (EX-020): bitrate mode = bitrate × length;
+ * quality mode = bits-per-pixel table × pixels × fps × length (labelled ≈ in
+ * the UI; within ~2× on ordinary footage). Audio-only formats from their rate.
+ */
+export function estimateSizeBytes(s: ExportSettings): number | null {
+  const sec = Math.max(0, (s.range.end - s.range.start) / 1e6)
+  const kind = formatKind(s.format)
+  if (kind === 'image') return null
+  const audioKbps =
+    kind === 'audio' || s.includeAudio
+      ? s.format === 'wav' || s.audioCodec === 'pcm'
+        ? (s.sampleRate * s.channels * (s.bitDepth === 24 ? 24 : 16)) / 1000
+        : s.format === 'flac'
+          ? (s.sampleRate * s.channels * 16 * 0.6) / 1000
+          : s.audioBitrateKbps
+      : 0
+  if (kind === 'audio') return Math.round((audioKbps * 1000 * sec) / 8)
+  if (s.format === 'gif') return Math.round(s.width * s.height * s.fps * sec * 0.08)
+  let videoBps: number
+  if (s.videoCodec === 'prores') videoBps = PRORES_MBPS[s.proresProfile] * 1e6 * ((s.width * s.height * s.fps) / (1920 * 1080 * 30))
+  else if (s.rateControl === 'bitrate') videoBps = s.videoBitrateKbps * 1000
+  else videoBps = BPP[s.videoCodec][s.quality] * s.width * s.height * s.fps
+  return Math.round(((videoBps + audioKbps * 1000) * sec) / 8)
 }
 
 /** Formats that can carry a soft subtitle stream. */
@@ -218,9 +310,19 @@ export function extensionFor(f: ExportFormat): string {
 }
 
 export const VIDEO_CODECS_FOR: Record<'mp4' | 'mov' | 'webm', VideoCodec[]> = {
-  mp4: ['h264', 'hevc'],
+  mp4: ['h264', 'hevc', 'av1'],
   mov: ['h264', 'hevc', 'prores'],
-  webm: ['vp9']
+  webm: ['vp9', 'av1']
+}
+
+/** Software AV1 encoders in order of preference (EX-003); AV1 is offered only when FFmpeg has one. */
+export const AV1_ENCODERS = ['libsvtav1', 'libaom-av1'] as const
+export function av1Encoder(encoders: readonly string[]): string | null {
+  return AV1_ENCODERS.find((e) => encoders.includes(e)) ?? null
+}
+/** Codecs the dialog offers for a container, given the bundled FFmpeg's encoders. */
+export function videoCodecsFor(format: 'mp4' | 'mov' | 'webm', encoders: readonly string[] | null): VideoCodec[] {
+  return VIDEO_CODECS_FOR[format].filter((c) => c !== 'av1' || (encoders !== null && av1Encoder(encoders) !== null))
 }
 
 export const AUDIO_CODECS_FOR: Record<'mp4' | 'mov' | 'webm', AudioCodec[]> = {
@@ -234,6 +336,7 @@ export const CODEC_LABELS: Record<VideoCodec | AudioCodec, string> = {
   hevc: 'HEVC (H.265)',
   prores: 'Apple ProRes',
   vp9: 'VP9',
+  av1: 'AV1',
   aac: 'AAC',
   opus: 'Opus',
   pcm: 'PCM (uncompressed)',
@@ -368,6 +471,17 @@ export function normalizeSettings(s: ExportSettings): ExportSettings {
   out.jpgQuality = Math.min(100, Math.max(1, Math.round(out.jpgQuality)))
   out.audioBitrateKbps = Math.min(512, Math.max(32, Math.round(out.audioBitrateKbps)))
   out.videoBitrateKbps = Math.min(400_000, Math.max(100, Math.round(out.videoBitrateKbps)))
+  if (out.chapters !== undefined) {
+    const chapters = supportsChapters(out.format) ? sanitizeChapters(out.chapters, (out.range?.end ?? 0) - (out.range?.start ?? 0)) : []
+    if (chapters.length) out.chapters = chapters
+    else delete out.chapters
+  }
+  if (out.title !== undefined) {
+    const t = typeof out.title === 'string' ? out.title.replace(/[\r\n]+/g, ' ').trim().slice(0, 200) : ''
+    if (t && formatKind(out.format) !== 'image' && out.format !== 'gif') out.title = t
+    else delete out.title
+  }
+  if (out.companionAudio != null && !(formatKind(out.format) === 'video' && out.format !== 'gif' && ['wav', 'mp3', 'm4a'].includes(out.companionAudio))) out.companionAudio = null
   return out
 }
 

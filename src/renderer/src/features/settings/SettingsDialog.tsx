@@ -483,6 +483,9 @@ function PlaybackPage() {
       <Row label="Always for ProRes and other intermediate codecs">
         <input type="checkbox" checked={p.autoProxyProres} disabled={!p.autoProxy} onChange={(e) => p.set({ autoProxyProres: e.target.checked })} data-testid="pref-auto-proxy-prores" aria-label="Always proxy ProRes" />
       </Row>
+      <Row label="Intra-frame proxies" hint="Every proxy frame is a key frame: scrubbing and multi-camera angles seek instantly, files are about 3× larger. Multi-camera angles always get them.">
+        <input type="checkbox" checked={p.proxyIntra} onChange={(e) => p.set({ proxyIntra: e.target.checked })} data-testid="pref-proxy-intra" aria-label="Intra-frame proxies" />
+      </Row>
     </>
   )
 }

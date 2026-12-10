@@ -503,3 +503,24 @@ export read the same thing. E2E: `tests/e2e/motion.e2e.cjs` drives each feature 
 | Media view size/list, "used" badge + used/unused filter, hover scrub | ✅ | unit `usedMediaIds`; e2e |
 | Library right-click menu (apply, add as adjustment layer, apply to all, preview, favourite) | ✅ | e2e |
 | Live hover preview of animations and text templates | ✅ | e2e (player time loops while hovering) |
+
+## 3E. Media, audio and export (batch 3, stream 3e)
+
+| Feature | Status | Tests |
+|---|---|---|
+| Audio crossfade between touching audio clips (clip menu "Crossfade", Alt+Shift+X; equal power, preview = export) | ✅ | unit `audioCrossfade3e`; e2e 3e-media (export RMS has no step) |
+| Sync audio to video by waveform (+ mute camera); cross-correlation alias fix | ✅ | unit; e2e (2.5 s offset found exactly) |
+| Ducking attack / release sliders, per-clip ducking depth | ✅ | unit; e2e (release lengthens the ramp in the mix) |
+| Per-section audio resets (pan, enhance, EQ) | ✅ | unit |
+| Voice-over auto-stop at project end, punch-in over In–Out with 2 s pre-roll | ✅ | unit; e2e (take kept exactly In..Out) |
+| Beat modes: half / normal / double density, onset-strength sensitivity | ✅ | unit |
+| Sound favourites / recents (from 2B) | ✅ | unit round trip |
+| Record screen / record camera into the project (MP4 at the playhead on a new track) | ✅ | e2e with fake capture devices |
+| Colour mattes (full-canvas solid clips, below the footage) | ✅ | unit (any aspect); e2e |
+| AV1 export when FFmpeg has libsvtav1 / libaom-av1 | ✅ | unit args; e2e (probes av1, 30 fps) |
+| Chapters + title from markers (MP4 / MOV), copy chapter list | ✅ | unit; e2e (ffprobe chapters, clipboard) |
+| Separate audio file with the video (WAV / MP3 / M4A) | ✅ | e2e (same duration) |
+| File size estimate in quality mode | ✅ | unit; e2e (within 2×) |
+| One file per selected clip / per marker section | ✅ | unit; e2e (3 files, right durations) |
+| Keep editing during export | ✅ | e2e (edit mid-export does not change the file) |
+| All-intra proxies (Settings; automatic for multicam angles) | ✅ | unit args; e2e (GOP 1, seek median ~8 ms vs ~16 ms) |

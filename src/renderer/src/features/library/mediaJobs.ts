@@ -62,10 +62,11 @@ export function ensureJobSubscription(): void {
   })
 }
 
-export async function startMediaJob(kind: MediaJobKind, asset: Pick<MediaAsset, 'path' | 'kind' | 'videoCodec'>, opts: { videoPlayable?: boolean } = {}): Promise<void> {
+export async function startMediaJob(kind: MediaJobKind, asset: Pick<MediaAsset, 'path' | 'kind' | 'videoCodec'>, opts: { videoPlayable?: boolean; intra?: boolean } = {}): Promise<void> {
   ensureJobSubscription()
-  // PF-003: proxies are made at the size chosen in Settings › Playback & proxies.
-  const r = await api.media.startJob(kind, asset.path, kind === 'proxy' ? { ...opts, proxyHeight: usePrefs.getState().proxyResolution } : opts)
+  // PF-003 proxy size from Settings; PF-017 all-intra proxies when asked (multicam angles) or chosen in Settings.
+  const intra = kind === 'proxy' && (opts.intra ?? usePrefs.getState().proxyIntra)
+  const r = await api.media.startJob(kind, asset.path, kind === 'proxy' ? { ...opts, intra, proxyHeight: usePrefs.getState().proxyResolution } : opts)
   if (!r.ok) {
     toast(r.error, 'error')
     return

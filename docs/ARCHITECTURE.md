@@ -1025,6 +1025,28 @@ Everything is bundled or generated locally; nothing is downloaded.
   folder import `core/media/folderImport.ts` + `api.projectTools.openMediaFolder/expandFolders`; adaptive preview
   `features/preview/adaptiveQuality.ts`. IPC namespace `api.projectTools` (`shared/projectTools.ts`). e2e `tests/e2e/2f-export.e2e.cjs`.
 
+## 5i. Batch 3E: recording, crossfades, export extras
+
+- **Audio crossfades on audio tracks** (`core/audio/crossfade.ts`): a `cross-dissolve` transition between two
+  touching audio clips on an audio track; `resolveAudio` already turns transitions into equal-power ramps with
+  source handles (§5.3), so preview and export match. `setTransition` still refuses audio (picture styles);
+  TransitionProperties shows "Audio crossfade" without a style picker.
+- **Sync audio to video** (`core/audio/syncClips.ts`, `features/audio/audioClipActions.ts`): `analysis:syncAngles`
+  offsets, then the audio clip is moved (head trimmed if before 0, other audio track if busy). `findOffset` masks
+  correlation lags outside the overlap (the FFT correlation is circular; similar lengths aliased).
+- **Ducking**: `settings.ducking.attack/release` in the Mixer, `audio.duckDb` per clip (`clipDuckEnvelope`).
+- **Recording** (`main/media/capture.ts`, `features/library/RecordVideoDialog.tsx`): getDisplayMedia (source picked
+  from `record:sources`, answered by `setDisplayMediaRequestHandler`) or getUserMedia camera + mic → MediaRecorder
+  chunks streamed to main (`record:begin/chunk/finish`) → FFmpeg MP4 (H.264 BT.709, CFR 30, AAC with
+  `aresample=async`) in Recordings → import → `placeTake` (new top track). Voice-over: `recordPlan`/`takePlacement`
+  (auto-stop at project end, punch-in over In–Out with pre-roll).
+- **Export**: `av1` codec (`AV1_ENCODERS`, offered via `videoCodecsFor` only if the build has one); chapters
+  (`ExportSettings.chapters`, main writes an ffmetadata file into the export cache, `-map_chapters`) and `title`;
+  `companionAudio` (manager queues a second audio job next to the video); `export:startBatch` (one job per range,
+  `<name> - <label>.<ext>`); `estimateSizeBytes` (bits-per-pixel table). `app:copyText` for the chapter list.
+- **Intra proxies** (PF-017): proxy jobs with `intra` (`-g 1 -bf 0`, `<key>-intra.mp4`); pref `proxyIntra`,
+  always for multicam angles.
+
 ## 6. IPC contract (`src/shared/ipc.ts`)
 
 Current channels include `audio:pcmInfo`, `audio:pcmRead`, `app:getInfo`, `app:nativeEdit`, `app:setDocumentEdited`,

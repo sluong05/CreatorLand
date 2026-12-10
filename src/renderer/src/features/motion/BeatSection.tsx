@@ -1,6 +1,6 @@
 /** Beat detection on music clips: markers on beats/bars and cutting clips to the beat. */
 import { useState } from 'react'
-import { addBeatMarkers, clearBeatEdits, clearBeatMarkers, clipBeats, cutToBeats } from '@core/beats/beatOps'
+import { addBeatMarkers, applyBeatMode, clearBeatEdits, clearBeatMarkers, clipBeats, cutToBeats, hasBeatStrengths, type BeatDensity } from '@core/beats/beatOps'
 import { fitMusicToLength, videoEnd } from '@core/beats/fitMusic'
 import { formatTimecode } from '@core/model/time'
 import { addBeatAtPlayhead } from '../../app/audioCommands'
@@ -36,11 +36,16 @@ export function BeatSection({ clip, project }: { clip: AudibleClip; project: Pro
   const media = project.media[clip.mediaId]
   const [busy, setBusy] = useState(false)
   const [per, setPer] = useState(2)
+  // AU-038 beat modes: density and sensitivity for marks and cut-to-beat.
+  const [density, setDensity] = useState<BeatDensity>('normal')
+  const [sensitivity, setSensitivity] = useState(1)
   const tracks = project.tracks.filter((t) => isVisualTrackKind(t.kind) && Object.values(project.clips).some((c) => c.trackId === t.id))
   const [trackId, setTrackId] = useState('')
   if (!media?.hasAudio) return null
   const beats = media.beats
   const inClip = clipBeats(project, clip).length
+  const mode = { density, sensitivity: hasBeatStrengths(media) ? sensitivity : 1 }
+  const inMode = applyBeatMode(clipBeats(project, clip), mode).length
   const edits = (media.beatEdits?.added.length ?? 0) + (media.beatEdits?.removed.length ?? 0)
   const fitTarget = videoEnd(project) - clip.start
   const fit = () => {
@@ -64,7 +69,7 @@ export function BeatSection({ clip, project }: { clip: AudibleClip; project: Pro
     const ids = Object.values(project.clips)
       .filter((c) => c.trackId === tid && c.start + c.duration > clip.start)
       .map((c) => c.id)
-    run('Cut to the beat', (p) => cutToBeats(p, ids, clip.id, { beatsPerClip: per }))
+    run('Cut to the beat', (p) => cutToBeats(p, ids, clip.id, { beatsPerClip: per, ...mode }))
   }
   return (
     <div className="prop-section" data-testid="beat-section">
@@ -121,8 +126,30 @@ export function BeatSection({ clip, project }: { clip: AudibleClip; project: Pro
       )}
       {beats && (
         <>
+          <div className="prop-row" data-testid="beat-mode">
+            <select aria-label="Beat density" data-testid="beat-density" value={density} onChange={(e) => setDensity(e.target.value as BeatDensity)}>
+              <option value="half">Half (every other beat)</option>
+              <option value="normal">Normal</option>
+              <option value="double">Double (add off-beats)</option>
+            </select>
+            <label className="prop-check" title={hasBeatStrengths(media) ? 'Lower to skip weak beats (bars are kept)' : 'Detect beats again to use sensitivity'}>
+              Sensitivity
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.05}
+                value={sensitivity}
+                disabled={!hasBeatStrengths(media)}
+                aria-label="Beat sensitivity"
+                data-testid="beat-sensitivity"
+                onChange={(e) => setSensitivity(Number(e.target.value))}
+              />
+            </label>
+            <span className="mono" data-testid="beat-mode-count">{inMode}</span>
+          </div>
           <div className="prop-row">
-            <button type="button" className="btn btn--small" onClick={() => run('Add beat markers', (p) => addBeatMarkers(p, clip.id))}>
+            <button type="button" className="btn btn--small" onClick={() => run('Add beat markers', (p) => addBeatMarkers(p, clip.id, mode))}>
               Mark beats
             </button>
             <button type="button" className="btn btn--small" onClick={() => run('Add bar markers', (p) => addBeatMarkers(p, clip.id, { downbeatsOnly: true }))}>

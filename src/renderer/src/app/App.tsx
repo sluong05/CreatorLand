@@ -16,6 +16,7 @@ import { Toasts } from '../ui/Toasts'
 import { SettingsDialog } from '../features/settings/SettingsDialog'
 import { CoverDialog } from '../features/cover/CoverDialog'
 import { AutoCutDialog } from '../features/motion/AutoCutDialog'
+import { RecordVideoDialog } from '../features/library/RecordVideoDialog'
 import { VersionsDialog } from '../features/versions/VersionsDialog'
 import { SlideshowDialog } from '../features/slideshow/SlideshowDialog'
 import { applyPrefsAtStartup } from '../features/settings/appPrefs'
@@ -150,6 +151,7 @@ export function App() {
       <HistoryDialog />
       <GettingStartedDialog />
       <SlideshowDialog />
+      <RecordVideoDialog />
     </div>
   )
 }

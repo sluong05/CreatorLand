@@ -4,6 +4,7 @@
  * voice cleanup, voice-over / speech-driven auto-ducking, loudness
  * normalization, noise reduction, voice enhance and a 5-band EQ.
  */
+import { DEFAULT_DUCKING } from '@core/audio/ducking'
 import '../../styles/audio.css'
 import { Loader2, Sparkles, Unlink, Undo2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
@@ -31,6 +32,7 @@ import { segmentProcessing } from './audioEngine'
 import { ApplyToAllButton } from '../attributes/ApplyToAllButton'
 import { PresetPicker } from '../properties/PresetPicker'
 import { GroupResetButton } from '../properties/GroupResetButton'
+import { AudioSectionReset } from './AudioSectionReset'
 import { PropSection } from '../properties/propTabs'
 import { AudioFxSection, VoiceChangerSection } from './AudioEffectsSections'
 
@@ -207,7 +209,10 @@ export function AudioProperties({ clip, project }: { clip: AudibleClip; project:
 
       <PropSection id="audio">
       <div className="prop-section audio-props" data-testid="audio-pan">
-        <div className="prop-section__title">Pan and channels</div>
+        <div className="prop-title-row">
+          <span className="prop-section__title">Pan and channels</span>
+          <AudioSectionReset clipId={clip.id} section="pan" />
+        </div>
         <div className="kf-field">
           <NumberField
             label="Pan"
@@ -328,12 +333,45 @@ export function AudioProperties({ clip, project }: { clip: AudibleClip; project:
           />
           Lower automatically while someone talks
         </label>
+        {a.duckUnderVoice && !track?.voiceover && !a.speech && (
+          <label className="prop-check" data-testid="duck-clip-amount">
+            <input
+              type="checkbox"
+              checked={a.duckDb !== undefined}
+              onChange={(e) =>
+                update(clip.id, e.target.checked ? 'Own ducking depth' : 'Project ducking depth', once(), (c) => {
+                  if (e.target.checked) c.audio.duckDb = project.settings.ducking?.amountDb ?? DEFAULT_DUCKING.amountDb
+                  else delete c.audio.duckDb
+                })
+              }
+            />
+            Own depth
+            {a.duckDb !== undefined && (
+              <>
+                <input
+                  type="range"
+                  min={-40}
+                  max={-1}
+                  step={1}
+                  value={a.duckDb}
+                  aria-label="Clip ducking depth"
+                  data-testid="duck-clip-db"
+                  onChange={(e) => update(clip.id, 'Clip ducking depth', `duckdb-${clip.id}`, (c) => void (c.audio.duckDb = Number(e.target.value)))}
+                />
+                <span className="mono">{a.duckDb} dB</span>
+              </>
+            )}
+          </label>
+        )}
       </div>
       </PropSection>
 
       <PropSection id="audioVoice">
       <div className="prop-section audio-props">
-        <div className="prop-section__title">Enhance</div>
+        <div className="prop-title-row">
+          <span className="prop-section__title">Enhance</span>
+          <AudioSectionReset clipId={clip.id} section="enhance" />
+        </div>
         <label className="prop-check">
           <input
             type="checkbox"
@@ -436,6 +474,7 @@ export function AudioProperties({ clip, project }: { clip: AudibleClip; project:
       <div className="prop-section audio-props">
         <div className="prop-section__title prop-row">
           Equalizer
+          <AudioSectionReset clipId={clip.id} section="eq" />
           <select
             value={a.eqPreset && EQ_PRESETS[a.eqPreset] ? a.eqPreset : a.eq.length ? 'custom' : 'flat'}
             aria-label="EQ preset"

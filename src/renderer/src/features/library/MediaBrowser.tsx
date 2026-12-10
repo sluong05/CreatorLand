@@ -3,7 +3,7 @@
  * preview, proxies/conversions and relinking. Pure library logic lives in
  * core/media/library.ts; this file is UI only.
  */
-import { AlertTriangle, Check, ChevronRight, Eraser, Film, Folder, FolderInput, FolderPlus, Gauge, Image as ImageIcon, Music, Plus, Search, Star, Trash2, Upload, X } from 'lucide-react'
+import { AlertTriangle, Check, ChevronRight, Eraser, Film, Folder, FolderInput, FolderPlus, Gauge, Image as ImageIcon, Monitor, Music, Plus, Search, Star, Trash2, Upload, Video, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { setMediaFavorite, unusedMediaIds, usedMediaIds } from '@core/media/library'
 import { useMediaView, type MediaThumbSize } from './mediaView'
@@ -21,6 +21,7 @@ import { addAudioOnlyToTimeline, extractAudioToLibrary } from './extractAudio'
 import { api, isDesktop } from '../../platform/api'
 import { MEDIA_DRAG_TYPE } from '../timeline/TimelinePanel'
 import { LIBRARY_SELECT_ALL_EVENT } from '../../app/commands'
+import { openVideoRecorder } from './RecordVideoDialog'
 import { importDroppedFiles, importFolderFromDialog, importMediaFromDialog, placeOnTimeline, setImportFolder } from './importMedia'
 import { addMediaToTimeline } from './addMedia'
 import { openMediaPreview } from './MediaPreviewDialog'
@@ -475,6 +476,16 @@ export function MediaBrowser({ kinds }: { kinds: MediaKind[] }) {
           <button type="button" className="icon-btn" aria-label="Import a folder" data-tooltip="Import a folder (all media inside, with its subfolders)" data-testid="import-folder" onClick={() => void importFolderFromDialog()}>
             <FolderInput size={15} />
           </button>
+        )}
+        {kinds.length === 3 && isDesktop && (
+          <>
+            <button type="button" className="icon-btn" aria-label="Record screen" data-tooltip="Record the screen into the project" data-testid="record-screen" onClick={() => openVideoRecorder('screen')}>
+              <Monitor size={15} />
+            </button>
+            <button type="button" className="icon-btn" aria-label="Record camera" data-tooltip="Record from the camera into the project" data-testid="record-camera" onClick={() => openVideoRecorder('camera')}>
+              <Video size={15} />
+            </button>
+          </>
         )}
         {kinds.length === 3 && (
           <button type="button" className="icon-btn" aria-label="New folder" data-tooltip="New folder" onClick={newFolder}>
