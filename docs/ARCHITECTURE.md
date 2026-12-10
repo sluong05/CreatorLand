@@ -113,6 +113,28 @@ changing meaning requires bumping `PROJECT_SCHEMA_VERSION` and a step in `migrat
   Commands (`app/commands.ts`) are the single place shortcuts, the native menu and buttons
   call into; add new commands there.
 
+### 4.0 Main track, linkage, range and playhead edits (`core/timeline/magnet.ts`, `range.ts`, `playheadEdits.ts`)
+
+- **Post-pass:** `editorStore.apply` runs `afterEditLinkage(prev, draft, { linkage })` after every
+  recipe (like `syncTrackingAfterEdit`). With `settings.mainMagnet` it packs the main track
+  (`mainTrack()`) from 0; with `settings.linkage` (absent = on) every main-track clip, and every
+  video with separated audio, that the edit moved drags its attached clips by the same delta.
+  Attachments are computed on `prev`: clips on tracks above Main that START inside the main clip,
+  plus `AudioClip.linkedClipId`. A follower that would overlap goes to a free/new track.
+  Drag gestures carry companions themselves (`linkedCompanions`) and pass `{ linkage: false }` so
+  a mergeKey'd drag doesn't pick up overlays it passes over.
+- Magnet drags of Main clips apply nothing until the drop: `reorderMainTrack` (insertion by
+  midpoint, `mainInsertSlot` for the marker) or a move/insert onto another track.
+- `Project.range` (`TimelineRange {in,out}`, `range.ts`) is the single In/Out source: ruler shading,
+  export dialog default ("In/Out range"), Play range (`playback.stopAt`).
+- `trimTargets` / `trimToPlayhead` implement Q/W; `gapAt` + `closeGap` implement gap selection
+  (gap selection itself is renderer UI state in `features/timeline/timelineUi.ts`).
+- Shuttle: `EditorState.playRate`; `features/preview/playback.ts` runs non-1× rates on a scaled
+  performance clock with audio muted and the preview drawn with exact seeks (`playback.shuttling`).
+- Context menus are section registries (`ui/menuRegistry.ts`): `clipMenu`, `laneMenu`, `rulerMenu`
+  (`features/timeline/menus.ts`) and `canvasMenu` (`features/preview/canvasMenu.ts`). Add entries
+  with `clipMenu.register(id, ctx => items, order)`.
+
 ### 4.1 Keyframes (`core/model/keyframes.ts`, `core/timeline/keyframeOps.ts`, `core/animation/*`)
 
 - Data: `clip.keyframes[path] = Keyframe[]` (`{ id, time, value, easing }`), sorted, times clip-local µs in

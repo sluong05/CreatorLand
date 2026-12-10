@@ -95,6 +95,14 @@ integration) is gathered into one ~20 minute script: [MAC-TEST.md](MAC-TEST.md).
 | Click anywhere on the timeline to seek (ruler, empty track space, clips), frame-snapped; preview follows | ✅ | dropseek-e2e: empty-lane click seeks + deselects, clip click selects + seeks and the preview canvas changes, clip drag and box select don't seek |
 | Higher tracks render above lower | ✅ | unit (resolver layer order) |
 | Performance with long timelines | ✅ | tl-e2e: 3,072 clips over 1 h 59 m; only clips near the viewport are in the DOM (<200), scrolling ~17 ms/frame median, ~17 ms per drag step (Linux CI VM). Zoom is capped so the timeline stays within Chromium's layout limits for very long projects |
+| Delete left / right of the playhead (Q / W): trim the selected clip, or the clip under the playhead (selected track, else Main), to the playhead; ripple in ripple mode and on Main with the magnet on | ✅ | unit (`timelineMagnet.test.ts`) + tl1a-e2e (Q, W, one undo step each) |
+| Timeline In/Out range (I / O, ⌥X clears, ruler shading, Play range ⇧Space, saved in the project; export dialog defaults to it) | ✅ | unit (set/clear/migrate) + tl1a-e2e (shaded on the ruler, export preselects it and the file is exactly 90 frames, survives save + reopen) |
+| Select a gap (click empty space between clips) and Delete closes it; lane menu "Close gap" | ✅ | unit (`gapAt`, `closeGap`) + tl1a-e2e |
+| Main-track magnet (P): Main stays gap-free on delete/trim/move, dragging within Main reorders by insertion; saved in the project | ✅ | unit (`afterEditLinkage`, `reorderMainTrack`) + tl1a-e2e (delete closes gap, drag 3rd before 1st gives 3,1,2) |
+| Linkage (` / ⇧~, default on): clips above a Main clip that start inside it, and separated audio, move with it; followers never overwrite (go to a free track) | ✅ | unit (follow, linkage off, locked tracks, overlap) + tl1a-e2e (overlay follows on delete and reorder; off leaves it) |
+| J / K / L shuttle (L 1×→2×→4×→8×, J reverse, K stop; picture only at rates other than 1×) | ✅ | tl1a-e2e (L L ≈2×, J moves backwards, K stops and resets the rate) |
+| Rename clips (clip menu Rename…, F2, double-click the name in Properties) | ✅ | tl1a-e2e (both paths; label updates; survives reopen) |
+| Context menus: clip (cut/copy/paste/duplicate, split, delete left/right, insert, freeze, separate/restore audio, mute, reverse, speed submenu, rename, replace, show in media library, enable, group, delete), empty lane (paste here, close gap, marker, In/Out, select track, zoom to fit), ruler (marker, In/Out, play range), preview canvas (cut/copy/paste, reset transform, fit/fill, delete). Sections are a registry (`ui/menuRegistry.ts`) other features append to | ✅ | unit (registry) + tl1a-e2e (separate audio, speed 2×, show in library, copy + paste here at the clicked time, canvas reset) |
 
 ## 5–6. Layering, transforms, photo editing
 
