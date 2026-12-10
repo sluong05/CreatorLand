@@ -48,9 +48,11 @@ run(['-f', 'lavfi', '-i', `color=c=0xE6E6E6:s=${PW}x${PH}[bg];color=c=0x2850C0:s
 // The real general-object model, installed like a finished download (checksums in the marker).
 const REAL = process.env.CREATORLAND_TEST_OBJECT_MODELS || '/home/claude/dl-models'
 const haveReal = fs.existsSync(path.join(REAL, 'u2netp.onnx'))
-if (haveReal) {
+{
+  // Without the real file (CI), a stand-in file is "installed" so the UI enables; the fake engine does the cutout.
   fs.mkdirSync(F('models/files/u2netp'), { recursive: true })
-  fs.copyFileSync(path.join(REAL, 'u2netp.onnx'), F('models/files/u2netp/u2netp.onnx'))
+  if (haveReal) fs.copyFileSync(path.join(REAL, 'u2netp.onnx'), F('models/files/u2netp/u2netp.onnx'))
+  else fs.writeFileSync(F('models/files/u2netp/u2netp.onnx'), 'stand-in model for the fake engine')
   fs.mkdirSync(F('models/.installed'), { recursive: true })
   const sha = require('crypto').createHash('sha256').update(fs.readFileSync(F('models/files/u2netp/u2netp.onnx'))).digest('hex')
   fs.writeFileSync(F('models/.installed/u2netp.json'), JSON.stringify({ id: 'u2netp', repo: 'xuebinqin/U-2-Net', installedAt: new Date().toISOString(), files: { 'u2netp.onnx': sha } }))
