@@ -10,12 +10,12 @@
 export type AiModelId = 'whisper-tiny' | 'whisper-base' | 'whisper-small' | 'modnet' | 'isnet-general' | 'u2netp' | 'deepfilternet3'
   | 'kokoro-82m'
   | 'opus-mt-en-es' | 'opus-mt-en-fr' | 'opus-mt-en-de' | 'opus-mt-en-zh' | 'opus-mt-es-en' | 'opus-mt-fr-en' | 'opus-mt-de-en' | 'opus-mt-zh-en' | 'opus-mt-ja-en'
-  | 'realesr-general-x4v3' | 'lama-inpaint'
+  | 'realesr-general-x4v3' | 'lama-inpaint' | 'depth-anything-v2-small'
 
 /** What a cutout keeps: people (MODNet) or the main subject of any kind (ISNet / U²-Net). */
 export type CutoutSubject = 'people' | 'object'
 
-export type AiModelPurpose = 'speech' | 'cutout' | 'object' | 'enhance' | 'translate' | 'tts' | 'upscale' | 'inpaint'
+export type AiModelPurpose = 'speech' | 'cutout' | 'object' | 'enhance' | 'translate' | 'tts' | 'upscale' | 'inpaint' | 'depth'
 
 export interface AiModelInfo {
   id: AiModelId
@@ -42,7 +42,7 @@ export interface AiModelInfo {
   outdated?: boolean
 }
 
-export type AiJobKind = 'download' | 'captions' | 'cutout' | 'reframe' | 'tts' | 'voice' | 'enhance' | 'translate' | 'upscale' | 'inpaint'
+export type AiJobKind = 'download' | 'captions' | 'cutout' | 'reframe' | 'tts' | 'voice' | 'enhance' | 'translate' | 'upscale' | 'inpaint' | 'photo3d'
 
 /** Voice-changer presets; FFmpeg filter chains live in src/main/ai/voice.ts. */
 export const VOICE_PRESETS = [
@@ -104,6 +104,11 @@ export type AiJobSpec =
   | { kind: 'upscale'; span: SourceSpan; image?: boolean; factor: UpscaleFactor }
   /** LaMa object removal: the brushed area is filled in on the photo (or on every frame of the span). */
   | { kind: 'inpaint'; span: SourceSpan; image?: boolean; strokes: InpaintStroke[] }
+  /** PH-024 "3D photo": a still turned into a short video with depth parallax (Depth Anything V2 Small). */
+  | { kind: 'photo3d'; span: SourceSpan; seconds: number; motion: Photo3dMotion; /** 0.25..2, default 1. */ amount?: number }
+
+export type Photo3dMotion = 'push-in' | 'sweep' | 'orbit'
+export const PHOTO3D_MOTIONS: readonly Photo3dMotion[] = ['push-in', 'sweep', 'orbit']
 
 export type UpscaleFactor = 2 | 4
 
@@ -151,7 +156,7 @@ export type AiJobResult =
   | { kind: 'download'; modelId: AiModelId }
   | { kind: 'captions'; segments: CaptionSegment[]; seconds: number; language?: string; /** Word times came from the model (false = estimated later). */ wordTimes?: boolean }
   /** A new media file (cutout video/PNG, TTS speech, processed voice) in the Generated folder. */
-  | { kind: 'cutout' | 'tts' | 'voice' | 'enhance' | 'upscale' | 'inpaint'; path: string }
+  | { kind: 'cutout' | 'tts' | 'voice' | 'enhance' | 'upscale' | 'inpaint' | 'photo3d'; path: string }
   | { kind: 'reframe'; samples: ReframeSampleOut[]; width: number; height: number; method: 'person' | 'motion' | 'object' }
   /** One translation per input text, same order. */
   | { kind: 'translate'; texts: string[] }

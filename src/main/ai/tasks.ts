@@ -19,6 +19,7 @@ import { enhancePcmFile } from './enhanceTask'
 import { KOKORO_RATE, KOKORO_VOICES, wavBytes } from './kokoro'
 import { areaResize, upscaleRgba, upscaleTarget, UPSCALE_MAX_PHOTO, UPSCALE_MAX_VIDEO } from './upscaler'
 import { inpaintRgba, planInpaint, steadyFill } from './inpaint'
+import { cameraAt, parallaxFrame } from './parallax'
 import { rasterizeStrokes, sanitizeStrokes } from '../../core/ai/inpaintMask'
 
 export { quietestCut }
@@ -51,6 +52,8 @@ export async function runTask(spec: AiJobSpec, ctx: TaskContext): Promise<AiJobR
       return upscaleTask(spec, ctx)
     case 'inpaint':
       return inpaintTask(spec, ctx)
+    case 'photo3d':
+      return photo3dTask(spec, ctx)
     case 'enhance': {
       await requireModel('deepfilternet3')
       ctx.progress(0.01, 'Loading voice model')
@@ -446,4 +449,42 @@ async function inpaintTask(spec: Extract<AiJobSpec, { kind: 'inpaint' }>, ctx: T
     return prev
   })
   return { kind: 'inpaint', path: out }
+}
+
+export const PHOTO3D_VERSION = 1
+const PHOTO3D_FPS = 30
+
+/** PH-024 "3D photo": depth from Depth Anything V2 Small → parallax video (H.264) in Generated/3D photos. */
+async function photo3dTask(spec: Extract<AiJobSpec, { kind: 'photo3d' }>, ctx: TaskContext): Promise<AiJobResult> {
+  const modelId: AiModelId = 'depth-anything-v2-small'
+  await requireModel(modelId)
+  if (!ctx.engines.depth) throw new Error('3D photo is not available in this build')
+  const info = await pictureInfo(spec.span, true, 'turn into a 3D photo')
+  const { width: W, height: H } = workingSize(info.dispW, info.dispH, 1920)
+  const frames = Math.max(2, Math.round(spec.seconds * PHOTO3D_FPS))
+  const amount = spec.amount ?? 1
+  const out = join(generatedDir('3D photos'), generatedName(spec.span.path, `3d ${spec.motion}`, [...info.stamp, W, H, frames, amount, PHOTO3D_VERSION], 'mp4'))
+  ctx.progress(0.01, 'Loading depth model')
+  const estimate = await ctx.engines.depth(modelId)
+  await produceAtomically(out, async (tmp) => {
+    const src = readFrames(spec.span.path, { startUs: 0, durUs: 0, width: W, height: H, image: true, orientation: info.orientation, signal: ctx.signal })
+    let photo: Uint8Array | null = null
+    for await (const f of src.frames()) photo = photo ?? f
+    if (!photo) throw new Error('The photo could not be read')
+    ctx.progress(0.03, 'Estimating depth')
+    const depth = await estimate(photo, W, H)
+    const sink = writeFrames(tmp, { width: W, height: H, fps: PHOTO3D_FPS, signal: ctx.signal, opaque: true })
+    try {
+      for (let n = 0; n < frames; n++) {
+        if (ctx.signal.aborted) throw new CancelledError()
+        await sink.write(parallaxFrame(photo, depth, W, H, cameraAt(spec.motion, n / (frames - 1), amount)))
+        if (n % 5 === 0) ctx.progress(0.08 + 0.9 * (n / frames), `Rendering frame ${n + 1} of ${frames}`)
+      }
+      await sink.finish()
+    } catch (e) {
+      await sink.finish().catch(() => undefined)
+      throw e
+    }
+  })
+  return { kind: 'photo3d', path: out }
 }

@@ -17,8 +17,9 @@ import { BODY_EFFECTS, applyBodyEffect, type BodyEffectId, type BodyEffectOption
 import { ASPECT_PRESETS, createAudioClip, createAudioProps } from '@core/model/factories'
 import { exportSourcePath } from '@core/model/mediaPaths'
 import { addClip, findOrCreateTrackFor } from '@core/timeline/operations'
-import type { AspectPreset, AudioClip, Clip, Id, MediaAsset, MediaClip, Project } from '@core/model/types'
-import type { AiJob, AiJobResult, AiJobSpec, AiModelId, AiStatus, CutoutSubject, InpaintStroke, ModelVerifyResult, SourceSpan, TtsVoice, UpscaleFactor, VoicePresetId } from '@shared/ai'
+import type { AspectPreset, AudioClip, Clip, Id, ImageClip, MediaAsset, MediaClip, Project } from '@core/model/types'
+import { replaceClipMedia } from '@core/timeline/replaceMedia'
+import type { AiJob, AiJobResult, AiJobSpec, AiModelId, AiStatus, CutoutSubject, InpaintStroke, ModelVerifyResult, Photo3dMotion, SourceSpan, TtsVoice, UpscaleFactor, VoicePresetId } from '@shared/ai'
 import { editorStore } from '../../state/editor'
 import { toast } from '../../state/ui'
 import { api } from '../../platform/api'
@@ -560,4 +561,34 @@ export async function removeObject(clipId: Id, strokes: InpaintStroke[]): Promis
   const ok = await swapInResult(clip, asset, r.path, 'Remove object', 'object removed')
   if (ok) toast('Object removed. Undo puts the original back.', 'success')
   return ok
+}
+
+/** PH-024: turn the selected photo clips into "3D photo" videos (depth parallax), same place and length (≤ 20 s). */
+export async function photo3dSelection(motion: Photo3dMotion, amount = 1): Promise<void> {
+  const targets = selectedClips().filter((c): c is ImageClip => c.type === 'image' && !mediaOf(c)?.missing)
+  if (!targets.length) {
+    toast('Select a photo clip to turn into a 3D photo', 'error')
+    return
+  }
+  if (!useAi.getState().status?.models.some((m) => m.id === 'depth-anything-v2-small' && m.installed)) {
+    toast('Download the Depth Anything model in the AI panel first', 'error')
+    return
+  }
+  for (const clip of targets) {
+    const asset = mediaOf(clip)!
+    const seconds = Math.min(20, Math.max(1, Math.round((clip.duration / 1e6) * 30) / 30))
+    const r = await runJob({ kind: 'photo3d', span: { path: exportSourcePath(asset), start: 0, duration: 0 }, seconds, motion, amount }, `3D photo: ${asset.name}`)
+    if (!r || r.kind !== 'photo3d') return
+    const out = await mediaForPath(r.path)
+    if (!out) return
+    const res = editorStore.getState().apply('3D photo', (p) => {
+      const c = p.clips[clip.id]
+      if (!c || c.type !== 'image' || c.mediaId !== asset.id) throw new Error('The clip changed while the 3D photo was being made. Try again.')
+      const rr = replaceClipMedia(p, c.id, out.id)
+      p.clips[c.id].name = `${asset.name} (3D)`
+      return rr
+    })
+    if (res.ok) toast(res.value.warning ?? 'Photo turned into a 3D video. Undo puts the photo back.', res.value.warning ? 'info' : 'success')
+    else toast(res.error, 'error')
+  }
 }

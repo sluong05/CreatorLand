@@ -29,7 +29,7 @@ import { deleteSelectedKeyframes } from '../features/keyframes/keyframeState'
 import { copyAttributes, requestPasteAttributes } from '../features/attributes/attributesState'
 import { applySelectedTransitionToAll, removeSelectedTransition } from '../features/timeline/transitionActions'
 import { removeSilencesCommand, splitScenesCommand } from '../features/smartcut/smartCutActions'
-import { upscaleSelection } from '../features/ai/aiActions'
+import { photo3dSelection, upscaleSelection } from '../features/ai/aiActions'
 import { openRemoveObject } from '../features/ai/RemoveObjectDialog'
 import { isColorClip, runAutoAdjust } from '../features/color/colorTools'
 import { goHome, newProject, openProject, packageProject, saveAsTemplate, saveProject, saveProjectAs, useSession } from '../state/session'
@@ -220,7 +220,8 @@ export const commandLabels: Record<CommandId, string> = {
   renderPreview: 'Render preview (In/Out range, selection or heavy sections)',
   cancelRender: 'Cancel render preview',
   upscaleClip: 'Upscale selected clip 2× (AI)',
-  removeObject: 'Remove object from selected clip (AI)…'
+  removeObject: 'Remove object from selected clip (AI)…',
+  photo3d: 'Make 3D photo from selected photo (AI)'
 }
 
 /** Opens the cover designer (features/cover/CoverDialog.tsx). */
@@ -469,6 +470,8 @@ export function runCommand(cmd: CommandId): void {
       return void upscaleSelection(2)
     case 'removeObject':
       return openRemoveObject()
+    case 'photo3d':
+      return void photo3dSelection('push-in')
   }
 }
 

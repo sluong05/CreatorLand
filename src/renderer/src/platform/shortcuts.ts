@@ -136,6 +136,7 @@ export type CommandId =
   | 'cancelRender'
   | 'upscaleClip'
   | 'removeObject'
+  | 'photo3d'
 
 export type ShortcutMap = Record<CommandId, string[]>
 
@@ -269,7 +270,8 @@ export const DEFAULT_SHORTCUTS: ShortcutMap = {
   renderPreview: ['Mod+Alt+R'],
   cancelRender: [],
   upscaleClip: [],
-  removeObject: []
+  removeObject: [],
+  photo3d: []
 }
 
 /** Native-menu items that are not editor commands (shown by name). */

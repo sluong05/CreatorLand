@@ -215,6 +215,24 @@ export const MODEL_SPECS: readonly ModelSpec[] = [
       }
     ]
   },
+  {
+    id: 'depth-anything-v2-small',
+    purpose: 'depth',
+    label: '3D photo: Depth Anything V2 Small',
+    description: 'Estimates depth in a photo so "3D photo" can turn it into a short video where the foreground and background move differently.',
+    sizeMb: 95,
+    license: 'Apache-2.0 (Depth Anything V2 Small; ONNX export by fabio-sim, Apache-2.0)',
+    repo: 'DepthAnything/Depth-Anything-V2',
+    dtype: 'fp32',
+    files: [
+      {
+        name: 'depth_anything_v2_vits.onnx',
+        url: 'https://github.com/fabio-sim/Depth-Anything-ONNX/releases/download/v2.0.0/depth_anything_v2_vits.onnx',
+        sha256: 'd2b11a11c1d4a12b47608fa65a17ee9a4c605b55ee1730c8e3b526304f2562be',
+        bytes: 99373606
+      }
+    ]
+  },
   ...TRANSLATION_PAIRS.map(
     (pair): ModelSpec => ({
       id: `opus-mt-${pair.from}-${pair.to}` as AiModelId,

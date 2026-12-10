@@ -3,7 +3,7 @@ import type { AiJobSpec, SourceSpan } from '../../shared/ai'
 import { isAllowed } from '../media/pathPolicy'
 import { modelSpec } from './models'
 import { isVoicePreset } from './voice'
-import { NEURAL_VOICE_PREFIX } from '../../shared/ai'
+import { NEURAL_VOICE_PREFIX, PHOTO3D_MOTIONS } from '../../shared/ai'
 import { KOKORO_VOICES } from './kokoro'
 import { sanitizeStrokes } from '../../core/ai/inpaintMask'
 import { MAX_TRANSLATE_CHARS, MAX_TRANSLATE_CUES } from '../../core/ai/translate'
@@ -64,6 +64,9 @@ export function validateSpec(raw: unknown): AiJobSpec {
       if (!strokes.length) throw new Error('Paint over what you want to remove first')
       return { kind: 'inpaint', span: validSpan(s.span), image: s.image === true, strokes }
     }
+    case 'photo3d':
+      if (!PHOTO3D_MOTIONS.includes(s.motion)) throw new Error('Unknown camera motion')
+      return { kind: 'photo3d', span: validSpan(s.span), seconds: num(s.seconds, 1, 20), motion: s.motion, ...(s.amount !== undefined ? { amount: num(s.amount, 0.25, 2) } : {}) }
     default:
       throw new Error('Unknown AI job')
   }

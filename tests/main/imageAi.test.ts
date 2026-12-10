@@ -372,3 +372,98 @@ describe.skipIf(!existsSync(lamaPath))('REAL LaMa (OpenCV Zoo ONNX)', () => {
     expect(meanErr(out, (d) => d > 60)).toBeLessThan(0.5)
   }, 300_000)
 })
+
+describe('3D photo (PH-024)', () => {
+  /** Two white bars on black: the left one near (depth 1), the right one far (depth 0). */
+  function scene(w: number, h: number) {
+    const rgba = new Uint8Array(w * h * 4)
+    const depth = new Float32Array(w * h)
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        const i = y * w + x
+        rgba[i * 4 + 3] = 255
+        const nearBar = x >= 40 && x < 50
+        const farBar = x >= 150 && x < 160
+        if (nearBar || farBar) rgba.fill(255, i * 4, i * 4 + 3)
+        depth[i] = x < 100 ? 1 : 0
+      }
+    return { rgba, depth }
+  }
+  const centroid = (img: Uint8Array, w: number, h: number, x0: number, x1: number) => {
+    let s = 0
+    let n = 0
+    for (let y = 0; y < h; y++) for (let x = x0; x < x1; x++) if (img[(y * w + x) * 4] > 128) (s += x), n++
+    return s / n
+  }
+  it('sweep: the near layer moves more (and the other way) than the far layer', async () => {
+    const { cameraAt, parallaxFrame } = await import('../../src/main/ai/parallax')
+    const w = 200
+    const h = 40
+    const { rgba, depth } = scene(w, h)
+    const a = parallaxFrame(rgba, depth, w, h, cameraAt('sweep', 0))
+    const b = parallaxFrame(rgba, depth, w, h, cameraAt('sweep', 1))
+    const nearMove = centroid(b, w, h, 0, 100) - centroid(a, w, h, 0, 100)
+    const farMove = centroid(b, w, h, 100, 200) - centroid(a, w, h, 100, 200)
+    expect(nearMove).toBeGreaterThan(3)
+    expect(farMove).toBeLessThan(-3)
+  })
+
+  it('push-in: near things grow, the frame edge never shows (overscan)', async () => {
+    const { cameraAt, parallaxFrame } = await import('../../src/main/ai/parallax')
+    const w = 200
+    const h = 40
+    const { rgba, depth } = scene(w, h)
+    const a = parallaxFrame(rgba, depth, w, h, cameraAt('push-in', 0))
+    const b = parallaxFrame(rgba, depth, w, h, cameraAt('push-in', 1))
+    const width = (img: Uint8Array, x0: number, x1: number) => {
+      let n = 0
+      for (let x = x0; x < x1; x++) if (img[(20 * w + x) * 4] > 128) n++
+      return n
+    }
+    expect(width(b, 0, 100)).toBeGreaterThan(width(a, 0, 100))
+    expect(cameraAt('orbit', 0).dx).toBeCloseTo(cameraAt('orbit', 1).dx)
+  })
+
+  it('job: photo → 30 fps H.264 video of the asked length; validation', async () => {
+    await markInstalled('depth-anything-v2-small')
+    const r = (await runTask({ kind: 'photo3d', span: { path: F('small.png'), start: 0, duration: 0 }, seconds: 1, motion: 'orbit' }, ctx(fakeEngines()))) as { kind: string; path: string }
+    expect(r.path).toMatch(/3D photos[\\/]small \(3d orbit\) \w+\.mp4$/)
+    const p = await probeMedia(r.path)
+    expect([p.width, p.height]).toEqual([64, 48])
+    const frames = execFileSync(binaryPaths().ffprobe ?? '', ['-v', 'error', '-count_frames', '-select_streams', 'v:0', '-show_entries', 'stream=nb_read_frames', '-of', 'csv=p=0', r.path]).toString().trim()
+    expect(Number(frames)).toBe(30)
+    expect(() => validateSpec({ kind: 'photo3d', span: { path: F('small.png'), start: 0, duration: 0 }, seconds: 60, motion: 'orbit' })).toThrow()
+    expect(() => validateSpec({ kind: 'photo3d', span: { path: F('small.png'), start: 0, duration: 0 }, seconds: 3, motion: 'spin' })).toThrow(/motion/)
+  }, 60_000)
+})
+
+const depthPath = process.env.CREATORLAND_TEST_DEPTH || '/home/claude/dl-models/depth-anything/depth_anything_v2_vits.onnx'
+describe.skipIf(!existsSync(depthPath))('REAL Depth Anything V2 Small (GitHub ONNX)', () => {
+  it('finds the near ground at the bottom of a perspective floor and the job renders a parallax video', async () => {
+    const spec = modelSpec('depth-anything-v2-small')
+    mkdirSync(modelDir('depth-anything-v2-small'), { recursive: true })
+    copyFileSync(depthPath, join(modelDir('depth-anything-v2-small'), spec.files![0].name))
+    await markInstalled('depth-anything-v2-small')
+    expect((await verifyModel('depth-anything-v2-small')).intact).toBe(true)
+    // A checkered floor receding to a horizon under a plain sky.
+    execFileSync(ff(), ['-v', 'error', '-y', '-f', 'lavfi', '-i', "nullsrc=s=320x240,geq=lum='if(lt(Y\\,100)\\,200\\,if(eq(mod(floor((X-160)/(Y-99)*4)+floor(800/(Y-99))\\,2)\\,0)\\,40\\,220))':cb=128:cr=128", '-frames:v', '1', F('floor.png')])
+    registerPaths([F('floor.png')])
+    const { transformersEngines } = await import('../../src/main/ai/engine')
+    const engines = transformersEngines()
+    const est = await engines.depth!('depth-anything-v2-small')
+    const img = rgbaOf(F('floor.png'), 320, 240)
+    const t0 = Date.now()
+    const d = await est(img, 320, 240)
+    const rowMean = (y0: number, y1: number) => {
+      let s = 0
+      for (let y = y0; y < y1; y++) for (let x = 0; x < 320; x++) s += d[y * 320 + x]
+      return s / ((y1 - y0) * 320)
+    }
+    console.log(`Depth Anything: bottom ${rowMean(220, 240).toFixed(2)}, middle ${rowMean(140, 160).toFixed(2)}, sky ${rowMean(0, 40).toFixed(2)} (${Date.now() - t0} ms)`)
+    expect(rowMean(220, 240)).toBeGreaterThan(rowMean(140, 160))
+    expect(rowMean(140, 160)).toBeGreaterThan(rowMean(0, 40))
+    const r = (await runTask({ kind: 'photo3d', span: { path: F('floor.png'), start: 0, duration: 0 }, seconds: 1, motion: 'sweep' }, ctx(engines))) as { path: string }
+    const p = await probeMedia(r.path)
+    expect([p.width, p.height]).toEqual([320, 240])
+  }, 300_000)
+})

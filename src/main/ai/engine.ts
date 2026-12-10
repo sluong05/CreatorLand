@@ -19,6 +19,7 @@ import { readFile } from 'node:fs/promises'
 import { readTorchCheckpoint } from './torchWeights'
 import { compactNetOnnx, type TileRunner } from './upscaler'
 import { LAMA_SIZE, type InpaintRunner } from './inpaint'
+import { DEPTH_SIZE, depthInput, depthMap } from './parallax'
 
 /** Electron's net.fetch in the utility process (follows the system proxy), else Node's fetch. */
 async function netFetch(): Promise<FetchLike | undefined> {
@@ -118,6 +119,8 @@ export interface Engines {
   upscaler?(id: AiModelId): Promise<{ scale: number; run: TileRunner }>
   /** LaMa inpainting network at LAMA_SIZE² (PH-011 / AI-030). */
   inpainter?(id: AiModelId): Promise<InpaintRunner>
+  /** Depth Anything V2 Small (PH-024): RGBA in, depth 0 (far) … 1 (near) per pixel out. */
+  depth?(id: AiModelId): Promise<(rgba: Uint8Array, width: number, height: number) => Promise<Float32Array>>
 }
 
 export interface TranslationEngine {
@@ -224,6 +227,17 @@ export function transformersEngines(): Engines {
           const out = await session.run({ input: new ort.Tensor('float32', chw, [1, 3, h, w]) })
           return out.output.data as Float32Array
         }
+      }
+    },
+    async depth(id) {
+      const spec = modelSpec(id)
+      if (spec.purpose !== 'depth' || !spec.files) throw new Error('Not a depth model')
+      const ort = await import('onnxruntime-node')
+      const session = await ort.InferenceSession.create(join(modelDir(id), spec.files[0].name), { executionProviders: ['cpu'], logSeverityLevel: 3 })
+      const S = DEPTH_SIZE
+      return async (rgba, w, h) => {
+        const out = await session.run({ [session.inputNames[0]]: new ort.Tensor('float32', depthInput(rgba, w, h), [1, 3, S, S]) })
+        return depthMap(out[session.outputNames[0]].data as Float32Array, S, w, h)
       }
     },
     async inpainter(id) {

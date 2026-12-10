@@ -99,6 +99,14 @@ export function fakeEngines(): Engines {
         }
       }
     },
+    async depth() {
+      // Test stand-in: brighter = nearer.
+      return async (rgba, w, h) => {
+        const out = new Float32Array(w * h)
+        for (let i = 0; i < w * h; i++) out[i] = (0.2126 * rgba[i * 4] + 0.7152 * rgba[i * 4 + 1] + 0.0722 * rgba[i * 4 + 2]) / 255
+        return out
+      }
+    },
     async inpainter() {
       // Test stand-in: fills the hole by repeatedly averaging known neighbours (diffusion), at LaMa's 512².
       const S = 512
