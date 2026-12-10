@@ -495,7 +495,11 @@ function HardwareDecodingRow() {
         type="checkbox"
         checked={s?.hardwareDecoding ?? true}
         disabled={!s || !isDesktop}
-        onChange={(e) => void api.appSettings.setHardwareDecoding(e.target.checked).then(set)}
+        onChange={(e) => {
+          const on = e.target.checked
+          if (s) set({ ...s, hardwareDecoding: on }) // optimistic: the box follows the click at once
+          void api.appSettings.setHardwareDecoding(on).then(set)
+        }}
         data-testid="pref-hw-decode"
         aria-label="Hardware video decoding"
       />

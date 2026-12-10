@@ -119,6 +119,13 @@ export function defaultSlotIds(p: Project, ids: readonly Id[]): Id[] {
 }
 
 /** Build a template from clips of `p` (all clips when `ids` is empty). Throws TimelineError. */
+/** A media asset as a template carries it: no bin and no star (both belong to the user's project). */
+function templateMedia(m: MediaAsset): MediaAsset {
+  const copy: MediaAsset = { ...cloneModel(m), folderId: null }
+  delete copy.favorite
+  return copy
+}
+
 export function createEditTemplate(p: Project, ids: readonly Id[], opts: SaveTemplateOptions): EditTemplate {
   const chosen = templateClipIds(p, ids)
   if (!chosen.length) throw new TimelineError('There is nothing on the timeline to save')
@@ -157,14 +164,14 @@ export function createEditTemplate(p: Project, ids: readonly Id[], opts: SaveTem
       }
     }
     mini.clips[copy.id] = copy
-    if ('mediaId' in copy && p.media[copy.mediaId]) mini.media[copy.mediaId] = { ...cloneModel(p.media[copy.mediaId]), folderId: null }
+    if ('mediaId' in copy && p.media[copy.mediaId]) mini.media[copy.mediaId] = templateMedia(p.media[copy.mediaId])
   }
   // Compound clips bring their nested sequences (and the media used inside them).
   const seqs = sequencesFor(p, clips)
   if (Object.keys(seqs).length) {
     mini.sequences = cloneModel(seqs)
     for (const sq of Object.values(seqs))
-      for (const c of Object.values(sq.clips)) if ('mediaId' in c && p.media[c.mediaId]) mini.media[c.mediaId] = { ...cloneModel(p.media[c.mediaId]), folderId: null }
+      for (const c of Object.values(sq.clips)) if ('mediaId' in c && p.media[c.mediaId]) mini.media[c.mediaId] = templateMedia(p.media[c.mediaId])
   }
   for (const tr of Object.values(p.transitions)) if (keep.has(tr.fromClipId) && keep.has(tr.toClipId)) mini.transitions[tr.id] = cloneModel(tr)
   mini.markers = p.markers.filter((m) => m.time >= t0 && m.time <= t1).map((m) => ({ ...cloneModel(m), time: m.time - t0 }))
@@ -372,7 +379,7 @@ export function applyEditTemplate(p: Project, tpl: EditTemplate, opts: ApplyTemp
       continue
     }
     const id = p.media[m.id] ? createId('med') : m.id
-    p.media[id] = { ...cloneModel(m), id, folderId: null }
+    p.media[id] = { ...templateMedia(m), id }
     mediaMap.set(m.id, id)
     addedMedia.add(id)
   }

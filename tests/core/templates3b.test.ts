@@ -35,6 +35,16 @@ describe('editable text in edit templates (TP-007)', () => {
     expect(texts).toEqual(['Match day', 'Season 3', 'hello'])
     expect(() => applyEditTemplate(createProject('U'), tpl, { at: 0, ripple: true, texts: { nope: 'x' } })).toThrow(/text field/)
   })
+  it("does not carry the project's media stars into a template or back out of it", () => {
+    const { p } = introWithTitles()
+    p.media.med_v.favorite = true
+    const tpl = createEditTemplate(p, [], { name: 'Intro' })
+    expect(Object.values(tpl.project.media).some((m) => m.favorite)).toBe(false)
+    const legacy = { ...tpl, project: { ...tpl.project, media: Object.fromEntries(Object.entries(tpl.project.media).map(([k, m]) => [k, { ...m, favorite: true }])) } }
+    const target = createProject('T')
+    applyEditTemplate(target, legacy, { at: 0, ripple: true })
+    expect(Object.values(target.media).some((m) => m.favorite)).toBe(false)
+  })
   it('keeps text slots through save / load; older templates default to every text clip', () => {
     const { p, caption } = introWithTitles()
     const tpl = createEditTemplate(p, [], { name: 'Intro' })
