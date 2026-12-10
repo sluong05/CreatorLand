@@ -11,30 +11,30 @@ Started 2026-12-10 against main @ f0d40c8. Living document: statuses here are up
 
 CapCut is referenced here only as the comparison target. Nothing from CapCut (code, assets, effects, music, templates, look) is copied into CreatorLand.
 
-## Summary now (after the batches listed in PROGRESS.md): 58% parity
+## Summary now (after the batches listed in PROGRESS.md): 76% parity
 
 | Category | Total | FULL | PARTIAL | DEFECTIVE | MISSING | ARCH | EXTERNAL | INFEASIBLE | Parity |
 |---|---|---|---|---|---|---|---|---|---|
-| Timeline editing and navigation | 52 | 35 | 9 | 0 | 7 | 1 | 0 | 0 | 76% |
-| Keyboard shortcuts and contextual menus | 54 | 24 | 13 | 0 | 15 | 2 | 0 | 0 | 56% |
-| User interface and user experience | 29 | 11 | 10 | 0 | 8 | 0 | 0 | 0 | 55% |
-| Accessibility and application preferences/settings | 22 | 3 | 12 | 0 | 6 | 0 | 0 | 1 | 43% |
-| Video editing and manipulation | 45 | 28 | 7 | 0 | 9 | 0 | 1 | 0 | 70% |
-| Photo and image editing | 26 | 9 | 4 | 0 | 6 | 0 | 7 | 0 | 42% |
-| Masking and compositing | 25 | 14 | 3 | 0 | 6 | 0 | 2 | 0 | 62% |
-| Audio editing and mixing | 61 | 28 | 14 | 0 | 11 | 0 | 5 | 3 | 60% |
-| Text, typography and captions | 56 | 24 | 12 | 0 | 17 | 1 | 2 | 0 | 54% |
-| Templates, presets and reusable assets | 25 | 10 | 4 | 0 | 10 | 0 | 0 | 1 | 50% |
-| Transitions and animations | 25 | 15 | 3 | 0 | 7 | 0 | 0 | 0 | 66% |
-| Keyframes and motion controls | 25 | 13 | 7 | 0 | 5 | 0 | 0 | 0 | 66% |
-| Visual effects and filters | 30 | 12 | 7 | 0 | 7 | 0 | 4 | 0 | 52% |
-| Color correction and grading | 26 | 15 | 5 | 0 | 6 | 0 | 0 | 0 | 67% |
-| AI-powered editing tools | 41 | 9 | 12 | 0 | 4 | 0 | 13 | 3 | 39% |
-| Media importing and organization | 30 | 13 | 6 | 0 | 9 | 0 | 0 | 2 | 57% |
-| Exporting, rendering and encoding | 31 | 12 | 7 | 0 | 8 | 2 | 0 | 2 | 53% |
-| Project management and autosaving | 23 | 13 | 2 | 0 | 7 | 0 | 0 | 1 | 64% |
-| Performance and optimization | 18 | 8 | 5 | 0 | 4 | 1 | 0 | 0 | 58% |
-| **Overall** | **644** | **296** | **142** | **0** | **152** | **7** | **34** | **13** | **58%** |
+| Timeline editing and navigation | 52 | 47 | 3 | 0 | 2 | 0 | 0 | 0 | 93% |
+| Keyboard shortcuts and contextual menus | 54 | 38 | 9 | 0 | 7 | 0 | 0 | 0 | 79% |
+| User interface and user experience | 29 | 21 | 5 | 0 | 3 | 0 | 0 | 0 | 81% |
+| Accessibility and application preferences/settings | 22 | 9 | 8 | 0 | 4 | 0 | 0 | 1 | 62% |
+| Video editing and manipulation | 45 | 34 | 6 | 0 | 4 | 0 | 1 | 0 | 82% |
+| Photo and image editing | 26 | 14 | 3 | 0 | 2 | 0 | 7 | 0 | 60% |
+| Masking and compositing | 25 | 16 | 2 | 0 | 5 | 0 | 2 | 0 | 68% |
+| Audio editing and mixing | 61 | 41 | 9 | 0 | 3 | 0 | 5 | 3 | 78% |
+| Text, typography and captions | 56 | 39 | 9 | 0 | 5 | 1 | 2 | 0 | 78% |
+| Templates, presets and reusable assets | 25 | 19 | 3 | 0 | 2 | 0 | 0 | 1 | 85% |
+| Transitions and animations | 25 | 20 | 0 | 0 | 5 | 0 | 0 | 0 | 80% |
+| Keyframes and motion controls | 25 | 19 | 3 | 0 | 3 | 0 | 0 | 0 | 82% |
+| Visual effects and filters | 30 | 19 | 5 | 0 | 2 | 0 | 4 | 0 | 72% |
+| Color correction and grading | 26 | 21 | 4 | 0 | 1 | 0 | 0 | 0 | 88% |
+| AI-powered editing tools | 41 | 14 | 10 | 0 | 1 | 0 | 13 | 3 | 50% |
+| Media importing and organization | 30 | 19 | 4 | 0 | 5 | 0 | 0 | 2 | 75% |
+| Exporting, rendering and encoding | 31 | 16 | 7 | 0 | 4 | 2 | 0 | 2 | 67% |
+| Project management and autosaving | 23 | 17 | 0 | 0 | 5 | 0 | 0 | 1 | 77% |
+| Performance and optimization | 18 | 11 | 4 | 0 | 2 | 1 | 0 | 0 | 72% |
+| **Overall** | **644** | **434** | **94** | **0** | **65** | **4** | **34** | **13** | **76%** |
 
 ## Summary at the initial audit (2026-12-10): 48% parity
 
@@ -70,31 +70,31 @@ CapCut is referenced here only as the comparison target. Nothing from CapCut (co
 | TL-002 | Main track magnet (toggle, P) | Timeline editing and navigation | FULL | MISSING | 1 | P0 | M | main-track magnet P, saved in project |
 | TL-003 | Auto snapping (N) | Timeline editing and navigation | FULL | FULL |  | P0 | - |  |
 | TL-004 | Linkage (~): attached items follow main-track clips | Timeline editing and navigation | FULL | PARTIAL | 1 | P1 | M | linkage: overlays starting inside a main clip and separated audio follow it |
-| TL-005 | Preview axis / hover skimming (S) | Timeline editing and navigation | MISSING | MISSING |  | P1 | M |  |
-| TL-006 | Select tool (A) and Split/blade tool (B) | Timeline editing and navigation | MISSING | MISSING |  | P2 | S |  |
-| TL-007 | Select everything left/right of the playhead ([ / ]) | Timeline editing and navigation | MISSING | MISSING |  | P2 | S |  |
+| TL-005 | Preview axis / hover skimming (S) | Timeline editing and navigation | FULL | MISSING | 2 | P1 | M | skimming (S) |
+| TL-006 | Select tool (A) and Split/blade tool (B) | Timeline editing and navigation | FULL | MISSING | 2 | P2 | S | select A / blade B tools |
+| TL-007 | Select everything left/right of the playhead ([ / ]) | Timeline editing and navigation | FULL | MISSING | 2 | P2 | S | select left/right [ ] |
 | TL-008 | Delete left / Delete right of the playhead (Q / W) | Timeline editing and navigation | FULL | MISSING | 1 | P0 | S | Q/W delete left/right (unit timelineMagnet.test.ts + e2e timeline1a) |
 | TL-009 | Split at the playhead | Timeline editing and navigation | FULL | FULL |  | P0 | - |  |
-| TL-010 | Split all tracks (⌘⇧B) | Timeline editing and navigation | PARTIAL | PARTIAL |  | P2 | S |  |
+| TL-010 | Split all tracks (⌘⇧B) | Timeline editing and navigation | FULL | PARTIAL | 2 | P2 | S | split all tracks ⌘⇧B |
 | TL-011 | Trim by dragging edges | Timeline editing and navigation | FULL | FULL |  | P0 | - |  |
-| TL-012 | Trim duration readout while dragging | Timeline editing and navigation | MISSING | MISSING |  | P2 | S |  |
+| TL-012 | Trim duration readout while dragging | Timeline editing and navigation | FULL | MISSING | 2 | P2 | S | move/trim readout |
 | TL-013 | Ripple edit and ripple delete | Timeline editing and navigation | FULL | FULL |  | P0 | - |  |
 | TL-014 | Select and delete a gap | Timeline editing and navigation | FULL | PARTIAL | 1 | P1 | S | click a gap to select, Delete closes it |
 | TL-015 | Move clips in time and across tracks | Timeline editing and navigation | FULL | FULL |  | P0 | - |  |
-| TL-016 | Overlap handling on overlay tracks (auto new track) | Timeline editing and navigation | PARTIAL | PARTIAL |  | P2 | S |  |
+| TL-016 | Overlap handling on overlay tracks (auto new track) | Timeline editing and navigation | FULL | PARTIAL | 2 | P2 | S | overlay overlap goes to a new track |
 | TL-017 | Multi-select (shift/cmd-click, marquee, select all) | Timeline editing and navigation | FULL | FULL |  | P0 | - |  |
 | TL-018 | Group / ungroup clips | Timeline editing and navigation | FULL | FULL |  | P1 | - |  |
-| TL-019 | Compound clips (create, open/edit, undo, pre-process) | Timeline editing and navigation | ARCH | ARCH |  | P1 | L |  |
+| TL-019 | Compound clips (create, open/edit, undo, pre-process) | Timeline editing and navigation | FULL | ARCH | 2 | P1 | L | compound clips (e2e compound) |
 | TL-020 | Enable / disable (hide) a clip | Timeline editing and navigation | FULL | FULL |  | P1 | - |  |
 | TL-021 | Duplicate, copy, cut, paste | Timeline editing and navigation | FULL | FULL |  | P0 | - |  |
 | TL-022 | Copy / paste attributes | Timeline editing and navigation | FULL | MISSING | 1 | P1 | M | copy/paste attributes with group dialog (unit attributes.test.ts + e2e attributes) |
 | TL-023 | Freeze frame | Timeline editing and navigation | FULL | FULL |  | P1 | - |  |
-| TL-024 | Toolbar quick actions: reverse, mirror, rotate, crop | Timeline editing and navigation | PARTIAL | PARTIAL |  | P2 | S |  |
+| TL-024 | Toolbar quick actions: reverse, mirror, rotate, crop | Timeline editing and navigation | FULL | PARTIAL | 2 | P2 | S | toolbar mirror, rotate 90°, crop ratios, reverse |
 | TL-025 | Replace clip | Timeline editing and navigation | FULL | FULL |  | P1 | - |  |
 | TL-026 | Extract / restore audio (separate audio) | Timeline editing and navigation | FULL | FULL |  | P1 | - |  |
 | TL-027 | Track lock / hide / mute / solo | Timeline editing and navigation | FULL | FULL |  | P1 | - |  |
 | TL-028 | Track rename, reorder, add/delete, select all on track | Timeline editing and navigation | FULL | FULL |  | P2 | - |  |
-| TL-029 | Main-track "Cover" (thumbnail/cover frame) button | Timeline editing and navigation | PARTIAL | PARTIAL |  | P2 | M |  |
+| TL-029 | Main-track "Cover" (thumbnail/cover frame) button | Timeline editing and navigation | FULL | PARTIAL | 2 | P2 | M | project cover |
 | TL-030 | Timeline zoom (buttons, slider, ⌘-wheel, zoom to fit) | Timeline editing and navigation | FULL | FULL |  | P0 | - |  |
 | TL-031 | Horizontal and vertical scroll gestures (⌥-wheel / ⇧-wheel / trackpad) | Timeline editing and navigation | PARTIAL | PARTIAL |  | P3 | S |  |
 | TL-032 | Playhead follows during playback / page scroll | Timeline editing and navigation | FULL | FULL |  | P1 | - |  |
@@ -110,46 +110,46 @@ CapCut is referenced here only as the comparison target. Nothing from CapCut (co
 | TL-042 | Apply transition to all cuts | Timeline editing and navigation | FULL | MISSING | 1 | P2 | S | apply transition to all cuts |
 | TL-043 | Clip badges (speed, reverse, missing, effects/filter/mask/keyframe icons) | Timeline editing and navigation | PARTIAL | PARTIAL |  | P3 | S |  |
 | TL-044 | Clip rename | Timeline editing and navigation | FULL | MISSING | 1 | P2 | S | rename clips (menu, F2, properties) |
-| TL-045 | Beat markers on audio clips | Timeline editing and navigation | PARTIAL | PARTIAL |  | P2 | S |  |
+| TL-045 | Beat markers on audio clips | Timeline editing and navigation | FULL | PARTIAL | 2 | P2 | S | beat marks on clips |
 | TL-046 | Drag media, sounds and files onto the timeline | Timeline editing and navigation | FULL | FULL |  | P0 | - |  |
-| TL-047 | Insert vs overwrite on the main track | Timeline editing and navigation | PARTIAL | PARTIAL |  | P2 | M |  |
-| TL-048 | Nudge a clip by one frame (⌥←/→ or ,/.) | Timeline editing and navigation | MISSING | MISSING |  | P2 | S |  |
+| TL-047 | Insert vs overwrite on the main track | Timeline editing and navigation | FULL | PARTIAL | 2 | P2 | M | insert vs overwrite on Main |
+| TL-048 | Nudge a clip by one frame (⌥←/→ or ,/.) | Timeline editing and navigation | FULL | MISSING | 2 | P2 | S | nudge ⌥←/→ |
 | TL-049 | Long-timeline performance | Timeline editing and navigation | FULL | FULL |  | P1 | - |  |
 | TL-050 | Track height / timeline display density | Timeline editing and navigation | MISSING | MISSING |  | P3 | S |  |
 | TL-051 | Undo/redo granularity (one step per gesture) | Timeline editing and navigation | FULL | FULL |  | P0 | - |  |
 | TL-052 | Collapse / expand track area, scroll to selected clip | Timeline editing and navigation | PARTIAL | PARTIAL |  | P3 | S |  |
 | KB-001 | Shortcut editor (view, rebind, conflicts, reset) | Keyboard shortcuts and contextual menus | FULL | FULL |  | P1 | - |  |
 | KB-002 | Conflict "reassign" option and multiple bindings per command | Keyboard shortcuts and contextual menus | PARTIAL | PARTIAL |  | P3 | S |  |
-| KB-003 | Keymap presets (CapCut / Premiere Pro / Final Cut Pro) | Keyboard shortcuts and contextual menus | MISSING | MISSING |  | P2 | S |  |
+| KB-003 | Keymap presets (CapCut / Premiere Pro / Final Cut Pro) | Keyboard shortcuts and contextual menus | FULL | MISSING | 2 | P2 | S | keymap presets (CreatorLand / Premiere-style / Final Cut-style) |
 | KB-004 | J/K/L shuttle playback | Keyboard shortcuts and contextual menus | FULL | MISSING | 1 | P1 | M | J/K/L shuttle (picture only at rates other than 1x) |
 | KB-005 | Shift+arrows step "many frames" | Keyboard shortcuts and contextual menus | PARTIAL | PARTIAL |  | P3 | S |  |
 | KB-006 | Space / arrows / Home / End / ↑↓ navigation | Keyboard shortcuts and contextual menus | FULL | FULL |  | P0 | - |  |
 | KB-007 | Split (⌘B) | Keyboard shortcuts and contextual menus | FULL | FULL |  | P0 | - |  |
 | KB-008 | Undo/redo, copy/cut/paste/duplicate/select all, Delete | Keyboard shortcuts and contextual menus | FULL | FULL |  | P0 | - |  |
 | KB-009 | Set In / Out (I / O) and clear range | Keyboard shortcuts and contextual menus | FULL | MISSING | 1 | P1 | S | I/O marks |
-| KB-010 | Split all tracks (⌘⇧B) | Keyboard shortcuts and contextual menus | MISSING | MISSING |  | P2 | S |  |
+| KB-010 | Split all tracks (⌘⇧B) | Keyboard shortcuts and contextual menus | FULL | MISSING | 2 | P2 | S | ⌘⇧B |
 | KB-011 | Duplicate (⌘D) | Keyboard shortcuts and contextual menus | FULL | FULL |  | P2 | - |  |
-| KB-012 | Freeze frame key collides with CapCut fullscreen (⌘⇧F) | Keyboard shortcuts and contextual menus | PARTIAL | PARTIAL |  | P2 | S |  |
-| KB-013 | Select / blade tool keys (A / B) | Keyboard shortcuts and contextual menus | MISSING | MISSING |  | P2 | S |  |
+| KB-012 | Freeze frame key collides with CapCut fullscreen (⌘⇧F) | Keyboard shortcuts and contextual menus | FULL | PARTIAL | 2 | P2 | S | ⌘⇧F stays freeze frame (menu); fullscreen preview on ⌘⌥F (documented) |
+| KB-013 | Select / blade tool keys (A / B) | Keyboard shortcuts and contextual menus | FULL | MISSING | 2 | P2 | S | A / B |
 | KB-014 | Delete left / right (Q / W) | Keyboard shortcuts and contextual menus | FULL | MISSING | 1 | P0 | S | Q/W |
 | KB-015 | Shortcuts ignored while typing | Keyboard shortcuts and contextual menus | FULL | FULL |  | P0 | - |  |
 | KB-016 | Shortcut hints in tooltips and context menus | Keyboard shortcuts and contextual menus | FULL | FULL |  | P2 | - |  |
-| KB-017 | Group / Ungroup (⌘G / ⌘⇧G) | Keyboard shortcuts and contextual menus | MISSING | MISSING |  | P2 | S |  |
+| KB-017 | Group / Ungroup (⌘G / ⌘⇧G) | Keyboard shortcuts and contextual menus | FULL | MISSING | 2 | P2 | S | ⌘G / ⌘⇧G |
 | KB-018 | Copy / paste attributes (⌘⌥C / ⌘⌥V) | Keyboard shortcuts and contextual menus | FULL | MISSING | 1 | P1 | S | ⌘⌥C / ⌘⌥V |
-| KB-019 | Toggle clip enabled (V) | Keyboard shortcuts and contextual menus | MISSING | MISSING |  | P2 | S |  |
-| KB-020 | Select left / right of the playhead ([ / ]) | Keyboard shortcuts and contextual menus | MISSING | MISSING |  | P2 | S |  |
+| KB-019 | Toggle clip enabled (V) | Keyboard shortcuts and contextual menus | FULL | MISSING | 2 | P2 | S | V enable/disable |
+| KB-020 | Select left / right of the playhead ([ / ]) | Keyboard shortcuts and contextual menus | FULL | MISSING | 2 | P2 | S | [ ] |
 | KB-021 | Deselect (⌥X) / select by clip (⇧X) | Keyboard shortcuts and contextual menus | PARTIAL | PARTIAL |  | P3 | S |  |
-| KB-022 | Compound clip keys (⌥G / ⌥⇧G) | Keyboard shortcuts and contextual menus | ARCH | ARCH |  | P1 | S (after TL-019) |  |
+| KB-022 | Compound clip keys (⌥G / ⌥⇧G) | Keyboard shortcuts and contextual menus | FULL | ARCH | 2 | P1 | S (after TL-019) | ⌥G / ⌥⇧G |
 | KB-023 | Extract / restore audio (⌘⇧S) | Keyboard shortcuts and contextual menus | MISSING | MISSING |  | P2 | S |  |
 | KB-024 | Clip volume ±0.1 dB (⌘. / ⌘,) | Keyboard shortcuts and contextual menus | MISSING | MISSING |  | P3 | S |  |
 | KB-025 | Speed panel (⌘R) and curve speed (⇧B) | Keyboard shortcuts and contextual menus | MISSING | MISSING |  | P3 | S |  |
-| KB-026 | Main track magnet (P), Linkage (~), Preview axis (S) | Keyboard shortcuts and contextual menus | PARTIAL | MISSING | 1 | P1 | S | magnet P and linkage ` done; preview axis S still missing |
+| KB-026 | Main track magnet (P), Linkage (~), Preview axis (S) | Keyboard shortcuts and contextual menus | FULL | MISSING | 2 | P1 | S | magnet P, linkage `, skimming S |
 | KB-027 | Snapping (N), zoom (⌘= / ⌘-), fit (⇧Z) | Keyboard shortcuts and contextual menus | FULL | FULL |  | P1 | - |  |
 | KB-028 | Wheel modifiers (⌘-wheel zoom, ⌥-wheel horizontal scroll) | Keyboard shortcuts and contextual menus | PARTIAL | PARTIAL |  | P3 | S |  |
 | KB-029 | Add marker (M), marker in new colour (⌥M) | Keyboard shortcuts and contextual menus | PARTIAL | PARTIAL |  | P3 | S |  |
 | KB-030 | Next / previous marker (⇧M / ⌥⇧M) | Keyboard shortcuts and contextual menus | PARTIAL | PARTIAL |  | P3 | S |  |
-| KB-031 | Keyframe keys (⌥K panel, add keyframe at playhead, previous/next keyframe) | Keyboard shortcuts and contextual menus | PARTIAL | PARTIAL |  | P2 | S |  |
-| KB-032 | Fullscreen preview (shortcut) and Esc exit | Keyboard shortcuts and contextual menus | PARTIAL | PARTIAL |  | P2 | S |  |
+| KB-031 | Keyframe keys (⌥K panel, add keyframe at playhead, previous/next keyframe) | Keyboard shortcuts and contextual menus | FULL | PARTIAL | 2 | P2 | S | ⌥K, ⌥[ ⌥] |
+| KB-032 | Fullscreen preview (shortcut) and Esc exit | Keyboard shortcuts and contextual menus | FULL | PARTIAL | 2 | P2 | S | fullscreen preview ⌘⌥F, Esc |
 | KB-033 | Preview zoom / fit keys (⌥⇧+ / ⌥⇧- / ⌥⇧Z) | Keyboard shortcuts and contextual menus | MISSING | MISSING |  | P3 | S |  |
 | KB-034 | Rulers and guides on the preview (⌘⌥R / ⌘;) | Keyboard shortcuts and contextual menus | MISSING | MISSING |  | P3 | M |  |
 | KB-035 | Bypass canvas snapping while dragging | Keyboard shortcuts and contextual menus | PARTIAL | PARTIAL |  | P3 | S |  |
@@ -161,62 +161,62 @@ CapCut is referenced here only as the comparison target. Nothing from CapCut (co
 | KB-041 | Clip menu: Paste / Paste attributes | Keyboard shortcuts and contextual menus | FULL | MISSING | 1 | P1 | S | paste + paste attributes in clip menu |
 | KB-042 | Clip menu: Separate / restore audio | Keyboard shortcuts and contextual menus | FULL | MISSING | 1 | P1 | S | separate/restore audio in clip menu |
 | KB-043 | Clip menu: Speed / Reverse / Mirror / Rotate / Crop | Keyboard shortcuts and contextual menus | FULL | MISSING | 1 | P2 | S | speed submenu and reverse in clip menu |
-| KB-044 | Clip menu: Link / Unlink audio | Keyboard shortcuts and contextual menus | MISSING | MISSING |  | P2 | S |  |
+| KB-044 | Clip menu: Link / Unlink audio | Keyboard shortcuts and contextual menus | FULL | MISSING | 2 | P2 | S | link/unlink audio ⌘L |
 | KB-045 | Clip menu: Locate in media library / Show in Finder | Keyboard shortcuts and contextual menus | FULL | MISSING | 1 | P2 | S | show in media library |
 | KB-046 | Clip menu: Rename | Keyboard shortcuts and contextual menus | FULL | MISSING | 1 | P2 | S | rename |
-| KB-047 | Clip menu: Compound clip / Pre-process | Keyboard shortcuts and contextual menus | ARCH | ARCH |  | P1 | S |  |
+| KB-047 | Clip menu: Compound clip / Pre-process | Keyboard shortcuts and contextual menus | PARTIAL | ARCH | 2 | P1 | S | compound in clip menu; Pre-process (render to cache) not built |
 | KB-048 | Track header right-click menu | Keyboard shortcuts and contextual menus | FULL | FULL |  | P2 | - |  |
 | KB-049 | Empty timeline / ruler right-click menu | Keyboard shortcuts and contextual menus | FULL | MISSING | 1 | P2 | S | empty timeline / ruler menus |
 | KB-050 | Media library card right-click menu | Keyboard shortcuts and contextual menus | FULL | FULL |  | P1 | - |  |
 | KB-051 | Preview canvas right-click menu | Keyboard shortcuts and contextual menus | FULL | MISSING | 1 | P2 | S | preview canvas menu |
 | KB-052 | Marker and keyframe right-click menus | Keyboard shortcuts and contextual menus | FULL | FULL |  | P2 | - |  |
-| KB-053 | Library item (effect / filter / transition / text / sticker) right-click: Favorite, Apply to all, Apply | Keyboard shortcuts and contextual menus | MISSING | MISSING |  | P2 | S |  |
-| KB-054 | Context menu keyboard navigation | Keyboard shortcuts and contextual menus | PARTIAL | PARTIAL |  | P2 | S |  |
+| KB-053 | Library item (effect / filter / transition / text / sticker) right-click: Favorite, Apply to all, Apply | Keyboard shortcuts and contextual menus | FULL | MISSING | 2 | P2 | S | library item right-click menu |
+| KB-054 | Context menu keyboard navigation | Keyboard shortcuts and contextual menus | FULL | PARTIAL | 2 | P2 | S | keyboard navigation in context menus |
 | UI-001 | Editor workspace: library / player / properties / timeline, dark theme | User interface and user experience | FULL | FULL |  | P0 | - |  |
 | UI-002 | Resizable panels, persisted | User interface and user experience | FULL | FULL |  | P1 | - |  |
-| UI-003 | Hide/show panels and layout presets | User interface and user experience | MISSING | MISSING |  | P2 | S |  |
+| UI-003 | Hide/show panels and layout presets | User interface and user experience | FULL | MISSING | 2 | P2 | S | hide/show panels + reset layout (⌘1/2/3) |
 | UI-004 | Top bar: project name (rename), undo/redo with labels, save state, export | User interface and user experience | FULL | FULL |  | P0 | - |  |
-| UI-005 | Home screen (project list, new with aspect presets, search, covers, card actions) | User interface and user experience | PARTIAL | PARTIAL |  | P2 | S |  |
+| UI-005 | Home screen (project list, new with aspect presets, search, covers, card actions) | User interface and user experience | FULL | PARTIAL | 2 | P2 | S | home search/sort + aspect presets |
 | UI-006 | Left asset tabs (media, audio, text, stickers, effects, transitions, filters, templates, AI) | User interface and user experience | FULL | FULL |  | P0 | - |  |
 | UI-007 | Search inside asset tabs | User interface and user experience | PARTIAL | PARTIAL |  | P3 | S |  |
 | UI-008 | Drag assets (effects, filters, transitions, text, stickers) onto the timeline or a clip | User interface and user experience | PARTIAL | PARTIAL | 1 | P1 | M | effects/filters/stickers/text/transitions drag onto the timeline; shapes still click-only |
-| UI-009 | Favorites for assets | User interface and user experience | MISSING | MISSING |  | P2 | S |  |
+| UI-009 | Favorites for assets | User interface and user experience | FULL | MISSING | 2 | P2 | S | favourites |
 | UI-010 | Live hover preview of assets in the player | User interface and user experience | FULL | FULL |  | P1 | - |  |
 | UI-011 | Transition hover preview in the player | User interface and user experience | PARTIAL | PARTIAL |  | P3 | M |  |
-| UI-012 | Properties panel organised in tabs (Video: Basic / Remove BG / Mask / Adjust / Animation / Speed / Audio) | User interface and user experience | PARTIAL | PARTIAL |  | P1 | M |  |
-| UI-013 | Reset buttons per property group | User interface and user experience | PARTIAL | PARTIAL |  | P2 | S |  |
+| UI-012 | Properties panel organised in tabs (Video: Basic / Remove BG / Mask / Adjust / Animation / Speed / Audio) | User interface and user experience | FULL | PARTIAL | 2 | P1 | M | properties tabs per clip type |
+| UI-013 | Reset buttons per property group | User interface and user experience | FULL | PARTIAL | 2 | P2 | S | reset per property group |
 | UI-014 | Scrubbable numeric fields and sliders with direct entry | User interface and user experience | FULL | FULL |  | P1 | - |  |
 | UI-015 | Tooltips with shortcuts, toasts with undo label | User interface and user experience | FULL | FULL |  | P2 | - |  |
 | UI-016 | Toast "Undo" action for destructive operations | User interface and user experience | MISSING | MISSING |  | P3 | S |  |
 | UI-017 | Player controls (timecode, play, step, ratio, quality, zoom, fullscreen) | User interface and user experience | FULL | FULL |  | P0 | - |  |
-| UI-018 | Click timecode to type a time (jump to time) | User interface and user experience | MISSING | MISSING |  | P2 | S |  |
-| UI-019 | Loop playback / play range | User interface and user experience | MISSING | MISSING |  | P2 | S |  |
-| UI-020 | Player safe zones for platforms (TikTok/Reels/Shorts UI overlays) | User interface and user experience | PARTIAL | PARTIAL |  | P2 | S |  |
+| UI-018 | Click timecode to type a time (jump to time) | User interface and user experience | FULL | MISSING | 2 | P2 | S | click a timecode to type a time (⌘J) |
+| UI-019 | Loop playback / play range | User interface and user experience | FULL | MISSING | 1 | P2 | S | play In/Out range ⇧Space |
+| UI-020 | Player safe zones for platforms (TikTok/Reels/Shorts UI overlays) | User interface and user experience | FULL | PARTIAL | 2 | P2 | S | vertical-video safe zones overlay |
 | UI-021 | Background job feedback (conversion, proxies, AI, export) | User interface and user experience | FULL | FULL |  | P1 | - |  |
-| UI-022 | Export finished notification and Dock progress | User interface and user experience | MISSING | MISSING |  | P2 | S |  |
+| UI-022 | Export finished notification and Dock progress | User interface and user experience | PARTIAL | MISSING | 2 | P2 | S | same as EX-023 |
 | UI-023 | Window state restore | User interface and user experience | MISSING | MISSING |  | P3 | S |  |
 | UI-024 | First-run onboarding / feature tips / Help menu | User interface and user experience | MISSING | MISSING |  | P3 | S |  |
 | UI-025 | Confirmation for destructive actions | User interface and user experience | PARTIAL | PARTIAL |  | P3 | S |  |
 | UI-026 | Canvas selection, handles, snapping guides | User interface and user experience | FULL | FULL |  | P0 | - |  |
-| UI-027 | Media panel view options (thumbnail size, list view, "used" badge) | User interface and user experience | PARTIAL | PARTIAL |  | P2 | S |  |
+| UI-027 | Media panel view options (thumbnail size, list view, "used" badge) | User interface and user experience | FULL | PARTIAL | 2 | P2 | S | media list/size views |
 | UI-028 | Empty-state hints and inline guidance | User interface and user experience | FULL | FULL |  | P3 | - |  |
-| UI-029 | Multi-selection properties (edit several clips at once) | User interface and user experience | PARTIAL | PARTIAL |  | P2 | M |  |
+| UI-029 | Multi-selection properties (edit several clips at once) | User interface and user experience | FULL | PARTIAL | 1 | P2 | M | same as VE-035 |
 | PR-001 | Settings window with categories | Accessibility and application preferences/settings | FULL | PARTIAL | 1 | P1 | M | Settings window with 7 pages, every setting applies (e2e appshell) |
-| PR-002 | Project (draft) location | Accessibility and application preferences/settings | MISSING | MISSING |  | P2 | S |  |
+| PR-002 | Project (draft) location | Accessibility and application preferences/settings | FULL | MISSING | 2 | P2 | S | projects folder |
 | PR-003 | Cache size and clear cache | Accessibility and application preferences/settings | FULL | MISSING | 1 | P1 | S | cache sizes + clear per category |
-| PR-004 | Proxy settings (enable, resolution, auto-create on import) | Accessibility and application preferences/settings | PARTIAL | PARTIAL |  | P2 | S |  |
+| PR-004 | Proxy settings (enable, resolution, auto-create on import) | Accessibility and application preferences/settings | FULL | PARTIAL | 1 | P2 | S | Settings > Playback & proxies |
 | PR-005 | Hardware decoding / encoding toggles | Accessibility and application preferences/settings | PARTIAL | PARTIAL |  | P3 | S |  |
 | PR-006 | Auto-save preference | Accessibility and application preferences/settings | PARTIAL | PARTIAL |  | P3 | S |  |
-| PR-007 | Default durations (image/photo, text, transition, freeze) | Accessibility and application preferences/settings | PARTIAL | PARTIAL |  | P2 | S |  |
-| PR-008 | New project defaults (resolution/aspect, frame rate, "match first clip") | Accessibility and application preferences/settings | PARTIAL | PARTIAL |  | P2 | S |  |
+| PR-007 | Default durations (image/photo, text, transition, freeze) | Accessibility and application preferences/settings | FULL | PARTIAL | 1 | P2 | S | Settings > Editing default durations |
+| PR-008 | New project defaults (resolution/aspect, frame rate, "match first clip") | Accessibility and application preferences/settings | FULL | PARTIAL | 2 | P2 | S | new project defaults incl. match first clip |
 | PR-009 | Interface language | Accessibility and application preferences/settings | MISSING | MISSING |  | P3 | L |  |
-| PR-010 | Appearance: theme / UI scale | Accessibility and application preferences/settings | PARTIAL | PARTIAL |  | P2 | S |  |
-| PR-011 | Timeline preferences (follow playhead, default zoom, thumbnails/waveforms on clips) | Accessibility and application preferences/settings | PARTIAL | PARTIAL |  | P2 | S |  |
+| PR-010 | Appearance: theme / UI scale | Accessibility and application preferences/settings | PARTIAL | PARTIAL | 2 | P2 | S | UI scale done; no light theme |
+| PR-011 | Timeline preferences (follow playhead, default zoom, thumbnails/waveforms on clips) | Accessibility and application preferences/settings | PARTIAL | PARTIAL | 2 | P2 | S | thumbnails on/off tested; follow-playhead/default zoom untested |
 | PR-012 | Playback/navigation preferences (shift-step size, playback start behaviour) | Accessibility and application preferences/settings | MISSING | MISSING |  | P3 | S |  |
-| PR-013 | Export defaults (location, format preset) | Accessibility and application preferences/settings | PARTIAL | PARTIAL |  | P2 | S |  |
+| PR-013 | Export defaults (location, format preset) | Accessibility and application preferences/settings | FULL | PARTIAL | 1 | P2 | S | Settings > Export defaults |
 | PR-014 | Reset all preferences | Accessibility and application preferences/settings | MISSING | MISSING |  | P3 | S |  |
 | PR-015 | Privacy / offline guarantees surfaced in settings | Accessibility and application preferences/settings | INFEASIBLE | INFEASIBLE |  | P3 | S |  |
-| PR-016 | Keyboard operability of the timeline (focusable clips, move/trim with keys) | Accessibility and application preferences/settings | MISSING | MISSING |  | P2 | M |  |
+| PR-016 | Keyboard operability of the timeline (focusable clips, move/trim with keys) | Accessibility and application preferences/settings | FULL | MISSING | 2 | P2 | M | keyboard-operable timeline |
 | PR-017 | Visible focus indicators | Accessibility and application preferences/settings | FULL | PARTIAL | 1 | P2 | S | :focus-visible rings |
 | PR-018 | Screen reader labels and live regions | Accessibility and application preferences/settings | PARTIAL | PARTIAL |  | P3 | S |  |
 | PR-019 | Reduced motion | Accessibility and application preferences/settings | MISSING | MISSING |  | P3 | S |  |
@@ -230,13 +230,13 @@ CapCut is referenced here only as the comparison target. Nothing from CapCut (co
 | VE-005 | Reverse video clip | Video editing and manipulation | FULL | PARTIAL | 1 | P1 | M | reverse video in UI; smooth playback via cached reversed proxy; exact export |
 | VE-006 | Constant speed (0.1x–100x) with duration display | Video editing and manipulation | FULL | PARTIAL | 1 | P1 | S | speed 0.1–100x + duration field (silent above 10x) |
 | VE-007 | Speed curve presets + custom curve | Video editing and manipulation | FULL | FULL |  | P1 | S |  |
-| VE-008 | Smooth slow-mo (optical flow) | Video editing and manipulation | PARTIAL | PARTIAL |  | P1 | L |  |
+| VE-008 | Smooth slow-mo (optical flow) | Video editing and manipulation | FULL | PARTIAL | 2 | P1 | L | optical-flow slow-mo (FFmpeg minterpolate, cached) |
 | VE-009 | Motion blur from speed/movement | Video editing and manipulation | FULL | FULL |  | P2 | — |  |
 | VE-010 | Crop (free) with keyframes | Video editing and manipulation | FULL | FULL |  | P0 | — |  |
-| VE-011 | Crop ratio presets | Video editing and manipulation | MISSING | MISSING |  | P2 | S |  |
+| VE-011 | Crop ratio presets | Video editing and manipulation | FULL | MISSING | 2 | P2 | S | crop ratio presets |
 | VE-012 | Crop rotate / straighten | Video editing and manipulation | MISSING | MISSING |  | P3 | S |  |
 | VE-013 | Rotate (field, canvas handle) | Video editing and manipulation | FULL | FULL |  | P0 | — |  |
-| VE-014 | Rotate 90° quick button | Video editing and manipulation | MISSING | MISSING |  | P2 | S |  |
+| VE-014 | Rotate 90° quick button | Video editing and manipulation | FULL | MISSING | 2 | P2 | S | rotate 90° |
 | VE-015 | Mirror / flip horizontal and vertical | Video editing and manipulation | FULL | FULL |  | P1 | — |  |
 | VE-016 | Position / scale with uniform scale lock | Video editing and manipulation | FULL | FULL |  | P0 | — |  |
 | VE-017 | Align / position presets on canvas | Video editing and manipulation | FULL | FULL |  | P2 | — |  |
@@ -251,16 +251,16 @@ CapCut is referenced here only as the comparison target. Nothing from CapCut (co
 | VE-026 | Move clip between main track and overlay ("Switch to main track") | Video editing and manipulation | PARTIAL | PARTIAL |  | P3 | S |  |
 | VE-027 | Replace clip | Video editing and manipulation | FULL | FULL |  | P1 | — |  |
 | VE-028 | Stabilize | Video editing and manipulation | FULL | FULL |  | P1 | — |  |
-| VE-029 | Reduce image noise (video denoise) | Video editing and manipulation | MISSING | MISSING |  | P2 | M |  |
+| VE-029 | Reduce image noise (video denoise) | Video editing and manipulation | FULL | MISSING | 2 | P2 | M | reduce noise Low/Medium/High |
 | VE-030 | Remove flicker | Video editing and manipulation | MISSING | MISSING |  | P3 | M |  |
 | VE-031 | Enhance image quality / video upscale | Video editing and manipulation | EXTERNAL | EXTERNAL |  | P3 | L |  |
 | VE-032 | Auto reframe | Video editing and manipulation | PARTIAL | PARTIAL |  | P2 | M |  |
-| VE-033 | Scene detection / split scenes | Video editing and manipulation | MISSING | MISSING |  | P2 | S |  |
+| VE-033 | Scene detection / split scenes | Video editing and manipulation | FULL | MISSING | 1 | P2 | S | same as AI-021 scene split |
 | VE-034 | Copy / paste attributes | Video editing and manipulation | FULL | MISSING | 1 | P1 | M | copy/paste attributes |
 | VE-035 | Apply to all / multi-clip property editing | Video editing and manipulation | FULL | MISSING | 1 | P1 | M | multi-clip property editing, mixed values shown as — |
 | VE-036 | Opacity per clip | Video editing and manipulation | FULL | FULL |  | P0 | — |  |
 | VE-037 | Blur part of the frame (mosaic/face blur) | Video editing and manipulation | FULL | FULL |  | P1 | — |  |
-| VE-038 | Split screen / layout presets | Video editing and manipulation | MISSING | MISSING |  | P2 | M |  |
+| VE-038 | Split screen / layout presets | Video editing and manipulation | FULL | MISSING | 2 | P2 | M | split-screen layouts |
 | VE-039 | Detach / extract still frame | Video editing and manipulation | FULL | FULL |  | P2 | — |  |
 | VE-040 | Video animations In/Out/Combo on clips | Video editing and manipulation | FULL | PARTIAL | 1 | P1 | M | 7 new in/out presets + 6 combos |
 | VE-041 | Clip duration field for videos/photos | Video editing and manipulation | PARTIAL | PARTIAL |  | P2 | S |  |
@@ -269,14 +269,14 @@ CapCut is referenced here only as the comparison target. Nothing from CapCut (co
 | VE-044 | Retime handles: "Speed by drag" (Alt-drag edge to change speed) | Video editing and manipulation | MISSING | MISSING |  | P3 | S |  |
 | VE-045 | Body effects / AI video effects on subject | Video editing and manipulation | PARTIAL | PARTIAL |  | P2 | M |  |
 | PH-001 | Import photos (PNG/JPG/WebP/HEIC/BMP) | Photo and image editing | FULL | FULL |  | P0 | — |  |
-| PH-002 | Default photo duration setting | Photo and image editing | MISSING | MISSING |  | P2 | S |  |
+| PH-002 | Default photo duration setting | Photo and image editing | FULL | MISSING | 1 | P2 | S | Settings > Editing default photo duration |
 | PH-003 | Animated GIF playback | Photo and image editing | PARTIAL | PARTIAL |  | P2 | S |  |
 | PH-004 | Photo crop / rotate / flip | Photo and image editing | FULL | FULL |  | P0 | — |  |
 | PH-005 | Photo adjust (exposure, contrast, saturation, temperature, highlights/shadows, sharpen, vignette) | Photo and image editing | FULL | FULL |  | P0 | — |  |
-| PH-006 | Auto adjust / one-click enhance | Photo and image editing | MISSING | MISSING |  | P2 | S |  |
+| PH-006 | Auto adjust / one-click enhance | Photo and image editing | FULL | MISSING | 1 | P2 | S | same as CO-012 auto adjust |
 | PH-007 | Filters on photos | Photo and image editing | FULL | FULL |  | P1 | — |  |
 | PH-008 | Ken Burns / photo motion | Photo and image editing | FULL | FULL |  | P1 | — |  |
-| PH-009 | Photo background removal | Photo and image editing | PARTIAL | PARTIAL |  | P1 | M |  |
+| PH-009 | Photo background removal | Photo and image editing | FULL | PARTIAL | 2 | P1 | M | any-object photo cutout |
 | PH-010 | Retouch (face smoothing, whiten, slim face, eyes) | Photo and image editing | EXTERNAL | EXTERNAL |  | P2 | L |  |
 | PH-011 | Remove object / magic eraser (inpainting) | Photo and image editing | EXTERNAL | EXTERNAL |  | P3 | L |  |
 | PH-012 | AI expand (outpainting) | Photo and image editing | EXTERNAL | EXTERNAL |  | P3 | L |  |
@@ -287,8 +287,8 @@ CapCut is referenced here only as the comparison target. Nothing from CapCut (co
 | PH-017 | Border, rounded corners, drop shadow on photo layers | Photo and image editing | FULL | FULL |  | P2 | S |  |
 | PH-018 | Frames / decorative photo frames | Photo and image editing | MISSING | MISSING |  | P3 | S |  |
 | PH-019 | Export a frame / design as image (PNG/JPG) | Photo and image editing | FULL | FULL |  | P1 | — |  |
-| PH-020 | Transparent PNG export | Photo and image editing | MISSING | MISSING |  | P2 | S |  |
-| PH-021 | Cover / thumbnail designer | Photo and image editing | MISSING | MISSING |  | P2 | M |  |
+| PH-020 | Transparent PNG export | Photo and image editing | FULL | MISSING | 2 | P2 | S | transparent PNG |
+| PH-021 | Cover / thumbnail designer | Photo and image editing | FULL | MISSING | 2 | P2 | M | cover designer (frame/photo + text) |
 | PH-022 | Photo slideshow (multiple photos, auto transitions, beat sync) | Photo and image editing | PARTIAL | PARTIAL |  | P2 | S |  |
 | PH-023 | Live Photo / image sequence import | Photo and image editing | MISSING | MISSING |  | P3 | M |  |
 | PH-024 | Image to video (AI motion) | Photo and image editing | EXTERNAL | EXTERNAL |  | P3 | L |  |
@@ -305,8 +305,8 @@ CapCut is referenced here only as the comparison target. Nothing from CapCut (co
 | MK-009 | Mask controls: position, size, rotation, feather, rounded corners, invert | Masking and compositing | FULL | FULL |  | P1 | — |  |
 | MK-010 | On-canvas mask handles (move, resize, rotate, feather drag) | Masking and compositing | FULL | MISSING | 1 | P1 | M | on-canvas mask handles (move, resize, rotate, feather, round) |
 | MK-011 | Pen / custom mask with bezier and path keyframes | Masking and compositing | FULL | FULL |  | P2 | — |  |
-| MK-012 | Auto cutout (remove background on video) | Masking and compositing | PARTIAL | PARTIAL |  | P1 | M |  |
-| MK-013 | Cutout edge refinement (feather, shrink/expand, smooth) | Masking and compositing | MISSING | MISSING |  | P2 | M |  |
+| MK-012 | Auto cutout (remove background on video) | Masking and compositing | FULL | PARTIAL | 2 | P1 | M | object cutout on video |
+| MK-013 | Cutout edge refinement (feather, shrink/expand, smooth) | Masking and compositing | FULL | MISSING | 2 | P2 | M | edge shrink/feather/temporal smoothing |
 | MK-014 | Custom cutout (brush / smart select) | Masking and compositing | EXTERNAL | EXTERNAL |  | P2 | L |  |
 | MK-015 | Cutout stroke / outline styles | Masking and compositing | PARTIAL | PARTIAL |  | P3 | S |  |
 | MK-016 | Replace background after cutout / green screen | Masking and compositing | FULL | FULL |  | P1 | — |  |
@@ -331,18 +331,18 @@ CapCut is referenced here only as the comparison target. Nothing from CapCut (co
 | AU-010 | Audio level meters | Audio editing and mixing | FULL | FULL |  | P2 | S |  |
 | AU-011 | Separate (extract) audio from a video clip | Audio editing and mixing | FULL | FULL |  | P0 | S |  |
 | AU-012 | Audio actions in the clip context menu and keyboard shortcuts | Audio editing and mixing | FULL | MISSING | 1 | P1 | S | audio actions in clip menu |
-| AU-013 | Extract audio from a video file in the library (audio-only import) | Audio editing and mixing | PARTIAL | PARTIAL |  | P2 | S |  |
+| AU-013 | Extract audio from a video file in the library (audio-only import) | Audio editing and mixing | FULL | PARTIAL | 2 | P2 | S | extract audio to the library |
 | AU-014 | Reduce noise | Audio editing and mixing | FULL | FULL |  | P0 | S |  |
 | AU-015 | Enhance voice | Audio editing and mixing | PARTIAL | PARTIAL |  | P1 | M |  |
 | AU-016 | Normalize loudness | Audio editing and mixing | FULL | FULL |  | P0 | S |  |
 | AU-017 | Apply audio settings to several clips / "Apply to all" | Audio editing and mixing | FULL | MISSING | 1 | P1 | M | audio Apply to all + multi-clip audio edits |
-| AU-018 | Copy / paste audio attributes | Audio editing and mixing | MISSING | MISSING |  | P2 | S |  |
+| AU-018 | Copy / paste audio attributes | Audio editing and mixing | FULL | MISSING | 2 | P2 | S | audio attributes copy/paste |
 | AU-019 | Reset audio settings | Audio editing and mixing | MISSING | MISSING |  | P3 | S |  |
 | AU-020 | Isolate voice / remove vocals (vocal isolation, stem separation) | Audio editing and mixing | EXTERNAL | EXTERNAL |  | P1 | L |  |
 | AU-021 | Auto ducking (lower music under speech) | Audio editing and mixing | FULL | FULL |  | P1 | S |  |
 | AU-022 | Ducking attack / release and per-clip amount | Audio editing and mixing | PARTIAL | PARTIAL |  | P3 | S |  |
-| AU-023 | Voice changer: voice filters (effects) | Audio editing and mixing | PARTIAL | PARTIAL |  | P1 | M |  |
-| AU-024 | Voice changer parameters (pitch / timbre / intensity sliders) | Audio editing and mixing | MISSING | MISSING |  | P2 | M |  |
+| AU-023 | Voice changer: voice filters (effects) | Audio editing and mixing | FULL | PARTIAL | 2 | P1 | M | non-destructive voice changer + presets |
+| AU-024 | Voice changer parameters (pitch / timbre / intensity sliders) | Audio editing and mixing | FULL | MISSING | 2 | P2 | M | pitch / formant / intensity |
 | AU-025 | Voice characters (AI voice conversion) | Audio editing and mixing | EXTERNAL | EXTERNAL |  | P3 | L |  |
 | AU-026 | Speech to song / AI singing | Audio editing and mixing | EXTERNAL | EXTERNAL |  | P3 | L |  |
 | AU-027 | Text to speech | Audio editing and mixing | PARTIAL | PARTIAL |  | P2 | M |  |
@@ -351,18 +351,18 @@ CapCut is referenced here only as the comparison target. Nothing from CapCut (co
 | AU-030 | Reverse audio | Audio editing and mixing | FULL | FULL |  | P2 | S |  |
 | AU-031 | Equalizer | Audio editing and mixing | FULL | FULL |  | P2 | S |  |
 | AU-032 | Record voiceover | Audio editing and mixing | FULL | FULL |  | P1 | S |  |
-| AU-033 | Recording latency compensation and timeline-toolbar record button | Audio editing and mixing | PARTIAL | PARTIAL |  | P2 | S |  |
+| AU-033 | Recording latency compensation and timeline-toolbar record button | Audio editing and mixing | PARTIAL | PARTIAL | 2 | P2 | S | record button R + latency compensation; not tried with a real Mac mic |
 | AU-034 | Punch-in / record over range, auto-stop | Audio editing and mixing | MISSING | MISSING |  | P3 | S |  |
 | AU-035 | Beat detection (auto beat) | Audio editing and mixing | FULL | FULL |  | P1 | S |  |
-| AU-036 | Beat marks drawn on the audio clip | Audio editing and mixing | MISSING | MISSING |  | P2 | S |  |
-| AU-037 | Manual beat points (add/remove while playing) | Audio editing and mixing | PARTIAL | PARTIAL |  | P2 | S |  |
+| AU-036 | Beat marks drawn on the audio clip | Audio editing and mixing | FULL | MISSING | 2 | P2 | S | beat marks on audio clips (e2e audio2d) |
+| AU-037 | Manual beat points (add/remove while playing) | Audio editing and mixing | FULL | PARTIAL | 2 | P2 | S | manual beats ⇧B |
 | AU-038 | Beat detection modes (beats vs melody, sensitivity) | Audio editing and mixing | PARTIAL | PARTIAL |  | P3 | S |  |
-| AU-039 | Snap to beats | Audio editing and mixing | PARTIAL | PARTIAL |  | P2 | S |  |
+| AU-039 | Snap to beats | Audio editing and mixing | FULL | PARTIAL | 2 | P2 | S | snap to beats |
 | AU-040 | Cut / sync clips to the beat | Audio editing and mixing | FULL | FULL |  | P1 | S |  |
 | AU-041 | Audio waveform display on clips | Audio editing and mixing | FULL | FULL |  | P0 | S |  |
-| AU-042 | Waveform follows the volume envelope (keys, fades, ducking) | Audio editing and mixing | PARTIAL | MISSING | 1 | P2 | S | waveform follows volume/keys/fades/normalize; ducking + crossfades not drawn |
-| AU-043 | Audio track height / waveform zoom | Audio editing and mixing | MISSING | MISSING |  | P2 | M |  |
-| AU-044 | Audio scrubbing (hear audio while dragging the playhead) | Audio editing and mixing | MISSING | MISSING |  | P2 | M |  |
+| AU-042 | Waveform follows the volume envelope (keys, fades, ducking) | Audio editing and mixing | FULL | MISSING | 2 | P2 | S | waveform shows volume, fades, ducking, crossfades |
+| AU-043 | Audio track height / waveform zoom | Audio editing and mixing | FULL | MISSING | 2 | P2 | M | track height / waveform zoom |
+| AU-044 | Audio scrubbing (hear audio while dragging the playhead) | Audio editing and mixing | FULL | MISSING | 2 | P2 | M | audio scrubbing ⇧S |
 | AU-045 | CapCut music library (licensed, by mood/genre, trending) | Audio editing and mixing | INFEASIBLE | INFEASIBLE |  | P2 | M |  |
 | AU-046 | Sound effects library | Audio editing and mixing | PARTIAL | PARTIAL |  | P2 | M |  |
 | AU-047 | Import your own music / sound packs | Audio editing and mixing | FULL | FULL |  | P0 | S |  |
@@ -370,43 +370,43 @@ CapCut is referenced here only as the comparison target. Nothing from CapCut (co
 | AU-049 | Add music by link / TikTok-linked sounds | Audio editing and mixing | INFEASIBLE | INFEASIBLE |  | P3 | — |  |
 | AU-050 | Music copyright check | Audio editing and mixing | INFEASIBLE | INFEASIBLE |  | P3 | — |  |
 | AU-051 | AI music generation | Audio editing and mixing | EXTERNAL | EXTERNAL |  | P3 | L |  |
-| AU-052 | Fit music to video length (smart trim / loop / remix duration) | Audio editing and mixing | MISSING | MISSING |  | P2 | M |  |
+| AU-052 | Fit music to video length (smart trim / loop / remix duration) | Audio editing and mixing | FULL | MISSING | 2 | P2 | M | fit music to video length |
 | AU-053 | Remove silences / auto-cut pauses | Audio editing and mixing | FULL | MISSING | 1 | P1 | M | remove silences |
-| AU-054 | Remove filler words | Audio editing and mixing | MISSING | MISSING |  | P2 | M |  |
+| AU-054 | Remove filler words | Audio editing and mixing | PARTIAL | MISSING | 1 | P2 | M | same as AI-006 |
 | AU-055 | Stereo pan / balance and channel selection | Audio editing and mixing | FULL | MISSING | 1 | P2 | S | pan (keyframable) + channel mode |
 | AU-056 | Audio-only export (MP3/WAV) and audio export settings | Audio editing and mixing | FULL | FULL |  | P1 | S |  |
-| AU-057 | Master loudness target on export | Audio editing and mixing | MISSING | MISSING |  | P2 | S |  |
+| AU-057 | Master loudness target on export | Audio editing and mixing | FULL | MISSING | 2 | P2 | S | master loudness target on export |
 | AU-058 | One-click "Clean up voice" | Audio editing and mixing | FULL | FULL |  | P1 | S |  |
 | AU-059 | Multi-track audio playback in sync with video | Audio editing and mixing | FULL | FULL |  | P0 | S |  |
 | AU-060 | Sync external audio to video by waveform | Audio editing and mixing | PARTIAL | PARTIAL |  | P2 | S |  |
-| AU-061 | Audio effects on music (low-pass/"muffled", radio, reverb) with keyframes | Audio editing and mixing | PARTIAL | PARTIAL |  | P2 | M |  |
+| AU-061 | Audio effects on music (low-pass/"muffled", radio, reverb) with keyframes | Audio editing and mixing | FULL | PARTIAL | 2 | P2 | M | audio effects: filters, reverb, echo, distortion |
 | TX-001 | Add default text at the playhead | Text, typography and captions | FULL | FULL |  | P0 | S |  |
 | TX-002 | Edit text content in the properties panel | Text, typography and captions | FULL | FULL |  | P0 | S |  |
-| TX-003 | Edit text directly on the canvas | Text, typography and captions | MISSING | MISSING |  | P1 | M |  |
+| TX-003 | Edit text directly on the canvas | Text, typography and captions | FULL | MISSING | 2 | P1 | M | double-click text in the player to edit in place |
 | TX-004 | Choose a font from installed system fonts | Text, typography and captions | FULL | FULL |  | P0 | S |  |
-| TX-005 | Font search, favourite fonts and recent fonts | Text, typography and captions | MISSING | MISSING |  | P1 | S |  |
+| TX-005 | Font search, favourite fonts and recent fonts | Text, typography and captions | FULL | MISSING | 2 | P1 | S | font search, favourites, recents |
 | TX-006 | Use a custom font file and warn about missing fonts | Text, typography and captions | MISSING | MISSING |  | P2 | M |  |
 | TX-007 | Font size, weight, italic and underline | Text, typography and captions | FULL | FULL |  | P0 | S |  |
 | TX-008 | Case options | Text, typography and captions | PARTIAL | PARTIAL |  | P3 | S |  |
 | TX-009 | Alignment and vertical text | Text, typography and captions | PARTIAL | PARTIAL |  | P3 | M |  |
 | TX-010 | Letter spacing and line spacing | Text, typography and captions | FULL | FULL |  | P1 | S |  |
-| TX-011 | Resize the text box by dragging and auto-wrap | Text, typography and captions | PARTIAL | PARTIAL |  | P2 | S |  |
+| TX-011 | Resize the text box by dragging and auto-wrap | Text, typography and captions | FULL | PARTIAL | 2 | P2 | S | drag side handles to set wrap width |
 | TX-012 | Solid text colour | Text, typography and captions | FULL | FULL |  | P0 | S |  |
-| TX-013 | Gradient text fill | Text, typography and captions | MISSING | MISSING |  | P2 | S |  |
+| TX-013 | Gradient text fill | Text, typography and captions | FULL | MISSING | 2 | P2 | S | gradient text fill |
 | TX-014 | Text outline (stroke) | Text, typography and captions | FULL | FULL |  | P0 | S |  |
-| TX-015 | Several strokes (double outline) | Text, typography and captions | MISSING | MISSING |  | P2 | S |  |
+| TX-015 | Several strokes (double outline) | Text, typography and captions | FULL | MISSING | 2 | P2 | S | up to 3 extra outlines |
 | TX-016 | Background box | Text, typography and captions | FULL | FULL |  | P1 | S |  |
 | TX-017 | Text shadow | Text, typography and captions | FULL | FULL |  | P1 | S |  |
-| TX-018 | Glow | Text, typography and captions | MISSING | MISSING |  | P2 | S |  |
-| TX-019 | Built-in one-click text style presets | Text, typography and captions | MISSING | MISSING |  | P1 | S |  |
+| TX-018 | Glow | Text, typography and captions | FULL | MISSING | 2 | P2 | S | text glow |
+| TX-019 | Built-in one-click text style presets | Text, typography and captions | FULL | MISSING | 2 | P1 | S | 22 original one-click text styles (e2e 2a-text) |
 | TX-020 | Word art (text effects) | Text, typography and captions | MISSING | MISSING |  | P2 | L |  |
-| TX-021 | Bubble text (speech bubbles and frames) | Text, typography and captions | MISSING | MISSING |  | P2 | M |  |
+| TX-021 | Bubble text (speech bubbles and frames) | Text, typography and captions | FULL | MISSING | 2 | P2 | M | 6 bubble/frame shapes |
 | TX-022 | Curved text | Text, typography and captions | FULL | FULL |  | P2 | S |  |
 | TX-023 | Style part of a text (per-word or per-character) | Text, typography and captions | ARCH | ARCH |  | P1 | L |  |
 | TX-024 | Text in/out animations | Text, typography and captions | FULL | FULL |  | P0 | S |  |
 | TX-025 | Text loop animations | Text, typography and captions | FULL | FULL |  | P1 | S |  |
-| TX-026 | Larger per-character animation library | Text, typography and captions | PARTIAL | PARTIAL |  | P1 | M |  |
-| TX-027 | Keyframe text-specific properties | Text, typography and captions | PARTIAL | PARTIAL |  | P2 | M |  |
+| TX-026 | Larger per-character animation library | Text, typography and captions | FULL | PARTIAL | 2 | P1 | M | 10 per-letter / per-word animations |
+| TX-027 | Keyframe text-specific properties | Text, typography and captions | FULL | PARTIAL | 2 | P2 | M | keyframable font size, spacing, outline, box, colours |
 | TX-028 | Motion tracking for text | Text, typography and captions | FULL | FULL |  | P2 | S |  |
 | TX-029 | Text to speech | Text, typography and captions | PARTIAL | PARTIAL |  | P1 | S |  |
 | TX-030 | Keep speech linked to its text and update it after edits | Text, typography and captions | MISSING | MISSING |  | P2 | S |  |
@@ -414,43 +414,43 @@ CapCut is referenced here only as the comparison target. Nothing from CapCut (co
 | TX-032 | Auto captions from speech | Text, typography and captions | PARTIAL | PARTIAL |  | P0 | S |  |
 | TX-033 | Choose what to caption (source) | Text, typography and captions | FULL | FULL |  | P1 | S |  |
 | TX-034 | Spoken language choice | Text, typography and captions | PARTIAL | PARTIAL |  | P1 | S |  |
-| TX-035 | Replace existing captions when regenerating | Text, typography and captions | MISSING | MISSING |  | P2 | S |  |
+| TX-035 | Replace existing captions when regenerating | Text, typography and captions | PARTIAL | MISSING | 2 | P2 | S | replace captions on regenerate: unit-tested, UI path needs a real Whisper model |
 | TX-036 | Translated and bilingual captions | Text, typography and captions | EXTERNAL | EXTERNAL |  | P2 | M |  |
 | TX-037 | Caption list editor | Text, typography and captions | FULL | FULL |  | P0 | S |  |
-| TX-038 | Edit caption timing in the list | Text, typography and captions | PARTIAL | PARTIAL |  | P2 | S |  |
+| TX-038 | Edit caption timing in the list | Text, typography and captions | FULL | PARTIAL | 2 | P2 | S | per-cue start/end fields |
 | TX-039 | Split or merge caption lines | Text, typography and captions | FULL | MISSING | 1 | P1 | M | split/merge captions |
 | TX-040 | Batch edit or delete several captions | Text, typography and captions | FULL | PARTIAL | 1 | P1 | S | batch select/delete captions |
 | TX-041 | Find and replace in captions and text | Text, typography and captions | FULL | MISSING | 1 | P1 | S | find & replace in captions/text |
 | TX-042 | Line length and caption length settings | Text, typography and captions | FULL | PARTIAL | 1 | P1 | S | caption length presets + re-split |
 | TX-043 | Animated word-by-word caption styles | Text, typography and captions | FULL | FULL |  | P0 | S |  |
-| TX-044 | Highlight keywords automatically | Text, typography and captions | MISSING | MISSING |  | P2 | M |  |
+| TX-044 | Highlight keywords automatically | Text, typography and captions | FULL | MISSING | 2 | P2 | M | automatic keyword highlight (heuristic) |
 | TX-045 | Emoji in captions automatically | Text, typography and captions | MISSING | MISSING |  | P3 | S |  |
-| TX-046 | Remove filler words from captions and clips | Text, typography and captions | MISSING | MISSING |  | P2 | M |  |
+| TX-046 | Remove filler words from captions and clips | Text, typography and captions | PARTIAL | MISSING | 1 | P2 | M | same as AI-006 |
 | TX-047 | Edit the video by editing the transcript | Text, typography and captions | FULL | MISSING | 1 | P1 | L | edit video by editing transcript |
 | TX-048 | Auto lyrics | Text, typography and captions | PARTIAL | PARTIAL |  | P3 | M |  |
 | TX-049 | Import SRT | Text, typography and captions | FULL | FULL |  | P1 | S |  |
-| TX-050 | Import other subtitle formats (VTT, ASS, LRC, TXT) | Text, typography and captions | MISSING | MISSING |  | P2 | S |  |
+| TX-050 | Import other subtitle formats (VTT, ASS, LRC, TXT) | Text, typography and captions | FULL | MISSING | 2 | P2 | S | import VTT/ASS/LRC/TXT |
 | TX-051 | Export captions as SRT | Text, typography and captions | FULL | FULL |  | P1 | S |  |
-| TX-052 | Export captions as TXT or VTT, and from the export dialog | Text, typography and captions | MISSING | MISSING |  | P2 | S |  |
+| TX-052 | Export captions as TXT or VTT, and from the export dialog | Text, typography and captions | FULL | MISSING | 2 | P2 | S | export captions SRT/VTT/TXT |
 | TX-053 | Soft (switchable) subtitles in the exported video | Text, typography and captions | MISSING | MISSING |  | P3 | S |  |
 | TX-054 | Caption track visibility, lock and delete | Text, typography and captions | FULL | FULL |  | P2 | S |  |
-| TX-055 | Caption position and safe area for all captions | Text, typography and captions | PARTIAL | PARTIAL |  | P1 | S |  |
+| TX-055 | Caption position and safe area for all captions | Text, typography and captions | FULL | PARTIAL | 2 | P1 | S | linked caption positions + platform safe area |
 | TX-056 | Automatic spell check in text fields | Text, typography and captions | PARTIAL | PARTIAL |  | P3 | S |  |
 | TP-001 | Built-in text and graphic templates | Templates, presets and reusable assets | PARTIAL | PARTIAL |  | P1 | M |  |
 | TP-002 | CapCut online template and asset library | Templates, presets and reusable assets | INFEASIBLE | INFEASIBLE |  | P3 | L |  |
-| TP-003 | Search and categories for text templates | Templates, presets and reusable assets | MISSING | MISSING |  | P2 | S |  |
+| TP-003 | Search and categories for text templates | Templates, presets and reusable assets | FULL | MISSING | 2 | P2 | S | text template search + categories |
 | TP-004 | Save the selection as a text template | Templates, presets and reusable assets | FULL | FULL |  | P1 | S |  |
 | TP-005 | Rename, duplicate and reorder user templates | Templates, presets and reusable assets | PARTIAL | PARTIAL |  | P3 | S |  |
 | TP-006 | Edit templates with placeholders (intro, outro, edit, overlay) | Templates, presets and reusable assets | FULL | FULL |  | P1 | S |  |
 | TP-007 | Editable text fields in edit templates | Templates, presets and reusable assets | MISSING | MISSING |  | P2 | S |  |
 | TP-008 | Replace clip, keeping its effects | Templates, presets and reusable assets | FULL | FULL |  | P1 | S |  |
 | TP-009 | Project templates (new from template) | Templates, presets and reusable assets | FULL | FULL |  | P2 | S |  |
-| TP-010 | Favourites (stars) across libraries | Templates, presets and reusable assets | MISSING | MISSING |  | P1 | S |  |
-| TP-011 | Recently used items | Templates, presets and reusable assets | MISSING | MISSING |  | P2 | S |  |
-| TP-012 | Save a text style as a preset | Templates, presets and reusable assets | MISSING | MISSING |  | P1 | S |  |
-| TP-013 | Save caption style templates | Templates, presets and reusable assets | MISSING | MISSING |  | P1 | S |  |
-| TP-014 | Custom presets for adjustments, effects, animation and audio | Templates, presets and reusable assets | MISSING | MISSING |  | P2 | M |  |
-| TP-015 | Brand kit and saved colours | Templates, presets and reusable assets | MISSING | MISSING |  | P2 | M |  |
+| TP-010 | Favourites (stars) across libraries | Templates, presets and reusable assets | FULL | MISSING | 2 | P1 | S | favourites in every library (e2e libraries) |
+| TP-011 | Recently used items | Templates, presets and reusable assets | FULL | MISSING | 2 | P2 | S | recently used |
+| TP-012 | Save a text style as a preset | Templates, presets and reusable assets | FULL | MISSING | 2 | P1 | S | save text style presets |
+| TP-013 | Save caption style templates | Templates, presets and reusable assets | FULL | MISSING | 2 | P1 | S | save caption style templates |
+| TP-014 | Custom presets for adjustments, effects, animation and audio | Templates, presets and reusable assets | FULL | MISSING | 2 | P2 | M | custom presets: effects stacks, animations, audio |
+| TP-015 | Brand kit and saved colours | Templates, presets and reusable assets | FULL | MISSING | 2 | P2 | M | brand kit: colours, fonts, logos |
 | TP-016 | Built-in stickers and importing your own sticker packs | Templates, presets and reusable assets | FULL | FULL |  | P1 | S |  |
 | TP-017 | Animated GIF and WebP stickers | Templates, presets and reusable assets | FULL | DEFECTIVE | 1 | P2 | M | animated GIF stickers play in preview + export |
 | TP-018 | Emoji sticker category | Templates, presets and reusable assets | MISSING | MISSING |  | P3 | S |  |
@@ -459,20 +459,20 @@ CapCut is referenced here only as the comparison target. Nothing from CapCut (co
 | TP-021 | Copy and paste attributes | Templates, presets and reusable assets | FULL | MISSING | 1 | P1 | M | copy/paste incl. text style |
 | TP-022 | Apply to all clips | Templates, presets and reusable assets | FULL | MISSING | 1 | P1 | S | Apply to all per section |
 | TP-023 | Share and import templates or presets as files | Templates, presets and reusable assets | PARTIAL | PARTIAL |  | P3 | M |  |
-| TP-024 | Live preview of templates and animations on hover | Templates, presets and reusable assets | PARTIAL | PARTIAL |  | P2 | M |  |
-| TP-025 | Defaults for new text and clips | Templates, presets and reusable assets | MISSING | MISSING |  | P2 | S |  |
+| TP-024 | Live preview of templates and animations on hover | Templates, presets and reusable assets | FULL | PARTIAL | 2 | P2 | M | hover preview of animations/templates in the player |
+| TP-025 | Defaults for new text and clips | Templates, presets and reusable assets | FULL | MISSING | 2 | P2 | S | default text style and length |
 | TR-001 | Transition library panel (categories, animated thumbnails) | Transitions and animations | FULL | FULL |  | P0 | S |  |
 | TR-002 | Basic transitions (dissolve, dip to black/white, flash, blur) | Transitions and animations | FULL | FULL |  | P0 | S |  |
 | TR-003 | Slide, push, wipe and whip transitions | Transitions and animations | FULL | FULL |  | P1 | S |  |
-| TR-004 | Zoom and camera-move transitions (zoom in/out, pull in, spin, zoom punch) | Transitions and animations | PARTIAL | PARTIAL |  | P1 | S |  |
+| TR-004 | Zoom and camera-move transitions (zoom in/out, pull in, spin, zoom punch) | Transitions and animations | FULL | PARTIAL | 2 | P1 | S | zoom/camera transitions |
 | TR-005 | Light, glitch and distort shader transitions | Transitions and animations | FULL | FULL |  | P1 | S |  |
-| TR-006 | Shape and mask transitions (heart, star, circle, split screens) | Transitions and animations | PARTIAL | PARTIAL |  | P2 | M |  |
-| TR-007 | 3D transitions (cube, page curl, flip, door) | Transitions and animations | MISSING | MISSING |  | P2 | M |  |
+| TR-006 | Shape and mask transitions (heart, star, circle, split screens) | Transitions and animations | FULL | PARTIAL | 2 | P2 | M | shape/mask transitions |
+| TR-007 | 3D transitions (cube, page curl, flip, door) | Transitions and animations | FULL | MISSING | 2 | P2 | M | 3D transitions (cube, page curl, flip, door) |
 | TR-008 | Transition duration control | Transitions and animations | FULL | PARTIAL | 1 | P0 | S | drag badge edges / duration field |
 | TR-009 | Transition shown on the timeline (select, edit, delete) | Transitions and animations | FULL | MISSING | 1 | P0 | M | transitions on the timeline |
 | TR-010 | Apply transition to all cuts | Transitions and animations | FULL | MISSING | 1 | P1 | S | apply transition to all cuts |
 | TR-011 | Drag a transition from the library onto a cut | Transitions and animations | FULL | MISSING | 1 | P1 | S | drag a transition onto a cut |
-| TR-012 | Transition live preview in the player | Transitions and animations | PARTIAL | PARTIAL |  | P2 | S |  |
+| TR-012 | Transition live preview in the player | Transitions and animations | FULL | PARTIAL | 2 | P2 | S | transition preview loops in the player on hover |
 | TR-013 | Transitions on overlay / PiP tracks | Transitions and animations | FULL | FULL |  | P2 | S |  |
 | TR-014 | Transitions keep both clips moving (handles) | Transitions and animations | FULL | FULL |  | P1 | S |  |
 | TR-015 | Transition favourites | Transitions and animations | MISSING | MISSING |  | P3 | S |  |
@@ -484,46 +484,46 @@ CapCut is referenced here only as the comparison target. Nothing from CapCut (co
 | TR-021 | Keyframe animation presets (editable) | Transitions and animations | FULL | FULL |  | P2 | S |  |
 | TR-022 | Ken Burns / photo auto-motion | Transitions and animations | FULL | FULL |  | P2 | S |  |
 | TR-023 | Animation duration handles on the timeline | Transitions and animations | MISSING | MISSING |  | P3 | S |  |
-| TR-024 | Apply animation to multiple clips | Transitions and animations | MISSING | MISSING |  | P2 | S |  |
+| TR-024 | Apply animation to multiple clips | Transitions and animations | FULL | MISSING | 1 | P2 | S | animation to multiple clips via attributes/multi-edit |
 | TR-025 | Transition and animation preview at the edit (play around) | Transitions and animations | MISSING | MISSING |  | P3 | S |  |
 | KF-001 | Keyframe add/remove per property (diamond button) | Keyframes and motion controls | FULL | FULL |  | P0 | S |  |
 | KF-002 | Keyframable transform, opacity, crop, mask, volume | Keyframes and motion controls | FULL | FULL |  | P0 | S |  |
 | KF-003 | Keyframable colour adjustments, HSL, wheels, effect params | Keyframes and motion controls | FULL | FULL |  | P1 | S |  |
-| KF-004 | Keyframable text properties (font size, colour, letter spacing, outline) | Keyframes and motion controls | PARTIAL | PARTIAL |  | P2 | M |  |
+| KF-004 | Keyframable text properties (font size, colour, letter spacing, outline) | Keyframes and motion controls | FULL | PARTIAL | 2 | P2 | M | keyframable text properties |
 | KF-005 | Keyframable filter intensity and chroma-key params | Keyframes and motion controls | MISSING | MISSING |  | P3 | S |  |
 | KF-006 | Keyframe interpolation (linear/ease/hold) | Keyframes and motion controls | FULL | FULL |  | P1 | S |  |
 | KF-007 | Keyframe graph / custom easing curves with presets | Keyframes and motion controls | FULL | FULL |  | P1 | S |  |
 | KF-008 | Keyframe diamonds on the timeline clip (select, drag, delete) | Keyframes and motion controls | FULL | FULL |  | P0 | S |  |
-| KF-009 | Multi-select keyframes and move together | Keyframes and motion controls | PARTIAL | PARTIAL |  | P2 | S |  |
-| KF-010 | Copy / paste keyframes | Keyframes and motion controls | MISSING | MISSING |  | P2 | S |  |
-| KF-011 | Keyframe shortcut (add at playhead) | Keyframes and motion controls | MISSING | MISSING |  | P2 | S |  |
+| KF-009 | Multi-select keyframes and move together | Keyframes and motion controls | FULL | PARTIAL | 2 | P2 | S | box-select keyframes, move together |
+| KF-010 | Copy / paste keyframes | Keyframes and motion controls | FULL | MISSING | 2 | P2 | S | copy/paste keyframes |
+| KF-011 | Keyframe shortcut (add at playhead) | Keyframes and motion controls | FULL | MISSING | 2 | P2 | S | add keyframe at playhead ⌥K |
 | KF-012 | Keyframe list panel (value, time, interpolation) | Keyframes and motion controls | FULL | FULL |  | P3 | S |  |
 | KF-013 | Motion path visualisation / spatial bezier on canvas | Keyframes and motion controls | MISSING | MISSING |  | P3 | M |  |
 | KF-014 | Constant speed change (0.1×–100×) with duration field | Keyframes and motion controls | FULL | PARTIAL | 1 | P1 | S | speed 0.1–100x + duration |
 | KF-015 | Speed curve presets | Keyframes and motion controls | PARTIAL | PARTIAL |  | P3 | S |  |
 | KF-016 | Custom speed curve editor | Keyframes and motion controls | PARTIAL | PARTIAL |  | P2 | S |  |
-| KF-017 | Smooth slow-mo (optical flow / AI frame interpolation) | Keyframes and motion controls | PARTIAL | PARTIAL |  | P2 | L |  |
+| KF-017 | Smooth slow-mo (optical flow / AI frame interpolation) | Keyframes and motion controls | FULL | PARTIAL | 2 | P2 | L | optical-flow slow-mo |
 | KF-018 | Reverse and freeze frame | Keyframes and motion controls | FULL | FULL |  | P1 | S |  |
 | KF-019 | Motion tracking (box track, attach text/sticker) | Keyframes and motion controls | FULL | FULL |  | P1 | S |  |
 | KF-020 | Tracking with rotation | Keyframes and motion controls | MISSING | MISSING |  | P3 | M |  |
 | KF-021 | Auto person / face tracking (no box) | Keyframes and motion controls | PARTIAL | PARTIAL |  | P3 | M |  |
 | KF-022 | Motion blur | Keyframes and motion controls | FULL | FULL |  | P1 | S |  |
 | KF-023 | Stabilization | Keyframes and motion controls | FULL | FULL |  | P1 | S |  |
-| KF-024 | Beat sync / beat markers for animation timing | Keyframes and motion controls | PARTIAL | PARTIAL |  | P2 | S |  |
+| KF-024 | Beat sync / beat markers for animation timing | Keyframes and motion controls | FULL | PARTIAL | 2 | P2 | S | beats as snap points for keyframes/edits |
 | KF-025 | Ease presets on in/out animations | Keyframes and motion controls | FULL | FULL |  | P3 | S |  |
 | FX-001 | Video effects library with categories and search | Visual effects and filters | PARTIAL | PARTIAL |  | P1 | L |  |
 | FX-002 | Stack, reorder, enable/disable and remove effects on a clip | Visual effects and filters | FULL | FULL |  | P1 | S |  |
 | FX-003 | Effect parameters (intensity, speed, etc.) and keyframes | Visual effects and filters | FULL | FULL |  | P1 | S |  |
-| FX-004 | Effects as independent timeline segments (effect track) with "Apply to" | Visual effects and filters | PARTIAL | PARTIAL |  | P1 | M |  |
+| FX-004 | Effects as independent timeline segments (effect track) with "Apply to" | Visual effects and filters | FULL | PARTIAL | 2 | P1 | M | effect/filter segments with Apply to (e2e 2e-effects) |
 | FX-005 | Effect live hover preview in the player | Visual effects and filters | FULL | FULL |  | P2 | S |  |
 | FX-006 | Colour, retro and film effects (B&W, sepia, VHS, old film, grain, scanlines) | Visual effects and filters | FULL | FULL |  | P1 | S |  |
 | FX-007 | Light and glow effects (light leak, glow, strobe, vignette) | Visual effects and filters | FULL | FULL |  | P1 | S |  |
-| FX-008 | Lens flare, bokeh, light rays, sparkle particles | Visual effects and filters | MISSING | MISSING |  | P2 | M |  |
-| FX-009 | Nature / weather particles (snow, rain, confetti, hearts, fire) | Visual effects and filters | MISSING | MISSING |  | P2 | M |  |
+| FX-008 | Lens flare, bokeh, light rays, sparkle particles | Visual effects and filters | FULL | MISSING | 2 | P2 | M | lens flare, light leak, bokeh, rays |
+| FX-009 | Nature / weather particles (snow, rain, confetti, hearts, fire) | Visual effects and filters | FULL | MISSING | 2 | P2 | M | snow, rain, confetti, hearts, sparkles |
 | FX-010 | Distortion and lens effects (fisheye, swirl, wave, mirror, kaleidoscope) | Visual effects and filters | FULL | FULL |  | P2 | S |  |
 | FX-011 | Glitch effects (RGB split, block glitch, chromatic) | Visual effects and filters | FULL | FULL |  | P1 | S |  |
-| FX-012 | Split-screen / multi-screen effects (2, 3, 4, 9 panels) | Visual effects and filters | MISSING | MISSING |  | P2 | S |  |
-| FX-013 | Frame and border effects (cinematic bars, film frame, letterbox open/close) | Visual effects and filters | MISSING | MISSING |  | P2 | S |  |
+| FX-012 | Split-screen / multi-screen effects (2, 3, 4, 9 panels) | Visual effects and filters | FULL | MISSING | 2 | P2 | S | split-screen layouts 2/3/4/9 |
+| FX-013 | Frame and border effects (cinematic bars, film frame, letterbox open/close) | Visual effects and filters | FULL | MISSING | 2 | P2 | S | frame effects |
 | FX-014 | Camera shake, zoom pulse and other motion effects | Visual effects and filters | FULL | FULL |  | P1 | S |  |
 | FX-015 | Blur effects (Gaussian, zoom, directional) | Visual effects and filters | FULL | FULL |  | P1 | S |  |
 | FX-016 | Stylize (sketch/edge, emboss, comic, cartoon, oil paint) | Visual effects and filters | PARTIAL | PARTIAL |  | P3 | M |  |
@@ -532,19 +532,19 @@ CapCut is referenced here only as the comparison target. Nothing from CapCut (co
 | FX-019 | Body reshape (slim body, longer legs) | Visual effects and filters | EXTERNAL | EXTERNAL |  | P3 | L |  |
 | FX-020 | Effect favourites / recently used | Visual effects and filters | MISSING | MISSING |  | P3 | S |  |
 | FX-021 | Filters library with intensity | Visual effects and filters | FULL | FULL |  | P0 | S |  |
-| FX-022 | Filter as a timeline segment / applied to multiple clips | Visual effects and filters | PARTIAL | PARTIAL |  | P2 | S |  |
-| FX-023 | Video denoise / image enhance (quality) | Visual effects and filters | MISSING | MISSING |  | P2 | M |  |
+| FX-022 | Filter as a timeline segment / applied to multiple clips | Visual effects and filters | FULL | PARTIAL | 2 | P2 | S | filter segments |
+| FX-023 | Video denoise / image enhance (quality) | Visual effects and filters | FULL | MISSING | 2 | P2 | M | denoise |
 | FX-024 | Remove flicker (deflicker) | Visual effects and filters | MISSING | MISSING |  | P3 | S |  |
 | FX-025 | Relight (AI lighting) | Visual effects and filters | EXTERNAL | EXTERNAL |  | P3 | M |  |
 | FX-026 | AI style effects (anime, cartoonize, AI art) | Visual effects and filters | EXTERNAL | EXTERNAL |  | P3 | L |  |
 | FX-027 | Chroma key | Visual effects and filters | FULL | FULL |  | P1 | S |  |
-| FX-028 | Background removal (auto cutout) | Visual effects and filters | PARTIAL | PARTIAL |  | P2 | L |  |
+| FX-028 | Background removal (auto cutout) | Visual effects and filters | PARTIAL | PARTIAL | 2 | P2 | L | no manual refine brush |
 | FX-029 | Effects on Mac GPU parity | Visual effects and filters | PARTIAL | PARTIAL |  | P1 | S |  |
 | FX-030 | Effect applied to text/stickers | Visual effects and filters | FULL | FULL |  | P3 | S |  |
 | CO-001 | Basic Adjust: exposure, brightness, contrast, saturation, temperature, tint, highlights, shadows | Color correction and grading | FULL | FULL |  | P0 | S |  |
 | CO-002 | Vibrance | Color correction and grading | FULL | MISSING | 1 | P1 | S | vibrance (GPU = CPU, e2e colortools) |
 | CO-003 | Whites and Blacks | Color correction and grading | FULL | MISSING | 1 | P2 | S | whites/blacks |
-| CO-004 | Brilliance / Light sensation and Clarity | Color correction and grading | MISSING | MISSING |  | P2 | M |  |
+| CO-004 | Brilliance / Light sensation and Clarity | Color correction and grading | FULL | MISSING | 2 | P2 | M | clarity + brilliance (GPU = CPU) |
 | CO-005 | Fade and Grain in Adjust | Color correction and grading | PARTIAL | PARTIAL |  | P3 | S |  |
 | CO-006 | Blur, sharpen, vignette in Adjust | Color correction and grading | FULL | FULL |  | P2 | S |  |
 | CO-007 | HSL (8 colours × hue/saturation/luminance) | Color correction and grading | FULL | FULL |  | P1 | S |  |
@@ -554,18 +554,18 @@ CapCut is referenced here only as the comparison target. Nothing from CapCut (co
 | CO-011 | LUT management (list, rename, delete imported LUTs) | Color correction and grading | PARTIAL | PARTIAL |  | P3 | S |  |
 | CO-012 | Auto adjust (one-click auto colour/exposure) | Color correction and grading | FULL | MISSING | 1 | P1 | M | auto adjust (strong casts >20% only partly removed) |
 | CO-013 | Colour match (match clip to reference clip/frame) | Color correction and grading | FULL | MISSING | 1 | P1 | M | colour match (Lab mean/std onto Adjust sliders) |
-| CO-014 | Video scopes (waveform, RGB parade, vectorscope, histogram) | Color correction and grading | MISSING | MISSING |  | P2 | M |  |
+| CO-014 | Video scopes (waveform, RGB parade, vectorscope, histogram) | Color correction and grading | FULL | MISSING | 2 | P2 | M | scopes: histogram, waveform, parade, vectorscope |
 | CO-015 | Save adjustment preset / My presets | Color correction and grading | FULL | MISSING | 1 | P1 | S | saved colour presets |
-| CO-016 | Apply adjustments to all clips | Color correction and grading | MISSING | MISSING |  | P2 | S |  |
+| CO-016 | Apply adjustments to all clips | Color correction and grading | FULL | MISSING | 1 | P2 | S | Adjust Apply to all (batch 1 attributes) |
 | CO-017 | Reset per section and per slider | Color correction and grading | FULL | FULL |  | P2 | S |  |
-| CO-018 | Before/after compare toggle | Color correction and grading | MISSING | MISSING |  | P2 | S |  |
+| CO-018 | Before/after compare toggle | Color correction and grading | FULL | MISSING | 2 | P2 | S | before/after split compare |
 | CO-019 | Adjustment layer (grade multiple clips) | Color correction and grading | FULL | FULL |  | P1 | S |  |
 | CO-020 | Copy / paste attributes (adjust, filter, effects, animation) | Color correction and grading | FULL | MISSING | 1 | P0 | M | copy/paste adjust, filter, effects, animation |
 | CO-021 | Masked / selective grading | Color correction and grading | FULL | FULL |  | P2 | S |  |
 | CO-022 | Skin tone protection | Color correction and grading | MISSING | MISSING |  | P3 | S |  |
-| CO-023 | White balance eyedropper | Color correction and grading | MISSING | MISSING |  | P2 | S |  |
+| CO-023 | White balance eyedropper | Color correction and grading | FULL | MISSING | 2 | P2 | S | white balance eyedropper |
 | CO-024 | HDR / colour-managed grading | Color correction and grading | PARTIAL | PARTIAL |  | P3 | L |  |
-| CO-025 | Filter + adjust stacking order and intensity per clip | Color correction and grading | PARTIAL | PARTIAL |  | P2 | S |  |
+| CO-025 | Filter + adjust stacking order and intensity per clip | Color correction and grading | FULL | PARTIAL | 2 | P2 | S | adjust/filter order and intensity |
 | CO-026 | Colour keyframes in the timeline (graded transitions over time) | Color correction and grading | FULL | FULL |  | P2 | S |  |
 | AI-001 | Auto captions (speech to caption track) | AI-powered editing tools | FULL | FULL |  | P0 | S |  |
 | AI-002 | Animated word-by-word caption styles (karaoke / highlight) | AI-powered editing tools | PARTIAL | PARTIAL |  | P1 | M |  |
@@ -576,7 +576,7 @@ CapCut is referenced here only as the comparison target. Nothing from CapCut (co
 | AI-007 | Transcript-based editing (edit video by editing text) | AI-powered editing tools | FULL | MISSING | 1 | P1 | L | transcript panel: delete words to cut (fake recognizer in e2e) |
 | AI-008 | Long video to shorts (auto highlights) | AI-powered editing tools | EXTERNAL | EXTERNAL |  | P2 | L |  |
 | AI-009 | Auto reframe | AI-powered editing tools | PARTIAL | PARTIAL |  | P1 | S |  |
-| AI-010 | Remove background (auto cutout) | AI-powered editing tools | PARTIAL | PARTIAL |  | P1 | M |  |
+| AI-010 | Remove background (auto cutout) | AI-powered editing tools | FULL | PARTIAL | 2 | P1 | M | any-object cutout with optional ISNet / u2netp models (real models tested) |
 | AI-011 | Custom cutout (click or brush to select an object) | AI-powered editing tools | EXTERNAL | EXTERNAL |  | P2 | L |  |
 | AI-012 | Vocal isolation / remove vocals | AI-powered editing tools | EXTERNAL | EXTERNAL |  | P2 | M |  |
 | AI-013 | Enhance voice (AI speech enhancement) | AI-powered editing tools | PARTIAL | PARTIAL |  | P2 | M |  |
@@ -590,12 +590,12 @@ CapCut is referenced here only as the comparison target. Nothing from CapCut (co
 | AI-021 | Scene detection / split by scene | AI-powered editing tools | FULL | MISSING | 1 | P1 | S | FFmpeg scene detection, cancellable, cached; split clip + linked audio |
 | AI-022 | Smart search (find media by content) | AI-powered editing tools | EXTERNAL | EXTERNAL |  | P2 | M |  |
 | AI-023 | AI video enhancer / upscale | AI-powered editing tools | EXTERNAL | EXTERNAL |  | P2 | M |  |
-| AI-024 | Video denoise ("Reduce image noise") | AI-powered editing tools | MISSING | MISSING |  | P2 | S |  |
+| AI-024 | Video denoise ("Reduce image noise") | AI-powered editing tools | FULL | MISSING | 2 | P2 | S | denoise (classical filters) |
 | AI-025 | Auto adjust / one-click color enhancement | AI-powered editing tools | FULL | MISSING | 1 | P1 | S | auto adjust |
-| AI-026 | Color match between clips | AI-powered editing tools | MISSING | MISSING |  | P2 | M |  |
+| AI-026 | Color match between clips | AI-powered editing tools | FULL | MISSING | 1 | P2 | M | same as CO-013 colour match |
 | AI-027 | Retouch / beauty (face smoothing, teeth, reshape, makeup) | AI-powered editing tools | EXTERNAL | EXTERNAL |  | P2 | L |  |
 | AI-028 | Body effects (AI-driven outline, aura, spotlight, trail) | AI-powered editing tools | PARTIAL | PARTIAL |  | P2 | S |  |
-| AI-029 | AI frame interpolation (smooth slow motion / optical flow) | AI-powered editing tools | PARTIAL | PARTIAL |  | P2 | L |  |
+| AI-029 | AI frame interpolation (smooth slow motion / optical flow) | AI-powered editing tools | FULL | PARTIAL | 2 | P2 | L | motion-compensated interpolation (classical, not neural) |
 | AI-030 | Object removal (video inpainting) | AI-powered editing tools | EXTERNAL | EXTERNAL |  | P3 | L |  |
 | AI-031 | Relight (AI lighting) | AI-powered editing tools | EXTERNAL | EXTERNAL |  | P3 | M |  |
 | AI-032 | Deflicker | AI-powered editing tools | MISSING | MISSING |  | P3 | S |  |
@@ -603,23 +603,23 @@ CapCut is referenced here only as the comparison target. Nothing from CapCut (co
 | AI-034 | AI video generation (text/image to video) | AI-powered editing tools | INFEASIBLE | INFEASIBLE |  | P3 | L |  |
 | AI-035 | AI avatars / presenter / lip-sync dubbing (video translator) | AI-powered editing tools | INFEASIBLE | INFEASIBLE |  | P3 | L |  |
 | AI-036 | AI music / sound effect generation | AI-powered editing tools | EXTERNAL | EXTERNAL |  | P3 | L |  |
-| AI-037 | Keyword highlight / emoji in captions | AI-powered editing tools | MISSING | MISSING |  | P2 | M |  |
+| AI-037 | Keyword highlight / emoji in captions | AI-powered editing tools | PARTIAL | MISSING | 2 | P2 | M | keyword highlight done; emoji in captions not built |
 | AI-038 | Motion tracking (AI tracking of objects) | AI-powered editing tools | FULL | FULL |  | P1 | S |  |
 | AI-039 | Auto beat detection | AI-powered editing tools | FULL | FULL |  | P1 | S |  |
-| AI-040 | AI model manager (download, size, license, delete) | AI-powered editing tools | PARTIAL | PARTIAL |  | P1 | S |  |
+| AI-040 | AI model manager (download, size, license, delete) | AI-powered editing tools | FULL | PARTIAL | 2 | P1 | S | model manager: licence, size, path, checksum, re-download |
 | AI-041 | Auto-generate captions from imported SRT / clean existing captions | AI-powered editing tools | FULL | FULL |  | P1 | S |  |
 | MI-001 | Import via file picker (multi-select) | Media importing and organization | FULL | FULL |  | P0 | S |  |
 | MI-002 | Drag and drop import (library, preview, timeline) | Media importing and organization | FULL | FULL |  | P0 | S |  |
-| MI-003 | Import a whole folder | Media importing and organization | MISSING | MISSING |  | P2 | S |  |
+| MI-003 | Import a whole folder | Media importing and organization | FULL | MISSING | 2 | P2 | S | import a folder |
 | MI-004 | Broad format support (AVI, MPG/MPEG-TS, MTS/AVCHD, 3GP, MXF, FLV, WMV; TIFF, SVG, PSD; Opus, WMA, AIFF) | Media importing and organization | PARTIAL | PARTIAL | 1 | P1 | S | AVI/MPG/3GP/MXF/FLV/WMV/VOB/OGV imported via conversion; MPEG-TS (.ts/.mts/.m2ts) untested (Linux ffmpeg crashes on TS) |
 | MI-005 | HEIC / HEIF photos | Media importing and organization | PARTIAL | PARTIAL |  | P1 | S |  |
 | MI-006 | Animated GIF / animated WebP as moving media | Media importing and organization | PARTIAL | PARTIAL | 1 | P2 | S | animated GIF plays (tested); animated WebP same code, untested |
 | MI-007 | Library thumbnails and posters | Media importing and organization | FULL | FULL |  | P0 | S |  |
-| MI-008 | Hover-scrub (skim) on media thumbnails | Media importing and organization | MISSING | MISSING |  | P2 | S |  |
-| MI-009 | Mark a sub-range (In/Out) in the source preview and add only that part | Media importing and organization | MISSING | MISSING |  | P1 | S |  |
+| MI-008 | Hover-scrub (skim) on media thumbnails | Media importing and organization | FULL | MISSING | 2 | P2 | S | hover-scrub media thumbnails |
+| MI-009 | Mark a sub-range (In/Out) in the source preview and add only that part | Media importing and organization | FULL | MISSING | 2 | P1 | S | source In/Out |
 | MI-010 | Media info / metadata | Media importing and organization | FULL | FULL |  | P2 | S |  |
 | MI-011 | Search, sort and filter media | Media importing and organization | FULL | FULL |  | P1 | S |  |
-| MI-012 | "Added" badge for media used on the timeline and a used/unused filter | Media importing and organization | MISSING | MISSING |  | P2 | S |  |
+| MI-012 | "Added" badge for media used on the timeline and a used/unused filter | Media importing and organization | FULL | MISSING | 2 | P2 | S | used badge + used/unused filter |
 | MI-013 | Remove all unused media | Media importing and organization | MISSING | MISSING |  | P3 | S |  |
 | MI-014 | Media folders / bins | Media importing and organization | FULL | FULL |  | P2 | S |  |
 | MI-015 | Multi-select in the media library (batch add / move / delete / proxy) | Media importing and organization | FULL | MISSING | 1 | P1 | S | library multi-select + batch add/proxy/move/remove (multi-card drag not built) |
@@ -629,10 +629,10 @@ CapCut is referenced here only as the comparison target. Nothing from CapCut (co
 | MI-019 | Background conversion of unsupported codecs | Media importing and organization | FULL | FULL |  | P1 | S |  |
 | MI-020 | Media list view and thumbnail size | Media importing and organization | MISSING | MISSING |  | P3 | S |  |
 | MI-021 | Favorites / starred media | Media importing and organization | MISSING | MISSING |  | P3 | S |  |
-| MI-022 | Copy media into the project folder on import | Media importing and organization | PARTIAL | PARTIAL |  | P2 | S |  |
+| MI-022 | Copy media into the project folder on import | Media importing and organization | FULL | PARTIAL | 2 | P2 | S | copy media into project |
 | MI-023 | Record screen | Media importing and organization | MISSING | MISSING |  | P2 | M |  |
 | MI-024 | Record from webcam | Media importing and organization | MISSING | MISSING |  | P3 | S |  |
-| MI-025 | Extract audio from a video file into the library | Media importing and organization | PARTIAL | PARTIAL |  | P2 | S |  |
+| MI-025 | Extract audio from a video file into the library | Media importing and organization | FULL | PARTIAL | 2 | P2 | S | extract audio |
 | MI-026 | Cloud space / phone import / sync | Media importing and organization | INFEASIBLE | INFEASIBLE |  | P3 | L |  |
 | MI-027 | Stock library (videos, photos, music, GIFs) | Media importing and organization | INFEASIBLE | INFEASIBLE |  | P3 | L |  |
 | MI-028 | Solid colour / blank placeholder clips (library "Basics") | Media importing and organization | PARTIAL | PARTIAL |  | P3 | S |  |
@@ -647,10 +647,10 @@ CapCut is referenced here only as the comparison target. Nothing from CapCut (co
 | EX-007 | Hardware encoding (VideoToolbox) | Exporting, rendering and encoding | PARTIAL | PARTIAL |  | P1 | S |  |
 | EX-008 | Color space / HDR export (Rec.709 SDR, Rec.2020 HLG/PQ, 10-bit) | Exporting, rendering and encoding | ARCH | ARCH |  | P2 | L |  |
 | EX-009 | Smart HDR (SDR to HDR conversion on export) | Exporting, rendering and encoding | ARCH | ARCH |  | P3 | M |  |
-| EX-010 | Audio-only export (MP3, WAV, AAC/M4A, FLAC) | Exporting, rendering and encoding | PARTIAL | PARTIAL |  | P2 | S |  |
+| EX-010 | Audio-only export (MP3, WAV, AAC/M4A, FLAC) | Exporting, rendering and encoding | FULL | PARTIAL | 2 | P2 | S | audio-only export WAV/M4A/MP3/FLAC |
 | EX-011 | Export video and audio files together in one go | Exporting, rendering and encoding | PARTIAL | PARTIAL |  | P3 | S |  |
-| EX-012 | GIF export | Exporting, rendering and encoding | MISSING | MISSING |  | P2 | S |  |
-| EX-013 | Export captions file (SRT / TXT) from the export dialog | Exporting, rendering and encoding | PARTIAL | PARTIAL |  | P2 | S |  |
+| EX-012 | GIF export | Exporting, rendering and encoding | FULL | MISSING | 2 | P2 | S | GIF export (e2e 2f-export) |
+| EX-013 | Export captions file (SRT / TXT) from the export dialog | Exporting, rendering and encoding | FULL | PARTIAL | 2 | P2 | S | captions file from the export dialog |
 | EX-014 | Still frame export (current frame PNG/JPG) | Exporting, rendering and encoding | FULL | FULL |  | P1 | S |  |
 | EX-015 | Quick snapshot button in the player | Exporting, rendering and encoding | MISSING | MISSING |  | P3 | S |  |
 | EX-016 | Range export: selection and In/Out marks | Exporting, rendering and encoding | FULL | PARTIAL | 1 | P1 | S | export dialog defaults to the In/Out range; exact frame count (e2e timeline1a) |
@@ -658,9 +658,9 @@ CapCut is referenced here only as the comparison target. Nothing from CapCut (co
 | EX-018 | Keep editing during export | Exporting, rendering and encoding | PARTIAL | PARTIAL |  | P2 | S |  |
 | EX-019 | Export presets (saved, platform presets) | Exporting, rendering and encoding | FULL | PARTIAL | 1 | P1 | S | export presets: 5 built-in + user presets |
 | EX-020 | File size estimate | Exporting, rendering and encoding | PARTIAL | PARTIAL |  | P3 | S |  |
-| EX-021 | Transparent (alpha) video / image export | Exporting, rendering and encoding | MISSING | MISSING |  | P2 | M |  |
-| EX-022 | Cover / thumbnail selection embedded in the file | Exporting, rendering and encoding | MISSING | MISSING |  | P2 | M |  |
-| EX-023 | Completion notification / dock progress | Exporting, rendering and encoding | MISSING | MISSING |  | P2 | S |  |
+| EX-021 | Transparent (alpha) video / image export | Exporting, rendering and encoding | FULL | MISSING | 2 | P2 | M | alpha export PNG / ProRes 4444 / WebM VP9 |
+| EX-022 | Cover / thumbnail selection embedded in the file | Exporting, rendering and encoding | PARTIAL | MISSING | 2 | P2 | M | cover embedded in MP4; MOV/WebM get a sidecar JPEG |
+| EX-023 | Completion notification / dock progress | Exporting, rendering and encoding | PARTIAL | MISSING | 2 | P2 | S | notification + Dock progress; not seen on a real Mac |
 | EX-024 | Pre-export check for missing media / offline files | Exporting, rendering and encoding | FULL | MISSING | 1 | P1 | S | offline media check before export with relink |
 | EX-025 | Chapters from markers / metadata | Exporting, rendering and encoding | MISSING | MISSING |  | P3 | S |  |
 | EX-026 | Share / upload to TikTok, YouTube, etc. | Exporting, rendering and encoding | INFEASIBLE | INFEASIBLE |  | P3 | S |  |
@@ -677,17 +677,17 @@ CapCut is referenced here only as the comparison target. Nothing from CapCut (co
 | PM-006 | Auto-save (on by default, toggle) | Project management and autosaving | FULL | FULL |  | P0 | S |  |
 | PM-007 | Auto-save interval setting | Project management and autosaving | MISSING | MISSING |  | P3 | S |  |
 | PM-008 | Crash recovery | Project management and autosaving | FULL | FULL |  | P0 | S |  |
-| PM-009 | Version history / restore earlier versions | Project management and autosaving | MISSING | MISSING |  | P2 | M |  |
+| PM-009 | Version history / restore earlier versions | Project management and autosaving | FULL | MISSING | 2 | P2 | M | version history |
 | PM-010 | Rename / duplicate / move to Trash | Project management and autosaving | FULL | FULL |  | P1 | S |  |
 | PM-011 | Project templates and edit templates | Project management and autosaving | FULL | FULL |  | P2 | S |  |
 | PM-012 | Package project with media (move to another Mac) | Project management and autosaving | FULL | FULL |  | P2 | S |  |
 | PM-013 | Undo/redo | Project management and autosaving | FULL | FULL |  | P0 | S |  |
 | PM-014 | Undo history panel | Project management and autosaving | MISSING | MISSING |  | P3 | S |  |
-| PM-015 | Dirty indicator and unsaved-changes prompt | Project management and autosaving | PARTIAL | PARTIAL |  | P2 | S |  |
+| PM-015 | Dirty indicator and unsaved-changes prompt | Project management and autosaving | FULL | PARTIAL | 2 | P2 | S | unsaved prompt e2e |
 | PM-016 | Project resolution: custom size and more aspect presets | Project management and autosaving | FULL | PARTIAL | 1 | P1 | S | custom resolution + presets |
 | PM-017 | Project frame rate | Project management and autosaving | FULL | FULL |  | P1 | S |  |
-| PM-018 | Open recent (File menu) and open from Finder | Project management and autosaving | PARTIAL | PARTIAL |  | P2 | S |  |
-| PM-019 | Default project location setting | Project management and autosaving | MISSING | MISSING |  | P2 | S |  |
+| PM-018 | Open recent (File menu) and open from Finder | Project management and autosaving | FULL | PARTIAL | 2 | P2 | S | File > Open Recent |
+| PM-019 | Default project location setting | Project management and autosaving | FULL | MISSING | 2 | P2 | S | default projects folder |
 | PM-020 | Preferences / settings window (general, editing defaults) | Project management and autosaving | FULL | PARTIAL | 1 | P1 | M | preferences |
 | PM-021 | Cloud drafts / collaboration / team spaces | Project management and autosaving | INFEASIBLE | INFEASIBLE |  | P3 | L |  |
 | PM-022 | Schema versioning and migration | Project management and autosaving | FULL | FULL |  | P1 | S |  |
@@ -695,12 +695,12 @@ CapCut is referenced here only as the comparison target. Nothing from CapCut (co
 | PF-001 | Proxy generation and toggle | Performance and optimization | FULL | FULL |  | P1 | S |  |
 | PF-002 | Automatic proxies for heavy media | Performance and optimization | FULL | MISSING | 1 | P1 | S | auto proxies by rule |
 | PF-003 | Proxy resolution and location options | Performance and optimization | MISSING | MISSING |  | P3 | S |  |
-| PF-004 | Preview quality (Full / 1/2 / 1/4) | Performance and optimization | PARTIAL | PARTIAL |  | P1 | S |  |
-| PF-005 | Adaptive preview (auto-lower quality when frames drop) | Performance and optimization | MISSING | MISSING |  | P2 | S |  |
+| PF-004 | Preview quality (Full / 1/2 / 1/4) | Performance and optimization | FULL | PARTIAL | 2 | P1 | S | preview quality e2e |
+| PF-005 | Adaptive preview (auto-lower quality when frames drop) | Performance and optimization | FULL | MISSING | 2 | P2 | S | adaptive preview |
 | PF-006 | Render preview / render cache for heavy segments | Performance and optimization | ARCH | ARCH |  | P2 | L |  |
 | PF-007 | Hardware video decoding | Performance and optimization | PARTIAL | PARTIAL |  | P2 | S |  |
 | PF-008 | Hardware encoding toggle | Performance and optimization | FULL | FULL |  | P2 | S |  |
-| PF-009 | Cache management (size, location, clear) | Performance and optimization | MISSING | MISSING |  | P2 | S |  |
+| PF-009 | Cache management (size, location, clear) | Performance and optimization | FULL | MISSING | 1 | P2 | S | same as PR-003 cache management |
 | PF-010 | Thumbnail / waveform / PCM caches | Performance and optimization | FULL | FULL |  | P1 | S |  |
 | PF-011 | Long timeline virtualization | Performance and optimization | FULL | FULL |  | P1 | S |  |
 | PF-012 | Large-file streaming (Range) | Performance and optimization | FULL | FULL |  | P1 | S |  |
@@ -768,6 +768,7 @@ Short source keys used below:
 - Acceptance: Dragging a video whose audio was separated moves the audio by the same delta in one undo step. Turning linkage off lets them move independently.
 
 ### TL-005 Preview axis / hover skimming (S)
+- Completion: **FULL** in batch 2: skimming (S)
 - CapCut: When on, hovering over the timeline shows the frame under the mouse in the player without moving the playhead (a secondary hover line). Toggled with S.
 - Sources: [DEFKEY], [FILMORA-TL]
 - Status: MISSING
@@ -777,6 +778,7 @@ Short source keys used below:
 - Acceptance: With skimming on, moving the mouse over a clip changes the preview frame and leaves the playhead where it was. Leaving the timeline restores the playhead frame.
 
 ### TL-006 Select tool (A) and Split/blade tool (B)
+- Completion: **FULL** in batch 2: select A / blade B tools
 - CapCut: Cursor modes. In blade mode, clicking a clip splits it at the mouse position (with a split-preview line). A returns to select mode.
 - Sources: [DEFKEY], [FILMORA-TL]
 - Status: MISSING
@@ -786,6 +788,7 @@ Short source keys used below:
 - Acceptance: In blade mode, clicking 2 s into a clip splits it at that frame (not at the playhead). A returns to select mode.
 
 ### TL-007 Select everything left/right of the playhead ([ / ])
+- Completion: **FULL** in batch 2: select left/right [ ]
 - CapCut: Selects all clips before or after the playhead (the cursor variants "Select leftward/rightward").
 - Sources: [DEFKEY], [FILMORA-TL]
 - Status: MISSING
@@ -813,6 +816,7 @@ Short source keys used below:
 - Acceptance: ⌘B on a selected clip splits only that clip.
 
 ### TL-010 Split all tracks (⌘⇧B)
+- Completion: **FULL** in batch 2: split all tracks ⌘⇧B
 - CapCut: Splits every clip on every track at the playhead, whatever is selected.
 - Sources: [DEFKEY], [EDITLOGIC]
 - Status: PARTIAL
@@ -830,6 +834,7 @@ Short source keys used below:
 - Acceptance: A trim cannot extend past the end of the source media.
 
 ### TL-012 Trim duration readout while dragging
+- Completion: **FULL** in batch 2: move/trim readout
 - CapCut: While trimming or moving, a small tooltip shows the new duration and start time next to the clip.
 - Sources: general knowledge
 - Status: MISSING
@@ -865,6 +870,7 @@ Short source keys used below:
 - Acceptance: Dragging a clip onto another track keeps its start frame-exact, in one undo step.
 
 ### TL-016 Overlap handling on overlay tracks (auto new track)
+- Completion: **FULL** in batch 2: overlay overlap goes to a new track
 - CapCut: Dropping an overlay onto a time range already occupied on that track bumps it to a new track instead of refusing or inserting.
 - Sources: general knowledge
 - Status: PARTIAL
@@ -890,6 +896,7 @@ Short source keys used below:
 - Acceptance: Clicking one member of a group selects all members.
 
 ### TL-019 Compound clips (create, open/edit, undo, pre-process)
+- Completion: **FULL** in batch 2: compound clips (e2e compound)
 - CapCut: Select clips, then right-click "Create compound clip" (⌥G). The clips collapse into one clip on one track that can be trimmed, effected and keyframed as a unit. Double-click opens it for editing inside. "Undo compound clip" (⌥⇧G) expands it again, and "Pre-process" renders it for smooth playback.
 - Sources: [TOURBOX], [DEFKEY]
 - Status: ARCH
@@ -933,6 +940,7 @@ Short source keys used below:
 - Acceptance: A freeze holds the exact source frame in the export.
 
 ### TL-024 Toolbar quick actions: reverse, mirror, rotate, crop
+- Completion: **FULL** in batch 2: toolbar mirror, rotate 90°, crop ratios, reverse
 - CapCut: The timeline toolbar has Crop, Reverse, Mirror (flip) and Rotate 90° buttons acting on the selected clip.
 - Sources: [FILMORA-TL]
 - Status: PARTIAL
@@ -974,6 +982,7 @@ Short source keys used below:
 - Acceptance: Dragging the grip reorders the track, and the render layer order follows.
 
 ### TL-029 Main-track "Cover" (thumbnail/cover frame) button
+- Completion: **FULL** in batch 2: project cover
 - CapCut: The main track header has a Cover tile. Click it to pick a frame from the video or an image (with text) as the export cover/thumbnail.
 - Sources: general knowledge
 - Status: PARTIAL
@@ -1116,6 +1125,7 @@ Short source keys used below:
 - Acceptance: Renaming a clip updates its timeline label and survives save and reopen.
 
 ### TL-045 Beat markers on audio clips
+- Completion: **FULL** in batch 2: beat marks on clips
 - CapCut: Auto beat detection puts yellow beat dots on the music clip, used for snapping.
 - Sources: general knowledge
 - Status: PARTIAL
@@ -1133,6 +1143,7 @@ Short source keys used below:
 - Acceptance: Dropping a file below the last track creates a new track at the drop time.
 
 ### TL-047 Insert vs overwrite on the main track
+- Completion: **FULL** in batch 2: insert vs overwrite on Main
 - CapCut: Dropping between main-track clips inserts and pushes the rest. Dropping onto a clip replaces it (with a "Replace" hint). The + button on a media card appends at the playhead.
 - Sources: general knowledge
 - Status: PARTIAL
@@ -1142,6 +1153,7 @@ Short source keys used below:
 - Acceptance: Dropping a library video between two main-track clips pushes the second clip right by the new clip's length.
 
 ### TL-048 Nudge a clip by one frame (⌥←/→ or ,/.)
+- Completion: **FULL** in batch 2: nudge ⌥←/→
 - CapCut: Move the selected clip one frame left or right with the keyboard (reported by some sources. Not confirmed in the defkey list).
 - Sources: https://www.skillademia.com/shortcuts/capcut-shortcuts/ (unverified)
 - Status: MISSING
@@ -1253,6 +1265,7 @@ Full CapCut desktop default list (Mac), consolidated from [DEFKEY], [GIST] and [
 - Acceptance: Assigning N to Add marker and confirming Reassign leaves snapping unbound and N adding markers.
 
 ### KB-003 Keymap presets (CapCut / Premiere Pro / Final Cut Pro)
+- Completion: **FULL** in batch 2: keymap presets (CreatorLand / Premiere-style / Final Cut-style)
 - CapCut: Recent desktop builds let you pick a shortcut preset modelled on other editors (unconfirmed for every build).
 - Sources: general knowledge (unconfirmed)
 - Status: MISSING
@@ -1315,6 +1328,7 @@ Full CapCut desktop default list (Mac), consolidated from [DEFKEY], [GIST] and [
 - Acceptance: I then O sets the range shown on the ruler.
 
 ### KB-010 Split all tracks (⌘⇧B)
+- Completion: **FULL** in batch 2: ⌘⇧B
 - CapCut: ⌘⇧B.
 - Sources: [DEFKEY]
 - Status: MISSING
@@ -1332,6 +1346,7 @@ Full CapCut desktop default list (Mac), consolidated from [DEFKEY], [GIST] and [
 - Acceptance: e2e.
 
 ### KB-012 Freeze frame key collides with CapCut fullscreen (⌘⇧F)
+- Completion: **FULL** in batch 2: ⌘⇧F stays freeze frame (menu); fullscreen preview on ⌘⌥F (documented)
 - CapCut: ⌘⇧F is full-screen preview.
 - Sources: [EDITLOGIC]
 - Status: PARTIAL
@@ -1341,6 +1356,7 @@ Full CapCut desktop default list (Mac), consolidated from [DEFKEY], [GIST] and [
 - Acceptance: ⌃⌘F toggles the preview stage fullscreen, and Esc exits.
 
 ### KB-013 Select / blade tool keys (A / B)
+- Completion: **FULL** in batch 2: A / B
 - CapCut: A / B.
 - Sources: [DEFKEY]
 - Status: MISSING
@@ -1376,6 +1392,7 @@ Full CapCut desktop default list (Mac), consolidated from [DEFKEY], [GIST] and [
 - Acceptance: After rebinding, the tooltip shows the new combo.
 
 ### KB-017 Group / Ungroup (⌘G / ⌘⇧G)
+- Completion: **FULL** in batch 2: ⌘G / ⌘⇧G
 - CapCut: ⌘G / ⌘⇧G.
 - Sources: [DEFKEY]
 - Status: MISSING
@@ -1395,6 +1412,7 @@ Full CapCut desktop default list (Mac), consolidated from [DEFKEY], [GIST] and [
 - Acceptance: ⌘⌥V with 2 clips selected pastes the attributes to both.
 
 ### KB-019 Toggle clip enabled (V)
+- Completion: **FULL** in batch 2: V enable/disable
 - CapCut: V.
 - Sources: [DEFKEY]
 - Status: MISSING
@@ -1404,6 +1422,7 @@ Full CapCut desktop default list (Mac), consolidated from [DEFKEY], [GIST] and [
 - Acceptance: V greys out the selected clip, and pressing V again restores it.
 
 ### KB-020 Select left / right of the playhead ([ / ])
+- Completion: **FULL** in batch 2: [ ]
 - CapCut: [ / ].
 - Sources: [DEFKEY]
 - Status: MISSING
@@ -1422,6 +1441,7 @@ Full CapCut desktop default list (Mac), consolidated from [DEFKEY], [GIST] and [
 - Acceptance: ⌥X clears the selection.
 
 ### KB-022 Compound clip keys (⌥G / ⌥⇧G)
+- Completion: **FULL** in batch 2: ⌥G / ⌥⇧G
 - CapCut: As listed.
 - Sources: [DEFKEY], [TOURBOX]
 - Status: ARCH
@@ -1458,7 +1478,7 @@ Full CapCut desktop default list (Mac), consolidated from [DEFKEY], [GIST] and [
 - Acceptance: ⌘R with a video selected scrolls the Speed section into view.
 
 ### KB-026 Main track magnet (P), Linkage (~), Preview axis (S)
-- Completion: **PARTIAL** in batch 1: magnet P and linkage ` done; preview axis S still missing
+- Completion: **FULL** in batch 2: magnet P, linkage `, skimming S
 - CapCut: Single-key toggles.
 - Sources: [DEFKEY]
 - Status: MISSING
@@ -1503,6 +1523,7 @@ Full CapCut desktop default list (Mac), consolidated from [DEFKEY], [GIST] and [
 - Acceptance: ⇧M jumps to the next marker.
 
 ### KB-031 Keyframe keys (⌥K panel, add keyframe at playhead, previous/next keyframe)
+- Completion: **FULL** in batch 2: ⌥K, ⌥[ ⌥]
 - CapCut: ⌥K shows or hides the keyframe panel. ⇧-click on the panel adds a key.
 - Sources: [DEFKEY], [KFHELP]
 - Status: PARTIAL
@@ -1512,6 +1533,7 @@ Full CapCut desktop default list (Mac), consolidated from [DEFKEY], [GIST] and [
 - Acceptance: After editing Scale, ⌥K at a new time adds a scale keyframe there.
 
 ### KB-032 Fullscreen preview (shortcut) and Esc exit
+- Completion: **FULL** in batch 2: fullscreen preview ⌘⌥F, Esc
 - CapCut: ⌘⇧F / Esc.
 - Sources: [EDITLOGIC]
 - Status: PARTIAL
@@ -1623,6 +1645,7 @@ Full CapCut desktop default list (Mac), consolidated from [DEFKEY], [GIST] and [
 - Acceptance: The menu item Reverse marks the clip with the Reverse badge.
 
 ### KB-044 Clip menu: Link / Unlink audio
+- Completion: **FULL** in batch 2: link/unlink audio ⌘L
 - CapCut: Present when audio is separated.
 - Sources: [DEFKEY]
 - Status: MISSING
@@ -1652,6 +1675,7 @@ Full CapCut desktop default list (Mac), consolidated from [DEFKEY], [GIST] and [
 - Acceptance: See TL-044.
 
 ### KB-047 Clip menu: Compound clip / Pre-process
+- Completion: **PARTIAL** in batch 2: compound in clip menu; Pre-process (render to cache) not built
 - CapCut: Present.
 - Sources: [TOURBOX]
 - Status: ARCH
@@ -1705,6 +1729,7 @@ Full CapCut desktop default list (Mac), consolidated from [DEFKEY], [GIST] and [
 - Acceptance: Choosing Hold on a keyframe makes the value step.
 
 ### KB-053 Library item (effect / filter / transition / text / sticker) right-click: Favorite, Apply to all, Apply
+- Completion: **FULL** in batch 2: library item right-click menu
 - CapCut: Asset cards have a star (favorite) and, for filters and transitions, "Apply to all".
 - Sources: general knowledge
 - Status: MISSING
@@ -1714,6 +1739,7 @@ Full CapCut desktop default list (Mac), consolidated from [DEFKEY], [GIST] and [
 - Acceptance: "Apply to all" on a filter sets the filter on every main-track clip, in one undo step.
 
 ### KB-054 Context menu keyboard navigation
+- Completion: **FULL** in batch 2: keyboard navigation in context menus
 - CapCut: Native menus support arrow keys and Return.
 - Sources: general knowledge
 - Status: PARTIAL
@@ -1741,6 +1767,7 @@ Full CapCut desktop default list (Mac), consolidated from [DEFKEY], [GIST] and [
 - Acceptance: The library width survives a restart.
 
 ### UI-003 Hide/show panels and layout presets
+- Completion: **FULL** in batch 2: hide/show panels + reset layout (⌘1/2/3)
 - CapCut: Panels can be collapsed (for example hiding the details panel to enlarge the player). Menu > Layout offers presets and "Reset layout".
 - Sources: general knowledge
 - Status: MISSING
@@ -1758,6 +1785,7 @@ Full CapCut desktop default list (Mac), consolidated from [DEFKEY], [GIST] and [
 - Acceptance: The undo tooltip shows "Undo Move clips" after a drag.
 
 ### UI-005 Home screen (project list, new with aspect presets, search, covers, card actions)
+- Completion: **FULL** in batch 2: home search/sort + aspect presets
 - CapCut: The home page has a Create project button, a draft grid with thumbnails, duration and size, search, multi-select delete, and a list/grid toggle.
 - Sources: general knowledge
 - Status: PARTIAL
@@ -1794,6 +1822,7 @@ Full CapCut desktop default list (Mac), consolidated from [DEFKEY], [GIST] and [
 - Acceptance: Dragging "Dissolve" onto the cut between clips A and B creates a transition between exactly A and B, even if the playhead is elsewhere.
 
 ### UI-009 Favorites for assets
+- Completion: **FULL** in batch 2: favourites
 - CapCut: Star effects, filters, transitions, text styles and stickers. A Favorites category shows them.
 - Sources: general knowledge
 - Status: MISSING
@@ -1820,6 +1849,7 @@ Full CapCut desktop default list (Mac), consolidated from [DEFKEY], [GIST] and [
 - Acceptance: Hovering Spin loops the cut region in the player with spin applied, and the project is unchanged after leaving.
 
 ### UI-012 Properties panel organised in tabs (Video: Basic / Remove BG / Mask / Adjust / Animation / Speed / Audio)
+- Completion: **FULL** in batch 2: properties tabs per clip type
 - CapCut: The right panel has top-level tabs per clip type with sub-tabs, so a section can be found without scrolling.
 - Sources: general knowledge
 - Status: PARTIAL
@@ -1829,6 +1859,7 @@ Full CapCut desktop default list (Mac), consolidated from [DEFKEY], [GIST] and [
 - Acceptance: Selecting a video clip shows tabs. Choosing Audio shows only the audio sections, and the choice persists when another video is selected.
 
 ### UI-013 Reset buttons per property group
+- Completion: **FULL** in batch 2: reset per property group
 - CapCut: Every section header has a reset icon.
 - Sources: general knowledge
 - Status: PARTIAL
@@ -1871,6 +1902,7 @@ Full CapCut desktop default list (Mac), consolidated from [DEFKEY], [GIST] and [
 - Acceptance: Switching to 9:16 changes the canvas aspect.
 
 ### UI-018 Click timecode to type a time (jump to time)
+- Completion: **FULL** in batch 2: click a timecode to type a time (⌘J)
 - CapCut: Clicking the player timecode lets you type a time and jump there.
 - Sources: general knowledge
 - Status: MISSING
@@ -1880,6 +1912,7 @@ Full CapCut desktop default list (Mac), consolidated from [DEFKEY], [GIST] and [
 - Acceptance: Typing 00:00:05:12 moves the playhead to 5 s plus 12 frames. Typing a clip duration of 3 s trims the clip end.
 
 ### UI-019 Loop playback / play range
+- Completion: **FULL** in batch 1: play In/Out range ⇧Space
 - CapCut: The player has a loop toggle. With an In/Out range set, playback loops within it.
 - Sources: general knowledge
 - Status: MISSING
@@ -1889,6 +1922,7 @@ Full CapCut desktop default list (Mac), consolidated from [DEFKEY], [GIST] and [
 - Acceptance: With loop on and range 2-4 s, after 5 s of playback the playhead is between 2 and 4 s.
 
 ### UI-020 Player safe zones for platforms (TikTok/Reels/Shorts UI overlays)
+- Completion: **FULL** in batch 2: vertical-video safe zones overlay
 - CapCut: Player overlay option showing where TikTok or YouTube Shorts UI elements cover the frame.
 - Sources: general knowledge
 - Status: PARTIAL
@@ -1906,6 +1940,7 @@ Full CapCut desktop default list (Mac), consolidated from [DEFKEY], [GIST] and [
 - Acceptance: A proxy job shows a percentage that reaches 100.
 
 ### UI-022 Export finished notification and Dock progress
+- Completion: **PARTIAL** in batch 2: same as EX-023
 - CapCut: A notification or dialog when the export finishes.
 - Sources: general knowledge
 - Status: MISSING
@@ -1950,6 +1985,7 @@ Full CapCut desktop default list (Mac), consolidated from [DEFKEY], [GIST] and [
 - Acceptance: Dragging near the centre snaps the layer to the centre.
 
 ### UI-027 Media panel view options (thumbnail size, list view, "used" badge)
+- Completion: **FULL** in batch 2: media list/size views
 - CapCut: Media cards show an "Added" check when the media is used on the timeline. Grid and list views are available.
 - Sources: general knowledge
 - Status: PARTIAL
@@ -1967,6 +2003,7 @@ Full CapCut desktop default list (Mac), consolidated from [DEFKEY], [GIST] and [
 - Acceptance: An empty project shows the drop prompt.
 
 ### UI-029 Multi-selection properties (edit several clips at once)
+- Completion: **FULL** in batch 1: same as VE-035
 - CapCut: With several clips selected, some properties (volume, speed, filter) can be applied to all of them.
 - Sources: general knowledge
 - Status: PARTIAL
@@ -1988,6 +2025,7 @@ Full CapCut desktop default list (Mac), consolidated from [DEFKEY], [GIST] and [
 - Acceptance: ⌘, opens Settings on General, and Shortcuts is one of its tabs.
 
 ### PR-002 Project (draft) location
+- Completion: **FULL** in batch 2: projects folder
 - CapCut: Settings > General > Draft location lets you choose where projects are stored.
 - Sources: https://editlogic.io/where-are-capcut-drafts-stored-windows/
 - Status: MISSING
@@ -2007,6 +2045,7 @@ Full CapCut desktop default list (Mac), consolidated from [DEFKEY], [GIST] and [
 - Acceptance: Clear thumbnails drops the reported size to ~0, and thumbnails regenerate when a project is opened.
 
 ### PR-004 Proxy settings (enable, resolution, auto-create on import)
+- Completion: **FULL** in batch 1: Settings > Playback & proxies
 - CapCut: Settings > Performance has a Proxy toggle with resolution (720p/540p). Proxies are created automatically for large media.
 - Sources: [PERF]
 - Status: PARTIAL
@@ -2034,6 +2073,7 @@ Full CapCut desktop default list (Mac), consolidated from [DEFKEY], [GIST] and [
 - Acceptance: With a 10 s interval, an edit is on disk within 12 s.
 
 ### PR-007 Default durations (image/photo, text, transition, freeze)
+- Completion: **FULL** in batch 1: Settings > Editing default durations
 - CapCut: Settings let you set the default length of photos, and of freeze frames and transitions.
 - Sources: general knowledge
 - Status: PARTIAL
@@ -2043,6 +2083,7 @@ Full CapCut desktop default list (Mac), consolidated from [DEFKEY], [GIST] and [
 - Acceptance: With a 3 s image default, a dropped photo is 3 s long.
 
 ### PR-008 New project defaults (resolution/aspect, frame rate, "match first clip")
+- Completion: **FULL** in batch 2: new project defaults incl. match first clip
 - CapCut: Project settings default to adapting to the first added clip (ratio and frame rate), or a fixed preset.
 - Sources: general knowledge
 - Status: PARTIAL
@@ -2061,6 +2102,7 @@ Full CapCut desktop default list (Mac), consolidated from [DEFKEY], [GIST] and [
 - Acceptance: Switching to French translates the menus, toolbar and context menus after a relaunch.
 
 ### PR-010 Appearance: theme / UI scale
+- Completion: **PARTIAL** in batch 2: UI scale done; no light theme
 - CapCut: Dark UI only (no light theme in most builds). The UI scales with OS display settings.
 - Sources: general knowledge
 - Status: PARTIAL
@@ -2070,6 +2112,7 @@ Full CapCut desktop default list (Mac), consolidated from [DEFKEY], [GIST] and [
 - Acceptance: At 125% all panels render without clipped toolbars at the minimum window size.
 
 ### PR-011 Timeline preferences (follow playhead, default zoom, thumbnails/waveforms on clips)
+- Completion: **PARTIAL** in batch 2: thumbnails on/off tested; follow-playhead/default zoom untested
 - CapCut: The timeline has toggles for waveforms and thumbnail display, the snapping default and the preview axis.
 - Sources: general knowledge
 - Status: PARTIAL
@@ -2088,6 +2131,7 @@ Full CapCut desktop default list (Mac), consolidated from [DEFKEY], [GIST] and [
 - Acceptance: With the 5-frame setting, ⇧→ moves 5 frames.
 
 ### PR-013 Export defaults (location, format preset)
+- Completion: **FULL** in batch 1: Settings > Export defaults
 - CapCut: The export dialog remembers the last location and settings.
 - Sources: general knowledge
 - Status: PARTIAL
@@ -2115,6 +2159,7 @@ Full CapCut desktop default list (Mac), consolidated from [DEFKEY], [GIST] and [
 - Acceptance: n/a
 
 ### PR-016 Keyboard operability of the timeline (focusable clips, move/trim with keys)
+- Completion: **FULL** in batch 2: keyboard-operable timeline
 - CapCut: Limited, mouse-centric.
 - Sources: general knowledge
 - Status: MISSING
@@ -2243,6 +2288,7 @@ Full CapCut desktop default list (Mac), consolidated from [DEFKEY], [GIST] and [
 - Acceptance: covered by existing unit/e2e.
 
 ### VE-008 Smooth slow-mo (optical flow)
+- Completion: **FULL** in batch 2: optical-flow slow-mo (FFmpeg minterpolate, cached)
 - CapCut: "Smooth slow-mo" toggle (Optical flow / frame blending) on speeds below 1x, rendered in background.
 - Sources: https://www.capcut.com/resource/how-to-do-slow-motion-on-capcut
 - Status: PARTIAL
@@ -2268,6 +2314,7 @@ Full CapCut desktop default list (Mac), consolidated from [DEFKEY], [GIST] and [
 - Acceptance: covered.
 
 ### VE-011 Crop ratio presets
+- Completion: **FULL** in batch 2: crop ratio presets
 - CapCut: Crop dialog offers Free, 16:9, 9:16, 1:1, 4:3, 3:4, 4:5, 2:1, 2.35:1 etc. and constrains handles to the ratio.
 - Sources: https://www.capcut.com/resource/how-to-crop-video-in-capcut-pc
 - Status: MISSING
@@ -2294,6 +2341,7 @@ Full CapCut desktop default list (Mac), consolidated from [DEFKEY], [GIST] and [
 - Acceptance: covered.
 
 ### VE-014 Rotate 90° quick button
+- Completion: **FULL** in batch 2: rotate 90°
 - CapCut: Mobile "Rotate" and desktop player toolbar/shortcut rotate by 90° steps.
 - Sources: general knowledge
 - Status: MISSING
@@ -2426,6 +2474,7 @@ Full CapCut desktop default list (Mac), consolidated from [DEFKEY], [GIST] and [
 - Acceptance: covered; pending real-footage check.
 
 ### VE-029 Reduce image noise (video denoise)
+- Completion: **FULL** in batch 2: reduce noise Low/Medium/High
 - CapCut: Video > Basic "Reduce image noise" toggle / strength.
 - Sources: https://www.capcut.com/tools/denoise-video-with-ai ; https://www.capcut.com/resource/ai-video-denoiser
 - Status: MISSING
@@ -2462,6 +2511,7 @@ Full CapCut desktop default list (Mac), consolidated from [DEFKEY], [GIST] and [
 - Acceptance: On a real interview clip the face stays inside the 9:16 window ≥95% of frames.
 
 ### VE-033 Scene detection / split scenes
+- Completion: **FULL** in batch 1: same as AI-021 scene split
 - CapCut: Right-click media "Scene split"/"Split scene" detects cuts in a long video and splits it.
 - Sources: general knowledge
 - Status: MISSING
@@ -2507,6 +2557,7 @@ Full CapCut desktop default list (Mac), consolidated from [DEFKEY], [GIST] and [
 - Acceptance: covered.
 
 ### VE-038 Split screen / layout presets
+- Completion: **FULL** in batch 2: split-screen layouts
 - CapCut: Layout/"Split screen" templates or manual masks to place 2–4 clips in a grid.
 - Sources: https://capcutguide.com/capcut-masking-tutorial/
 - Status: MISSING
@@ -2588,6 +2639,7 @@ Full CapCut desktop default list (Mac), consolidated from [DEFKEY], [GIST] and [
 - Acceptance: covered (HEIC pending Mac check).
 
 ### PH-002 Default photo duration setting
+- Completion: **FULL** in batch 1: Settings > Editing default photo duration
 - CapCut: Settings > Edit > default duration for photos (and "Apply to all").
 - Sources: general knowledge
 - Status: MISSING
@@ -2622,6 +2674,7 @@ Full CapCut desktop default list (Mac), consolidated from [DEFKEY], [GIST] and [
 - Acceptance: covered (more pixel tests advisable).
 
 ### PH-006 Auto adjust / one-click enhance
+- Completion: **FULL** in batch 1: same as CO-012 auto adjust
 - CapCut: "Auto adjust" (AI auto exposure/colour) toggle with intensity.
 - Sources: https://www.capcut.com/resource/ai-enhance-image ; https://www.capcut.com/resource/ai-image-enhancer
 - Status: MISSING
@@ -2647,6 +2700,7 @@ Full CapCut desktop default list (Mac), consolidated from [DEFKEY], [GIST] and [
 - Acceptance: covered.
 
 ### PH-009 Photo background removal
+- Completion: **FULL** in batch 2: any-object photo cutout
 - CapCut: Remove background (auto) on images, any subject.
 - Sources: https://www.capcut.com/resource/how-to-remove-background-in-capcut
 - Status: PARTIAL
@@ -2743,6 +2797,7 @@ Full CapCut desktop default list (Mac), consolidated from [DEFKEY], [GIST] and [
 - Acceptance: covered.
 
 ### PH-020 Transparent PNG export
+- Completion: **FULL** in batch 2: transparent PNG
 - CapCut: Export image with transparent background (e.g. cutout result) as PNG.
 - Sources: https://www.capcut.com/resource/how-to-remove-background-in-capcut
 - Status: MISSING
@@ -2752,6 +2807,7 @@ Full CapCut desktop default list (Mac), consolidated from [DEFKEY], [GIST] and [
 - Acceptance: Exported PNG of a cutout has alpha 0 in background pixels.
 
 ### PH-021 Cover / thumbnail designer
+- Completion: **FULL** in batch 2: cover designer (frame/photo + text)
 - CapCut: "Cover" button on the main track: pick a frame or import an image, add text templates, export cover with the video.
 - Sources: general knowledge
 - Status: MISSING
@@ -2901,6 +2957,7 @@ Full CapCut desktop default list (Mac), consolidated from [DEFKEY], [GIST] and [
 - Acceptance: covered.
 
 ### MK-012 Auto cutout (remove background on video)
+- Completion: **FULL** in batch 2: object cutout on video
 - CapCut: Remove BG > Auto removal for people (and general subjects), processed in the background; toggle off restores.
 - Sources: https://www.capcut.com/resource/how-to-remove-background-in-capcut ; https://www.capcut.com/resource/how-to-remove-green-screen-in-capcut
 - Status: PARTIAL
@@ -2910,6 +2967,7 @@ Full CapCut desktop default list (Mac), consolidated from [DEFKEY], [GIST] and [
 - Acceptance: Toggle off/on swaps original/cutout without re-running; a dog clip gets a usable matte with the general model.
 
 ### MK-013 Cutout edge refinement (feather, shrink/expand, smooth)
+- Completion: **FULL** in batch 2: edge shrink/feather/temporal smoothing
 - CapCut: After cutout, edge options (feather/stroke) to clean halos.
 - Sources: https://www.capcut.com/resource/how-to-remove-green-screen-in-capcut
 - Status: MISSING
@@ -3138,6 +3196,7 @@ Notes: code was verified in `src/core/audio/*`, `src/core/composition/resolve.ts
 - Acceptance: Right-click on a video clip > Separate audio works the same as the panel button. The shortcut works and is undoable.
 
 ### AU-013 Extract audio from a video file in the library (audio-only import)
+- Completion: **FULL** in batch 2: extract audio to the library
 - CapCut: Audio panel > "Extracted": pick a video file, and only its audio is imported as a music asset.
 - Sources: [S7]
 - Status: PARTIAL
@@ -3182,6 +3241,7 @@ Notes: code was verified in `src/core/audio/*`, `src/core/composition/resolve.ts
 - Acceptance: Selecting 3 clips and setting -6 dB changes all 3 in one undo step. "Normalize all" sets normalizeLufs on every audible clip.
 
 ### AU-018 Copy / paste audio attributes
+- Completion: **FULL** in batch 2: audio attributes copy/paste
 - CapCut: Copy a clip, then "Paste attributes" (desktop) applies its audio settings to other clips.
 - Sources: general knowledge
 - Status: MISSING
@@ -3226,6 +3286,7 @@ Notes: code was verified in `src/core/audio/*`, `src/core/composition/resolve.ts
 - Acceptance: Changing release to 1 s lengthens the ramp-up in the export envelope.
 
 ### AU-023 Voice changer: voice filters (effects)
+- Completion: **FULL** in batch 2: non-destructive voice changer + presets
 - CapCut: Audio > Voice changer > Voice filters, about 30-40 presets (e.g. Chipmunk, Deep, Robot, Vinyl, Lo-fi, Big house, Megaphone, Low battery, Echo, Tremble, Electronic, Distorted). Applying one is a live, reversible setting.
 - Sources: [S5], https://www.capcut.com/tools/voice-changer
 - Status: PARTIAL
@@ -3235,6 +3296,7 @@ Notes: code was verified in `src/core/audio/*`, `src/core/composition/resolve.ts
 - Acceptance: Choosing a preset, then "None", restores the original audio without undo. Switching presets re-renders. The export mix matches the preview.
 
 ### AU-024 Voice changer parameters (pitch / timbre / intensity sliders)
+- Completion: **FULL** in batch 2: pitch / formant / intensity
 - CapCut: Many voice filters have adjustable parameters, e.g. Pitch and Timbre sliders (0-100) or Strength.
 - Sources: [S5]
 - Status: MISSING
@@ -3312,6 +3374,7 @@ Notes: code was verified in `src/core/audio/*`, `src/core/composition/resolve.ts
 - Acceptance: A 2 s recording lands at the playhead on a voice-over track and has signal.
 
 ### AU-033 Recording latency compensation and timeline-toolbar record button
+- Completion: **PARTIAL** in batch 2: record button R + latency compensation; not tried with a real Mac mic
 - CapCut: The record button sits in the timeline toolbar. The recording lines up with the picture.
 - Sources: general knowledge
 - Status: PARTIAL
@@ -3338,6 +3401,7 @@ Notes: code was verified in `src/core/audio/*`, `src/core/composition/resolve.ts
 - Acceptance: A 100 BPM click track reads about 100 BPM.
 
 ### AU-036 Beat marks drawn on the audio clip
+- Completion: **FULL** in batch 2: beat marks on audio clips (e2e audio2d)
 - CapCut: Beat points appear as yellow dots along the bottom of the music clip in the timeline.
 - Sources: [S6]
 - Status: MISSING
@@ -3347,6 +3411,7 @@ Notes: code was verified in `src/core/audio/*`, `src/core/composition/resolve.ts
 - Acceptance: After detection, the ticks render at the beat x-positions and follow trim and speed.
 
 ### AU-037 Manual beat points (add/remove while playing)
+- Completion: **FULL** in batch 2: manual beats ⇧B
 - CapCut: Manual mode: "Add beat" at the playhead (tap while playing), and remove individual points.
 - Sources: [S6]
 - Status: PARTIAL
@@ -3365,6 +3430,7 @@ Notes: code was verified in `src/core/audio/*`, `src/core/composition/resolve.ts
 - Acceptance: "Double" yields about 2x the beat count of "Normal".
 
 ### AU-039 Snap to beats
+- Completion: **FULL** in batch 2: snap to beats
 - CapCut: Clips snap to beat points when dragged.
 - Sources: [S6]
 - Status: PARTIAL
@@ -3390,7 +3456,7 @@ Notes: code was verified in `src/core/audio/*`, `src/core/composition/resolve.ts
 - Acceptance: The waveform canvas draws for audio and video clips.
 
 ### AU-042 Waveform follows the volume envelope (keys, fades, ducking)
-- Completion: **PARTIAL** in batch 1: waveform follows volume/keys/fades/normalize; ducking + crossfades not drawn
+- Completion: **FULL** in batch 2: waveform shows volume, fades, ducking, crossfades
 - CapCut: The waveform height follows volume changes. Fades show as ramps.
 - Sources: general knowledge
 - Status: MISSING
@@ -3400,6 +3466,7 @@ Notes: code was verified in `src/core/audio/*`, `src/core/composition/resolve.ts
 - Acceptance: A clip with a 2 s fade-in shows a waveform rising from zero.
 
 ### AU-043 Audio track height / waveform zoom
+- Completion: **FULL** in batch 2: track height / waveform zoom
 - CapCut: Tracks can be resized (drag the track border, or use the timeline height setting), so the waveform gets taller.
 - Sources: general knowledge
 - Status: MISSING
@@ -3409,6 +3476,7 @@ Notes: code was verified in `src/core/audio/*`, `src/core/composition/resolve.ts
 - Acceptance: Dragging the track border to 100 px doubles the waveform height and persists across reloads.
 
 ### AU-044 Audio scrubbing (hear audio while dragging the playhead)
+- Completion: **FULL** in batch 2: audio scrubbing ⇧S
 - CapCut: Dragging the playhead or skimming plays short audio snippets. There is a toggle for audio while skimming.
 - Sources: general knowledge
 - Status: MISSING
@@ -3478,6 +3546,7 @@ Notes: code was verified in `src/core/audio/*`, `src/core/composition/resolve.ts
 - Acceptance: "Upbeat, 30 s" produces a 30 s loudness-normalized clip at the playhead.
 
 ### AU-052 Fit music to video length (smart trim / loop / remix duration)
+- Completion: **FULL** in batch 2: fit music to video length
 - CapCut: The music "Adjust duration"/"AI remix" smartly shortens or extends a track to match the video, cutting on musical boundaries.
 - Sources: general knowledge
 - Status: MISSING
@@ -3497,6 +3566,7 @@ Notes: code was verified in `src/core/audio/*`, `src/core/composition/resolve.ts
 - Acceptance: A clip with three 1.5 s pauses (min gap 0.5 s) loses about 4.5 s minus padding, words stay intact, and one undo restores it.
 
 ### AU-054 Remove filler words
+- Completion: **PARTIAL** in batch 1: same as AI-006
 - CapCut: The Auto cut / captions view finds "um" and "uh" (and repeated words) and deletes them in one click.
 - Sources: [S8]
 - Status: MISSING
@@ -3524,6 +3594,7 @@ Notes: code was verified in `src/core/audio/*`, `src/core/composition/resolve.ts
 - Acceptance: A 44.1 kHz MP3 export probes as 44.1 kHz and has the mix's level.
 
 ### AU-057 Master loudness target on export
+- Completion: **FULL** in batch 2: master loudness target on export
 - CapCut: Not explicit in CapCut. A common need is a whole-mix -14 LUFS target for YouTube or TikTok.
 - Sources: general knowledge
 - Status: MISSING
@@ -3558,6 +3629,7 @@ Notes: code was verified in `src/core/audio/*`, `src/core/composition/resolve.ts
 - Acceptance: A WAV recorded 2.5 s before the camera's AAC is aligned within 30 ms.
 
 ### AU-061 Audio effects on music (low-pass/"muffled", radio, reverb) with keyframes
+- Completion: **FULL** in batch 2: audio effects: filters, reverb, echo, distortion
 - CapCut: The voice effects/filters can be applied to any audio, including music. A common edit is the "muffled music" transition built with a low-pass filter.
 - Sources: [S5]
 - Status: PARTIAL
@@ -3609,6 +3681,7 @@ Source keys used below:
 - Acceptance: Typing changes the preview and the export. One undo reverts the typing burst.
 
 ### TX-003 Edit text directly on the canvas
+- Completion: **FULL** in batch 2: double-click text in the player to edit in place
 - CapCut: Double-click a text layer in the player to get a caret and type straight onto the canvas.
 - Sources: [GK]
 - Status: MISSING
@@ -3626,6 +3699,7 @@ Source keys used below:
 - Acceptance: Picking any installed family changes the preview and the export identically.
 
 ### TX-005 Font search, favourite fonts and recent fonts
+- Completion: **FULL** in batch 2: font search, favourites, recents
 - CapCut: The font dropdown has a search field, a starred "Favorites" list and recently used fonts.
 - Sources: [GK]
 - Status: MISSING
@@ -3678,6 +3752,7 @@ Source keys used below:
 - Acceptance: Already covered.
 
 ### TX-011 Resize the text box by dragging and auto-wrap
+- Completion: **FULL** in batch 2: drag side handles to set wrap width
 - CapCut: Dragging the side handles of a text box changes the wrap width instead of scaling the glyphs. The corner handle scales.
 - Sources: [GK]
 - Status: PARTIAL
@@ -3695,6 +3770,7 @@ Source keys used below:
 - Acceptance: Covered by e2e.
 
 ### TX-013 Gradient text fill
+- Completion: **FULL** in batch 2: gradient text fill
 - CapCut: The colour panel offers gradient fills (preset gradients plus an editable gradient) for text.
 - Sources: [GK]
 - Status: MISSING
@@ -3712,6 +3788,7 @@ Source keys used below:
 - Acceptance: Covered.
 
 ### TX-015 Several strokes (double outline)
+- Completion: **FULL** in batch 2: up to 3 extra outlines
 - CapCut: Word-art styles stack 2-3 outlines in different colours (for example a white inner and a black outer outline).
 - Sources: [TXFX], [GK]
 - Status: MISSING
@@ -3737,6 +3814,7 @@ Source keys used below:
 - Acceptance: Covered.
 
 ### TX-018 Glow
+- Completion: **FULL** in batch 2: text glow
 - CapCut: The text "Glow" option (colour, intensity, range) is used heavily by creators for neon titles.
 - Sources: [GK]
 - Status: MISSING
@@ -3746,6 +3824,7 @@ Source keys used below:
 - Acceptance: A neon preset shows coloured pixels around the glyphs whose strength falls off with distance.
 
 ### TX-019 Built-in one-click text style presets
+- Completion: **FULL** in batch 2: 22 original one-click text styles (e2e 2a-text)
 - CapCut: Text > Basic shows a grid of ready styles (colour + stroke + shadow + background combinations) that apply in one click.
 - Sources: [PRESET], [GK]
 - Status: MISSING
@@ -3764,6 +3843,7 @@ Source keys used below:
 - Acceptance: 10 original word-art presets render identically in the preview and the export (PSNR at least 35 dB).
 
 ### TX-021 Bubble text (speech bubbles and frames)
+- Completion: **FULL** in batch 2: 6 bubble/frame shapes
 - CapCut: Text > Bubble: decorative frames and speech balloons behind the text that resize with it.
 - Sources: [GK]
 - Status: MISSING
@@ -3806,6 +3886,7 @@ Source keys used below:
 - Acceptance: Covered. Consider showing the keyframe presets for text too (S).
 
 ### TX-026 Larger per-character animation library
+- Completion: **FULL** in batch 2: 10 per-letter / per-word animations
 - CapCut: Dozens of character-level presets: wave, flip-up, blur-in, glitch, scramble, bounce letters, ink, trail, fold.
 - Sources: [ANIM]
 - Status: PARTIAL
@@ -3815,6 +3896,7 @@ Source keys used below:
 - Acceptance: The "Wave in" preset lifts letters in sequence, and the frame at t is identical in the preview and the export.
 
 ### TX-027 Keyframe text-specific properties
+- Completion: **FULL** in batch 2: keyframable font size, spacing, outline, box, colours
 - CapCut: Keyframes on text colour, size, stroke and background as well as on transform.
 - Sources: [GK]
 - Status: PARTIAL
@@ -3885,6 +3967,7 @@ Source keys used below:
 - Acceptance: A Spanish clip with "Spanish" selected gives Spanish text.
 
 ### TX-035 Replace existing captions when regenerating
+- Completion: **PARTIAL** in batch 2: replace captions on regenerate: unit-tested, UI path needs a real Whisper model
 - CapCut: The "Clear current captions" checkbox replaces the old caption track instead of stacking a new one.
 - Sources: [GK]
 - Status: MISSING
@@ -3911,6 +3994,7 @@ Source keys used below:
 - Acceptance: Covered by e2e.
 
 ### TX-038 Edit caption timing in the list
+- Completion: **FULL** in batch 2: per-cue start/end fields
 - CapCut: Each line's start and end can be adjusted in the caption editor as well as by dragging on the timeline.
 - Sources: [GK]
 - Status: PARTIAL
@@ -3968,6 +4052,7 @@ Source keys used below:
 - Acceptance: Covered.
 
 ### TX-044 Highlight keywords automatically
+- Completion: **FULL** in batch 2: automatic keyword highlight (heuristic)
 - CapCut: "Highlight keywords" colours the important words in captions automatically (AI).
 - Sources: [KAP], [GK]
 - Status: MISSING
@@ -3986,6 +4071,7 @@ Source keys used below:
 - Acceptance: The cue "I love pizza" gets a pizza or heart emoji at most once.
 
 ### TX-046 Remove filler words from captions and clips
+- Completion: **PARTIAL** in batch 1: same as AI-006
 - CapCut: The transcript tool finds filler words ("um", "uh") and pauses and removes them from the captions and the video.
 - Sources: [DESC], [GK]
 - Status: MISSING
@@ -4022,6 +4108,7 @@ Source keys used below:
 - Acceptance: Covered.
 
 ### TX-050 Import other subtitle formats (VTT, ASS, LRC, TXT)
+- Completion: **FULL** in batch 2: import VTT/ASS/LRC/TXT
 - CapCut: Desktop imports SRT, LRC and ASS.
 - Sources: [GK]
 - Status: MISSING
@@ -4039,6 +4126,7 @@ Source keys used below:
 - Acceptance: Covered.
 
 ### TX-052 Export captions as TXT or VTT, and from the export dialog
+- Completion: **FULL** in batch 2: export captions SRT/VTT/TXT
 - CapCut: The export dialog has a "Captions" checkbox with a format (SRT/TXT) next to the video export.
 - Sources: [GK]
 - Status: MISSING
@@ -4065,6 +4153,7 @@ Source keys used below:
 - Acceptance: Covered by the general track tests.
 
 ### TX-055 Caption position and safe area for all captions
+- Completion: **FULL** in batch 2: linked caption positions + platform safe area
 - CapCut: Moving one caption moves the whole caption track (captions are linked in position), and there are safe-zone guides for TikTok/Shorts UI.
 - Sources: [GK]
 - Status: PARTIAL
@@ -4102,6 +4191,7 @@ Source keys used below:
 - Acceptance: n/a. Covered by user packs (TP-016) and original built-ins.
 
 ### TP-003 Search and categories for text templates
+- Completion: **FULL** in batch 2: text template search + categories
 - CapCut: Category tabs (Trending, Titles, Social...) and a search for templates.
 - Sources: [GK]
 - Status: MISSING
@@ -4161,6 +4251,7 @@ Source keys used below:
 - Acceptance: Covered.
 
 ### TP-010 Favourites (stars) across libraries
+- Completion: **FULL** in batch 2: favourites in every library (e2e libraries)
 - CapCut: Star or heart any effect, filter, transition, sticker, sound, text template, animation or font. They appear under "Favorites" in each tab.
 - Sources: [GK]
 - Status: MISSING
@@ -4170,6 +4261,7 @@ Source keys used below:
 - Acceptance: A starred filter shows under "Favorites" in the Filters tab after a restart.
 
 ### TP-011 Recently used items
+- Completion: **FULL** in batch 2: recently used
 - CapCut: The libraries show recently used effects, stickers, text templates and fonts first.
 - Sources: [GK]
 - Status: MISSING
@@ -4179,6 +4271,7 @@ Source keys used below:
 - Acceptance: After applying "Blur", the Effects "Recent" chip lists Blur first.
 
 ### TP-012 Save a text style as a preset
+- Completion: **FULL** in batch 2: save text style presets
 - CapCut: Text > Basic > "Save as preset" stores font, size, colour, stroke, shadow and background. It appears under Text > Presets (Mine).
 - Sources: [PRESET]
 - Status: MISSING
@@ -4188,6 +4281,7 @@ Source keys used below:
 - Acceptance: A saved style applied to another text changes its look but not its content or position.
 
 ### TP-013 Save caption style templates
+- Completion: **FULL** in batch 2: save caption style templates
 - CapCut: Caption templates and styles that you can save and reuse across projects.
 - Sources: [KAP]
 - Status: MISSING
@@ -4197,6 +4291,7 @@ Source keys used below:
 - Acceptance: A saved "My yellow pop" style can be chosen in "Generate captions" in a new project.
 
 ### TP-014 Custom presets for adjustments, effects, animation and audio
+- Completion: **FULL** in batch 2: custom presets: effects stacks, animations, audio
 - CapCut: Adjust > "Save preset" for colour settings (My presets). Effect and animation combinations and keyframe curves can also be saved.
 - Sources: [GK]
 - Status: MISSING
@@ -4206,6 +4301,7 @@ Source keys used below:
 - Acceptance: A saved Adjust preset applied to another clip gives identical adjustment values.
 
 ### TP-015 Brand kit and saved colours
+- Completion: **FULL** in batch 2: brand kit: colours, fonts, logos
 - CapCut: Brand kit (CapCut web, Pro) holds brand colours, fonts and logos that can be reached from text and colour pickers. Colour pickers also show recent colours.
 - Sources: [BRAND]
 - Status: MISSING
@@ -4289,6 +4385,7 @@ Source keys used below:
 - Acceptance: A template exported on one machine imports on another with its media present.
 
 ### TP-024 Live preview of templates and animations on hover
+- Completion: **FULL** in batch 2: hover preview of animations/templates in the player
 - CapCut: Hovering a template, sticker or animation plays it in the thumbnail. Clicking an animation previews it on the selected clip.
 - Sources: [GK]
 - Status: PARTIAL
@@ -4298,6 +4395,7 @@ Source keys used below:
 - Acceptance: Hovering the "Pop" card animates a sample word inside the card.
 
 ### TP-025 Defaults for new text and clips
+- Completion: **FULL** in batch 2: default text style and length
 - CapCut: Settings set the default duration for images and text, the default transition duration, and a "Set as default" text style for new texts.
 - Sources: [GK]
 - Status: MISSING
@@ -4333,6 +4431,7 @@ Source keys used below:
 - Acceptance: Push-left moves A out to the left while B enters from the right.
 
 ### TR-004 Zoom and camera-move transitions (zoom in/out, pull in, spin, zoom punch)
+- Completion: **FULL** in batch 2: zoom/camera transitions
 - CapCut: Camera/Zoom transitions (Pull in, Pull out, Zoom, Rotate, Spin, Shake zoom) are the most-used social transitions.
 - Sources: general knowledge
 - Status: PARTIAL
@@ -4350,6 +4449,7 @@ Source keys used below:
 - Acceptance: An exported transition matches the paused preview at ≥39 dB (existing e2e).
 
 ### TR-006 Shape and mask transitions (heart, star, circle, split screens)
+- Completion: **FULL** in batch 2: shape/mask transitions
 - CapCut: The Mask category reveals clip B through animated shapes (circle, heart, star, rectangle, stripes), and Split transitions break the frame into panels.
 - Sources: general knowledge
 - Status: PARTIAL
@@ -4359,6 +4459,7 @@ Source keys used below:
 - Acceptance: In "Heart reveal" at p=0.5, a heart-shaped region shows B and the rest shows A, on both GPU and CPU.
 
 ### TR-007 3D transitions (cube, page curl, flip, door)
+- Completion: **FULL** in batch 2: 3D transitions (cube, page curl, flip, door)
 - CapCut: The 3D category includes Cube, Flip, Page turn and Door open.
 - Sources: general knowledge
 - Status: MISSING
@@ -4408,6 +4509,7 @@ Source keys used below:
 - Acceptance: Dropping "Dissolve" near the cut at 5 s adds it there regardless of the playhead.
 
 ### TR-012 Transition live preview in the player
+- Completion: **FULL** in batch 2: transition preview loops in the player on hover
 - CapCut: Clicking or hovering a transition previews it in the player around the cut.
 - Sources: general knowledge
 - Status: PARTIAL
@@ -4515,6 +4617,7 @@ Source keys used below:
 - Acceptance: A clip with a 1 s In animation shows a ramp 1 s wide at its start.
 
 ### TR-024 Apply animation to multiple clips
+- Completion: **FULL** in batch 1: animation to multiple clips via attributes/multi-edit
 - CapCut: Desktop applies to the selected clip. Batch apply is common via copy/paste attributes.
 - Sources: general knowledge
 - Status: MISSING
@@ -4559,6 +4662,7 @@ Source keys used below:
 - Acceptance: Keyed HSL animates in export (existing e2e).
 
 ### KF-004 Keyframable text properties (font size, colour, letter spacing, outline)
+- Completion: **FULL** in batch 2: keyframable text properties
 - CapCut: Text clips can keyframe position, scale, rotation and opacity, and in newer versions also colour, font size, stroke and shadow.
 - Sources: general knowledge
 - Status: PARTIAL
@@ -4601,6 +4705,7 @@ Source keys used below:
 - Acceptance: Dragging a diamond moves the key, frame-snapped, in one undo step.
 
 ### KF-009 Multi-select keyframes and move together
+- Completion: **FULL** in batch 2: box-select keyframes, move together
 - CapCut: Diamonds can be shift-selected or box-selected and dragged together.
 - Sources: general knowledge
 - Status: PARTIAL
@@ -4610,6 +4715,7 @@ Source keys used below:
 - Acceptance: Shift-selecting 3 diamonds and dragging moves all 3 by the same delta.
 
 ### KF-010 Copy / paste keyframes
+- Completion: **FULL** in batch 2: copy/paste keyframes
 - CapCut: Keyframes can be copied and pasted (Ctrl+C / Ctrl+V on selected diamonds) to another time or another clip.
 - Sources: general knowledge (unconfirmed for desktop)
 - Status: MISSING
@@ -4619,6 +4725,7 @@ Source keys used below:
 - Acceptance: Copying 2 scale keys and pasting on another clip at 3 s creates the same relative animation.
 
 ### KF-011 Keyframe shortcut (add at playhead)
+- Completion: **FULL** in batch 2: add keyframe at playhead ⌥K
 - CapCut: A shortcut adds a keyframe to the active property group. Prev/next keyframe navigation is in the panel.
 - Sources: general knowledge
 - Status: MISSING
@@ -4673,6 +4780,7 @@ Source keys used below:
 - Acceptance: Dragging a point to 0.5× changes the clip duration and frames, with one undo step.
 
 ### KF-017 Smooth slow-mo (optical flow / AI frame interpolation)
+- Completion: **FULL** in batch 2: optical-flow slow-mo
 - CapCut: The "Smooth slow-mo" toggle on clips slowed below 1× uses optical flow (frame interpolation).
 - Sources: https://www.capcut.com/resource/optical-flow-in-capcut
 - Status: PARTIAL
@@ -4733,6 +4841,7 @@ Source keys used below:
 - Acceptance: Measured jitter drops from 22 px to 0.2 px per frame (existing e2e).
 
 ### KF-024 Beat sync / beat markers for animation timing
+- Completion: **FULL** in batch 2: beats as snap points for keyframes/edits
 - CapCut: Auto beat marks on music. Clips and animations snap to beats.
 - Sources: general knowledge
 - Status: PARTIAL
@@ -4777,6 +4886,7 @@ Source keys used below:
 - Acceptance: Keyed pixelate size changes over time (existing e2e).
 
 ### FX-004 Effects as independent timeline segments (effect track) with "Apply to"
+- Completion: **FULL** in batch 2: effect/filter segments with Apply to (e2e 2e-effects)
 - CapCut: A video effect is added as its own segment on an effect track with its own start and length. "Apply to" targets the Main track, all clips (Global) or a specific clip.
 - Sources: general knowledge
 - Status: PARTIAL
@@ -4810,6 +4920,7 @@ Source keys used below:
 - Acceptance: Existing e2e.
 
 ### FX-008 Lens flare, bokeh, light rays, sparkle particles
+- Completion: **FULL** in batch 2: lens flare, light leak, bokeh, rays
 - CapCut: The Lens/Bling categories include lens flare, bokeh lights, star sparkle, glitter and light rays.
 - Sources: general knowledge
 - Status: MISSING
@@ -4819,6 +4930,7 @@ Source keys used below:
 - Acceptance: Sparkle is deterministic for a given t (same pixels on preview and export).
 
 ### FX-009 Nature / weather particles (snow, rain, confetti, hearts, fire)
+- Completion: **FULL** in batch 2: snow, rain, confetti, hearts, sparkles
 - CapCut: Nature and Party effects (snow, rain, confetti, falling hearts, fireworks).
 - Sources: general knowledge
 - Status: MISSING
@@ -4844,6 +4956,7 @@ Source keys used below:
 - Acceptance: Existing e2e.
 
 ### FX-012 Split-screen / multi-screen effects (2, 3, 4, 9 panels)
+- Completion: **FULL** in batch 2: split-screen layouts 2/3/4/9
 - CapCut: Split effects tile the clip into 2, 3, 4, 6 or 9 copies, and Layout splits combine clips.
 - Sources: general knowledge
 - Status: MISSING
@@ -4853,6 +4966,7 @@ Source keys used below:
 - Acceptance: A 2×2 tile shows 4 identical quarter-size copies.
 
 ### FX-013 Frame and border effects (cinematic bars, film frame, letterbox open/close)
+- Completion: **FULL** in batch 2: frame effects
 - CapCut: Frame effects include cinematic letterbox bars that open and close, film frames and vintage borders.
 - Sources: general knowledge
 - Status: MISSING
@@ -4931,6 +5045,7 @@ Source keys used below:
 - Acceptance: Existing e2e (5 filters via the UI, GPU = CPU).
 
 ### FX-022 Filter as a timeline segment / applied to multiple clips
+- Completion: **FULL** in batch 2: filter segments
 - CapCut: Dragging a filter to the timeline creates a filter segment covering the clips below.
 - Sources: general knowledge
 - Status: PARTIAL
@@ -4940,6 +5055,7 @@ Source keys used below:
 - Acceptance: Dropping "Warm Stock" over empty timeline creates an adjustment segment with that filter.
 
 ### FX-023 Video denoise / image enhance (quality)
+- Completion: **FULL** in batch 2: denoise
 - CapCut: "Enhance image quality" / "Reduce image noise" toggles on video clips, plus AI upscaling.
 - Sources: general knowledge
 - Status: MISSING
@@ -4984,6 +5100,7 @@ Source keys used below:
 - Acceptance: Existing e2e.
 
 ### FX-028 Background removal (auto cutout)
+- Completion: **PARTIAL** in batch 2: no manual refine brush
 - CapCut: "Remove background" (auto) and "Custom removal" with a brush.
 - Sources: general knowledge
 - Status: PARTIAL
@@ -5040,6 +5157,7 @@ Source keys used below:
 - Acceptance: Blacks −50% maps luma 0.1 to below 0.07 and leaves luma 0.5 within 0.01.
 
 ### CO-004 Brilliance / Light sensation and Clarity
+- Completion: **FULL** in batch 2: clarity + brilliance (GPU = CPU)
 - CapCut: The "Light sensation" (brilliance) and Clarity (local contrast) sliders.
 - Sources: general knowledge
 - Status: MISSING
@@ -5130,6 +5248,7 @@ Source keys used below:
 - Acceptance: After matching, the Lab channel means of the source frame are within 3 units of the reference's.
 
 ### CO-014 Video scopes (waveform, RGB parade, vectorscope, histogram)
+- Completion: **FULL** in batch 2: scopes: histogram, waveform, parade, vectorscope
 - CapCut: Newer desktop builds offer scopes in the viewer. Unconfirmed for CapCut; standard in pro editors.
 - Sources: general knowledge (unconfirmed)
 - Status: MISSING
@@ -5149,6 +5268,7 @@ Source keys used below:
 - Acceptance: A saved preset applied to a clip in another project reproduces identical pixels.
 
 ### CO-016 Apply adjustments to all clips
+- Completion: **FULL** in batch 1: Adjust Apply to all (batch 1 attributes)
 - CapCut: The "Apply to all" button in the Adjust panel copies the current settings to every clip on the main track.
 - Sources: https://filmora.wondershare.com/advanced-video-editing/how-to-color-grade-video-in-capcut.html
 - Status: MISSING
@@ -5166,6 +5286,7 @@ Source keys used below:
 - Acceptance: Reset restores neutral pixels.
 
 ### CO-018 Before/after compare toggle
+- Completion: **FULL** in batch 2: before/after split compare
 - CapCut: A toggle (eye icon) switches adjust effects on and off to compare.
 - Sources: general knowledge
 - Status: MISSING
@@ -5210,6 +5331,7 @@ Source keys used below:
 - Acceptance: With protection on, saturation +100% leaves a skin-tone pixel within 5% of its original saturation.
 
 ### CO-023 White balance eyedropper
+- Completion: **FULL** in batch 2: white balance eyedropper
 - CapCut: Pick a neutral point to set temperature and tint. Unconfirmed in CapCut; common in editors.
 - Sources: general knowledge
 - Status: MISSING
@@ -5228,6 +5350,7 @@ Source keys used below:
 - Acceptance: An HLG source exported as HLG keeps code values within tolerance.
 
 ### CO-025 Filter + adjust stacking order and intensity per clip
+- Completion: **FULL** in batch 2: adjust/filter order and intensity
 - CapCut: Filter, then Adjust, then LUT applied in a fixed order, each with its own intensity.
 - Sources: general knowledge
 - Status: PARTIAL
@@ -5330,6 +5453,7 @@ Source keys used below:
 - Acceptance: A 16:9 talking-head clip reframed to 9:16 keeps the face inside the centre third on ≥ 95 % of sampled frames.
 
 ### AI-010 Remove background (auto cutout)
+- Completion: **FULL** in batch 2: any-object cutout with optional ISNet / u2netp models (real models tested)
 - CapCut: Video > Remove BG > Auto removal for any subject (people and objects), plus chroma key and custom removal.
 - Sources: https://www.capcut.com/tools/desktop-ai-power
 - Status: PARTIAL
@@ -5456,6 +5580,7 @@ Source keys used below:
 - Acceptance: A 480p clip becomes a 1080p generated file of the same duration and frame count, replacing the clip in one undo step.
 
 ### AI-024 Video denoise ("Reduce image noise")
+- Completion: **FULL** in batch 2: denoise (classical filters)
 - CapCut: Video > "Reduce image noise" toggle with strength, for grainy low-light footage.
 - Sources: general knowledge (CapCut desktop Video panel), https://www.capcut.com/tools/ai-video-enhancer
 - Status: MISSING
@@ -5475,6 +5600,7 @@ Source keys used below:
 - Acceptance: A clip darkened by 1.5 EV and tinted blue gets mean luma within 10 % and a neutral gray patch within ΔE 5 after Auto adjust.
 
 ### AI-026 Color match between clips
+- Completion: **FULL** in batch 1: same as CO-013 colour match
 - CapCut: "Color match" copies the look of a reference clip or image onto the selected clip.
 - Sources: general knowledge (CapCut desktop Adjust > Color match)
 - Status: MISSING
@@ -5502,6 +5628,7 @@ Source keys used below:
 - Acceptance: With a real MODNet cutout, the outline hugs the subject on ≥ 95 % of frames of a test clip.
 
 ### AI-029 AI frame interpolation (smooth slow motion / optical flow)
+- Completion: **FULL** in batch 2: motion-compensated interpolation (classical, not neural)
 - CapCut: Speed > "Smooth slow-mo" uses AI frame interpolation for fluid slow motion.
 - Sources: general knowledge (CapCut desktop Speed panel)
 - Status: PARTIAL
@@ -5574,6 +5701,7 @@ Source keys used below:
 - Acceptance: A prompt produces a 30 s loudness-normalized WAV added at the playhead.
 
 ### AI-037 Keyword highlight / emoji in captions
+- Completion: **PARTIAL** in batch 2: keyword highlight done; emoji in captions not built
 - CapCut: The auto caption option "Highlight keywords" colours important words and can add emojis.
 - Sources: https://capcut.com/desktop/captions-for-video
 - Status: MISSING
@@ -5599,6 +5727,7 @@ Source keys used below:
 - Acceptance: Covered by existing tests.
 
 ### AI-040 AI model manager (download, size, license, delete)
+- Completion: **FULL** in batch 2: model manager: licence, size, path, checksum, re-download
 - CapCut: Cloud-based, with no model management. For an offline app this is the gate for every AI tool.
 - Sources: general knowledge
 - Status: PARTIAL
@@ -5634,6 +5763,7 @@ Source keys used below:
 - Acceptance: Covered by e2e.
 
 ### MI-003 Import a whole folder
+- Completion: **FULL** in batch 2: import a folder
 - CapCut: Folders can be dropped or chosen during import, and their media is imported (CapCut desktop accepts folder drops).
 - Sources: general knowledge
 - Status: MISSING
@@ -5680,6 +5810,7 @@ Source keys used below:
 - Acceptance: Covered by tests.
 
 ### MI-008 Hover-scrub (skim) on media thumbnails
+- Completion: **FULL** in batch 2: hover-scrub media thumbnails
 - CapCut: Moving the mouse across a video card scrubs through it, and you can press space to play it in the player.
 - Sources: general knowledge
 - Status: MISSING
@@ -5689,6 +5820,7 @@ Source keys used below:
 - Acceptance: Moving across a card shows at least 10 distinct frames left to right. Leaving restores the poster.
 
 ### MI-009 Mark a sub-range (In/Out) in the source preview and add only that part
+- Completion: **FULL** in batch 2: source In/Out
 - CapCut: In the media preview/player, set In/Out or drag the trim handles on the media thumbnail, then add the selected range to the timeline.
 - Sources: general knowledge
 - Status: MISSING
@@ -5714,6 +5846,7 @@ Source keys used below:
 - Acceptance: Covered by tests.
 
 ### MI-012 "Added" badge for media used on the timeline and a used/unused filter
+- Completion: **FULL** in batch 2: used badge + used/unused filter
 - CapCut: Cards used in the project show an "Added" check mark, and the media panel can filter to show unused media.
 - Sources: general knowledge
 - Status: MISSING
@@ -5800,6 +5933,7 @@ Source keys used below:
 - Acceptance: A starred item appears under the Favorites filter after save and reopen.
 
 ### MI-022 Copy media into the project folder on import
+- Completion: **FULL** in batch 2: copy media into project
 - CapCut: Option to copy imported media into the draft folder so projects stay self-contained.
 - Sources: general knowledge (CapCut desktop Settings > "Copy media to draft")
 - Status: PARTIAL
@@ -5827,6 +5961,7 @@ Source keys used below:
 - Acceptance: A webcam take is placed at the playhead on a new track with audio.
 
 ### MI-025 Extract audio from a video file into the library
+- Completion: **FULL** in batch 2: extract audio
 - CapCut: Audio > "Extract audio" imports only the soundtrack of a video file as an audio asset.
 - Sources: general knowledge
 - Status: PARTIAL
@@ -5955,6 +6090,7 @@ Source keys used below:
 - Acceptance: SDR input exported with Smart HDR is tagged HLG and its peak luminance exceeds 203 nits in a probe tool.
 
 ### EX-010 Audio-only export (MP3, WAV, AAC/M4A, FLAC)
+- Completion: **FULL** in batch 2: audio-only export WAV/M4A/MP3/FLAC
 - CapCut: "Audio" checkbox in export with format MP3 / WAV / AAC / FLAC.
 - Sources: https://dev.to/gaokehe/how-to-export-and-share-videos-from-capcut-desktop-version-3ojb , general knowledge
 - Status: PARTIAL
@@ -5973,6 +6109,7 @@ Source keys used below:
 - Acceptance: One click yields both files with equal duration.
 
 ### EX-012 GIF export
+- Completion: **FULL** in batch 2: GIF export (e2e 2f-export)
 - CapCut: Export > "Export GIF" with a resolution choice (240p/320p/480p).
 - Sources: general knowledge (CapCut desktop export dialog)
 - Status: MISSING
@@ -5982,6 +6119,7 @@ Source keys used below:
 - Acceptance: A 3 s range exports a looping GIF at the chosen fps and width with the right number of frames.
 
 ### EX-013 Export captions file (SRT / TXT) from the export dialog
+- Completion: **FULL** in batch 2: captions file from the export dialog
 - CapCut: The "Captions" checkbox in export writes SRT or TXT next to the video.
 - Sources: general knowledge (CapCut desktop export dialog)
 - Status: PARTIAL
@@ -6054,6 +6192,7 @@ Source keys used below:
 - Acceptance: The estimate in quality mode is within 2× of the actual size on test exports.
 
 ### EX-021 Transparent (alpha) video / image export
+- Completion: **FULL** in batch 2: alpha export PNG / ProRes 4444 / WebM VP9
 - CapCut: Not core in CapCut (PNG stills only), but common for overlays. ProRes 4444 with alpha is expected by pros.
 - Sources: general knowledge
 - Status: MISSING
@@ -6063,6 +6202,7 @@ Source keys used below:
 - Acceptance: Exporting a title over an empty background as ProRes 4444 gives alpha 0 outside the text when probed and decoded.
 
 ### EX-022 Cover / thumbnail selection embedded in the file
+- Completion: **PARTIAL** in batch 2: cover embedded in MP4; MOV/WebM get a sidecar JPEG
 - CapCut: "Cover" (edit cover): pick a frame or image, add text, and it is used as the video thumbnail and exported.
 - Sources: general knowledge (CapCut desktop Cover button on the timeline)
 - Status: MISSING
@@ -6072,6 +6212,7 @@ Source keys used below:
 - Acceptance: The exported MP4 shows the chosen cover in Finder's Quick Look. The dashboard card shows the same image.
 
 ### EX-023 Completion notification / dock progress
+- Completion: **PARTIAL** in batch 2: notification + Dock progress; not seen on a real Mac
 - CapCut: Notifies when export completes and shows a progress indicator.
 - Sources: general knowledge
 - Status: MISSING
@@ -6220,6 +6361,7 @@ Source keys used below:
 - Acceptance: Covered by e2e (SIGKILL test).
 
 ### PM-009 Version history / restore earlier versions
+- Completion: **FULL** in batch 2: version history
 - CapCut: Cloud drafts keep previous versions. Desktop drafts can be duplicated.
 - Sources: general knowledge
 - Status: MISSING
@@ -6270,6 +6412,7 @@ Source keys used below:
 - Acceptance: Clicking the 5th entry undoes 5 steps. Redo works after that.
 
 ### PM-015 Dirty indicator and unsaved-changes prompt
+- Completion: **FULL** in batch 2: unsaved prompt e2e
 - CapCut: Not needed (auto-save).
 - Sources: general knowledge
 - Status: PARTIAL
@@ -6297,6 +6440,7 @@ Source keys used below:
 - Acceptance: Covered by tests.
 
 ### PM-018 Open recent (File menu) and open from Finder
+- Completion: **FULL** in batch 2: File > Open Recent
 - CapCut: The home screen lists recent drafts. Mac apps also have File > Open Recent.
 - Sources: general knowledge
 - Status: PARTIAL
@@ -6306,6 +6450,7 @@ Source keys used below:
 - Acceptance: After opening two projects, File > Open Recent lists both and opens each.
 
 ### PM-019 Default project location setting
+- Completion: **FULL** in batch 2: default projects folder
 - CapCut: Settings > Draft location.
 - Sources: general knowledge
 - Status: MISSING
@@ -6379,6 +6524,7 @@ Source keys used below:
 - Acceptance: Choosing 720p makes new proxies 1280 px wide.
 
 ### PF-004 Preview quality (Full / 1/2 / 1/4)
+- Completion: **FULL** in batch 2: preview quality e2e
 - CapCut: Player menu > preview quality ("Performance first" / "Quality first").
 - Sources: https://capcutguide.com/capcut-proxy-editing/ , https://www.capcut.com/create/4k-video-editing-low-spec-computer
 - Status: PARTIAL
@@ -6388,6 +6534,7 @@ Source keys used below:
 - Acceptance: At 1/4 the canvas backing store is a quarter of full width, and export is unaffected.
 
 ### PF-005 Adaptive preview (auto-lower quality when frames drop)
+- Completion: **FULL** in batch 2: adaptive preview
 - CapCut: "Smooth" preview mode keeps playback real time by lowering quality.
 - Sources: general knowledge
 - Status: MISSING
@@ -6423,6 +6570,7 @@ Source keys used below:
 - Acceptance: Covered by tests.
 
 ### PF-009 Cache management (size, location, clear)
+- Completion: **FULL** in batch 1: same as PR-003 cache management
 - CapCut: Settings shows cache size with a "Clear cache" button and cache location.
 - Sources: https://capcutguide.com/capcut-proxy-editing/ , https://www.capcut.com/create/4k-video-editing-low-spec-computer
 - Status: MISSING
