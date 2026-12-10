@@ -116,13 +116,11 @@ export function compoundMaxDuration(p: Project, c: CompoundClip): Micros {
   return Math.max(MIN_CLIP_DURATION, Math.floor((total - c.sourceIn) / c.speed))
 }
 
-let counter = 0
 function nextName(p: Project): string {
   const used = new Set(Object.values(p.sequences ?? {}).map((s) => s.name))
   let n = Object.keys(p.sequences ?? {}).length + 1
   while (used.has(`Compound ${n}`)) n++
-  counter = n
-  return `Compound ${counter}`
+  return `Compound ${n}`
 }
 
 export function createCompoundClipModel(at: { trackId: Id; start: Micros }, sequence: Sequence, duration: Micros): CompoundClip {
