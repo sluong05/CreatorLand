@@ -7,11 +7,9 @@
  * the frame for the layer's `imageTime` (core/composition/resolve.ts). Both use
  * the same timing rule so the loop length in the project matches the frames.
  */
+import { frameDelayUs } from '@core/media/animation'
 
-/** Browsers show GIF frames with a 0–10 ms delay for 100 ms; do the same so timing matches other players. */
-export function frameDelayUs(durationUs: number | null | undefined): number {
-  return durationUs != null && durationUs > 10_000 ? durationUs : 100_000
-}
+export { frameDelayUs, frameIndexAt } from '@core/media/animation'
 
 /** Most frames decoded per animation (a longer one loops over its first frames). */
 export const MAX_ANIMATED_FRAMES = 1000
@@ -75,20 +73,6 @@ export interface AnimatedFrames {
   duration: number
   width: number
   height: number
-}
-
-/** Index of the frame showing at `t` µs into the loop (binary search). */
-export function frameIndexAt(starts: readonly number[], duration: number, t: number): number {
-  if (!starts.length) return -1
-  const u = duration > 0 ? ((t % duration) + duration) % duration : 0
-  let lo = 0
-  let hi = starts.length - 1
-  while (lo < hi) {
-    const mid = (lo + hi + 1) >> 1
-    if (starts[mid] <= u) lo = mid
-    else hi = mid - 1
-  }
-  return lo
 }
 
 interface Entry {

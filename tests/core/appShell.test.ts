@@ -15,7 +15,7 @@ import { applyExportPreset, BUILT_IN_EXPORT_PRESETS, presetFromSettings, resolut
 import { conversionReason } from '@shared/mediaSupport'
 import { ALL_MEDIA_EXTENSIONS, mediaKindForPath } from '@shared/mediaFormats'
 import { autoProxyReason, DEFAULT_PREFS, sanitizePrefs } from '@renderer/features/settings/prefsModel'
-import { frameDelayUs, frameIndexAt } from '@renderer/features/preview/render/animatedImage'
+import { frameDelayUs, frameIndexAt } from '@core/media/animation'
 import { S, baseProject, imageMedia, videoMedia, videoTrack } from './fixtures'
 
 describe('library multi-select', () => {
