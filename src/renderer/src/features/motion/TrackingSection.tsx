@@ -1,4 +1,5 @@
 /** Properties sections for motion tracking: track a video clip, and make clips follow a track. */
+import { useState } from 'react'
 import { attachToTrack, detachFromTrack, followersOf, setClipTracking } from '@core/tracking/attach'
 import type { Clip, Id, Project, VideoClip, VisualClip } from '@core/model/types'
 import { editorStore } from '../../state/editor'
@@ -75,19 +76,27 @@ export function TrackingSection({ clip, project }: { clip: VideoClip; project: P
   )
 }
 
-/** On any visual clip: follow a tracked video clip, or stop following. */
+/** On any visual clip: follow a tracked video clip (its position, or its mask: MK-019), or stop following. */
 export function FollowSection({ clip, project }: { clip: VisualClip; project: Project }) {
   const link = clip.trackingLink
-  const tracked = Object.values(project.clips).filter((c): c is VideoClip => c.type === 'video' && !!c.tracking && c.id !== clip.id && overlaps(c, clip))
-  if (!link && tracked.length === 0) return null
+  const hasMask = clip.type !== 'adjustment' && clip.visual.mask.shape !== 'none'
+  const [pick, setPick] = useState<'transform' | 'mask'>('transform')
+  const target: 'transform' | 'mask' = link ? (link.target ?? 'transform') : hasMask ? pick : 'transform'
+  // The mask may follow the clip's own track; the position may not.
+  const tracked = Object.values(project.clips).filter((c): c is VideoClip => c.type === 'video' && !!c.tracking && (c.id !== clip.id || target === 'mask') && overlaps(c, clip))
+  if (!link && tracked.length === 0 && !(hasMask && clip.type === 'video' && clip.tracking)) return null
   const source = link ? project.clips[link.sourceClipId] : undefined
-  const attach = (sourceId: Id, followScale: boolean) => run('Follow motion track', (p) => attachToTrack(p, clip.id, sourceId, { at: editorStore.getState().playhead, followScale }))
+  const attach = (sourceId: Id, followScale: boolean, tgt = target) =>
+    run(tgt === 'mask' ? 'Mask follows motion track' : 'Follow motion track', (p) => attachToTrack(p, clip.id, sourceId, { at: editorStore.getState().playhead, followScale, target: tgt }))
   return (
     <div className="prop-section" data-testid="follow-section">
       <div className="prop-section__title">Follow motion</div>
       {link ? (
         <>
-          <p className="library-note">Following the track in “{source?.name ?? 'clip'}”. Its position keyframes are generated from the track.</p>
+          <p className="library-note">
+            {link.sourceClipId === clip.id ? 'The mask follows this clip’s own track' : `Following the track in “${source?.name ?? 'clip'}”`}.{' '}
+            {link.target === 'mask' && clip.type !== 'adjustment' ? 'Its mask position keyframes are generated from the track.' : 'Its position keyframes are generated from the track.'}
+          </p>
           <label className="prop-check">
             <input type="checkbox" checked={link.followScale} onChange={(e) => attach(link.sourceClipId, e.target.checked)} />
             Also follow size
@@ -97,17 +106,28 @@ export function FollowSection({ clip, project }: { clip: VisualClip; project: Pr
           </button>
         </>
       ) : (
-        <label className="prop-inline">
-          <span>Follow</span>
-          <select aria-label="Follow a tracked clip" value="" onChange={(e) => e.target.value && attach(e.target.value, false)}>
-            <option value="">Choose a tracked clip…</option>
-            {tracked.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
-        </label>
+        <>
+          {hasMask && (
+            <label className="prop-inline">
+              <span>Moves</span>
+              <select aria-label="What follows the track" data-testid="follow-target" value={pick} onChange={(e) => setPick(e.target.value as 'transform' | 'mask')}>
+                <option value="transform">The whole clip</option>
+                <option value="mask">Only the mask</option>
+              </select>
+            </label>
+          )}
+          <label className="prop-inline">
+            <span>Follow</span>
+            <select aria-label="Follow a tracked clip" data-testid="follow-source" value="" onChange={(e) => e.target.value && attach(e.target.value, false)}>
+              <option value="">Choose a tracked clip…</option>
+              {tracked.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.id === clip.id ? `${c.name} (this clip)` : c.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        </>
       )}
     </div>
   )

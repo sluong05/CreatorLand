@@ -68,6 +68,36 @@ export function sourcePointToCanvas(layer: VisualLayer, px: number, py: number, 
   return { x: x / canvasW, y: y / canvasH }
 }
 
+/**
+ * Canvas fractions → the layer's own mask space (0..1 of its box, before
+ * rotation and flips), the inverse of the box transform. Used when a clip's
+ * mask (not its position) follows a track (MK-019).
+ */
+export function canvasToLayerUnit(layer: VisualLayer, x: number, y: number, canvasW: number, canvasH: number): { x: number; y: number } {
+  const dx = x * canvasW - layer.box.cx
+  const dy = y * canvasH - layer.box.cy
+  const r = (-layer.box.rotation * Math.PI) / 180
+  let lx = dx * Math.cos(r) - dy * Math.sin(r)
+  let ly = dx * Math.sin(r) + dy * Math.cos(r)
+  if (layer.box.flipH) lx = -lx
+  if (layer.box.flipV) ly = -ly
+  return { x: lx / (layer.box.width || 1) + 0.5, y: ly / (layer.box.height || 1) + 0.5 }
+}
+
+/** A mask link on a layer whose mask lives in its own box (not an adjustment layer covering the canvas). */
+function maskInLayerSpace(f: Clip, link: Pick<TrackingLink, 'target'> | null | undefined): boolean {
+  return link?.target === 'mask' && f.type !== 'adjustment'
+}
+
+/** Tracked point in the follower's coordinates: canvas fractions, or its mask space for layer masks. */
+function followerPoint(p: Project, f: VisualClip, link: Pick<TrackingLink, 'target'>, pt: TrackPoint): TrackPoint | null {
+  if (!maskInLayerSpace(f, link)) return pt
+  const L = layerFor(p, f.id, pt.t)
+  if (!L || !L.box.width || !L.box.height) return null
+  const u = canvasToLayerUnit(L, pt.x, pt.y, p.settings.width, p.settings.height)
+  return { ...pt, x: u.x, y: u.y, size: pt.size / Math.hypot(L.box.width, L.box.height) }
+}
+
 /** Scale of the layer box relative to the source frame (px of canvas per source fraction), for size following. */
 function layerFor(p: Project, clipId: Id, t: Micros): VisualLayer | undefined {
   return resolveFrame(p, t).layers.find((l) => l.clipId === clipId)
@@ -161,11 +191,15 @@ export function regenerateTrackingKeyframes(p: Project, followerId: Id, toleranc
   const fps = p.settings.fps || 30
   const frame = 1e6 / fps
   const pts: TrackPoint[] = []
+  const at = (t: Micros) => {
+    const pt = trackedPointAt(p, src, t)
+    return pt ? followerPoint(p, f, link, pt) : null
+  }
   for (let t = span[0]; t < span[1]; t += frame) {
-    const pt = trackedPointAt(p, src, Math.round(t))
+    const pt = at(Math.round(t))
     if (pt) pts.push(pt)
   }
-  const last = trackedPointAt(p, src, span[1] - 1)
+  const last = at(span[1] - 1)
   if (last) pts.push(last)
   if (pts.length === 0) return 0
   // Light centred smoothing removes sub-pixel tracker jitter (exact for straight-line motion).
@@ -200,8 +234,10 @@ export function regenerateTrackingKeyframes(p: Project, followerId: Id, toleranc
  * The follower keeps its current offset from the tracked point at time `at`
  * (defaults to the start of the overlap), like pinning it in place.
  */
-export function attachToTrack(p: Project, followerId: Id, sourceId: Id, opts: { at?: Micros; followScale?: boolean } = {}): void {
-  if (followerId === sourceId) throw new Error('A clip cannot follow its own track')
+export function attachToTrack(p: Project, followerId: Id, sourceId: Id, opts: { at?: Micros; followScale?: boolean; target?: 'transform' | 'mask' } = {}): void {
+  // A clip's own mask may follow its own track (MK-019: a circle mask on a tracked ball); its position may not.
+  const target = opts.target ?? trackingTargetFor(p.clips[followerId] ?? ({ type: 'video' } as Clip))
+  if (followerId === sourceId && target !== 'mask') throw new Error('A clip cannot follow its own track')
   const f = requireVisual(p, followerId)
   const src = requireTracked(p, sourceId)
   const span = overlap(f, src)
@@ -209,10 +245,11 @@ export function attachToTrack(p: Project, followerId: Id, sourceId: Id, opts: { 
   const at = opts.at != null && opts.at >= span[0] && opts.at < span[1] ? opts.at : span[0]
   // Detach first so we read the follower's own (untracked) position.
   if (f.trackingLink) detachFromTrack(p, followerId)
-  const pt = trackedPointAt(p, src, at)
+  if (target === 'mask' && f.type !== 'adjustment' && f.visual.mask.shape === 'none') throw new Error('Add a mask to the clip first')
+  const raw = trackedPointAt(p, src, at)
+  const pt = raw ? followerPoint(p, f, { target }, raw) : null
   if (!pt) throw new Error('No tracking data at that time')
   const local = at - f.start
-  const target = trackingTargetFor(f)
   const [px, py, psx, psy] = linkPaths({ target } as TrackingLink)
   const fx = evaluateProperty(f, px, local) ?? 0.5
   const fy = evaluateProperty(f, py, local) ?? 0.5

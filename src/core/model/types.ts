@@ -859,6 +859,12 @@ export type EffectType =
   | 'confetti'
   | 'hearts'
   | 'sparkles'
+  // Batch 3C: cutout stroke styles (MK-015) and stylize (FX-016)
+  | 'body-offset'
+  | 'body-dashed'
+  | 'sketch'
+  | 'cartoon'
+  | 'oil-paint'
   // Internal (not in the Effects library): Adjust > Clarity runs as this multi-pass look step.
   | 'clarity'
   /** Legacy placeholder from the first schema; renders nothing. Use `VisualProps.filter` for LUTs. */

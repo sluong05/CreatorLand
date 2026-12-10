@@ -500,6 +500,66 @@ export const EFFECT_CATEGORIES: { id: EffectCategory; label: string }[] = [
   { id: 'particles', label: 'Particles' }
 ]
 
+// ---- Batch 3C: cutout stroke styles (MK-015) and stylize looks (FX-016)
+EFFECTS.push(
+  {
+    type: 'body-offset',
+    name: 'Offset Stroke',
+    category: 'body',
+    description: 'A coloured copy of a cut-out subject, sticker or text, shifted behind it (only shows outside the subject).',
+    params: [
+      { key: 'hue', label: 'Color', min: 0, max: 360, default: 330, step: 1, unit: 'deg' },
+      { key: 'distance', label: 'Distance', min: 0, max: 0.1, default: 0.025, step: 0.001 },
+      { key: 'angle', label: 'Angle', min: 0, max: 360, default: 45, step: 1, unit: 'deg' },
+      { key: 'opacity', label: 'Opacity', min: 0, max: 1, default: 1, step: 0.01 }
+    ]
+  },
+  {
+    type: 'body-dashed',
+    name: 'Dashed Outline',
+    category: 'body',
+    description: 'Dashed outline around a cut-out subject, sticker or text.',
+    params: [
+      { key: 'hue', label: 'Color', min: 0, max: 360, default: 50, step: 1, unit: 'deg' },
+      { key: 'width', label: 'Width', min: 0.001, max: 0.03, default: 0.006, step: 0.001 },
+      { key: 'dashes', label: 'Dashes', min: 4, max: 96, default: 32, step: 1 },
+      { key: 'gap', label: 'Gap', min: 0, max: 0.9, default: 0.45, step: 0.01 }
+    ]
+  },
+  {
+    type: 'sketch',
+    name: 'Pencil Sketch',
+    category: 'stylize',
+    description: 'Grey pencil lines on paper.',
+    params: [
+      { key: 'lines', label: 'Lines', min: 0, max: 4, default: 1.6, step: 0.01 },
+      { key: 'shading', label: 'Shading', min: 0, max: 1, default: 0.35, step: 0.01 },
+      amount()
+    ]
+  },
+  {
+    type: 'cartoon',
+    name: 'Cartoon',
+    category: 'stylize',
+    description: 'Flat colour areas with dark ink outlines.',
+    params: [
+      { key: 'edges', label: 'Edges', min: 0, max: 1, default: 0.3, step: 0.01 },
+      { key: 'levels', label: 'Levels', min: 2, max: 12, default: 5, step: 1 },
+      amount()
+    ]
+  },
+  {
+    type: 'oil-paint',
+    name: 'Oil Paint',
+    category: 'stylize',
+    description: 'Smooth painted brush areas that keep edges (Kuwahara filter).',
+    params: [
+      { key: 'brush', label: 'Brush', min: 0.001, max: 0.012, default: 0.005, step: 0.0005 },
+      amount()
+    ]
+  }
+)
+
 const BY_TYPE = new Map(EFFECTS.map((e) => [e.type, e]))
 
 export function effectDef(type: EffectType): EffectDef | undefined {

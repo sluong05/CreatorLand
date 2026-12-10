@@ -199,3 +199,122 @@ describe('pixel blend modes (MK-002)', () => {
     expect(Array.from(onEmpty)).toEqual([90, 20, 30, 255])
   })
 })
+
+describe('mask follows motion tracking (MK-019)', () => {
+  it("a clip's circle mask follows its own tracked ball, including with the clip scaled and moved", async () => {
+    const { attachToTrack, detachFromTrack, setClipTracking } = await import('@core/tracking/attach')
+    const p = baseProject()
+    const v = createClipForMedia(p.media.med_v, { trackId: videoTrack(p), start: 0 }) as VideoClip
+    v.duration = S(2)
+    addClip(p, v)
+    const clip = p.clips[v.id] as VideoClip
+    clip.visual.transform.scaleX = clip.visual.transform.scaleY = 0.5
+    clip.visual.transform.x = 0.3
+    clip.visual.mask = { ...clip.visual.mask, shape: 'ellipse', centerX: 0.5, centerY: 0.5, width: 0.1, height: 0.1 }
+    // Ball moves from (0.2, 0.5) to (0.8, 0.5) of the source frame over 2 s.
+    const samples = Array.from({ length: 61 }, (_, i) => ({ t: Math.round((i / 30) * 1e6), x: 0.2 + (0.6 * i) / 60, y: 0.5, w: 0.05, h: 0.05, confidence: 1 }))
+    setClipTracking(p, clip.id, { region: { x: 0.2, y: 0.5, w: 0.05, h: 0.05 }, startTime: 0, samples })
+    expect(() => attachToTrack(p, clip.id, clip.id, { at: 0 })).toThrow()
+    attachToTrack(p, clip.id, clip.id, { at: 0, target: 'mask' })
+    expect(clip.trackingLink?.target).toBe('mask')
+    // Offset kept from attach time: mask centre 0.5 vs ball 0.2 → +0.3 in layer units.
+    for (const t of [S(0.5), S(1), S(1.5)]) {
+      const L = resolveFrame(p, t).layers[0]
+      const ball = 0.2 + 0.6 * (t / S(2))
+      expect(L.mask.centerX).toBeCloseTo(ball + 0.3, 2)
+      expect(L.mask.centerY).toBeCloseTo(0.5, 3)
+      // The layer itself does not move.
+      expect(L.box.cx).toBeCloseTo(0.3 * 1920, 3)
+    }
+    detachFromTrack(p, clip.id)
+    expect(clip.keyframes['visual.mask.centerX']).toBeUndefined()
+    expect(clip.trackingLink).toBeNull()
+  })
+})
+
+describe('cutout stroke styles (MK-015) and stylize effects (FX-016)', async () => {
+  const { applyLookCpu, pixelEffects } = await import('@core/effects/look')
+  const { createEffect } = await import('@core/effects/catalog')
+  type FxType = Parameters<typeof createEffect>[0]
+  const W = 60
+  const H = 40
+  const look = (type: FxType, params: Record<string, number>) => {
+    const e = createEffect(type)
+    Object.assign(e.params, params)
+    return { lut: null, lutMix: 0, effects: pixelEffects([e]), time: 0 }
+  }
+  const disc = () => {
+    const d = new Uint8ClampedArray(W * H * 4)
+    for (let y = 0; y < H; y++)
+      for (let x = 0; x < W; x++) d.set((x - 30) ** 2 + (y - 20) ** 2 < 64 ? [220, 30, 30, 255] : [0, 0, 0, 0], (y * W + x) * 4)
+    return d
+  }
+  const px = (d: Uint8ClampedArray, x: number, y: number) => Array.from(d.slice((y * W + x) * 4, (y * W + x) * 4 + 4))
+  it('offset stroke draws a shifted copy of the silhouette only outside the subject', () => {
+    const d = disc()
+    // distance 0.25 of the height (10 px) at 0° → shifted 10 px right.
+    applyLookCpu(d, W, H, look('body-offset', { hue: 240, distance: 0.1, angle: 0, opacity: 1 }))
+    expect(px(d, 30, 20)).toEqual([220, 30, 30, 255]) // subject untouched
+    const shifted = px(d, 30 + 10, 20) // outside the disc, inside the shifted copy
+    expect(shifted[3]).toBe(255)
+    expect(shifted[2]).toBeGreaterThan(200)
+    expect(shifted[0]).toBeLessThan(40)
+    expect(px(d, 30 - 10, 20)[3]).toBe(0) // the other side stays clear
+    expect(px(d, 30 + 19, 20)[3]).toBe(0) // past the copy
+  })
+  it('dashed outline alternates drawn and empty segments around the subject', () => {
+    const d = disc()
+    applyLookCpu(d, W, H, look('body-dashed', { hue: 60, width: 0.12, dashes: 8, gap: 0.5 }))
+    expect(px(d, 30, 20)).toEqual([220, 30, 30, 255])
+    // Pixels in a thin ring just outside the disc: some drawn, some empty.
+    let on = 0
+    let off = 0
+    for (let y = 0; y < H; y++)
+      for (let x = 0; x < W; x++) {
+        const r = Math.hypot(x - 30, y - 20)
+        if (r < 8.1 || r > 8.9) continue
+        const a = px(d, x, y)[3]
+        if (a > 200) on++
+        else if (a === 0) off++
+      }
+    expect(on).toBeGreaterThan(12)
+    expect(off).toBeGreaterThan(12)
+  })
+  it('sketch, cartoon and oil paint change a picture deterministically and keep it opaque', () => {
+    const src = new Uint8ClampedArray(W * H * 4)
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) src.set([x < 30 ? 40 : 210, (y * 6) % 255, (x * 4) % 255, 255], (y * W + x) * 4)
+    for (const t of ['sketch', 'cartoon'] as FxType[]) {
+      const a = src.slice()
+      applyLookCpu(a, W, H, look(t, {}))
+      const b = src.slice()
+      applyLookCpu(b, W, H, look(t, {}))
+      expect(Array.from(a)).toEqual(Array.from(b))
+      let dsum = 0
+      for (let i = 0; i < a.length; i++) dsum += Math.abs(a[i] - src[i])
+      expect(dsum / a.length, t).toBeGreaterThan(1)
+      for (let i = 3; i < a.length; i += 4) expect(a[i]).toBe(255)
+    }
+    // Oil paint smooths noise (Kuwahara) on a larger frame.
+    const N = 200
+    const noise = new Uint8ClampedArray(N * N * 4)
+    for (let i = 0; i < N * N; i++) {
+      const v = (Math.sin(i * 12.9898) * 43758.5453) % 1
+      noise.set([128 + Math.round(v * 100), 128, 128, 255], i * 4)
+    }
+    const op = noise.slice()
+    applyLookCpu(op, N, N, look('oil-paint', { brush: 0.012, amount: 1 }))
+    let od = 0
+    for (let i = 0; i < op.length; i += 4) od += Math.abs(op[i] - noise[i])
+    expect(od / (N * N)).toBeGreaterThan(5)
+    for (let i = 3; i < op.length; i += 4) expect(op[i]).toBe(255)
+    // Sketch draws a dark line on the vertical edge and leaves flat areas light.
+    const s = src.slice()
+    applyLookCpu(s, W, H, look('sketch', { lines: 3, shading: 0, amount: 1 }))
+    expect(px(s, 30, 3)[0]).toBeLessThan(80)
+    expect(px(s, 10, 3)[0]).toBeGreaterThan(150)
+    // Cartoon inks the same edge black.
+    const c = src.slice()
+    applyLookCpu(c, W, H, look('cartoon', { edges: 0.9, levels: 4, amount: 1 }))
+    expect(px(c, 30, 3)[0]).toBeLessThan(60)
+  })
+})

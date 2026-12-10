@@ -13,7 +13,7 @@
  * Shader math comes from `core/effects/kernels.ts` / `blur.ts` (GLSL next to
  * its CPU twin) so the CPU renderer and tests use the same formulas.
  */
-import { GLSL_HEADER, KERNELS } from '@core/effects/kernels'
+import { GLSL_HEADER, KERNEL_PRELUDE, KERNELS } from '@core/effects/kernels'
 import { MULTIPASS, bsplineGlsl } from '@core/effects/blur'
 import { PASS_GLSL_HEADER, type BufRef, type Pass, type PassKernel } from '@core/effects/passes'
 import { chainLuts, lookDithers, type Look } from '@core/effects/look'
@@ -69,7 +69,7 @@ void main() {
   outColor = u_final == 1 ? vec4(o * c.a, c.a) : vec4(o, c.a);
 }`
 
-function effectFrag(body: string): string {
+function effectFrag(body: string, prelude = ''): string {
   // Inputs are framebuffer textures (GL origin bottom-left), uv is top-left: flip y.
   return (
     GLSL_HEADER.replace(
@@ -77,7 +77,9 @@ function effectFrag(body: string): string {
       'uniform vec2 u_region;\nvec4 S(vec2 uv) { vec2 q = clamp(uv, 0.5 / u_size, 1.0 - 0.5 / u_size); return texture(u_tex, vec2(q.x, 1.0 - q.y) * u_region); }'
     ) +
     FINAL_GLSL +
-    `vec4 fx(vec2 uv) {
+    prelude +
+    `
+vec4 fx(vec2 uv) {
 ${body}
 }
 void main() { outColor = finish(clamp(fx(v_uv), 0.0, 1.0)); }`
@@ -410,7 +412,7 @@ export class EffectChain {
       if (step.kind === 'lut') prog = this.program('lut', () => LUT_FRAG)
       else {
         const type = step.i >= 0 ? fxAt(step.i).type : 'copy'
-        prog = this.program(`fx:${type}`, () => effectFrag(step.i >= 0 ? KERNELS[fxAt(step.i).type]!.glsl : 'return S(uv);'))
+        prog = this.program(`fx:${type}`, () => effectFrag(step.i >= 0 ? KERNELS[fxAt(step.i).type]!.glsl : 'return S(uv);', step.i >= 0 ? KERNEL_PRELUDE[fxAt(step.i).type] ?? '' : ''))
       }
       this.target(src, w, h, last, canvasH)
       gl.activeTexture(gl.TEXTURE0)

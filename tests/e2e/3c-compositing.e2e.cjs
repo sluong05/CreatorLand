@@ -36,6 +36,9 @@ const FILES = [
   // White disc on transparency (alpha matte).
   img('disc.png', `format=rgba,geq=r=255:g=255:b=255:a='if(lt(hypot(X-320,Y-180),100),255,0)'`)
 ]
+// A white ball moving right at 200 px/s on black (motion tracking).
+run(['-f', 'lavfi', '-i', `color=c=black:s=${W}x${H}:r=30:d=2`, '-vf', "geq=lum='if(lt(hypot(X-(100+T*200),Y-180),30),235,16)':cb=128:cr=128,format=yuv420p", '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-c:v', 'libx264', '-g', '10', path.join(SP, 'ball.mp4')])
+FILES.push(path.join(SP, 'ball.mp4'))
 const SHOTS = process.env.CREATORLAND_SHOTS || SP
 
 const log = (...a) => console.log('STEP', ...a)
@@ -366,6 +369,38 @@ const S = (s) => Math.round(s * 1e6)
   assert.equal(sv.blendMode, 'divide')
   await edit((p, cid) => { const v = p.clips[cid].visual; delete v.masks; delete v.trackMatte; delete v.lumaKey; v.blendMode = 'normal' }, id)
   log('saved .cland ok')
+
+  // ---- 8. MK-019: a clip's mask follows its own motion track (UI)
+  await edit((p) => { for (const k of Object.keys(p.clips)) delete p.clips[k]; p.settings.background = { type: 'color', color: '#0000ff' } })
+  await setPlayhead(0)
+  await win.dblclick('.media-card:has-text("ball.mp4")')
+  await win.waitForFunction(() => Object.values(window.__clPreview.editor.getState().project.clips).some((c) => c.type === 'video'))
+  const vid = (await clips()).find((c) => c.type === 'video').id
+  await edit((p, cid) => {
+    const c = p.clips[cid]
+    c.visual.mask = { ...c.visual.mask, shape: 'ellipse', centerX: 100 / 640, centerY: 0.5, width: 0.2, height: 0.36 }
+    const samples = []
+    for (let i = 0; i <= 60; i++) samples.push({ t: Math.round((i / 30) * 1e6), x: (100 + (200 * i) / 30) / 640, y: 0.5, w: 0.1, h: 0.17, confidence: 1 })
+    c.tracking = { region: { x: 100 / 640, y: 0.5, w: 0.1, h: 0.17 }, startTime: 0, samples }
+  }, vid)
+  await select(vid)
+  await win.waitForSelector('[data-testid="follow-target"]')
+  await win.selectOption('[data-testid="follow-target"]', 'mask')
+  await win.selectOption('[data-testid="follow-source"]', vid)
+  c = await clipById(vid)
+  assert.equal(c.trackingLink.target, 'mask')
+  assert.ok(c.keyframes['visual.mask.centerX'].length >= 2, 'mask position keys generated')
+  for (const t of [0.5, 1.5]) {
+    const bx = Math.round(100 + 200 * t)
+    const ball = await both(S(t), bx, 180)
+    const inMask = await both(S(t), bx + 45, 180)
+    const out = await both(S(t), bx - 120 < 0 ? bx + 150 : bx - 120, 180)
+    assert.ok(ball[0] > 200 && ball[2] > 200, `t=${t}: the ball shows (${ball})`)
+    assert.ok(inMask[2] < 60, `t=${t}: inside the mask the clip's black shows (${inMask})`)
+    assert.ok(out[2] > 200 && out[0] < 40, `t=${t}: outside the moved mask is the blue background (${out})`)
+  }
+  await parity('mask-follow', S(1))
+  log('mask follows tracking ok')
 
   // @@NEXT@@
 
