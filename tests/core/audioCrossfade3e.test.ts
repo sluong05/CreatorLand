@@ -1,0 +1,99 @@
+import { describe, expect, it } from 'vitest'
+import { addClip, clipGainAt, createClipForMedia, resolveAudio, validateProject, type AudioClip } from '@core/index'
+import { audioCuts, crossfadeSelection, crossfadeTargets, isAudioCrossfade, setAudioCrossfade } from '@core/audio/crossfade'
+import { updateTransition } from '@core/timeline/transitions'
+import { audioMedia, audioTrack, baseProject, S, videoTrack } from './fixtures'
+
+function twoAudio() {
+  const p = baseProject()
+  p.media.med_b = { ...audioMedia('med_b', 30) }
+  const tr = audioTrack(p)
+  // a plays source 0..5 (handle after), b plays source 5..10 (handle before).
+  const a = addClip(p, { ...createClipForMedia(p.media.med_a, { trackId: tr, start: 0 }), duration: S(5) } as AudioClip) as AudioClip
+  const b = addClip(p, { ...createClipForMedia(p.media.med_b, { trackId: tr, start: S(5) }), duration: S(5), sourceIn: S(5) } as AudioClip) as AudioClip
+  return { p, a, b, tr }
+}
+
+describe('audio crossfades on audio tracks (AU-006)', () => {
+  it('finds touching audio cuts and the selection targets', () => {
+    const { p, a, b } = twoAudio()
+    expect(audioCuts(p)).toEqual([{ fromClipId: a.id, toClipId: b.id, time: S(5) }])
+    expect(crossfadeTargets(p, [a.id])).toHaveLength(1)
+    expect(crossfadeTargets(p, [a.id, b.id])).toHaveLength(1)
+    expect(crossfadeTargets(p, [])).toHaveLength(0)
+  })
+
+  it('makes an equal-power crossfade that extends both clips into their handles', () => {
+    const { p, a, b } = twoAudio()
+    const [id] = crossfadeSelection(p, [a.id], S(1))
+    expect(isAudioCrossfade(p, id)).toBe(true)
+    expect(validateProject(p)).toEqual([])
+    const segs = resolveAudio(p)
+    const sa = segs.find((s) => s.clipId === a.id)!
+    const sb = segs.find((s) => s.clipId === b.id)!
+    expect(sa.xfadeOut).toEqual({ start: S(4.5), end: S(5.5) })
+    expect(sb.xfadeIn).toEqual({ start: S(4.5), end: S(5.5) })
+    // Mid-window both play at -3 dB (equal power: total power stays 1, no step).
+    const ga = clipGainAt(sa, S(5))
+    const gb = clipGainAt(sb, S(5))
+    expect(ga).toBeCloseTo(Math.SQRT1_2, 3)
+    expect(gb).toBeCloseTo(Math.SQRT1_2, 3)
+    for (const t of [S(4.6), S(4.9), S(5.2), S(5.4)]) expect(clipGainAt(sa, t) ** 2 + clipGainAt(sb, t) ** 2).toBeCloseTo(1, 3)
+  })
+
+  it('updates the length, clamps to the shorter clip, replaces rather than duplicates', () => {
+    const { p, a, b } = twoAudio()
+    const id = setAudioCrossfade(p, a.id, b.id, S(1))
+    expect(setAudioCrossfade(p, a.id, b.id, S(30))).toBe(id)
+    expect(p.transitions[id].duration).toBe(S(5))
+    expect(Object.keys(p.transitions)).toHaveLength(1)
+    expect(updateTransition(p, id, { duration: S(2) })).toBe(S(2))
+  })
+
+  it('refuses non-touching clips, video clips, locked tracks and bad lengths', () => {
+    const { p, a, b, tr } = twoAudio()
+    expect(() => setAudioCrossfade(p, a.id, b.id, 0)).toThrow()
+    expect(() => setAudioCrossfade(p, a.id, b.id, Number.NaN)).toThrow()
+    p.tracks.find((t) => t.id === tr)!.locked = true
+    expect(() => setAudioCrossfade(p, a.id, b.id)).toThrow(/Unlock/)
+    p.tracks.find((t) => t.id === tr)!.locked = false
+    b.start = S(6)
+    expect(() => setAudioCrossfade(p, a.id, b.id)).toThrow(/touch/)
+    expect(() => crossfadeSelection(p, [a.id])).toThrow()
+    const v = addClip(p, createClipForMedia(p.media.med_v, { trackId: videoTrack(p), start: 0 }))
+    expect(() => setAudioCrossfade(p, v.id, a.id)).toThrow()
+  })
+})
+
+describe('sync audio to video (AU-060)', () => {
+  it('places the audio so camera source = audio source + offset, trims a negative head, mutes the camera on request', async () => {
+    const { syncClipToReference } = await import('@core/audio/syncClips')
+    const p = baseProject()
+    const v = addClip(p, { ...createClipForMedia(p.media.med_v, { trackId: videoTrack(p), start: S(3) }), sourceIn: S(1), duration: S(5) } as never)
+    const a = addClip(p, createClipForMedia(p.media.med_a, { trackId: audioTrack(p), start: S(10) })) as AudioClip
+    // The recorder started 2.5 s before the camera: audio time = camera time + 2.5 → offset -2.5.
+    const r = syncClipToReference(p, v.id, a.id, -2.5, { muteReference: true })
+    // At t = 3 s the camera plays source 1 s, so the audio must play source 3.5 s there: start = -0.5 → trimmed.
+    expect(r).toMatchObject({ start: 0, sourceIn: S(0.5) })
+    expect(a.duration).toBe(S(29.5))
+    const camSrcAt = (t: number) => (v as AudioClip).sourceIn + (t - v.start)
+    const audSrcAt = (t: number) => a.sourceIn + (t - a.start)
+    expect(audSrcAt(S(4)) - camSrcAt(S(4))).toBe(S(2.5))
+    expect((p.clips[v.id] as { audio: { muted: boolean } }).audio.muted).toBe(true)
+    expect(validateProject(p)).toEqual([])
+  })
+  it('moves to another audio track when the aligned range is taken, refuses speed changes', async () => {
+    const { syncClipToReference } = await import('@core/audio/syncClips')
+    const p = baseProject()
+    const v = addClip(p, createClipForMedia(p.media.med_v, { trackId: videoTrack(p), start: S(10) }))
+    const a = addClip(p, { ...createClipForMedia(p.media.med_a, { trackId: audioTrack(p), start: 0 }), duration: S(5) } as AudioClip) as AudioClip
+    addClip(p, { ...createClipForMedia(p.media.med_a, { trackId: audioTrack(p), start: S(8) }), duration: S(10) } as AudioClip)
+    const r = syncClipToReference(p, v.id, a.id, 0)
+    expect(r.start).toBe(S(10))
+    expect(r.trackId).not.toBe(audioTrack(p))
+    expect(validateProject(p)).toEqual([])
+    a.speed = 2
+    expect(() => syncClipToReference(p, v.id, a.id, 0)).toThrow(/normal speed/)
+    expect(() => syncClipToReference(p, a.id, v.id, 0)).toThrow()
+  })
+})
