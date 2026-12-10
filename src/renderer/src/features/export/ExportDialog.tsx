@@ -3,12 +3,14 @@
  * Settings are remembered between exports (localStorage). The export renders a
  * snapshot of the project taken when you press Export, so you can keep editing.
  */
-import { CheckCircle2, FolderOpen, Play, X, XCircle } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, FolderOpen, Play, Save, Trash2, X, XCircle } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { clipEnd, projectDuration } from '@core/model/queries'
 import { formatTimecode } from '@core/model/time'
 import { timelineRange } from '@core/timeline/range'
-import type { Project } from '@core/model/types'
+import type { MediaAsset, Project } from '@core/model/types'
+import { mediaUsedInRange } from '@core/media/library'
+import { applyExportPreset, BUILT_IN_EXPORT_PRESETS, resolutionChoiceFor, type ExportPreset } from '@shared/exportPresets'
 import {
   AUDIO_CODECS_FOR,
   CODEC_LABELS,
@@ -34,6 +36,9 @@ import { api } from '../../platform/api'
 import { editorStore, useEditor } from '../../state/editor'
 import { toast } from '../../state/ui'
 import { useExport } from './exportStore'
+import { findPreset, useExportPresets } from './presetStore'
+import { usePrefs } from '../settings/appPrefs'
+import { findMissingInFolder, relinkOne } from '../library/relink'
 import './export.css'
 
 const PREFS_KEY = 'creatorland.export.v1'
@@ -103,21 +108,43 @@ function ExportDialogBody() {
   const defaultMode: RangeMode = marks ? 'marks' : selRange ? 'selection' : 'all'
 
   const sourceFps = footageFps(project)
-  const [fpsChoice, setFpsChoice] = useState<FpsChoice>(() => (loadFpsChoice() === 'source' && sourceFps ? 'source' : 'project'))
+  // The preset Settings > Export says to start with ('last' = remembered settings).
+  const [initialPreset] = useState<ExportPreset | null>(() => {
+    const id = usePrefs.getState().exportDefaultPreset
+    return id === 'last' ? null : (findPreset(id) ?? null)
+  })
+  const [presetId, setPresetId] = useState<string>(initialPreset?.id ?? '')
+  const [fpsChoice, setFpsChoice] = useState<FpsChoice>(() => (initialPreset ? (initialPreset.fps === 'project' ? 'project' : 'fixed') : loadFpsChoice() === 'source' && sourceFps ? 'source' : 'project'))
   const [settings, setSettings] = useState<ExportSettings>(() => {
     const base = defaultExportSettings(project, { start: 0, end: Math.max(duration, 1) })
     const { fps: _ignored, ...prefs } = loadPrefs()
     const fps = fpsChoice === 'source' && sourceFps ? sourceFps : base.fps
-    return normalizeSettings({ ...base, ...prefs, range: base.range, outputPath: '', width: base.width, height: base.height, fps })
+    const remembered = normalizeSettings({ ...base, ...prefs, range: base.range, outputPath: '', width: base.width, height: base.height, fps })
+    return initialPreset ? applyExportPreset(remembered, initialPreset, project.settings) : remembered
   })
+  const userPresets = useExportPresets((s) => s.user)
+  const [savingPreset, setSavingPreset] = useState<string | null>(null)
+  /** Offline media found when Export was pressed (asks before exporting anyway). */
+  const [offline, setOffline] = useState<MediaAsset[] | null>(null)
   const [rangeMode, setRangeMode] = useState<RangeMode>(defaultMode)
   const [custom, setCustom] = useState({ start: 0, end: secs(duration) })
-  const [resPreset, setResPreset] = useState<string>('project')
+  const [resPreset, setResPreset] = useState<string>(() => (initialPreset ? resolutionChoiceFor(initialPreset) : 'project'))
   const [fileName, setFileName] = useState(project.name || 'Untitled')
   const [busy, setBusy] = useState(false)
 
   const kind = formatKind(settings.format)
-  const patch = (p: Partial<ExportSettings>) => setSettings((s) => normalizeSettings({ ...s, ...p }))
+  const patch = (p: Partial<ExportSettings>) => {
+    setPresetId('')
+    setSettings((s) => normalizeSettings({ ...s, ...p }))
+  }
+  const choosePreset = (id: string) => {
+    const preset = findPreset(id)
+    setPresetId(preset ? id : '')
+    if (!preset) return
+    setSettings((s) => applyExportPreset(s, preset, project.settings))
+    setResPreset(resolutionChoiceFor(preset))
+    setFpsChoice(preset.fps === 'project' ? 'project' : 'fixed')
+  }
 
   // Keep image exports on the playhead by default, video/audio on the whole project.
   useEffect(() => {
@@ -146,9 +173,8 @@ function ExportDialogBody() {
   const applyPreset = (id: string) => {
     setResPreset(id)
     const { width, height } = project.settings
-    if (id === 'project') patch({ width, height })
-    const preset = RESOLUTION_PRESETS.find((p) => p.id === id)
-    if (preset) patch(sizeForPreset(width, height, preset.short))
+    const size = id === 'project' ? { width, height } : RESOLUTION_PRESETS.find((p) => p.id === id)
+    if (size) setSettings((s) => normalizeSettings({ ...s, ...('short' in size ? sizeForPreset(width, height, size.short) : size) }))
   }
   useEffect(() => {
     if (resPreset !== 'custom') applyPreset(resPreset)
@@ -166,10 +192,23 @@ function ExportDialogBody() {
   const hwName = settings.videoCodec === 'hevc' ? 'hevc_videotoolbox' : settings.videoCodec === 'prores' ? 'prores_videotoolbox' : 'h264_videotoolbox'
   const hwAvailable = !!caps?.hardware.includes(hwName)
 
-  const start = async () => {
+  const start = async (opts: { allowOffline?: boolean } = {}) => {
     if (problems.length) return toast(problems[0], 'error')
     setBusy(true)
     try {
+      if (!opts.allowOffline) {
+        // Offline media would export as black frames / silence: say so first.
+        const st = editorStore.getState()
+        const used = mediaUsedInRange(st.project, range)
+        const status = used.length ? await api.media.checkFiles(used.map((m) => ({ path: m.path, fileSize: m.fileSize }))) : []
+        const gone = used.filter((m, i) => m.missing || status[i] === 'missing')
+        for (const m of gone) if (!m.missing) st.patchMedia(m.id, { missing: true })
+        if (gone.length) {
+          setOffline(gone)
+          return
+        }
+      }
+      setOffline(null)
       const out = await api.export.chooseOutput(fileName, settings.format)
       if (!out) return
       const snapshot = editorStore.getState().project
@@ -205,6 +244,70 @@ function ExportDialogBody() {
         {tab === 'settings' ? (
           <div className="export-dialog__body">
             <section className="export-section">
+              <div className="export-row">
+                <span>Preset</span>
+                <select value={presetId} onChange={(e) => choosePreset(e.target.value)} data-testid="export-preset" aria-label="Export preset">
+                  <option value="">Custom (current settings)</option>
+                  <optgroup label="Built-in">
+                    {BUILT_IN_EXPORT_PRESETS.map((x) => (
+                      <option key={x.id} value={x.id} title={x.description}>
+                        {x.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                  {userPresets.length > 0 && (
+                    <optgroup label="Your presets">
+                      {userPresets.map((x) => (
+                        <option key={x.id} value={x.id}>
+                          {x.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                </select>
+                {presetId.startsWith('user:') ? (
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    aria-label="Delete this preset"
+                    data-tooltip="Delete this preset"
+                    data-testid="export-preset-delete"
+                    onClick={() => {
+                      useExportPresets.getState().remove(presetId)
+                      setPresetId('')
+                    }}
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                ) : (
+                  <button type="button" className="icon-btn" aria-label="Save current settings as a preset" data-tooltip="Save current settings as a preset" data-testid="export-preset-save" onClick={() => setSavingPreset('')}>
+                    <Save size={13} />
+                  </button>
+                )}
+              </div>
+              {presetId && findPreset(presetId)?.description && <p className="export-summary">{findPreset(presetId)?.description}</p>}
+              {savingPreset !== null && (
+                <form
+                  className="export-row"
+                  onSubmit={(e) => {
+                    e.preventDefault()
+                    if (!savingPreset.trim()) return
+                    const p = useExportPresets.getState().save(savingPreset, final)
+                    setPresetId(p.id)
+                    setSavingPreset(null)
+                    toast(`Saved preset “${p.name}”`, 'success')
+                  }}
+                >
+                  <span>Preset name</span>
+                  <input autoFocus value={savingPreset} maxLength={80} onChange={(e) => setSavingPreset(e.target.value)} placeholder="e.g. Client review 720p" data-testid="export-preset-name" />
+                  <button type="submit" className="btn btn--small btn--primary" disabled={!savingPreset.trim()} data-testid="export-preset-confirm">
+                    Save
+                  </button>
+                  <button type="button" className="btn btn--small" onClick={() => setSavingPreset(null)}>
+                    Cancel
+                  </button>
+                </form>
+              )}
               <label className="export-row">
                 <span>File name</span>
                 <input value={fileName} onChange={(e) => setFileName(e.target.value)} data-testid="export-name" />
@@ -259,7 +362,14 @@ function ExportDialogBody() {
                 )}
                 <label className="export-row">
                   <span>Resolution</span>
-                  <select value={resPreset} onChange={(e) => applyPreset(e.target.value)} data-testid="export-resolution">
+                  <select
+                    value={resPreset}
+                    onChange={(e) => {
+                      setPresetId('')
+                      applyPreset(e.target.value)
+                    }}
+                    data-testid="export-resolution"
+                  >
                     <option value="project">
                       Project ({project.settings.width}×{project.settings.height})
                     </option>
@@ -454,6 +564,53 @@ function ExportDialogBody() {
               </p>
             </section>
 
+            {offline && offline.length > 0 && (
+              <div className="export-offline" role="alert" data-testid="export-offline">
+                <div className="export-offline__head">
+                  <AlertTriangle size={14} />
+                  <strong>
+                    {offline.length} media file{offline.length > 1 ? 's are' : ' is'} offline
+                  </strong>
+                </div>
+                <p>These parts would export as black frames and silence:</p>
+                <ul>
+                  {offline.map((m) => (
+                    <li key={m.id}>
+                      <span title={m.path}>{m.name}</span>
+                      <button
+                        type="button"
+                        className="btn btn--small"
+                        onClick={() =>
+                          void relinkOne(m).then(() => {
+                            const now = editorStore.getState().project.media
+                            setOffline((o) => o?.filter((x) => now[x.id]?.missing) ?? null)
+                          })
+                        }
+                      >
+                        Relink…
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+                <div className="export-offline__actions">
+                  <button
+                    type="button"
+                    className="btn btn--small"
+                    onClick={() =>
+                      void findMissingInFolder().then(() => {
+                        const now = editorStore.getState().project.media
+                        setOffline((o) => o?.filter((x) => now[x.id]?.missing) ?? null)
+                      })
+                    }
+                  >
+                    Search a folder…
+                  </button>
+                  <button type="button" className="btn btn--small" data-testid="export-offline-anyway" onClick={() => void start({ allowOffline: true })}>
+                    Export anyway
+                  </button>
+                </div>
+              </div>
+            )}
             {problems.length > 0 && <p className="export-problem">{problems[0]}</p>}
             <footer className="export-dialog__footer">
               <button className="btn" onClick={hide}>

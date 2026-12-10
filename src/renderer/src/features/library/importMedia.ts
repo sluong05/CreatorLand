@@ -12,6 +12,8 @@ import { editorStore } from '../../state/editor'
 import { toast } from '../../state/ui'
 import { api } from '../../platform/api'
 import { isVideoPlayable, startMediaJob } from './mediaJobs'
+import { autoProxyReason } from '../settings/appPrefs'
+import { animatedMimeFor, probeAnimation } from '../preview/render/animatedImage'
 
 /** Folder new imports go into (the library sets this to the folder being viewed). */
 let importFolderId: string | null = null
@@ -42,6 +44,9 @@ export async function importPaths(paths: string[], opts: { quiet?: boolean; incl
           return
         }
         const pr = r.value
+        // Animated GIF / WebP: measure the loop so image clips play it (preview and export).
+        const mime = pr.kind === 'image' ? animatedMimeFor(path) : null
+        const animation = mime ? await probeAnimation(api.media.urlFor(path), mime) : null
         assets.push({
           id: createId('med'),
           kind: pr.kind,
@@ -63,7 +68,8 @@ export async function importPaths(paths: string[], opts: { quiet?: boolean; incl
           channels: pr.channels,
           rotation: pr.rotation,
           ...(pr.convertedPath ? { convertedPath: pr.convertedPath } : {}),
-          ...(pr.conversionNote ? { conversionNote: pr.conversionNote } : {})
+          ...(pr.conversionNote ? { conversionNote: pr.conversionNote } : {}),
+          ...(animation ? { animation } : {})
         })
       })
   )
@@ -75,6 +81,10 @@ export async function importPaths(paths: string[], opts: { quiet?: boolean; incl
     })
     if (!opts.quiet) toast(`Imported ${assets.length} file${assets.length > 1 ? 's' : ''}`, 'success')
     for (const a of assets) if (a.conversionNote) void startMediaJob('convert', a, { videoPlayable: isVideoPlayable(a.videoCodec) })
+    // Settings > Playback: proxies for heavy video right away (queued after any conversion).
+    const heavy = assets.filter((a) => autoProxyReason(a))
+    for (const a of heavy) void startMediaJob('proxy', a)
+    if (heavy.length && !opts.quiet) toast(`Creating proxies for ${heavy.length} large video${heavy.length > 1 ? 's' : ''} (Settings > Playback)`, 'info')
   }
   if (!opts.includeExisting) return assets
   const byPath = new Map(Object.values(editorStore.getState().project.media).map((m) => [m.path, m]))

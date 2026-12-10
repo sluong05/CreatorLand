@@ -10,7 +10,8 @@ import { Resizer } from '../ui/Resizer'
 import { TooltipLayer } from '../ui/Tooltip'
 import { ContextMenuLayer } from '../ui/ContextMenu'
 import { Toasts } from '../ui/Toasts'
-import { ShortcutsDialog } from '../features/settings/ShortcutsDialog'
+import { SettingsDialog } from '../features/settings/SettingsDialog'
+import { applyPrefsAtStartup } from '../features/settings/appPrefs'
 import { ExportDialog } from '../features/export/ExportDialog'
 import { subscribeExportUpdates } from '../features/export/exportStore'
 import { installExportTestHooks } from '../features/export/testHooks'
@@ -45,6 +46,7 @@ export function App() {
     })
   }, [])
   useEffect(startSessionServices, [])
+  useEffect(applyPrefsAtStartup, [])
   // Project files opened from Finder / the Dock (queued by main until we are ready).
   useEffect(() => {
     const take = async () => {
@@ -86,6 +88,7 @@ export function App() {
         <TooltipLayer />
         <ContextMenuLayer />
         <UnsavedDialog />
+        <SettingsDialog />
         <Toasts />
       </>
     )
@@ -113,6 +116,7 @@ export function App() {
       <Toasts />
       <ShortcutsDialog />
       <PasteAttributesDialog />
+      <SettingsDialog />
     </div>
   )
 }

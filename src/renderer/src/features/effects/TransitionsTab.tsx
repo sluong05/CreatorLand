@@ -12,6 +12,7 @@ import { assetDragProps } from './assetDrag'
 import { openContextMenu } from '../../ui/ContextMenu'
 import { applyToAllCuts, libraryTargetTrack } from '../timeline/transitionActions'
 import { toast } from '../../state/ui'
+import { usePrefs } from '../settings/appPrefs'
 
 const TW = 112
 const TH = 63
@@ -168,7 +169,7 @@ function TransitionCard({ type, name, onPick, onAll, duration, active, tiles }: 
 
 export function TransitionsTab() {
   const [cat, setCat] = useCategory<TransitionCategory>()
-  const [dur, setDur] = useState(0.8)
+  const [dur, setDur] = useState(() => Math.round(usePrefs.getState().transitionDurationUs / 1e5) / 10)
   const frames = useTransitionFrames()
   const tiles = useMemo<Tiles | null>(() => (frames ? [frames.a, frames.b] : null), [frames])
   const used = useEditor((s) => {

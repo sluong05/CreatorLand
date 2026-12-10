@@ -19,6 +19,7 @@ import type { Project } from '@core/model/types'
 import { measureText } from '../textLayout'
 import { getSharedProcessor, renderFrame, type FrameSources, type LayerSource } from './compositor'
 import { exportPath, imageSourceFor, loadImage, mediaUrlFor, previewPath } from './mediaSource'
+import { animatedFrames, animatedMimeFor, frameIndexAt } from './animatedImage'
 import { VideoPool } from './videoPool'
 import { SequentialVideoSource } from './sequentialVideo'
 import { ensureLuts } from '../../effects/lutStore'
@@ -117,6 +118,13 @@ export class FrameRenderer {
         const url = this.urlFor(project, layer.mediaId)
         if (!url) return null
         if (layer.type === 'image') {
+          const anim = layer.imageTime != null ? this.animatedFor(project, layer.mediaId, url) : null
+          if (anim?.value) {
+            const a = anim.value
+            const bmp = a.bitmaps[frameIndexAt(a.starts, a.duration, layer.imageTime!)]
+            if (bmp) return { image: bmp, width: bmp.width, height: bmp.height, isStatic: true }
+          }
+          // Still image, or the animation is still decoding (its first frame meanwhile).
           const img = imageSourceFor(url, () => this.opts.onInvalidate?.())
           return img ? { ...img, isStatic: true } : null
         }
@@ -139,6 +147,13 @@ export class FrameRenderer {
         return null
       }
     }
+  }
+
+  /** Decoded frames of an animated image layer (GIF / WebP), or null when the file isn't one. */
+  private animatedFor(project: Project, mediaId: string, url: string): ReturnType<typeof animatedFrames> | null {
+    const m = project.media[mediaId]
+    const mime = m ? animatedMimeFor(m.path) : null
+    return mime ? animatedFrames(url, mime, () => this.opts.onInvalidate?.()) : null
   }
 
   /** Blend of a layer's frameMix, from whichever frames are available. */
@@ -271,8 +286,13 @@ export class FrameRenderer {
       if (!l.mediaId) continue
       const url = this.urlFor(project, l.mediaId)
       if (!url) continue
-      if (l.type === 'image') jobs.push(loadImage(url).ready)
-      else if (l.type === 'video' && l.frameMix) {
+      if (l.type === 'image') {
+        jobs.push(loadImage(url).ready)
+        if (l.imageTime != null) {
+          const anim = this.animatedFor(project, l.mediaId, url)
+          if (anim) jobs.push(anim.ready)
+        }
+      } else if (l.type === 'video' && l.frameMix) {
         const mix = l.frameMix
         if (this.opts.sequentialVideo) jobs.push(this.prepareSequentialMix(l.clipId, url, mix.map((m) => usToSeconds(m.time))))
         else {
@@ -430,6 +450,8 @@ export class FrameRenderer {
       if (l.type !== 'image' || !l.mediaId) continue
       const url = this.urlFor(project, l.mediaId)
       if (url) jobs.push(loadImage(url).ready)
+      const anim = url && l.imageTime != null ? this.animatedFor(project, l.mediaId, url) : null
+      if (anim) jobs.push(anim.ready)
     }
     await Promise.all(jobs)
     renderFrame(c, { ...frame, layers }, { scale, sources: this.sources(project), processor: getSharedProcessor(), placeholders: false, transparent })

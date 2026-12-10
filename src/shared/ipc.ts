@@ -55,6 +55,8 @@ export const IPC = {
   mediaRelinkFile: 'media:relinkFile',
   mediaRelinkSearch: 'media:relinkSearch',
   mediaReveal: 'media:reveal',
+  cacheStats: 'cache:stats',
+  cacheClear: 'cache:clear',
   projectList: 'project:list',
   projectListTemplates: 'project:listTemplates',
   projectFolders: 'project:folders',
@@ -65,6 +67,7 @@ export const IPC = {
   projectDuplicate: 'project:duplicate',
   projectDelete: 'project:delete',
   projectReveal: 'project:reveal',
+  projectRevealFolder: 'project:revealFolder',
   projectSaveTemplate: 'project:saveTemplate',
   projectFromTemplate: 'project:fromTemplate',
   projectPackage: 'project:package',
@@ -132,6 +135,23 @@ export const IPC = {
   /** main -> renderer: application menu command */
   menuCommand: 'menu:command'
 } as const
+
+/** App cache categories (generated files the app can make again). */
+export type CacheCategory = 'thumbnails' | 'waveforms' | 'audio' | 'analysis' | 'proxies' | 'converted' | 'export'
+
+export interface CacheCategoryStat {
+  id: CacheCategory
+  label: string
+  description: string
+  bytes: number
+  files: number
+}
+
+export interface CacheClearResult {
+  freed: number
+  /** Categories left alone because a job is using them. */
+  skipped: { id: CacheCategory; reason: string }[]
+}
 
 export type Result<T> = { ok: true; value: T } | { ok: false; error: string }
 
@@ -412,6 +432,8 @@ export interface CreatorLandApi {
     /** Moves the file to the Trash. */
     delete(path: string): Promise<Result<void>>
     reveal(path: string): Promise<Result<void>>
+    /** Open the projects folder in Finder. */
+    revealFolder(): Promise<Result<void>>
     saveTemplate(project: Project, name: string): Promise<Result<string>>
     /** New unsaved project from a template. */
     fromTemplate(path: string): Promise<Result<OpenedProject>>
@@ -458,6 +480,10 @@ export interface CreatorLandApi {
     relinkSearch(files: { id: string; name: string; fileSize?: number }[]): Promise<RelinkMatch[]>
     /** Show a registered file in Finder. */
     reveal(path: string): Promise<void>
+    /** Size of each app cache category (Settings > Storage). */
+    cacheStats(): Promise<CacheCategoryStat[]>
+    /** Delete the generated files of these cache categories. Never touches user media or projects. */
+    clearCache(categories: CacheCategory[]): Promise<Result<CacheClearResult>>
   }
   audio: {
     /** Decode a media file's audio to the PCM cache (once) and describe it. */

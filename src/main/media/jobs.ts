@@ -23,7 +23,8 @@ export function jobArgs(kind: MediaJobKind, mediaKind: 'video' | 'image' | 'audi
   }
   if (mediaKind === 'audio') return ['-map', '0:a:0', '-vn', '-c:a', 'flac']
   // Video conversion: re-encode video only if Chromium can't play it.
-  const video = info.videoPlayable ? ['-c:v', 'copy'] : ['-c:v', 'libx264', '-preset', 'medium', '-crf', '17', '-pix_fmt', 'yuv420p']
+  // Interlaced camera formats (MPEG-2, AVCHD, DV in AVI/MTS/MXF) are deinterlaced; progressive frames pass untouched.
+  const video = info.videoPlayable ? ['-c:v', 'copy'] : ['-vf', 'yadif=mode=0:deint=interlaced', '-c:v', 'libx264', '-preset', 'medium', '-crf', '17', '-pix_fmt', 'yuv420p']
   return ['-map', '0:v:0', '-map', '0:a:0?', ...video, '-c:a', 'aac', '-b:a', '256k', '-movflags', '+faststart']
 }
 

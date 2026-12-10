@@ -9,6 +9,7 @@ import type { MediaAsset, Project } from '@core/model/types'
 import { editorStore } from '../../state/editor'
 import { toast } from '../../state/ui'
 import { api } from '../../platform/api'
+import { MP4_COPYABLE_VIDEO } from '@shared/mediaSupport'
 
 interface JobsState {
   /** Latest job per `${kind}:${path}`. */
@@ -57,9 +58,9 @@ export function cancelMediaJob(kind: MediaJobKind, path: string): void {
   if (job) void api.media.cancelJob(job.id)
 }
 
-const PLAYABLE_VIDEO = ['h264', 'hevc', 'vp8', 'vp9', 'av1']
+/** Whether a conversion can copy the video stream into its MP4 (only the container or audio needs converting). */
 export function isVideoPlayable(codec?: string): boolean {
-  return !!codec && PLAYABLE_VIDEO.includes(codec)
+  return !!codec && MP4_COPYABLE_VIDEO.has(codec)
 }
 
 /** Media ids whose reversed preview copy was already requested this session. */

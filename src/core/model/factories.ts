@@ -44,6 +44,15 @@ export const ASPECT_PRESETS: Record<Exclude<AspectPreset, 'custom'>, { width: nu
 export const DEFAULT_IMAGE_DURATION: Micros = secondsToUs(5)
 export const DEFAULT_TEXT_DURATION: Micros = secondsToUs(5)
 
+/** Length of new photo clips: DEFAULT_IMAGE_DURATION unless the app's preference changed it. */
+let imageDurationDefault: Micros = DEFAULT_IMAGE_DURATION
+export function setDefaultImageDuration(us: Micros): void {
+  if (Number.isFinite(us) && us >= 100_000 && us <= 3_600_000_000) imageDurationDefault = Math.round(us)
+}
+export function defaultImageDuration(): Micros {
+  return imageDurationDefault
+}
+
 export function nowIso(): string {
   return new Date().toISOString()
 }
@@ -199,7 +208,7 @@ export function createVideoClip(media: MediaAsset, at: PlaceArgs): VideoClip {
   }
 }
 
-export function createImageClip(media: MediaAsset, at: PlaceArgs, duration = DEFAULT_IMAGE_DURATION): ImageClip {
+export function createImageClip(media: MediaAsset, at: PlaceArgs, duration = imageDurationDefault): ImageClip {
   return {
     id: createId('clp'),
     type: 'image',

@@ -120,3 +120,30 @@ input[type='color'] {
   font-family: var(--mono);
   font-variant-numeric: tabular-nums;
 }
+
+/* Keyboard focus rings (PR-017): visible only for keyboard focus (:focus-visible),
+   never on mouse clicks. Inputs keep their own focus style above. */
+button:focus-visible,
+a:focus-visible,
+summary:focus-visible,
+[role='tab']:focus-visible,
+[role='button']:focus-visible,
+[role='menuitem']:focus-visible,
+[role='option']:focus-visible,
+[tabindex]:not(input):not(select):not(textarea):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+input[type='checkbox']:focus-visible,
+input[type='radio']:focus-visible,
+input[type='range']:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.resizer:focus-visible::after {
+  background: var(--accent);
+}
+.project-card:focus-visible .project-card__cover {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}

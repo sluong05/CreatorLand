@@ -2,9 +2,10 @@
 import type { MediaKind } from '../core/model/types'
 
 export const MEDIA_EXTENSIONS: Record<MediaKind, readonly string[]> = {
-  video: ['mp4', 'mov', 'm4v', 'webm', 'mkv'],
+  // Containers after mkv are converted to MP4 for the preview (mediaSupport.ts), so they play and export.
+  video: ['mp4', 'mov', 'm4v', 'webm', 'mkv', 'avi', 'mpg', 'mpeg', 'm2v', 'ts', 'm2ts', 'mts', '3gp', '3g2', 'mxf', 'flv', 'wmv', 'asf', 'vob', 'ogv'],
   image: ['png', 'jpg', 'jpeg', 'webp', 'heic', 'heif', 'gif', 'bmp'],
-  audio: ['mp3', 'wav', 'aac', 'm4a', 'flac', 'ogg', 'aif', 'aiff']
+  audio: ['mp3', 'wav', 'aac', 'm4a', 'flac', 'ogg', 'aif', 'aiff', 'opus', 'wma']
 }
 
 export const ALL_MEDIA_EXTENSIONS: readonly string[] = Object.values(MEDIA_EXTENSIONS).flat()

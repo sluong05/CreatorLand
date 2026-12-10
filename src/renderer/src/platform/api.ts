@@ -29,6 +29,7 @@ const browserStub: CreatorLandApi = {
     duplicate: async () => NEEDS_DESKTOP,
     delete: async () => NEEDS_DESKTOP,
     reveal: async () => NEEDS_DESKTOP,
+    revealFolder: async () => NEEDS_DESKTOP,
     saveTemplate: async () => NEEDS_DESKTOP,
     fromTemplate: async () => NEEDS_DESKTOP,
     package: async () => NEEDS_DESKTOP,
@@ -53,7 +54,9 @@ const browserStub: CreatorLandApi = {
     checkFiles: async (files) => files.map(() => 'missing' as const),
     relinkFile: async () => null,
     relinkSearch: async () => [],
-    reveal: async () => undefined
+    reveal: async () => undefined,
+    cacheStats: async () => [],
+    clearCache: async () => ({ ok: false, error: 'This feature needs the desktop app' })
   },
   audio: {
     pcmInfo: async () => ({ ok: false, error: 'This feature needs the desktop app' }),

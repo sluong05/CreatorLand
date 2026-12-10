@@ -60,7 +60,7 @@ export function Toolbar() {
         <IconButton icon={<Redo2 size={16} />} label={redoLabel ? `Redo ${redoLabel}` : 'Redo'} shortcut={formatCombo('Mod+Shift+Z')} onClick={() => runCommand('redo')} disabled={!canRedo} />
         <span className="toolbar__divider" />
         <IconButton icon={<Save size={16} />} label={saving ? 'Saving…' : dirty ? 'Save project' : saved ? 'All changes saved' : 'Save project'} shortcut={formatCombo('Mod+S')} onClick={() => runCommand('save')} disabled={saving} />
-        <IconButton icon={<Settings size={16} />} label="Settings: keyboard shortcuts" onClick={() => runMenuCommand('settings')} />
+        <IconButton icon={<Settings size={16} />} label="Settings" shortcut={formatCombo('Mod+,')} onClick={() => runMenuCommand('settings')} />
         <ExportChip />
         <IconButton icon={<Download size={15} />} label="Export" shortcut={formatCombo('Mod+E')} variant="primary" onClick={() => runCommand('export')}>
           <span>Export</span>

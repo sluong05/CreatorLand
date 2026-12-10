@@ -174,6 +174,15 @@ export function registerProjectIpc(): void {
   )
 
   ipcMain.handle(
+    IPC.projectRevealFolder,
+    wrap(async () => {
+      await mkdir(projectsDir(), { recursive: true })
+      const err = await shell.openPath(projectsDir())
+      if (err) throw new Error(err)
+    })
+  )
+
+  ipcMain.handle(
     IPC.projectSaveTemplate,
     wrap(async (project: unknown, name: unknown) => {
       const pr = withNewIdentity(requireProject(project), String(name || requireProject(project).name).trim() || 'Template')

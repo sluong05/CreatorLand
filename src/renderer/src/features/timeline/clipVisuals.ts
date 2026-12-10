@@ -29,8 +29,18 @@ type Entry<T> = { value?: T; failed?: boolean; promise?: Promise<void>; listener
 const thumbCache = new Map<string, Entry<ThumbStrip>>()
 const waveCache = new Map<string, Entry<Waveform>>()
 
+/** Bumped when the disk cache was cleared: mounted clips ask again (main regenerates). */
+let epoch = 0
+const epochListeners = new Set<() => void>()
+
 function useCached<T>(cache: Map<string, Entry<T>>, key: string | null, load: (key: string) => Promise<T>): T | null {
   const [, force] = useState(0)
+  const [ep, setEp] = useState(epoch)
+  useEffect(() => {
+    const l = () => setEp(epoch)
+    epochListeners.add(l)
+    return () => void epochListeners.delete(l)
+  }, [])
   useEffect(() => {
     if (!key) return
     let e = cache.get(key)
@@ -47,7 +57,7 @@ function useCached<T>(cache: Map<string, Entry<T>>, key: string | null, load: (k
     const l = () => force((n) => n + 1)
     e.listeners.add(l)
     return () => void e!.listeners.delete(l)
-  }, [cache, key, load])
+  }, [cache, key, load, ep])
   return key ? cache.get(key)?.value ?? null : null
 }
 
@@ -82,6 +92,14 @@ export function useWaveform(src: VisualSource | null): Waveform | null {
 /** Forget cached visuals for a file (e.g. after relinking). */
 export function invalidateClipVisuals(path: string): void {
   for (const cache of [thumbCache, waveCache] as Map<string, unknown>[]) for (const k of cache.keys()) if (k.startsWith(`${path}\n`)) cache.delete(k)
+}
+
+/** Forget every cached thumbnail strip and/or waveform (Settings > Storage cleared them on disk). */
+export function invalidateAllClipVisuals(which: { thumbs?: boolean; waves?: boolean }): void {
+  if (which.thumbs) thumbCache.clear()
+  if (which.waves) waveCache.clear()
+  epoch++
+  for (const l of epochListeners) l()
 }
 
 /**

@@ -900,9 +900,38 @@ Planned additions per work stream (names are suggestions; keep them in this file
   are rendered; never render all clips or all ruler ticks.
 - Shortcuts: `platform/shortcuts.ts` (data-driven, customizable, ignored while typing). The live map
   is `getShortcuts()/setShortcuts()`; `MENU_RESERVED` combos belong to the native menu and can't be
-  rebound. Editor: `features/settings/ShortcutsDialog.tsx` (opened by Settings / ⌘, / ⌘/).
+  rebound. Editor: `features/settings/ShortcutsDialog.tsx` (`ShortcutsEditor`, the Shortcuts page of Settings; ⌘/ opens it directly).
   On macOS the native menu owns Cmd+Z/C/V/X/D/B/A/S/E/I and forwards `menu:command`; when a text
   field has focus those go to the field instead (`app:nativeEdit`).
+
+### 7.1 Settings, preferences and the app cache (`features/settings`, `main/media/cacheAdmin.ts`)
+
+- `features/settings/SettingsDialog.tsx` (⌘, / toolbar gear / `menu:command settings`) has pages
+  General, Editing, Playback & proxies, Export, Shortcuts, Storage & cache, AI models. Open it with
+  `openSettings(page)` or the `SETTINGS_DIALOG_EVENT` / `SHORTCUTS_DIALOG_EVENT` window events.
+- Preferences: `features/settings/appPrefs.ts` (zustand store, localStorage `creatorland.prefs.v1`,
+  validated by `prefsModel.ts` `sanitizePrefs`). Prefs that had a home before keep it and Settings edits
+  them in place: auto-save on/off (`state/session.ts`), freeze length (`timeline/freezePref.ts`),
+  preview quality (`preview/previewSettings.ts`), proxies on/off (`state/ui.ts`). Where each new pref
+  takes effect: photo length → `core/model/factories.ts` `setDefaultImageDuration`; auto-save interval →
+  `session.ts` (`autosaveFileMs`); transition length → Transitions tab initial value; snapping/ripple
+  defaults → editor store at startup (`applyPrefsAtStartup`); automatic proxies → `importMedia.ts`
+  (`autoProxyReason`); default export preset → `ExportDialog`.
+- Export presets: `shared/exportPresets.ts` (pure: built-ins, `applyExportPreset`, user preset
+  validation); user presets in `features/export/presetStore.ts` (localStorage `creatorland.exportPresets.v1`).
+- Cache: `main/media/cacheAdmin.ts` lists categories (thumbnails+posters, waveforms, decoded audio,
+  analysis, proxies, converted media, export scratch) as subfolders of `cacheDir()`; IPC `cache:stats` /
+  `cache:clear` (refuses a category while a media job / export writes there). Built-in library
+  sounds/stickers in the cache are never cleared (projects reference them). After clearing, the
+  renderer (`features/settings/cacheActions.ts`) drops its in-memory thumbnail/waveform/poster caches
+  (`invalidateAllClipVisuals`, `invalidatePosters`) and re-queues proxies/conversions the project uses.
+- Animated GIF/WebP: `MediaAsset.animation = { frames, duration }` (measured on import with WebCodecs
+  `ImageDecoder`, `preview/render/animatedImage.ts`); the resolver sets `VisualLayer.imageTime` (clip
+  time modulo the loop) and `FrameRenderer` draws the matching decoded frame, so preview, frame-by-frame
+  export and direct-export overlays (the overlay key includes `imageTime`) all animate.
+- Legacy containers (AVI, MPEG-PS/TS, MTS/M2TS, 3GP, MXF, FLV, WMV, VOB, OGV): accepted by
+  `shared/mediaFormats.ts`; `shared/mediaSupport.ts` `conversionReason` sends them through the convert
+  job (video copied into MP4 when H.264/HEVC/AV1/VP9, else H.264 with yadif deinterlace of interlaced frames).
 
 ## 8. Testing
 

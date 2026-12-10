@@ -239,6 +239,11 @@ async function processPcm(raw: { file: string; info: PcmInfo }, out: string, pro
   await rename(tmp, out)
 }
 
+/** Forget decoded files (after the cache was cleared): the next read decodes again. */
+export function forgetPcmCache(): void {
+  jobs.clear()
+}
+
 /** Decode (if needed) and describe a file's audio. `src` must already be validated/allowlisted. */
 export async function ensurePcm(src: string, procIn?: PcmProcessing | null): Promise<{ file: string; info: PcmInfo }> {
   const proc = normalizeProcessing(procIn)
