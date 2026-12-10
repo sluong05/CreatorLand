@@ -1177,3 +1177,36 @@ Planned additions per work stream (names are suggestions; keep them in this file
 - **Safe zones** `core/composition/safeZones.ts`, drawn by `CanvasOverlay`; **timecode entry** `ui/TimecodeField.tsx`
   using `parseTimecode` (`core/model/time.ts`); **hover preview** (`hoverPreview.ts`) gains a looping window
   used by animation cards and text templates.
+
+## 5i. Render cache (stream 3f: PF-006, KB-047, EX-029, PF-018)
+
+- **Keys** (`core/render/renderCache.ts`): the timeline is cut into 2 s segments on the export frame
+  grid (`cacheFrameTime` = shared/export `frameOffsetUs`). A segment's key is SHA-256 (128 bits) of
+  `segmentKeyInput`: every frame's resolved layers (ids dropped), a table of the clips (minus id, name,
+  group, sound) and media files (path, size, mtime, conversion) they use, canvas / render size, fps,
+  purpose and app build. Content-addressed: an edit changes the key, undo finds the old file again;
+  nothing is invalidated explicitly. `segmentDeps` (project fields that can affect pictures + clips
+  within 5 s and their media, by reference) lets the editor skip re-resolving untouched segments.
+  `frameCost` ≥ `HEAVY_COST` marks a segment heavy (effects, motion blur, frame blending, masks, ...).
+- **Editor** (`features/renderCache/renderCacheStore.ts`): re-keys changed segments after each edit
+  in 10 ms idle slices, asks main which keys have files, publishes segment states for `RenderBar`
+  (strip under the ruler: rendered / heavy-not-rendered hatched / rendering). `previewRenderCache.at`
+  returns a file only for the exact project object the keys were made for, so edits fall back to live
+  compositing at once. `FrameRenderer.drawLive` plays the segment's file through the `<video>` pool
+  (pre-rolls the next cached segment, or the live clips after the cached stretch); paused it waits for
+  the exact frame (`VideoPool.settledAt`) and draws live meanwhile.
+- **Rendering** (`main/render/renderCache.ts`, `features/renderCache/renderCacheWorker.ts`): one job at
+  a time in a hidden window (`#render-cache=<id>`) drawing with `createExportRenderer`; main pipes RGBA
+  to FFmpeg (`main/render/args.ts`: BT.709, H.264 CRF 14, GOP fps/2, no B-frames) into
+  `<cache>/render/preview/<key>.mp4`. Commands: `renderPreview` (⌥⌘R: In/Out range, else selected
+  clips, else every heavy section), `cancelRender`; clip menu "Render preview of selection" /
+  "Pre-process" (compound, KB-047); ruler menu. Settings › Storage category `render`.
+- **Export reuse** (EX-029): the direct export's app-rendered windows (`renderWindows`) are keyed the
+  same way (purpose `export`, output size, app + FFmpeg build, GPU/CPU processor, decode path);
+  `export:workerRenderReuse` hands back a stored FFV1 window (`<cache>/render/export/<key>.mkv`, hard
+  link of the job's own file) instead of rendering it again, so the result is bit-identical.
+- **Caps** (`main/render/store.ts`): each folder is LRU-pruned to 4 GB (`CREATORLAND_RENDER_CACHE_MB`
+  overrides); files in use by the running job are kept. Renderer memory caps (PF-018): decoded stills
+  512 MB (`mediaSource.ts`), animated GIF/WebP frames 384 MB (`animatedImage.ts`), both LRU, never
+  dropping anything used in the last 5 s.
+
