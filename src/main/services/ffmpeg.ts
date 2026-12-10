@@ -77,3 +77,23 @@ export async function ffmpegVersion(): Promise<string | null> {
     return null
   }
 }
+
+let filterList: Promise<Set<string>> | null = null
+
+/** True when the bundled FFmpeg has the named filter (e.g. rubberband; builds differ per platform). */
+export async function hasFilter(name: string): Promise<boolean> {
+  filterList ??= runTool('ffmpeg', ['-hide_banner', '-filters'], { timeoutMs: 15_000 })
+    .then((out) => new Set(out.split('\n').map((l) => l.trim().split(/\s+/)[1]).filter((x): x is string => !!x)))
+    .catch(() => new Set<string>())
+  return (await filterList).has(name)
+}
+
+let encoderList: Promise<Set<string>> | null = null
+
+/** True when the bundled FFmpeg has the named encoder (e.g. libmp3lame). */
+export async function hasEncoder(name: string): Promise<boolean> {
+  encoderList ??= runTool('ffmpeg', ['-hide_banner', '-encoders'], { timeoutMs: 15_000 })
+    .then((out) => new Set(out.split('\n').map((l) => l.trim().split(/\s+/)[1]).filter((x): x is string => !!x)))
+    .catch(() => new Set<string>())
+  return (await encoderList).has(name)
+}

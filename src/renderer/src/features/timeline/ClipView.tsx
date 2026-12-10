@@ -14,6 +14,7 @@ import { displayLevel, peaksForSpan, useThumbnails, useWaveform, type ThumbStrip
 import { toX } from './geometry'
 import { ClipKeyframes } from './ClipKeyframes'
 import { ClipAudioEnvelope } from './ClipAudioEnvelope'
+import { ClipBeats } from './ClipBeats'
 import { clipEnvelopeGain } from '@core/audio/envelope'
 import { findLoudness, normalizeGain } from '@core/audio/loudness'
 import { useTimelineUi } from './timelineUi'
@@ -163,6 +164,9 @@ function ClipViewImpl({ clip, media, pps, view0, view1, height, selected, onPoin
       {'reverse' in clip && clip.reverse && <span className="clip__badge">Reverse</span>}
       {media?.missing && <span className="clip__badge clip__badge--warn">Missing media</span>}
       {hasWave && <ClipAudioEnvelope clip={clip as VideoClip | AudioClip} pps={pps} view0={view0} view1={view1} under={clip.type === 'video'} />}
+      {(clip.type === 'audio' || (clip.type === 'video' && !clip.freezeFrame)) && media && (media.beats || media.beatEdits) && (
+        <ClipBeats clip={clip} media={media} pps={pps} view0={view0} view1={view1} selected={selected} />
+      )}
       {selected && <ClipKeyframes clip={clip} pps={pps} />}
       <div className="clip__handle clip__handle--end" onPointerDown={(e) => onPointerDown(e, clip, 'trim-end')} />
     </div>

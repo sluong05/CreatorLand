@@ -1,0 +1,36 @@
+/* Batch 2D audio tools: beat marks on clips, track resize, scrub toggle, audio effects. */
+.clip-beats {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 10px;
+  pointer-events: none;
+  z-index: 2;
+}
+.clip-beat {
+  position: absolute;
+  bottom: 0;
+  width: 2px;
+  height: 5px;
+  margin-left: -1px;
+  border-radius: 1px;
+  background: var(--beat-tick);
+  opacity: 0.9;
+}
+.clip-beat--bar {
+  height: 9px;
+  background: var(--beat-tick-bar);
+}
+.clip-beat--manual {
+  box-shadow: 0 0 0 1px var(--bg-0);
+}
+.clip-beats.is-interactive .clip-beat {
+  pointer-events: auto;
+  cursor: pointer;
+  width: 4px;
+  margin-left: -2px;
+}
+.clip-beats.is-interactive .clip-beat:hover {
+  background: var(--danger);
+}

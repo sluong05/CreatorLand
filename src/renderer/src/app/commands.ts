@@ -26,6 +26,7 @@ import { removeSilencesCommand, splitScenesCommand } from '../features/smartcut/
 import { isColorClip, runAutoAdjust } from '../features/color/colorTools'
 import { goHome, newProject, openProject, packageProject, saveAsTemplate, saveProject, saveProjectAs, useSession } from '../state/session'
 import { deleteSelectedGap, isTimelineCommand, runTimelineCommand, timelineCommandLabels } from './timelineCommands'
+import { audioCommandLabels, isAudioCommand, runAudioCommand } from './audioCommands'
 
 const s = () => editorStore.getState()
 
@@ -112,7 +113,8 @@ export const commandLabels: Record<CommandId, string> = {
   removeSilences: 'Remove silences from selected clip',
   splitScenes: 'Split selected clip by scene',
   autoAdjust: 'Auto adjust colour of the selected clip',
-  reverseClip: 'Reverse clip (play backwards)'
+  reverseClip: 'Reverse clip (play backwards)',
+  ...audioCommandLabels
 }
 
 /** UI-level requests that a panel handles (it knows its own size/DOM). */
@@ -137,6 +139,7 @@ export function runCommand(cmd: CommandId): void {
     return
   }
   if (isTimelineCommand(cmd)) return runTimelineCommand(cmd)
+  if (isAudioCommand(cmd)) return runAudioCommand(cmd)
   switch (cmd) {
     case 'save':
       return void saveProject()

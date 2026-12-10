@@ -14,7 +14,9 @@
 import { open, rename, rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { cacheSubdir } from '../services/appPaths'
-import { runTool, spawnFfmpeg } from '../services/ffmpeg'
+import { hasFilter, runTool, spawnFfmpeg } from '../services/ffmpeg'
+import { normalizeVoiceEffect, voiceChain, voiceEffectKey } from '../../core/audio/voiceEffects'
+import type { VoiceEffect } from '../../core/model/types'
 import { timedAudioFilter } from './audioTiming'
 import { cacheKey } from './cache'
 
@@ -37,6 +39,8 @@ export interface PcmProcessing {
   denoise?: number | null
   /** Voice enhance amount 0..1, applied after denoise (null/undefined = off). */
   enhance?: number | null
+  /** Voice changer effect, applied last (null/undefined = off). */
+  voice?: VoiceEffect | null
 }
 
 const jobs = new Map<string, Promise<{ file: string; info: PcmInfo }>>()
@@ -45,11 +49,14 @@ const jobs = new Map<string, Promise<{ file: string; info: PcmInfo }>>()
 export function normalizeProcessing(proc: unknown): Required<PcmProcessing> {
   const unit = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? Math.round(Math.max(0, Math.min(1, v)) * 100) / 100 : null)
   const p = proc as PcmProcessing | null | undefined
-  return { denoise: unit(p?.denoise), enhance: unit(p?.enhance) }
+  return { denoise: unit(p?.denoise), enhance: unit(p?.enhance), voice: normalizeVoiceEffect(p?.voice) }
 }
 
 function processingKey(proc: Required<PcmProcessing>): string {
-  const key = (proc.denoise != null ? `.dn${Math.round(proc.denoise * 100)}` : '') + (proc.enhance != null ? `.ve${Math.round(proc.enhance * 100)}` : '')
+  const key =
+    (proc.denoise != null ? `.dn${Math.round(proc.denoise * 100)}` : '') +
+    (proc.enhance != null ? `.ve${Math.round(proc.enhance * 100)}` : '') +
+    (proc.voice ? `.vx${voiceEffectKey(proc.voice)}` : '')
   // .al1: processed variants are latency-compensated (older denoised files were 25 ms late).
   return key ? `.al1${key}` : ''
 }
@@ -230,6 +237,8 @@ async function processPcm(raw: { file: string; info: PcmInfo }, out: string, pro
     latency = await denoiseLatencyFrames()
   }
   if (proc.enhance != null) filters.push(voiceEnhanceFilter(proc.enhance))
+  // Voice changer last; it keeps the timing (pad/trim to the source length below).
+  if (proc.voice) filters.push(voiceChain(proc.voice, { rubberband: await hasFilter('rubberband') }))
   filters.push(alignFilter(latency, raw.info.frames))
   const tmp = `${out}.${process.pid}.${Date.now()}.part`
   await runFfmpeg(['-v', 'error', '-nostdin', '-y', ...RAW_PCM_INPUT, '-i', raw.file, ...(filters.length ? ['-af', filters.join(',')] : []), '-f', 's16le', '-acodec', 'pcm_s16le', tmp]).catch(async (e) => {

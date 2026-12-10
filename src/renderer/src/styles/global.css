@@ -31,6 +31,8 @@
   --clip-text: #7a3fb8;
   --clip-shape: #a03a7c;
   --clip-adjustment: #8a6a1f;
+  --beat-tick: #ffd54a; /* beat marks on audio clips */
+  --beat-tick-bar: #ffb020;
   --checker-a: #262731;
   --checker-b: #1c1d25;
   --radius: 8px;

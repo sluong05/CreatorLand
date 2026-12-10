@@ -2,6 +2,7 @@
  * Renderer-side access to decoded audio (see main/media/audioPcm.ts): file
  * info and fixed-size chunks of planar Float32 samples, with an LRU cache.
  */
+import { voiceEffectKey } from '@core/audio/voiceEffects'
 import type { PcmInfo, PcmProcessing } from '@shared/ipc'
 import { PCM_CHUNK_FRAMES } from '@core/playback/audioPlan'
 import { api } from '../../platform/api'
@@ -15,6 +16,7 @@ export function pcmKey(path: string, proc?: PcmProcessing | null): string {
   let key = path
   if (proc?.denoise != null) key += `|dn${Math.round(proc.denoise * 100)}`
   if (proc?.enhance != null) key += `|ve${Math.round(proc.enhance * 100)}`
+  if (proc?.voice) key += `|vx${voiceEffectKey(proc.voice)}`
   return key
 }
 

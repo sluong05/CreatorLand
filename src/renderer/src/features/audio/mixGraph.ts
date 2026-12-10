@@ -20,6 +20,17 @@ import { clipHasPan, clipPanAt } from '@core/audio/envelope'
 import { gainCurve, type AudioPiece } from '@core/playback/audioPlan'
 import { SOFT_CLIP_RANGE, softClipCurve } from '@core/audio/limiter'
 import type { EqBand, Id } from '@core/model/types'
+import { clipHasFx, distortionCurve, fxCutoffAt, fxMixAt, reverbImpulse } from '@core/audio/audioFx'
+
+/**
+ * Maps timeline time to context time for effect automation (keyframed filter
+ * cutoff / wet mix). `minCtxTime` is the earliest time automation may start.
+ */
+export interface MixClock {
+  ctxTime: number
+  timelineUs: number
+  minCtxTime: () => number
+}
 
 export interface TrackBus {
   gain: GainNode
@@ -41,7 +52,7 @@ export class MixGraph {
     private ctx: BaseAudioContext,
     dest: AudioNode,
     masterGain: number,
-    private opts: { analysers?: boolean } = {}
+    private opts: { analysers?: boolean; clock?: MixClock } = {}
   ) {
     this.master = ctx.createGain()
     this.master.gain.value = masterGain
@@ -90,6 +101,7 @@ export class MixGraph {
         node.connect(f)
         node = f
       }
+      node = buildFx(this.ctx, seg, node, this.opts.clock, this.nodes)
       node.connect(out)
       this.clips.set(seg.clipId, input)
     }
@@ -154,4 +166,88 @@ export function piecePan(ctx: BaseAudioContext, input: AudioNode, piece: AudioPi
   else pan.pan.setValueCurveAtTime(curve, when, end - when)
   input.connect(pan)
   return pan
+}
+
+/**
+ * Live audio effects of a clip (AU-061, core/audio/audioFx.ts) after its EQ:
+ * filter (keyframable cutoff) ─► dry + distortion (wet/dry) ─► out, with echo
+ * and reverb sends (wet levels × keyframable mix) into out. Returns `input`
+ * when the clip has no effects. Same graph for live playback and export.
+ */
+export function buildFx(ctx: BaseAudioContext, seg: AudioSegment, input: AudioNode, clock: MixClock | undefined, keep: AudioNode[]): AudioNode {
+  const clip = seg.clip
+  const fx = clip.audio.fx
+  if (!fx || !clipHasFx(clip)) return input
+  const clipStart = seg.clipStart ?? seg.start
+  const keyed = (path: string) => (clip.keyframes[path]?.length ?? 0) > 0
+  /** Set `param` to fn(timeline µs): constant, or a sampled curve over the segment when keyframed. */
+  const automate = (param: AudioParam, fn: (t: number) => number, path: string) => {
+    param.value = fn(Math.max(seg.start, clock?.timelineUs ?? seg.start))
+    if (!clock || !keyed(path)) return
+    const ctxAt = (t: number) => clock.ctxTime + (t - clock.timelineUs) / 1e6
+    const t0 = Math.max(seg.start, clock.timelineUs + (clock.minCtxTime() - clock.ctxTime) * 1e6)
+    const t1 = seg.start + seg.duration
+    if (t1 - t0 < 2000) return
+    const n = Math.max(2, Math.min(20000, Math.ceil((t1 - t0) / 10_000) + 1))
+    const curve = new Float32Array(n)
+    for (let i = 0; i < n; i++) curve[i] = fn(t0 + ((t1 - t0) * i) / (n - 1))
+    param.value = curve[0]
+    param.setValueCurveAtTime(curve, ctxAt(t0), (t1 - t0) / 1e6)
+  }
+  const mixAt = (t: number) => fxMixAt(clip, t - clipStart)
+  let cur = input
+  if (fx.filter) {
+    const f = ctx.createBiquadFilter()
+    f.type = fx.filter.type
+    f.Q.value = fx.filter.resonance
+    automate(f.frequency, (t) => fxCutoffAt(clip, t - clipStart), 'audio.fx.filter.cutoff')
+    cur.connect(f)
+    keep.push(f)
+    cur = f
+  }
+  const out = ctx.createGain()
+  keep.push(out)
+  if (fx.distortion) {
+    const d = fx.distortion
+    const shaper = ctx.createWaveShaper()
+    shaper.curve = distortionCurve(d.drive)
+    shaper.oversample = '2x'
+    const dry = ctx.createGain()
+    const wet = ctx.createGain()
+    automate(dry.gain, (t) => 1 - d.mix * mixAt(t), 'audio.fx.mix')
+    automate(wet.gain, (t) => d.mix * mixAt(t), 'audio.fx.mix')
+    const sum = ctx.createGain()
+    cur.connect(dry).connect(sum)
+    cur.connect(shaper).connect(wet).connect(sum)
+    keep.push(shaper, dry, wet, sum)
+    cur = sum
+  }
+  cur.connect(out)
+  if (fx.echo) {
+    const e = fx.echo
+    const send = ctx.createGain()
+    automate(send.gain, (t) => e.mix * mixAt(t), 'audio.fx.mix')
+    const delay = ctx.createDelay(2)
+    delay.delayTime.value = e.delay
+    const fb = ctx.createGain()
+    fb.gain.value = e.feedback
+    cur.connect(send).connect(delay)
+    delay.connect(fb).connect(delay)
+    delay.connect(out)
+    keep.push(send, delay, fb)
+  }
+  if (fx.reverb) {
+    const r = fx.reverb
+    const send = ctx.createGain()
+    automate(send.gain, (t) => r.mix * mixAt(t), 'audio.fx.mix')
+    const conv = ctx.createConvolver()
+    conv.normalize = false
+    const ir = reverbImpulse(r.decay, ctx.sampleRate)
+    const buf = ctx.createBuffer(2, ir[0].length, ctx.sampleRate)
+    for (let c = 0; c < 2; c++) buf.copyToChannel(ir[c] as Float32Array<ArrayBuffer>, c)
+    conv.buffer = buf
+    cur.connect(send).connect(conv).connect(out)
+    keep.push(send, conv)
+  }
+  return out
 }

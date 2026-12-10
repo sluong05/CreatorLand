@@ -16,6 +16,7 @@ import { exportAudioPath, previewPath } from '../preview/render/mediaSource'
 import type { PcmProcessing } from '@shared/ipc'
 import { MixGraph, piecePan } from './mixGraph'
 import { applyChannelMode } from '@core/audio/envelope'
+import { fxTailUs } from '@core/audio/audioFx'
 import { withMeasuredLoudness } from './normalize'
 import { withDetectedSpeech } from './speechDetect'
 import { pcmStore, rangeAcross, type PcmStore } from './pcmStore'
@@ -47,9 +48,9 @@ export interface PcmSource {
 }
 
 /** Processing baked into a segment's decoded audio (denoise, voice enhance), null when none. */
-export function segmentProcessing(seg: Pick<AudioSegment, 'denoise' | 'enhance'>): PcmProcessing | null {
-  if (seg.denoise == null && seg.enhance == null) return null
-  return { denoise: seg.denoise, enhance: seg.enhance }
+export function segmentProcessing(seg: Pick<AudioSegment, 'denoise' | 'enhance' | 'voice'>): PcmProcessing | null {
+  if (seg.denoise == null && seg.enhance == null && !seg.voice) return null
+  return seg.voice ? { denoise: seg.denoise, enhance: seg.enhance, voice: seg.voice } : { denoise: seg.denoise, enhance: seg.enhance }
 }
 
 function sourcesFor(project: Project, forExport: boolean): (seg: AudioSegment) => PcmSource | null {
@@ -229,7 +230,9 @@ export class AudioEngine {
     this.media = project.media
     this.sourceOf = sourcesFor(project, false)
     this.graph?.dispose()
-    this.graph = new MixGraph(this.ctx, this.out, project.settings.masterVolume, { analysers: true })
+    const anchor = this.anchor
+    const clock = anchor ? { ctxTime: anchor.ctxTime, timelineUs: anchor.timelineUs, minCtxTime: () => this.ctx.currentTime + 0.03 } : undefined
+    this.graph = new MixGraph(this.ctx, this.out, project.settings.masterVolume, { analysers: true, clock })
     this.scheduledUntil = this.timelineNow() ?? 0
     this.prefetch(project)
   }
@@ -363,7 +366,10 @@ export async function mixAudioOffline(projectIn: Project, from: Micros, to: Micr
   // Pre-roll so EQ filters have settled state at `from`: an export rendered in
   // chunks is then seamless. 125 µs = exactly 6 frames at 48 kHz, so the
   // pre-roll is a whole number of frames and output sample 0 is at `from`.
-  const prerollUs = Math.floor(Math.min(from, MIX_PREROLL) / 125) * 125
+  // Echo / reverb tails reach across chunk edges: pre-roll at least that long too.
+  let tail = MIX_PREROLL
+  for (const c of Object.values(project.clips)) if ((c.type === 'audio' || c.type === 'video') && c.enabled) tail = Math.max(tail, fxTailUs(c.audio.fx))
+  const prerollUs = Math.floor(Math.min(from, tail) / 125) * 125
   const preFrames = Math.round((prerollUs * PCM_SAMPLE_RATE) / 1e6)
   const ctx = new OfflineAudioContext(2, frames + preFrames, PCM_SAMPLE_RATE)
   const start = from - prerollUs
@@ -375,8 +381,8 @@ export async function mixAudioOffline(projectIn: Project, from: Micros, to: Micr
       return s ? store.info(s.path, s.proc) : null
     })
   )
-  const graph = new MixGraph(ctx, ctx.destination, project.settings.masterVolume)
   const anchor: Anchor = { ctxTime: 0, timelineUs: start }
+  const graph = new MixGraph(ctx, ctx.destination, project.settings.masterVolume, { clock: { ...anchor, minCtxTime: () => 0 } })
   const pieces = planAudio(segments, start, to, { framesFor: framesLookup(store, segments, src) })
   await Promise.all(
     pieces.map(async (piece) => {

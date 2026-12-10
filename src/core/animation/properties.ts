@@ -88,7 +88,9 @@ export const ANIMATABLE_PROPERTIES: AnimatablePropertyDef[] = [
     }))
   ),
   { path: 'audio.volume', label: 'Volume', group: 'Audio', ...pct, min: 0, max: MAX_CLIP_GAIN },
-  { path: 'audio.pan', label: 'Pan', group: 'Audio', ...pct, min: -1, max: 1 }
+  { path: 'audio.pan', label: 'Pan', group: 'Audio', ...pct, min: -1, max: 1 },
+  { path: 'audio.fx.filter.cutoff', label: 'Filter cutoff', group: 'Audio', displayScale: 1, suffix: ' Hz', precision: 0, min: 20, max: 20000 },
+  { path: 'audio.fx.mix', label: 'Effect mix', group: 'Audio', ...pct, min: 0, max: 1 }
 ]
 
 const BY_PATH = new Map(ANIMATABLE_PROPERTIES.map((d) => [d.path, d]))

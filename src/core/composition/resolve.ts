@@ -18,6 +18,7 @@ import { clipSpeechSpans } from '../audio/speech'
 import { activeBands } from '../audio/eq'
 import { findLoudness, normalizeGain } from '../audio/loudness'
 import { crossfadeGain, fadeGain, type CrossfadeSpan } from '../audio/envelope'
+import { normalizeVoiceEffect } from '../audio/voiceEffects'
 import { curvedSourceOffset, instantSpeed } from '../speed/speedCurve'
 import { DEFAULT_SHUTTER, frameMix, motionBlurSamples, shutterDuration, type FrameMixEntry, type LayerMotionBlur } from './temporal'
 import { clipEnd, isVisualTrackKind } from '../model/queries'
@@ -49,7 +50,8 @@ import type {
   TextProps,
   Transition,
   TransitionType,
-  VisualClip
+  VisualClip,
+  VoiceEffect
 } from '../model/types'
 import { stabilizeAt, type StabilizeTransform } from '../stabilize/stabilize'
 import { wordAnimState, type WordAnimState } from '../text/words'
@@ -729,6 +731,8 @@ export interface AudioSegment {
   denoise: number | null
   /** Voice enhance amount 0..1 applied to the decoded source after denoise (null = off). */
   enhance: number | null
+  /** Voice changer effect baked into the decoded source (AU-023), optional = none. */
+  voice?: VoiceEffect | null
   clip: AudibleClip
   /**
    * The clip's own timeline start / duration. Differ from `start` / `duration`
@@ -799,6 +803,7 @@ export function resolveAudio(p: Project): AudioSegment[] {
         eq: activeBands(c.audio.eq ?? []),
         denoise: c.audio.denoise?.enabled ? clamp(c.audio.denoise.strength, 0, 1) : null,
         enhance: c.audio.voiceEnhance?.enabled ? clamp(c.audio.voiceEnhance.amount, 0, 1) : null,
+        voice: normalizeVoiceEffect(c.audio.voiceEffect),
         clip: c,
         clipStart: c.start,
         clipDuration: c.duration
