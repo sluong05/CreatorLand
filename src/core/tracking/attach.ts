@@ -20,6 +20,10 @@ export const TRACKED_SCALE_PATHS = ['visual.transform.scaleX', 'visual.transform
 /** Mask-following links (adjustment layers / blur regions) write these instead. */
 export const TRACKED_MASK_PATHS = ['visual.mask.centerX', 'visual.mask.centerY'] as const
 export const TRACKED_MASK_SIZE_PATHS = ['visual.mask.width', 'visual.mask.height'] as const
+/** Rotation path written when a link follows rotation (KF-020). */
+export function trackedRotationPath(link: Pick<TrackingLink, 'target'> | null | undefined): string {
+  return link?.target === 'mask' ? 'visual.mask.rotation' : 'visual.transform.rotation'
+}
 
 /** Adjustment layers cover the canvas, so their mask (not their box) follows a track. */
 export function trackingTargetFor(c: Clip): 'transform' | 'mask' {
@@ -31,6 +35,11 @@ function linkPaths(link: TrackingLink | null | undefined): readonly [string, str
   return link?.target === 'mask'
     ? [...TRACKED_MASK_PATHS, ...TRACKED_MASK_SIZE_PATHS]
     : [...TRACKED_PATHS, ...TRACKED_SCALE_PATHS]
+}
+
+/** Every path a link writes (position, size, and rotation when it follows rotation). */
+function allLinkPaths(link: TrackingLink | null | undefined): string[] {
+  return link?.followRotation ? [...linkPaths(link), trackedRotationPath(link)] : [...linkPaths(link)]
 }
 
 /** Interpolated tracking sample at a source time (clamped to the analysed range). */
@@ -50,7 +59,7 @@ export function sampleAt(data: TrackingData, t: Micros): TrackSample | null {
   const b = s[hi]
   const k = b.t > a.t ? (t - a.t) / (b.t - a.t) : 0
   const L = (x: number, y: number) => x + (y - x) * k
-  return { t, x: L(a.x, b.x), y: L(a.y, b.y), w: L(a.w, b.w), h: L(a.h, b.h), confidence: Math.min(a.confidence, b.confidence) }
+  return { t, x: L(a.x, b.x), y: L(a.y, b.y), w: L(a.w, b.w), h: L(a.h, b.h), confidence: Math.min(a.confidence, b.confidence), rot: L(a.rot ?? 0, b.rot ?? 0) }
 }
 
 /** Map a point given as fractions of the source frame to canvas fractions, using a resolved layer. */
@@ -95,7 +104,8 @@ function followerPoint(p: Project, f: VisualClip, link: Pick<TrackingLink, 'targ
   const L = layerFor(p, f.id, pt.t)
   if (!L || !L.box.width || !L.box.height) return null
   const u = canvasToLayerUnit(L, pt.x, pt.y, p.settings.width, p.settings.height)
-  return { ...pt, x: u.x, y: u.y, size: pt.size / Math.hypot(L.box.width, L.box.height) }
+  // In the layer's own space the box rotation is undone too.
+  return { ...pt, x: u.x, y: u.y, size: pt.size / Math.hypot(L.box.width, L.box.height), rot: pt.rot - L.box.rotation }
 }
 
 /** Scale of the layer box relative to the source frame (px of canvas per source fraction), for size following. */
@@ -112,6 +122,8 @@ export interface TrackPoint {
   /** Tracked region width relative to the frame (for size following). */
   size: number
   confidence: number
+  /** Tracked region rotation on the canvas, degrees clockwise (KF-020). */
+  rot: number
 }
 
 /** The tracked point on the canvas at timeline time t, or null outside the tracked clip / data. */
@@ -122,7 +134,10 @@ export function trackedPointAt(p: Project, source: VideoClip, t: Micros): TrackP
   const layer = layerFor(p, source.id, t)
   if (!s || !layer) return null
   const pt = sourcePointToCanvas(layer, s.x, s.y, p.settings.width, p.settings.height)
-  return { t, x: pt.x, y: pt.y, size: Math.hypot(s.w * layer.box.width, s.h * layer.box.height), confidence: s.confidence }
+  // A mirrored layer turns the other way.
+  const mirrored = !!layer.box.flipH !== !!layer.box.flipV
+  const rot = layer.box.rotation + (mirrored ? -1 : 1) * (s.rot ?? 0)
+  return { t, x: pt.x, y: pt.y, size: Math.hypot(s.w * layer.box.width, s.h * layer.box.height), confidence: s.confidence, rot }
 }
 
 /** Ramer–Douglas–Peucker on time-parameterised points (error = distance to the linear interpolation at the same time). */
@@ -186,7 +201,7 @@ export function regenerateTrackingKeyframes(p: Project, followerId: Id, toleranc
   const src = requireTracked(p, link.sourceClipId)
   const span = overlap(f, src)
   const [px, py, psx, psy] = linkPaths(link)
-  for (const path of linkPaths(link)) delete f.keyframes[path]
+  for (const path of allLinkPaths(link)) delete f.keyframes[path]
   if (!span) return 0
   const fps = p.settings.fps || 30
   const frame = 1e6 / fps
@@ -208,16 +223,38 @@ export function regenerateTrackingKeyframes(p: Project, followerId: Id, toleranc
     const w = [1, 2, 3, 2, 1]
     let x = 0
     let y = 0
+    let r = 0
     for (let k = -2; k <= 2; k++) {
       x += pts[i + k].x * w[k + 2]
       y += pts[i + k].y * w[k + 2]
+      r += pts[i + k].rot * w[k + 2]
     }
-    return { ...q, x: x / 9, y: y / 9 }
+    return { ...q, x: x / 9, y: y / 9, rot: r / 9 }
   })
-  const simple = simplifyTrack(smooth, tolerance)
   const mk = (t: Micros, value: number): Keyframe => ({ id: createId('kf'), time: clamp(t - f.start, 0, f.duration), value, easing: 'linear' })
-  f.keyframes[px] = simple.map((q) => mk(q.t, q.x + link.offsetX))
-  f.keyframes[py] = simple.map((q) => mk(q.t, q.y + link.offsetY))
+  const turn = !!link.followRotation
+  const W = p.settings.width
+  const H = p.settings.height
+  // The pinned offset turns (and, following size, scales) with the target; in a layer's mask space it stays as is.
+  const rotOffset = turn && !maskInLayerSpace(f, link)
+  const placed = smooth.map((q) => {
+    if (!rotOffset) return { ...q, x: q.x + link.offsetX, y: q.y + link.offsetY }
+    const a = ((q.rot - (link.refRotation ?? 0)) * Math.PI) / 180
+    const k = link.followScale && link.refSize ? q.size / link.refSize : 1
+    const ox = link.offsetX * W
+    const oy = link.offsetY * H
+    return { ...q, x: q.x + (k * (ox * Math.cos(a) - oy * Math.sin(a))) / W, y: q.y + (k * (ox * Math.sin(a) + oy * Math.cos(a))) / H }
+  })
+  const simple = simplifyTrack(placed, tolerance)
+  f.keyframes[px] = simple.map((q) => mk(q.t, q.x))
+  f.keyframes[py] = simple.map((q) => mk(q.t, q.y))
+  if (turn) {
+    const rots = simplifyTrack(
+      smooth.map((q) => ({ ...q, x: q.rot / 360, y: 0 })),
+      0.3 / 360
+    )
+    f.keyframes[trackedRotationPath(link)] = rots.map((q) => mk(q.t, (link.baseRotation ?? 0) + q.rot - (link.refRotation ?? 0)))
+  }
   if (link.followScale && link.refSize && link.refSize > 0) {
     const sizes = simplifyTrack(
       smooth.map((q) => ({ ...q, x: q.size / link.refSize!, y: 0 })),
@@ -234,7 +271,7 @@ export function regenerateTrackingKeyframes(p: Project, followerId: Id, toleranc
  * The follower keeps its current offset from the tracked point at time `at`
  * (defaults to the start of the overlap), like pinning it in place.
  */
-export function attachToTrack(p: Project, followerId: Id, sourceId: Id, opts: { at?: Micros; followScale?: boolean; target?: 'transform' | 'mask' } = {}): void {
+export function attachToTrack(p: Project, followerId: Id, sourceId: Id, opts: { at?: Micros; followScale?: boolean; followRotation?: boolean; target?: 'transform' | 'mask' } = {}): void {
   // A clip's own mask may follow its own track (MK-019: a circle mask on a tracked ball); its position may not.
   const target = opts.target ?? trackingTargetFor(p.clips[followerId] ?? ({ type: 'video' } as Clip))
   if (followerId === sourceId && target !== 'mask') throw new Error('A clip cannot follow its own track')
@@ -263,6 +300,11 @@ export function attachToTrack(p: Project, followerId: Id, sourceId: Id, opts: { 
     baseScaleX: evaluateProperty(f, psx, local) ?? 1,
     baseScaleY: evaluateProperty(f, psy, local) ?? 1
   }
+  if (opts.followRotation) {
+    f.trackingLink.followRotation = true
+    f.trackingLink.refRotation = pt.rot
+    f.trackingLink.baseRotation = evaluateProperty(f, trackedRotationPath({ target }), local) ?? 0
+  }
   regenerateTrackingKeyframes(p, followerId)
 }
 
@@ -271,6 +313,13 @@ export function detachFromTrack(p: Project, followerId: Id): void {
   const f = p.clips[followerId]
   if (!f || f.type === 'audio' || !f.trackingLink) return
   const mask = f.trackingLink.target === 'mask'
+  const link = f.trackingLink
+  if (link.followRotation) {
+    // Keep the rotation the clip had when it was attached.
+    if (mask) f.visual.mask.rotation = link.baseRotation ?? f.visual.mask.rotation
+    else f.visual.transform.rotation = link.baseRotation ?? f.visual.transform.rotation
+    delete f.keyframes[trackedRotationPath(link)]
+  }
   for (const path of linkPaths(f.trackingLink)) {
     const keys = f.keyframes[path]
     if (keys?.length) {

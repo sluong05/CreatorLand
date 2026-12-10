@@ -359,6 +359,11 @@ export interface TrackingLink {
   refSize?: number
   baseScaleX?: number
   baseScaleY?: number
+  /** Also turn with the tracked region (KF-020); the offset turns with it. */
+  followRotation?: boolean
+  /** Tracked angle (canvas degrees) and the follower's rotation when attached (for followRotation). */
+  refRotation?: number
+  baseRotation?: number
 }
 
 interface ClipBase {
@@ -1394,6 +1399,8 @@ export interface TrackSample {
   h: number
   /** 0..1 match quality; low values mean the target was probably lost. */
   confidence: number
+  /** Region rotation since the picked frame, degrees clockwise (KF-020; absent in older tracks = 0). */
+  rot?: number
 }
 
 /** Settings of a clip's follow-cam (the path itself lives in the clip's keyframes). */

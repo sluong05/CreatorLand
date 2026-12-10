@@ -7,6 +7,10 @@
  *  - coarse-to-fine: an exhaustive search on 2× downsampled frames, refined
  *    at full resolution within ±2 px, then sub-pixel by parabola fitting;
  *  - scale: 0.95/1/1.05 templates are compared at the refined position;
+ *  - rotation (KF-020): the frame patch at the refined position is sampled at
+ *    trial angles around the predicted one (hill climb + parabola fit); the
+ *    template is kept in the target's own orientation, so the angle is
+ *    cumulative (unwrapped) from the first frame;
  *  - the template adapts slowly when the match is confident and is anchored
  *    to the first appearance to avoid drift;
  *  - when confidence collapses the target is marked "lost" and the tracker
@@ -30,6 +34,8 @@ export interface Box {
 
 export interface TrackStep extends Box {
   confidence: number
+  /** Cumulative rotation since the first frame, degrees (clockwise on screen). */
+  angle: number
 }
 
 export interface TrackerOptions {
@@ -41,6 +47,8 @@ export interface TrackerOptions {
   learnRate?: number
   /** Try scale changes (default true). */
   scale?: boolean
+  /** Estimate in-plane rotation (default true). */
+  rotation?: boolean
 }
 
 function downsample(f: GrayFrame): GrayFrame {
@@ -55,18 +63,25 @@ function downsample(f: GrayFrame): GrayFrame {
   return { width: w, height: h, data: d }
 }
 
-/** Bilinear sample of a w×h patch centred at (cx, cy), scaled by s, into a Float32 template. */
-function samplePatch(f: GrayFrame, cx: number, cy: number, w: number, h: number, s = 1): Float32Array {
+/**
+ * Bilinear sample of a w×h patch centred at (cx, cy), scaled by s and rotated
+ * by `rot` radians (clockwise on screen), into a Float32 template.
+ */
+function samplePatch(f: GrayFrame, cx: number, cy: number, w: number, h: number, s = 1, rot = 0): Float32Array {
   const out = new Float32Array(w * h)
   const W = f.width
   const H = f.height
+  const cs = Math.cos(rot) * s
+  const sn = Math.sin(rot) * s
   for (let j = 0; j < h; j++) {
-    const sy = cy + (j - (h - 1) / 2) * s
-    const y0 = Math.max(0, Math.min(H - 1, Math.floor(sy)))
-    const y1 = Math.min(H - 1, y0 + 1)
-    const fy = Math.max(0, Math.min(1, sy - y0))
+    const oy = j - (h - 1) / 2
     for (let i = 0; i < w; i++) {
-      const sx = cx + (i - (w - 1) / 2) * s
+      const ox = i - (w - 1) / 2
+      const sx = cx + ox * cs - oy * sn
+      const sy = cy + ox * sn + oy * cs
+      const y0 = Math.max(0, Math.min(H - 1, Math.floor(sy)))
+      const y1 = Math.min(H - 1, y0 + 1)
+      const fy = Math.max(0, Math.min(1, sy - y0))
       const x0 = Math.max(0, Math.min(W - 1, Math.floor(sx)))
       const x1 = Math.min(W - 1, x0 + 1)
       const fx = Math.max(0, Math.min(1, sx - x0))
@@ -123,6 +138,22 @@ function nccAt(f: GrayFrame, t: Template, x: number, y: number): number {
   return st / (t.norm * Math.sqrt(varP))
 }
 
+/** NCC of a zero-mean template against a same-size raw patch. */
+function nccPatch(t: Template, p: Float32Array): number {
+  let s = 0
+  let ss = 0
+  let st = 0
+  for (let i = 0; i < p.length; i++) {
+    const v = p[i]
+    s += v
+    ss += v * v
+    st += v * t.data[i]
+  }
+  const varP = ss - (s * s) / p.length
+  if (varP <= 1e-6 || t.norm <= 1e-6) return 0
+  return st / (t.norm * Math.sqrt(varP))
+}
+
 function parabolaOffset(a: number, b: number, c: number): number {
   const den = a - 2 * b + c
   if (den >= 0) return 0
@@ -133,6 +164,9 @@ export class RegionTracker {
   private box: Box
   private vx = 0
   private vy = 0
+  /** Cumulative rotation (radians) and its per-frame velocity. */
+  private angle = 0
+  private va = 0
   private tpl: Float32Array
   private readonly first: Float32Array
   private readonly tw: number
@@ -143,7 +177,7 @@ export class RegionTracker {
   private readonly opts: Required<TrackerOptions>
 
   constructor(frame: GrayFrame, region: Box, opts: TrackerOptions = {}) {
-    this.opts = { searchScale: 1.2, minSearch: 16, learnRate: 0.12, scale: true, ...opts }
+    this.opts = { searchScale: 1.2, minSearch: 16, learnRate: 0.12, scale: true, rotation: true, ...opts }
     // Template is stored at a fixed size (even, ≥ 8 px), sampled from the region.
     this.tw = Math.max(8, Math.round(region.w) & ~1)
     this.th = Math.max(8, Math.round(region.h) & ~1)
@@ -169,7 +203,9 @@ export class RegionTracker {
     const bw = Math.max(4, Math.round(this.box.w))
     const bh = Math.max(4, Math.round(this.box.h))
     const tplImg: GrayFrame = { width: this.tw, height: this.th, data: Uint8Array.from(this.tpl, (v) => Math.max(0, Math.min(255, Math.round(v)))) }
-    const atScale = samplePatch(tplImg, (this.tw - 1) / 2, (this.th - 1) / 2, bw, bh, 1 / s)
+    // Position search uses the template turned to the predicted angle (frame → template is the inverse rotation).
+    const predA = o.rotation ? this.angle + this.va : 0
+    const atScale = samplePatch(tplImg, (this.tw - 1) / 2, (this.th - 1) / 2, bw, bh, 1 / s, -predA)
 
     // --- Coarse search on half-resolution frames.
     const small = downsample(frame)
@@ -228,7 +264,7 @@ export class RegionTracker {
       for (const k of [0.95, 1.05]) {
         const sw = Math.max(4, Math.round(bw * k))
         const sh = Math.max(4, Math.round(bh * k))
-        const t = makeTemplate(samplePatch(tplImg, (this.tw - 1) / 2, (this.th - 1) / 2, sw, sh, 1 / (s * k)), sw, sh)
+        const t = makeTemplate(samplePatch(tplImg, (this.tw - 1) / 2, (this.th - 1) / 2, sw, sh, 1 / (s * k), -predA), sw, sh)
         const v = nccAt(frame, t, Math.round(cx - (sw - 1) / 2), Math.round(cy - (sh - 1) / 2))
         if (v > bestV + 0.01) {
           bestV = v
@@ -238,6 +274,66 @@ export class RegionTracker {
       newW *= bestS
       newH *= bestS
       fbest = bestV
+    }
+
+    // --- Rotation: the frame patch sampled at trial angles, compared with the template.
+    let newA = predA
+    if (o.rotation && fbest > 0.5) {
+      const tpl = makeTemplate(this.tpl, this.tw, this.th)
+      const sc = newW / this.tw
+      const at = (x: number, y: number, a: number) => nccPatch(tpl, samplePatch(frame, x, y, this.tw, this.th, sc, a))
+      const D = Math.PI / 180
+      const climb = (a: number, v: number, steps: number[]): [number, number] => {
+        for (const step of steps) {
+          for (let moved = true, n = 0; moved && n < 6; n++) {
+            moved = false
+            for (const d of [-step, step]) {
+              const w = at(cx, cy, a + d)
+              if (w > v + 1e-4) {
+                v = w
+                a += d
+                moved = true
+                break
+              }
+            }
+          }
+        }
+        return [a, v]
+      }
+      let [a, v] = climb(predA, at(cx, cy, predA), [6 * D, 3 * D, 1.5 * D, 0.75 * D])
+      if (Math.abs(a) > 2 * D) {
+        // A turned target no longer fills the axis-aligned search window (a bar at 60° shows only
+        // its uniform middle), so the position is ambiguous there: re-match in the target's own
+        // frame around the found point (coarse grid, then ±2 px, then sub-pixel).
+        const R = Math.max(4, Math.round(0.3 * Math.max(bw, bh)))
+        let bxo = 0
+        let byo = 0
+        let bv = v
+        for (const [range, st] of [[R, 3], [2, 1]] as const) {
+          const ox = bxo
+          const oy = byo
+          for (let dy = -range; dy <= range; dy += st)
+            for (let dx = -range; dx <= range; dx += st) {
+              if ((dx === 0 && dy === 0) || Math.hypot(dx, dy) > range * 1.42) continue
+              const w = at(cx + ox + dx, cy + oy + dy, a)
+              if (w > bv + 1e-4) {
+                bv = w
+                bxo = ox + dx
+                byo = oy + dy
+              }
+            }
+        }
+        bxo += parabolaOffset(at(cx + bxo - 1, cy + byo, a), bv, at(cx + bxo + 1, cy + byo, a))
+        byo += parabolaOffset(at(cx + bxo, cy + byo - 1, a), bv, at(cx + bxo, cy + byo + 1, a))
+        cx += bxo
+        cy += byo
+        ;[a, v] = climb(a, at(cx, cy, a), [1.5 * D, 0.75 * D])
+      }
+      const h = 0.75 * D
+      a += parabolaOffset(at(cx, cy, a - h), v, at(cx, cy, a + h)) * h
+      // Rotationally symmetric targets match equally at every angle: only turn on a clear gain.
+      if (v > at(cx, cy, predA) + 0.005) newA = a
+      fbest = Math.max(fbest, v)
     }
 
     const confidence = Math.max(0, Math.min(1, fbest))
@@ -256,12 +352,16 @@ export class RegionTracker {
       cy = predY
       this.vx *= 0.95
       this.vy *= 0.95
+      this.va *= 0.9
+      this.angle += this.va
     } else {
       this.lostFrames = 0
       const nvx = cx - this.box.x
       const nvy = cy - this.box.y
       this.vx = 0.6 * nvx + 0.4 * this.vx
       this.vy = 0.6 * nvy + 0.4 * this.vy
+      this.va = 0.6 * (newA - this.angle) + 0.4 * this.va
+      this.angle = newA
     }
     cx = Math.max(0, Math.min(frame.width - 1, cx))
     cy = Math.max(0, Math.min(frame.height - 1, cy))
@@ -269,11 +369,11 @@ export class RegionTracker {
 
     // --- Template update (anchored to the first appearance).
     if (!lost && confidence > 0.75) {
-      const patch = samplePatch(frame, cx, cy, this.tw, this.th, newW / this.tw)
+      const patch = samplePatch(frame, cx, cy, this.tw, this.th, newW / this.tw, this.angle)
       const lr = o.learnRate
       for (let i = 0; i < this.tpl.length; i++) this.tpl[i] = (1 - lr) * this.tpl[i] + lr * (0.7 * patch[i] + 0.3 * this.first[i])
     }
     // Report a lost frame's confidence scaled down so callers can tell it apart.
-    return { ...this.box, confidence: lost ? confidence * 0.5 : confidence }
+    return { ...this.box, confidence: lost ? confidence * 0.5 : confidence, angle: (this.angle * 180) / Math.PI }
   }
 }

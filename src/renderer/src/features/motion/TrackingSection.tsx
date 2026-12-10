@@ -86,8 +86,8 @@ export function FollowSection({ clip, project }: { clip: VisualClip; project: Pr
   const tracked = Object.values(project.clips).filter((c): c is VideoClip => c.type === 'video' && !!c.tracking && (c.id !== clip.id || target === 'mask') && overlaps(c, clip))
   if (!link && tracked.length === 0 && !(hasMask && clip.type === 'video' && clip.tracking)) return null
   const source = link ? project.clips[link.sourceClipId] : undefined
-  const attach = (sourceId: Id, followScale: boolean, tgt = target) =>
-    run(tgt === 'mask' ? 'Mask follows motion track' : 'Follow motion track', (p) => attachToTrack(p, clip.id, sourceId, { at: editorStore.getState().playhead, followScale, target: tgt }))
+  const attach = (sourceId: Id, followScale: boolean, tgt = target, followRotation = !!link?.followRotation) =>
+    run(tgt === 'mask' ? 'Mask follows motion track' : 'Follow motion track', (p) => attachToTrack(p, clip.id, sourceId, { at: editorStore.getState().playhead, followScale, followRotation, target: tgt }))
   return (
     <div className="prop-section" data-testid="follow-section">
       <div className="prop-section__title">Follow motion</div>
@@ -100,6 +100,10 @@ export function FollowSection({ clip, project }: { clip: VisualClip; project: Pr
           <label className="prop-check">
             <input type="checkbox" checked={link.followScale} onChange={(e) => attach(link.sourceClipId, e.target.checked)} />
             Also follow size
+          </label>
+          <label className="prop-check">
+            <input type="checkbox" data-testid="follow-rotation" checked={!!link.followRotation} onChange={(e) => attach(link.sourceClipId, link.followScale, link.target ?? 'transform', e.target.checked)} />
+            Also follow rotation
           </label>
           <button type="button" className="btn btn--small" onClick={() => run('Stop following', (p) => detachFromTrack(p, clip.id))}>
             Stop following

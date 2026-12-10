@@ -39,6 +39,13 @@ const FILES = [
 // A white ball moving right at 200 px/s on black (motion tracking).
 run(['-f', 'lavfi', '-i', `color=c=black:s=${W}x${H}:r=30:d=2`, '-vf', "geq=lum='if(lt(hypot(X-(100+T*200),Y-180),30),235,16)':cb=128:cr=128,format=yuv420p", '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-c:v', 'libx264', '-g', '10', path.join(SP, 'ball.mp4')])
 FILES.push(path.join(SP, 'ball.mp4'))
+// KF-020: a white bar with a grey tip turning clockwise at 30°/s in the middle of a grey frame.
+{
+  const u = '(X-320)*cos(T*PI/6)+(Y-180)*sin(T*PI/6)'
+  const v = '(Y-180)*cos(T*PI/6)-(X-320)*sin(T*PI/6)'
+  run(['-f', 'lavfi', '-i', `color=c=black:s=${W}x${H}:r=30:d=3`, '-vf', `geq=lum='if(lt(abs(${u}),60)*lt(abs(${v}),20),if(gt(${u},30),128,235),64)':cb=128:cr=128,format=yuv420p`, '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-c:v', 'libx264', '-g', '10', path.join(SP, 'spin.mp4')])
+}
+FILES.push(path.join(SP, 'spin.mp4'))
 const SHOTS = process.env.CREATORLAND_SHOTS || SP
 
 const log = (...a) => console.log('STEP', ...a)
@@ -517,6 +524,70 @@ const S = (s) => Math.round(s * 1e6)
     assert.equal(c.keyframes['visual.transform.x'].find((k) => k.time === 1000000).value, 0.5, 'one undo restores the key')
   }
   log('straighten + motion path ok')
+
+  // ---- 11. KF-020: tracking follows rotation (dialog → tracker → follower rotation keys)
+  {
+    const waitFor = async (fn, msg, timeout = 60000) => {
+      const t0 = Date.now()
+      for (;;) {
+        const v = await fn()
+        if (v) return v
+        if (Date.now() - t0 > timeout) throw new Error('timeout: ' + msg)
+        await win.waitForTimeout(150)
+      }
+    }
+    await edit((p) => { for (const k of Object.keys(p.clips)) delete p.clips[k]; p.settings.background = { type: 'color', color: '#000000' } })
+    await setPlayhead(0)
+    await win.dblclick('.media-card:has-text("spin.mp4")')
+    const spin = await waitFor(async () => (await clips()).find((c) => c.type === 'video'), 'spin clip')
+    await select(spin.id)
+    await win.click('[data-testid="tracking-section"] button:has-text("Track an object")')
+    await win.waitForSelector('[data-testid="tracking-stage"] img', { timeout: 20000 })
+    const box = await win.locator('[data-testid="tracking-stage"]').boundingBox()
+    const sx = (x) => box.x + (x / W) * box.width
+    const sy = (y) => box.y + (y / H) * box.height
+    await win.mouse.move(sx(256), sy(156))
+    await win.mouse.down()
+    await win.mouse.move(sx(320), sy(180), { steps: 4 })
+    await win.mouse.move(sx(384), sy(204), { steps: 4 })
+    await win.mouse.up()
+    await win.click('button:has-text("Start tracking")')
+    const tracked = await waitFor(async () => (await clipById(spin.id)).tracking, 'tracking result')
+    await win.click('.modal button:has-text("Done")')
+    let rotErr = 0
+    for (const s of tracked.samples) rotErr = Math.max(rotErr, Math.abs((s.rot ?? 0) - (30 * s.t) / 1e6))
+    assert.ok(tracked.samples.length >= 80 && rotErr < 3, `tracked rotation within 3° (${rotErr.toFixed(2)}°, ${tracked.samples.length} samples)`)
+    // A thin red bar on its own track over the turning bar follows it, rotation included.
+    await setPlayhead(0)
+    await win.dblclick('.media-card:has-text("red.png")')
+    const bar = await waitFor(async () => (await clips()).find((c) => c.type === 'image'), 'red clip')
+    await edit((p, cid) => {
+      const vt = p.tracks.find((t) => t.kind === 'video')
+      p.tracks.unshift({ ...vt, id: 'trk_e2e_spin', name: 'Overlay' })
+      Object.assign(p.clips[cid], { trackId: 'trk_e2e_spin', start: 0, duration: 3000000 })
+      Object.assign(p.clips[cid].visual.transform, { scaleX: 0.3, scaleY: 0.05 })
+    }, bar.id)
+    await select(bar.id)
+    await win.selectOption('[data-testid="follow-source"]', spin.id)
+    await win.waitForSelector('[data-testid="follow-rotation"]')
+    await win.click('[data-testid="follow-rotation"]')
+    c = await waitFor(async () => { const x = await clipById(bar.id); return x.trackingLink?.followRotation && x.keyframes['visual.transform.rotation'] ? x : null }, 'rotation keys')
+    const kr = c.keyframes['visual.transform.rotation']
+    const rotAt = (t) => { let k = 1; while (k < kr.length - 1 && kr[k].time < t) k++; const a = kr[k - 1]; const b = kr[k]; return b.time > a.time ? a.value + ((b.value - a.value) * (t - a.time)) / (b.time - a.time) : a.value }
+    for (const t of [S(1), S(2), S(2.5)]) assert.ok(Math.abs(rotAt(t) - (30 * t) / 1e6) < 3, `follower rotation at ${t / 1e6}s: ${rotAt(t).toFixed(1)}°`)
+    // At 2.5 s (75°) the red bar lies along the turned axis (GPU = CPU).
+    const a = (75 * Math.PI) / 180
+    const on = await both(S(2.5), Math.round(320 + 70 * Math.cos(a)), Math.round(180 + 70 * Math.sin(a)))
+    const off = await both(S(2.5), 390, 180)
+    assert.ok(on[0] > 200 && on[1] < 60, `red bar along the turned axis (${on})`)
+    assert.ok(!(off[0] > 200 && off[1] < 60), `red bar no longer horizontal (${off})`)
+    await parity('follow-rotation', S(2.5))
+    // One undo removes the rotation link again.
+    await P(() => window.__clPreview.editor.getState().undo())
+    c = await clipById(bar.id)
+    assert.ok(!c.trackingLink?.followRotation && !c.keyframes['visual.transform.rotation'], 'undo turns rotation following off')
+  }
+  log('tracking rotation ok')
 
   // @@NEXT@@
 

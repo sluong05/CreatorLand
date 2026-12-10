@@ -126,13 +126,14 @@ export class TrackingJob {
     const total = Math.max(1, Math.round((r.toSec - r.fromSec) / dt))
     const forward: TrackSample[] = []
     const backward: TrackSample[] = []
-    const toSample = (sec: number, b: { x: number; y: number; w: number; h: number }, confidence: number): TrackSample => ({
+    const toSample = (sec: number, b: { x: number; y: number; w: number; h: number; angle?: number }, confidence: number): TrackSample => ({
       t: Math.round(sec * 1e6),
       x: b.x / size.w,
       y: b.y / size.h,
       w: b.w / size.w,
       h: b.h / size.h,
-      confidence
+      confidence,
+      rot: Math.round((b.angle ?? 0) * 100) / 100
     })
     const regionPx = { x: r.region.x * size.w, y: r.region.y * size.h, w: Math.max(8, r.region.w * size.w), h: Math.max(8, r.region.h * size.h) }
     const report = () =>
