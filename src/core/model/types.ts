@@ -225,6 +225,8 @@ export interface MediaAsset {
   channels?: number
   /** Display rotation from container metadata (0/90/180/270). */
   rotation?: number
+  /** Live Photo (PH-023): path of the movie saved next to this still. */
+  livePhotoMotion?: string
   /** Optional low-res proxy generated locally (absolute path in app cache). Preview only. */
   proxyPath?: string
   /**

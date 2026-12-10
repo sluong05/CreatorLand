@@ -7,6 +7,7 @@ import { IPC, type AppInfo, type MediaProbe, type NativeEditCommand, type Result
 import { ALL_MEDIA_EXTENSIONS, MEDIA_EXTENSIONS } from '../../shared/mediaFormats'
 import { isAllowed, registerPaths } from '../media/pathPolicy'
 import { probeMedia } from '../media/probe'
+import { encodeImageSequence } from '../media/imageSequence'
 import { binaryPaths, ffmpegVersion } from '../services/ffmpeg'
 import { registerTextIpc } from '../text/ipc'
 import { registerMediaLibraryIpc } from './media'
@@ -86,6 +87,17 @@ export function registerMediaIpc(): void {
   })
 
   ipcMain.handle(IPC.mediaRegister, (_e, paths: unknown) => registerPaths(paths))
+
+  ipcMain.handle(IPC.mediaEncodeSequence, async (_e, paths: unknown, fps: unknown): Promise<Result<string>> => {
+    if (!Array.isArray(paths) || !paths.length || paths.length > 100_000 || !paths.every((p) => typeof p === 'string' && isAllowed(p))) return { ok: false, error: 'Files have not been imported' }
+    try {
+      const out = await encodeImageSequence(paths as string[], Number(fps))
+      const [registered] = await registerPaths([out])
+      return registered ? { ok: true, value: registered } : { ok: false, error: 'Could not open the encoded video' }
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    }
+  })
 
   ipcMain.handle(IPC.mediaProbe, async (_e, path: unknown): Promise<Result<MediaProbe>> => {
     if (typeof path !== 'string' || !isAllowed(path)) return { ok: false, error: 'File has not been imported' }

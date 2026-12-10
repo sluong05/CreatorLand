@@ -2,6 +2,7 @@
 import { stat } from 'node:fs/promises'
 import { orientationRotation } from '../../core/media/exif'
 import { imageOrientation } from './orientation'
+import { livePhotoCandidates } from '../../core/media/imageSequence'
 import type { MediaProbe } from '../../shared/ipc'
 import { mediaKindForPath } from '../../shared/mediaFormats'
 import { conversionReason } from '../../shared/mediaSupport'
@@ -90,14 +91,26 @@ export async function probeMedia(path: string): Promise<MediaProbe> {
   if (isHeic(path)) {
     const convertedPath = await convertHeic(path)
     const probe = parseProbe(path, await ffprobeJson(convertedPath), { size: st.size, mtimeMs: st.mtimeMs })
-    return { ...probe, kind: 'image', duration: 0, convertedPath, warnings: [...probe.warnings, 'Converted from HEIC to PNG for editing'] }
+    const motion = await livePhotoMotion(path)
+    return { ...probe, kind: 'image', duration: 0, convertedPath, ...(motion ? { livePhotoMotion: motion } : {}), warnings: [...probe.warnings, 'Converted from HEIC to PNG for editing'] }
   }
   let probe = parseProbe(path, await ffprobeJson(path), { size: st.size, mtimeMs: st.mtimeMs })
   if (probe.kind === 'image') {
     // Photos stored sideways with an EXIF Orientation tag (PH-026): ffprobe reports the stored size.
     const o = await imageOrientation(path)
     if (o && o !== 1) probe = { ...probe, orientation: o, rotation: orientationRotation(o) || undefined }
+    const motion = await livePhotoMotion(path)
+    if (motion) probe = { ...probe, livePhotoMotion: motion }
   }
   const note = conversionReason(probe)
   return note ? { ...probe, conversionNote: note } : probe
+}
+
+/** Live Photo (PH-023): the movie saved next to a still (same name, .MOV), or null. */
+async function livePhotoMotion(path: string): Promise<string | null> {
+  for (const mov of livePhotoCandidates(path)) {
+    const s = await stat(mov).catch(() => null)
+    if (s?.isFile()) return mov
+  }
+  return null
 }

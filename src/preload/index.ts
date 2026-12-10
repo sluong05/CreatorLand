@@ -55,6 +55,7 @@ const api: CreatorLandApi = {
   media: {
     register: (paths) => ipcRenderer.invoke(IPC.mediaRegister, paths),
     probe: (path) => ipcRenderer.invoke(IPC.mediaProbe, path),
+    encodeSequence: (paths, fps) => ipcRenderer.invoke(IPC.mediaEncodeSequence, paths, fps),
     urlFor: (path) => mediaUrl(path),
     pathForFile: (file) => webUtils.getPathForFile(file),
     poster: (path, opts) => ipcRenderer.invoke(IPC.mediaPoster, path, opts),

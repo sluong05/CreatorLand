@@ -60,6 +60,14 @@ FILES.push(path.join(SP, 'flicker.mp4'))
   fs.writeFileSync(path.join(SP, 'phone.jpg'), Buffer.concat([d.subarray(0, 2), seg, d.subarray(2)]))
   FILES.push(path.join(SP, 'phone.jpg'))
 }
+// PH-023: 120 numbered stills, and a Live Photo (still + movie with the same name).
+const SEQ_DIR = path.join(SP, 'seq')
+fs.mkdirSync(SEQ_DIR)
+run(['-f', 'lavfi', '-i', 'color=c=black:s=64x36:r=30:d=4', '-vf', "geq=lum='N*2':cb=128:cr=128", '-start_number', '1', path.join(SEQ_DIR, 'img_%04d.png')])
+const LIVE_DIR = path.join(SP, 'live')
+fs.mkdirSync(LIVE_DIR)
+run(['-f', 'lavfi', '-i', 'color=c=blue:s=320x180', '-frames:v', '1', path.join(LIVE_DIR, 'IMG_0042.JPG')])
+run(['-f', 'lavfi', '-i', 'color=c=green:s=320x180:r=30:d=2', '-pix_fmt', 'yuv420p', '-f', 'mov', path.join(LIVE_DIR, 'IMG_0042.MOV')])
 const SHOTS = process.env.CREATORLAND_SHOTS || SP
 
 const log = (...a) => console.log('STEP', ...a)
@@ -718,6 +726,56 @@ const S = (s) => Math.round(s * 1e6)
     assert.ok(th > tw, `library thumbnail is portrait (${tw}×${th})`)
   }
   log('EXIF orientation ok')
+
+  // ---- 15. PH-023: numbered stills import as one video clip; a Live Photo clip plays its movie
+  {
+    await edit((p) => { for (const k of Object.keys(p.clips)) delete p.clips[k] })
+    const seqFiles = fs.readdirSync(SEQ_DIR).sort().map((f) => path.join(SEQ_DIR, f))
+    assert.equal(seqFiles.length, 120)
+    const dialogs = []
+    const onDialog = (d) => { dialogs.push(d.message()); void d.accept() }
+    win.on('dialog', onDialog)
+    await app.evaluate(({ dialog }, files) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: files }) }, [...seqFiles, path.join(LIVE_DIR, 'IMG_0042.JPG')])
+    const before = await P(() => Object.keys(window.__clPreview.editor.getState().project.media).length)
+    await win.click('text=Import')
+    await win.waitForFunction((n) => Object.keys(window.__clPreview.editor.getState().project.media).length >= n + 2, before, { timeout: 60000 })
+    win.off('dialog', onDialog)
+    assert.ok(dialogs.length === 1 && /120 numbered images/.test(dialogs[0]) && /4\.0 s/.test(dialogs[0]), `asked once: ${dialogs}`)
+    const media = await P(() => Object.values(window.__clPreview.editor.getState().project.media))
+    assert.equal(media.length, before + 2, 'one video for the 120 stills, plus the Live Photo still')
+    const seqVid = media.find((m) => /img_/.test(m.name) && m.kind === 'video')
+    assert.ok(seqVid && Math.abs(seqVid.duration - 4e6) < 50000 && seqVid.fps === 30, `4 s at 30 fps (${seqVid && [seqVid.duration, seqVid.fps]})`)
+    const live = media.find((m) => m.name === 'IMG_0042.JPG')
+    assert.equal(live.livePhotoMotion, path.join(LIVE_DIR, 'IMG_0042.MOV'))
+    // The sequence clip shows its frames in order (frame 100 brighter than frame 10).
+    await setPlayhead(0)
+    await win.dblclick(`.media-card:has-text("${seqVid.name}")`)
+    await win.waitForFunction(() => Object.values(window.__clPreview.editor.getState().project.clips).some((c) => c.type === 'video'))
+    const g10 = await px(Math.round((10 / 30) * 1e6) + 1000, 320, 180)
+    const g100 = await px(Math.round((100 / 30) * 1e6) + 1000, 320, 180)
+    assert.ok(g100[0] - g10[0] > 100, `sequence plays in order (${g10} → ${g100})`)
+    // Live Photo: the photo clip switches to its movie in one undo step.
+    await edit((p) => { for (const k of Object.keys(p.clips)) delete p.clips[k] })
+    await setPlayhead(0)
+    await win.dblclick('.media-card:has-text("IMG_0042.JPG")')
+    await win.waitForFunction(() => Object.values(window.__clPreview.editor.getState().project.clips).some((c) => c.type === 'image'))
+    const lid = (await clips()).find((c) => c.type === 'image').id
+    await select(lid)
+    await win.waitForSelector('[data-testid="live-photo-play"]', { timeout: 10000 })
+    const blue = await px(S(0.5), 320, 180)
+    assert.ok(blue[2] > 200 && blue[1] < 60, `still shows (${blue})`)
+    await win.click('[data-testid="live-photo-play"]')
+    await win.waitForFunction((id) => window.__clPreview.editor.getState().project.clips[id]?.type === 'video', lid, { timeout: 20000 })
+    c = await clipById(lid)
+    const movie = await P((mid) => window.__clPreview.editor.getState().project.media[mid], c.mediaId)
+    assert.equal(movie.path, path.join(LIVE_DIR, 'IMG_0042.MOV'))
+    assert.ok(c.duration <= 2_000_000 + 40_000, 'clip fits the 2 s movie')
+    const green = await px(S(0.5), 320, 180)
+    assert.ok(green[1] > 100 && green[2] < 60, `movie plays (${green})`)
+    await P(() => window.__clPreview.editor.getState().undo())
+    assert.equal((await clipById(lid)).type, 'image', 'one undo brings the photo back')
+  }
+  log('image sequence + Live Photo import ok')
 
   // @@NEXT@@
 

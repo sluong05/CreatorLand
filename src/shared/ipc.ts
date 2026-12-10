@@ -34,6 +34,7 @@ export const IPC = {
   dialogOpenMedia: 'dialog:openMedia',
   mediaRegister: 'media:register',
   mediaProbe: 'media:probe',
+  mediaEncodeSequence: 'media:encodeSequence',
   textListFonts: 'text:listFonts',
   textTemplatesList: 'textTemplates:list',
   textTemplatesSave: 'textTemplates:save',
@@ -240,6 +241,8 @@ export interface MediaProbe {
   rotation?: number
   /** EXIF orientation of a still (PH-026, 2..8; absent = upright). `rotation` holds its 90° steps. */
   orientation?: number
+  /** Live Photo: the movie next to this still (same name, .MOV), PH-023. */
+  livePhotoMotion?: string
   /** Container/format name as reported by ffprobe. */
   format?: string
   /** Non-fatal issues, e.g. "HEIC needs conversion for preview". */
@@ -505,6 +508,8 @@ export interface CreatorLandApi {
      */
     register(paths: string[]): Promise<string[]>
     probe(path: string): Promise<Result<MediaProbe>>
+    /** Encode registered numbered stills (one run) into a video at `fps` (PH-023); returns its path, registered. */
+    encodeSequence(paths: string[], fps: number): Promise<Result<string>>
     /** URL usable in <video>/<img>/<audio>/fetch for a registered path. */
     urlFor(path: string): string
     /** Absolute path of a File from a drop event. */
