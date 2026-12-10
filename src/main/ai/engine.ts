@@ -7,7 +7,37 @@
  * `downloadModel` (an explicit user action) turns it on.
  */
 import type { AiModelId, CaptionSegment } from '../../shared/ai'
-import { installedRepo, modelSpec, modelsDir } from './models'
+import { join } from 'node:path'
+import { installedRepo, modelDir, modelSpec, modelsDir } from './models'
+import { objectAlpha, objectInput } from './objectMatte'
+import { downloadModelFile, type FetchLike } from './fileDownload'
+
+/** Electron's net.fetch in the utility process (follows the system proxy), else Node's fetch. */
+async function netFetch(): Promise<FetchLike | undefined> {
+  if (!process.versions.electron) return undefined
+  try {
+    const { net } = await import('electron')
+    return net?.fetch ? (net.fetch.bind(net) as unknown as FetchLike) : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** Download a model whose files are plain HTTPS assets (checked against their SHA-256). */
+export async function downloadFileModel(id: AiModelId, onProgress: (fraction: number, detail: string) => void, signal?: AbortSignal, fetchImpl?: FetchLike): Promise<void> {
+  const spec = modelSpec(id)
+  if (!spec.files) throw new Error('Not a direct-download model')
+  const total = spec.files.reduce((a, f) => a + f.bytes, 0)
+  let before = 0
+  for (const f of spec.files) {
+    await downloadModelFile(f, join(modelDir(id), f.name), {
+      fetchImpl: fetchImpl ?? (await netFetch()),
+      signal,
+      onProgress: (loaded) => onProgress(Math.min(0.99, (before + loaded) / total), `Downloading ${f.name} (${Math.round((before + loaded) / 1048576)} of ${Math.round(total / 1048576)} MB)`)
+    })
+    before += f.bytes
+  }
+}
 import { quietestCut } from './pcmCuts'
 
 export interface SpeechEngine {
@@ -66,6 +96,8 @@ export interface MattingEngine {
 export interface Engines {
   speech(id: AiModelId): Promise<SpeechEngine>
   matting(): Promise<MattingEngine>
+  /** General-object matting with an installed 'object' model (ISNet / U²-Net). */
+  objectMatting(id: AiModelId): Promise<MattingEngine>
   download(id: AiModelId, onProgress: (fraction: number, detail: string) => void): Promise<void>
 }
 
@@ -136,8 +168,25 @@ export function transformersEngines(): Engines {
         }
       }
     },
+    async objectMatting(id) {
+      const spec = modelSpec(id)
+      if (spec.purpose !== 'object' || !spec.files || !spec.input) throw new Error('Not an object cutout model')
+      const input = spec.input
+      // onnxruntime-node directly: these are plain ONNX graphs, not transformers.js repositories.
+      const ort = await import('onnxruntime-node')
+      const session = await ort.InferenceSession.create(join(modelDir(id), spec.files[0].name), { executionProviders: ['cpu'] })
+      return {
+        async matte(rgba, width, height) {
+          const S = input.size
+          const tensor = new ort.Tensor('float32', objectInput(rgba, width, height, input), [1, 3, S, S])
+          const out = await session.run({ [session.inputNames[0]]: tensor })
+          return objectAlpha(out[session.outputNames[0]].data as Float32Array, S, width, height)
+        }
+      }
+    },
     async download(id, onProgress) {
       const spec = modelSpec(id)
+      if (spec.files) return downloadFileModel(id, onProgress)
       const tf = await loadTf(true)
       const files = new Map<string, { loaded: number; total: number }>()
       const progress_callback = (e: { status: string; file?: string; loaded?: number; total?: number }) => {

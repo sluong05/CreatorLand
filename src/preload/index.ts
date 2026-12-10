@@ -199,7 +199,8 @@ const api: CreatorLandApi = {
       ipcRenderer.on(AI_IPC.job, listener)
       return () => ipcRenderer.removeListener(AI_IPC.job, listener)
     },
-    revealModels: () => ipcRenderer.invoke(AI_IPC.revealModels)
+    revealModels: () => ipcRenderer.invoke(AI_IPC.revealModels),
+    verifyModel: (id) => ipcRenderer.invoke(AI_IPC.verifyModel, id)
   },
   smartCut: {
     levels: (path) => ipcRenderer.invoke(SMART_CUT_IPC.levels, path),

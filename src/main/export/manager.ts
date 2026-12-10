@@ -52,7 +52,7 @@ import { isCoverPath } from '../ipc/projectTools'
 interface ProjectLike {
   name?: string
   settings: { width: number; height: number }
-  media?: Record<string, { path?: string; convertedPath?: string; proxyPath?: string; reversedPath?: string }>
+  media?: Record<string, { path?: string; convertedPath?: string; proxyPath?: string; reversedPath?: string; derived?: { path?: string }[] }>
 }
 
 const HW_FAILED_NOTE = 'The hardware encoder failed, so this export was finished with the software encoder (slower).'
@@ -151,7 +151,7 @@ function safeUnlink(p: string): void {
 export function wouldOverwriteMedia(out: string, project: ProjectLike): boolean {
   const n = normalize(out)
   for (const m of Object.values(project.media ?? {})) {
-    for (const p of [m.path, m.convertedPath, m.proxyPath, m.reversedPath]) if (p && normalize(p) === n) return true
+    for (const p of [m.path, m.convertedPath, m.proxyPath, m.reversedPath, ...(m.derived ?? []).map((d) => d.path)]) if (p && normalize(p) === n) return true
   }
   return isAllowed(n) && existsSync(n) && !chosenOutputs.has(n)
 }

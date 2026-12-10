@@ -148,7 +148,7 @@ export const IPC = {
 } as const
 
 /** App cache categories (generated files the app can make again). */
-export type CacheCategory = 'thumbnails' | 'waveforms' | 'audio' | 'analysis' | 'proxies' | 'converted' | 'export'
+export type CacheCategory = 'thumbnails' | 'waveforms' | 'audio' | 'analysis' | 'proxies' | 'converted' | 'export' | 'derived'
 
 export interface CacheCategoryStat {
   id: CacheCategory
@@ -249,7 +249,18 @@ export interface MediaProbe {
 }
 
 /** 'reverse': a reversed copy of a video for smooth live preview of reversed clips (main/media/reverse.ts). */
-export type MediaJobKind = 'proxy' | 'convert' | 'reverse'
+/** 'derived': noise-reduced / motion-interpolated render of a span (core/media/derivedVideo.ts). */
+export type MediaJobKind = 'proxy' | 'convert' | 'reverse' | 'derived'
+
+/** What a 'derived' job renders, and (when done) the source time of the file's time 0. */
+export interface DerivedJobSpec {
+  denoise?: 'low' | 'medium' | 'high'
+  flowFps?: number
+  startUs: number
+  endUs: number
+  /** Set by main when the job is done: source time (µs) of the output's first frame. */
+  fileStartUs?: number
+}
 
 export interface MediaJob {
   id: string
@@ -262,6 +273,8 @@ export interface MediaJob {
   /** 0..1 */
   progress: number
   error?: string
+  /** 'derived' jobs: the render settings. */
+  derived?: DerivedJobSpec
 }
 
 export interface ThumbnailStripResult {
@@ -499,7 +512,7 @@ export interface CreatorLandApi {
     /** Audio peaks (100/s). Rejects on error. */
     waveform(path: string, opts?: { decodePath?: string }): Promise<WaveformResult>
     /** Start (or join) a background proxy/conversion job. */
-    startJob(kind: MediaJobKind, path: string, opts?: { videoPlayable?: boolean }): Promise<Result<MediaJob>>
+    startJob(kind: MediaJobKind, path: string, opts?: { videoPlayable?: boolean; derived?: DerivedJobSpec }): Promise<Result<MediaJob>>
     cancelJob(jobId: string): Promise<boolean>
     onJob(cb: (job: MediaJob) => void): () => void
     /** Whether originals still exist unchanged (size compared). Registers the ones found. */

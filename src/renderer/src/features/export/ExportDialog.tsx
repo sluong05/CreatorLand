@@ -48,6 +48,8 @@ import { usePrefs } from '../settings/appPrefs'
 import { findMissingInFolder, relinkOne } from '../library/relink'
 import { syncProjectCover } from '../cover/renderCover'
 import { COVER_DIALOG_EVENT } from '../../app/commands'
+import { awaitDerivedVideos } from '../library/mediaJobs'
+import { missingDerived } from '@core/media/derivedVideo'
 import './export.css'
 import { CAPTION_EXPORT_FORMATS, cuesInRange, serializeCaptions, type CaptionExportFormat } from '@core/text/subtitleFormats'
 import { normalizeCues, subtitleCuesFromTrack, subtitleTracks } from '@core/text/subtitles'
@@ -141,6 +143,8 @@ function ExportDialogBody() {
     return id === 'last' ? null : (findPreset(id) ?? null)
   })
   const [presetId, setPresetId] = useState<string>(initialPreset?.id ?? '')
+  /** Progress text while derived renders (noise reduction, optical flow) finish before an export. */
+  const [preparing, setPreparing] = useState<string | null>(null)
   const [fpsChoice, setFpsChoice] = useState<FpsChoice>(() => (initialPreset ? (initialPreset.fps === 'project' ? 'project' : 'fixed') : loadFpsChoice() === 'source' && sourceFps ? 'source' : 'project'))
   const [settings, setSettings] = useState<ExportSettings>(() => {
     const base = defaultExportSettings(project, { start: 0, end: Math.max(duration, 1) })
@@ -247,6 +251,13 @@ function ExportDialogBody() {
       setOffline(null)
       const out = await api.export.chooseOutput(fileName, settings.format)
       if (!out) return
+      // Noise reduction / optical-flow clips export from their cached renders: finish those first.
+      if (missingDerived(rootView(editorStore.getState().project)).length) {
+        setPreparing('Preparing…')
+        const ok = await awaitDerivedVideos(rootView(editorStore.getState().project), (f, label) => setPreparing(`${label}: ${Math.round(f * 100)}%`))
+        setPreparing(null)
+        if (!ok) return toast('A noise reduction or smooth slow-mo render failed or was cancelled, so the export did not start', 'error')
+      }
       const snapshot = rootView(editorStore.getState().project)
       let coverImagePath: string | undefined
       const wantCover = !!snapshot.cover && ((embedCover && supportsCover(final.format)) || (coverSidecar && supportsCoverSidecar(final.format)))
@@ -776,6 +787,11 @@ function ExportDialogBody() {
             )}
             {problems.length > 0 && <p className="export-problem">{problems[0]}</p>}
             <footer className="export-dialog__footer">
+              {preparing && (
+                <span className="export-problem" data-testid="export-preparing">
+                  {preparing}
+                </span>
+              )}
               <button className="btn" onClick={hide}>
                 Close
               </button>

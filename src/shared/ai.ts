@@ -7,19 +7,26 @@
  * never touch the network (the inference worker runs with remote loading off).
  */
 
-export type AiModelId = 'whisper-tiny' | 'whisper-base' | 'whisper-small' | 'modnet'
+export type AiModelId = 'whisper-tiny' | 'whisper-base' | 'whisper-small' | 'modnet' | 'isnet-general' | 'u2netp'
+
+/** What a cutout keeps: people (MODNet) or the main subject of any kind (ISNet / U²-Net). */
+export type CutoutSubject = 'people' | 'object'
 
 export interface AiModelInfo {
   id: AiModelId
-  /** What it is for, shown in the UI. */
-  purpose: 'speech' | 'cutout'
+  /** What it is for, shown in the UI. 'object' = general-object cutout. */
+  purpose: 'speech' | 'cutout' | 'object'
   label: string
   description: string
   /** Approximate download size in MB (shown before downloading). */
   sizeMb: number
   license: string
-  /** Hugging Face repository the files come from. */
+  /** Hugging Face repository the files come from (or the project the files belong to). */
   repo: string
+  /** Host the download comes from, e.g. "huggingface.co" or "github.com". */
+  source?: string
+  /** Folder on disk the model's files are (or will be) in. */
+  path?: string
   installed: boolean
   /** Bytes on disk when installed. */
   bytesOnDisk?: number
@@ -77,7 +84,7 @@ export interface SourceSpan {
 export type AiJobSpec =
   | { kind: 'download'; modelId: AiModelId }
   | { kind: 'captions'; modelId: AiModelId; span: SourceSpan; language?: string; translate?: boolean }
-  | { kind: 'cutout'; span: SourceSpan; image?: boolean }
+  | { kind: 'cutout'; span: SourceSpan; image?: boolean; subject?: CutoutSubject; /** Matte smoothing over time, 0..0.85 (default 0.25). */ smoothing?: number }
   | { kind: 'reframe'; span: SourceSpan; samplesPerSecond?: number }
   | { kind: 'tts'; text: string; voice?: string; rate?: number }
   | { kind: 'voice'; span: SourceSpan; preset: VoicePresetId }
@@ -141,6 +148,7 @@ export const AI_IPC = {
   cancelJob: 'ai:cancelJob',
   listJobs: 'ai:listJobs',
   revealModels: 'ai:revealModels',
+  verifyModel: 'ai:verifyModel',
   /** main -> renderer: job progress/state */
   job: 'ai:job'
 } as const
@@ -155,4 +163,15 @@ export interface AiApi {
   listJobs(): Promise<AiJob[]>
   onJob(cb: (job: AiJob) => void): () => void
   revealModels(): Promise<void>
+  /** Check an installed model's files against their recorded SHA-256 checksums. */
+  verifyModel(id: AiModelId): Promise<{ ok: true; value: ModelVerifyResult } | { ok: false; error: string }>
+}
+
+export interface ModelVerifyResult {
+  /** True when every file is present and matches its checksum. */
+  intact: boolean
+  /** Files checked. */
+  files: number
+  /** Human-readable problems (missing / changed files). */
+  problems: string[]
 }

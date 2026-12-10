@@ -226,6 +226,11 @@ export interface MediaAsset {
    */
   reversedPath?: string
   /**
+   * Cached derived renders (noise reduction, optical-flow slow-mo) of spans of
+   * this video, used by preview and export (core/media/derivedVideo.ts). Derived data.
+   */
+  derived?: DerivedVideo[]
+  /**
    * Full-quality local conversion for formats Chromium cannot decode (HEIC → PNG,
    * ProRes → H.264, ALAC → FLAC), in the app cache. Use core/model/mediaPaths.ts.
    */
@@ -406,7 +411,23 @@ export interface SpeedCurve {
 }
 
 /** How slowed-down footage fills the frames between source frames. */
-export type SlowMoMode = 'off' | 'blend'
+export type SlowMoMode = 'off' | 'blend' | 'flow'
+
+/** Video noise reduction strength (core/media/derivedVideo.ts). */
+export type DenoiseLevel = 'low' | 'medium' | 'high'
+
+/**
+ * A cached derived render of part of a video (core/media/derivedVideo.ts):
+ * noise-reduced and/or motion-interpolated. Its time 0 is source time `startUs`.
+ */
+export interface DerivedVideo {
+  path: string
+  startUs: Micros
+  endUs: Micros
+  denoise?: DenoiseLevel
+  /** Frame rate of a motion-interpolated (optical flow) render. */
+  flowFps?: number
+}
 
 /**
  * Motion blur from movement: the layer is averaged over a shutter window that
@@ -434,6 +455,11 @@ export interface VideoClip extends ClipBase, MediaClipFields {
    * (core/composition/temporal.ts). Absent/'off' = repeat frames (default).
    */
   slowMo?: SlowMoMode
+  /**
+   * Reduce video noise: preview and export decode a cached denoised render of
+   * the clip's span (core/media/derivedVideo.ts). Absent = original.
+   */
+  noiseReduction?: DenoiseLevel
   /** Motion-tracking result for this clip's footage (core/tracking). */
   tracking?: TrackingData | null
   /**
@@ -748,6 +774,7 @@ export interface ColorGrade {
 
 /** Built-in effects. Definitions (names, params, ranges): `core/effects/catalog.ts`. */
 export type EffectType =
+  | 'matte-refine'
   | 'grayscale'
   | 'sepia'
   | 'invert'
@@ -922,6 +949,17 @@ export interface VisualProps {
    * areas): overrides `settings.background`. Absent/null = the project's.
    */
   canvasBackground?: ClipCanvasBackground | null
+  /**
+   * Edge refinement of the layer's transparency (cutouts, chroma key; MK-013),
+   * in canvas px at project resolution: `choke` > 0 shrinks the edge, < 0
+   * grows it; `feather` softens it (Gaussian sigma). Absent = untouched.
+   */
+  matte?: MatteRefine | null
+}
+
+export interface MatteRefine {
+  choke: number
+  feather: number
 }
 
 /** Per-clip canvas background: 'none' is plain black (no fill, no blur). */

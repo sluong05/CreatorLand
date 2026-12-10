@@ -19,7 +19,8 @@ export const CACHE_CATEGORIES: { id: CacheCategory; label: string; description: 
   { id: 'analysis', label: 'Analysis results', description: 'Beats, loudness and stabilization measurements', dirs: ['analysis', 'stabilize'] },
   { id: 'proxies', label: 'Edit proxies', description: 'Low-resolution copies for smoother preview', dirs: ['proxies'] },
   { id: 'converted', label: 'Converted media', description: 'Playable copies of formats the preview cannot decode', dirs: ['converted'] },
-  { id: 'export', label: 'Export scratch files', description: 'Temporary files left by exports', dirs: ['export'] }
+  { id: 'export', label: 'Export scratch files', description: 'Temporary files left by exports', dirs: ['export'] },
+  { id: 'derived', label: 'Noise reduction and smooth slow-mo', description: 'Denoised and optical-flow renders of clips (made again when needed)', dirs: ['derived'] }
 ]
 
 /** Bytes used by a file or folder (recursive; symlinks are counted, never followed). */

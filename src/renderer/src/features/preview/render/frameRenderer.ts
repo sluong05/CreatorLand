@@ -105,9 +105,11 @@ export class FrameRenderer {
     return resolveFrame(project, t, { measureText })
   }
 
-  private urlFor(project: Project, mediaId: string): string | null {
+  private urlFor(project: Project, mediaId: string, variant?: { path: string } | null): string | null {
     const m = project.media[mediaId]
     if (!m) return null
+    // Derived render (noise reduction / optical flow): same file for preview and export.
+    if (variant) return mediaUrlFor(variant.path)
     return mediaUrlFor(this.opts.purpose === 'export' ? exportPath(m) : previewPath(m, !!this.opts.useProxies))
   }
 
@@ -115,7 +117,7 @@ export class FrameRenderer {
     return {
       get: (layer: VisualLayer): LayerSource | null => {
         if (!layer.mediaId) return null
-        const url = this.urlFor(project, layer.mediaId)
+        const url = this.urlFor(project, layer.mediaId, layer.variant)
         if (!url) return null
         if (layer.type === 'image') {
           const anim = layer.imageTime != null ? this.animatedFor(project, layer.mediaId, url) : null
@@ -162,7 +164,8 @@ export class FrameRenderer {
     // Stabilized: line every blended frame up with the one the layer's correction is for.
     const clip = layer.stabilize ? layerClip(project, layer) : undefined
     const fps = layer.mediaId ? project.media[layer.mediaId]?.fps : undefined
-    const main = clip?.type === 'video' && layer.sourceTime != null ? stabilizeAt(clip.stabilization, layer.sourceTime, fps) : null
+    const off = layer.variant?.offset ?? 0
+    const main = clip?.type === 'video' && layer.sourceTime != null ? stabilizeAt(clip.stabilization, layer.sourceTime + off, fps) : null
     const images: MixImage[] = []
     let w = 0
     let h = 0
@@ -178,7 +181,7 @@ export class FrameRenderer {
         w = img.width
         h = img.height
       }
-      const own = main && clip?.type === 'video' ? stabilizeAt(clip.stabilization, m.time, fps) : null
+      const own = main && clip?.type === 'video' ? stabilizeAt(clip.stabilization, m.time + off, fps) : null
       images.push({ image: img.image, weight: m.weight, offset: own && main ? { x: own.x - main.x, y: own.y - main.y } : undefined })
     })
     if (images.length < 2 && this.mixMode === 'history') return null
@@ -224,14 +227,14 @@ export class FrameRenderer {
     this.scratch.prune()
     this.pool.sync(
       reqs.flatMap((r) => {
-        const url = this.urlFor(project, r.mediaId)
+        const url = this.urlFor(project, r.mediaId, r.variant)
         if (!url) return []
-        const frameDur = this.frameDur(project, r.mediaId)
+        const frameDur = r.variant?.fps ? 1 / r.variant.fps : this.frameDur(project, r.mediaId)
         const item = { key: r.clipId, url, desired: usToSeconds(r.sourceTime), speed: r.speed, canPlay: r.canPlay && !r.upcoming, frameDur }
         const mix = mixes.get(r.clipId)
         // Reversed clip with a reversed copy ready: while playing, play that copy forwards (smooth)
         // instead of seeking the original backwards frame by frame. Paused frames stay exact seeks.
-        const rev = playing && !mix ? this.reversedUrl(project, r.clipId, r.mediaId, r.speed) : null
+        const rev = playing && !mix && !r.variant ? this.reversedUrl(project, r.clipId, r.mediaId, r.speed) : null
         if (rev) {
           if (!r.upcoming) this.revLive.add(r.clipId)
           return [{ ...item, key: revKey(r.clipId), url: rev, canPlay: !r.upcoming, reversed: true }]
@@ -260,7 +263,7 @@ export class FrameRenderer {
           if (!vf || clip?.type !== 'video') return l
           grabbed.push(vf)
           this.liveFrames.set(l.clipId, vf)
-          const st = stabilizeAt(clip.stabilization, vf.timestamp, project.media[clip.mediaId]?.fps)
+          const st = stabilizeAt(clip.stabilization, vf.timestamp + (l.variant?.offset ?? 0), project.media[clip.mediaId]?.fps)
           return st ? { ...l, stabilize: st } : l
         })
       }
@@ -285,7 +288,7 @@ export class FrameRenderer {
     // Layers inside compound clips need their sources too.
     for (const l of flattenLayers(frame)) {
       if (!l.mediaId) continue
-      const url = this.urlFor(project, l.mediaId)
+      const url = this.urlFor(project, l.mediaId, l.variant)
       if (!url) continue
       if (l.type === 'image') {
         jobs.push(loadImage(url).ready)

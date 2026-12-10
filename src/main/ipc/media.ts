@@ -60,9 +60,10 @@ export function registerMediaLibraryIpc(): void {
 
   ipcMain.handle(IPC.mediaStartJob, async (_e, kind: unknown, path: unknown, opts: unknown): Promise<Result<MediaJob>> => {
     try {
-      if (kind !== 'proxy' && kind !== 'convert' && kind !== 'reverse') throw new Error('Unknown job kind')
+      if (kind !== 'proxy' && kind !== 'convert' && kind !== 'reverse' && kind !== 'derived') throw new Error('Unknown job kind')
       const p = requireAllowed(path)
-      const job = await mediaJobQueue().start(kind as MediaJobKind, p, { videoPlayable: (opts as { videoPlayable?: unknown } | undefined)?.videoPlayable === true })
+      const o = opts as { videoPlayable?: unknown; derived?: unknown } | undefined
+      const job = await mediaJobQueue().start(kind as MediaJobKind, p, { videoPlayable: o?.videoPlayable === true, ...(kind === 'derived' ? { derived: o?.derived as never } : {}) })
       return { ok: true, value: job }
     } catch (e) {
       return { ok: false, error: e instanceof Error ? e.message : String(e) }
@@ -129,8 +130,8 @@ export function registerMediaLibraryIpc(): void {
       if (!Array.isArray(categories) || !categories.every(isCacheCategory)) throw new Error('Unknown cache category')
       const r = await clearCache(categories as CacheCategory[], {
         busy: (c) => {
-          if (c === 'proxies' || c === 'converted') {
-            const kind = c === 'proxies' ? 'proxy' : 'convert'
+          if (c === 'proxies' || c === 'converted' || c === 'derived') {
+            const kind = c === 'proxies' ? 'proxy' : c === 'derived' ? 'derived' : 'convert'
             if (mediaJobQueue().list().some((j) => j.kind === kind && (j.state === 'queued' || j.state === 'running'))) return 'a media job is running'
           }
           if (c === 'export' && exportManager().list().jobs.length) return 'an export is running'

@@ -6,7 +6,7 @@ import type { Result } from '../../shared/ipc'
 import { allowGeneratedRoot } from '../media/pathPolicy'
 import { cacheDir, projectsRoot } from '../services/appPaths'
 import { AiJobQueue, type HeavyRunner } from './jobs'
-import { deleteModel, listModels, modelSpec, modelsDir } from './models'
+import { deleteModel, listModels, modelSpec, modelsDir, verifyModel } from './models'
 import { generatedRoot } from './streams'
 import { listVoices, sayBinary } from './tts'
 import { validateSpec } from './validate'
@@ -75,4 +75,11 @@ export function registerAiIpc(runner: HeavyRunner = workerRunner): void {
   ipcMain.handle(AI_IPC.cancelJob, (_e, id: unknown) => (typeof id === 'string' ? q.cancel(id) : false))
   ipcMain.handle(AI_IPC.listJobs, () => q.list())
   ipcMain.handle(AI_IPC.revealModels, () => shell.openPath(modelsDir()))
+  ipcMain.handle(AI_IPC.verifyModel, async (_e, id: unknown) => {
+    try {
+      return { ok: true, value: await verifyModel(modelSpec(id).id) }
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : String(e) }
+    }
+  })
 }
