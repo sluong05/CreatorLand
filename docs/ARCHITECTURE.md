@@ -236,6 +236,19 @@ piece source (audioPlan piece, PCM buffer [+ stretch/pitch: speed thread])
     `MAX_CLIP_GAIN`); the clipper keeps big boosts from clipping harshly.
 ```
 
+- Clip envelope helpers (`core/audio/envelope.ts`) are shared by the mix and the timeline:
+  linear fades, the volume line's dB↔height mapping (0 dB at 75 %, -48 dB..+12 dB), channel
+  select (`audio.channels`: a 2×2 matrix applied to the piece's samples before the gain) and pan
+  (`audio.pan`, keyframable; a StereoPannerNode per piece, `mixGraph.piecePan`, only when panned;
+  `panStereo` is its TS twin for tests). Timeline: `features/timeline/ClipAudioEnvelope.tsx`
+  (volume line, fade handles, ramps); `WaveformCanvas` scales each column by `clipEnvelopeGain`.
+- Transition crossfades (AU-006): `resolveAudio` extends the two clips of each video transition
+  into their unused source ("handles", limited to the transition window; not for reversed /
+  speed-curve / frozen clips) and sets equal-power ramps (`AudioSegment.xfadeIn/xfadeOut`). With
+  no handle on either side they fade out to / in from the cut. `clipStart/clipDuration` keep
+  keyframes on clip time; fades follow the extended segment. Overlapping clips on one audio
+  track are still not allowed (tracks stay non-overlapping); crossfade audio by putting clips on
+  two tracks with fades.
 - `MixGraph` builds this for both the live `AudioEngine` and `mixAudioOffline`. Track and master
   volume live on bus nodes, so `AudioEngine.update` only moves faders (no rescheduling) when an
   edit changes nothing but track/master volume (`sameMixStructure`).
