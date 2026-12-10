@@ -6,6 +6,7 @@
  */
 import { applyLookCpu, lookIsEmpty } from '@core/effects/look'
 import { applyGradePixel } from '@core/effects/colorGrade'
+import { adjustPixel, adjustValues } from '@core/effects/adjust'
 import { MASK_SHADER_ID, type PixelProcessor, type ProcessParams, type ProcessResult } from './layerProcessor'
 import { effectiveMaskShape, rasterMaskCoverage } from './maskRaster'
 
@@ -88,6 +89,8 @@ export class CpuProcessor implements PixelProcessor {
     const feather = m.feather * Math.min(w, h)
     const radius = Math.min(p.radiusPx * k, Math.min(w, h) * 0.5)
     const expo = Math.pow(2, a.exposure * 2)
+    const adj = adjustValues(a)
+    const cpx = [0, 0, 0]
     const grade = p.grade ?? null
     const gpx = [0, 0, 0]
     // With a look the mask applies AFTER it (see LayerProcessor.process).
@@ -123,25 +126,13 @@ export class CpuProcessor implements PixelProcessor {
           }
           al *= mm
         }
-        r = r * expo + a.brightness * 0.3
-        g = g * expo + a.brightness * 0.3
-        b = b * expo + a.brightness * 0.3
-        r = (r - 0.5) * (1 + a.contrast) + 0.5
-        g = (g - 0.5) * (1 + a.contrast) + 0.5
-        b = (b - 0.5) * (1 + a.contrast) + 0.5
-        let l = luma(r, g, b)
-        r = l + (r - l) * (1 + a.saturation)
-        g = l + (g - l) * (1 + a.saturation)
-        b = l + (b - l) * (1 + a.saturation)
-        r += a.temperature * 0.1
-        b -= a.temperature * 0.1
-        g -= a.tint * 0.1
-        l = luma(clamp01(r), clamp01(g), clamp01(b))
-        const hl = a.highlights * 0.25 * smoothstep(0.5, 1, l)
-        const sh = a.shadows * 0.25 * (1 - smoothstep(0, 0.5, l))
-        r += hl + sh
-        g += hl + sh
-        b += hl + sh
+        cpx[0] = r
+        cpx[1] = g
+        cpx[2] = b
+        adjustPixel(adj, cpx, expo)
+        r = cpx[0]
+        g = cpx[1]
+        b = cpx[2]
         if (grade) {
           gpx[0] = clamp01(r)
           gpx[1] = clamp01(g)

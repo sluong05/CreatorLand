@@ -12,7 +12,7 @@ import { AnimatedField } from './AnimatedField'
 import { applyKf } from './keyframeState'
 
 export function AdjustSection({ clip }: { clip: VisualClip }) {
-  const changed = ADJUSTMENTS.some((a) => clip.visual.adjustments[a.key as keyof VisualClip['visual']['adjustments']] !== 0 || clip.keyframes[`visual.adjustments.${a.key}`])
+  const changed = ADJUSTMENTS.some((a) => (clip.visual.adjustments[a.key as keyof VisualClip['visual']['adjustments']] ?? 0) !== 0 || clip.keyframes[`visual.adjustments.${a.key}`])
   return (
     <div className="prop-section" data-testid="adjust-section">
       <div className="prop-row">

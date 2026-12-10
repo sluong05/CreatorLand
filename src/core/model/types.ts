@@ -505,6 +505,12 @@ export interface ColorAdjustments {
   sharpen: number
   /** 0..1 */
   vignette: number
+  /** Saturation weighted toward muted colours (absent in older projects = 0). */
+  vibrance?: number
+  /** Soft-knee lift/cut of the brightest tones (absent = 0). */
+  whites?: number
+  /** Soft-knee lift/cut of the darkest tones (absent = 0). */
+  blacks?: number
 }
 
 /** The eight hue ranges of the HSL tool, in hue order. */
@@ -671,6 +677,12 @@ export interface VisualProps {
   /** HSL / curves / color wheels; absent = neutral (projects saved before color tools). */
   color?: ColorGrade
   filter: FilterRef | null
+  /**
+   * Imported LUT (`user:<pack>/<file>`, .cube 3D/1D or .3dl) applied before
+   * `filter`, so a clip can carry a LUT and a built-in filter at once, each
+   * with its own intensity. Absent/null = none.
+   */
+  lut?: FilterRef | null
   effects: Effect[]
   animationIn: ClipAnimation | null
   animationOut: ClipAnimation | null
