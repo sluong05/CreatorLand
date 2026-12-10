@@ -1,6 +1,6 @@
 /**
  * Built-in content (synthesized sounds, rasterized stickers) and user content
- * packs (stickers, sounds, .cube LUTs) copied into the projects root:
+ * packs (stickers, sounds, .cube / .3dl LUTs) copied into the projects root:
  *
  *   ~/Movies/CreatorLand/Library/Stickers/<pack>/...
  *   ~/Movies/CreatorLand/Library/Sounds/<pack>/...
@@ -13,7 +13,7 @@ import { copyFile, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs
 import { basename, extname, join, normalize, sep } from 'node:path'
 import { encodeWav, renderSound, soundDef } from '../../core/audio/synth'
 import { stickerDef } from '../../core/library/stickers'
-import { parseCube } from '../../core/effects/lut'
+import { parseLutFile } from '../../core/effects/lut'
 import { MEDIA_EXTENSIONS } from '../../shared/mediaFormats'
 import type { LibraryPackKind, PackInfo } from '../../shared/ipc'
 import { cacheSubdir, projectsRoot } from '../services/appPaths'
@@ -29,7 +29,7 @@ export const PACK_EXTENSIONS: Record<LibraryPackKind, readonly string[]> = {
   // Animated stickers: transparent WebM (VP9 alpha) / MOV (ProRes 4444) play as video clips.
   stickers: ['png', 'webp', 'gif', 'jpg', 'jpeg', 'webm', 'mov'],
   sounds: MEDIA_EXTENSIONS.audio,
-  luts: ['cube']
+  luts: ['cube', '3dl']
 }
 
 const MAX_PACK_FILES = 2000
@@ -152,7 +152,7 @@ export async function importPack(kind: LibraryPackKind, sources: string[], packN
     }
     if (kind === 'luts') {
       try {
-        parseCube(await readFile(f, 'utf8'))
+        parseLutFile(await readFile(f, 'utf8'), f)
       } catch {
         skipped++
         continue
@@ -184,7 +184,7 @@ export async function removePack(kind: LibraryPackKind, name: string): Promise<b
 
 /** `user:<pack>/<file>` -> absolute path inside the LUT library (validated). */
 export function lutPathForId(id: string): string | null {
-  const m = /^user:([^/\\]+)\/([^/\\]+\.cube)$/i.exec(id)
+  const m = /^user:([^/\\]+)\/([^/\\]+\.(?:cube|3dl))$/i.exec(id)
   if (!m) return null
   const root = normalize(packKindDir('luts'))
   const p = normalize(join(root, m[1], m[2]))
@@ -208,5 +208,5 @@ export async function exposeLibrary(): Promise<void> {
 }
 
 export async function registerPackFiles(packs: PackInfo[]): Promise<void> {
-  await registerPaths(packs.flatMap((p) => p.files.map((f) => f.path)).filter((p) => !p.toLowerCase().endsWith('.cube')))
+  await registerPaths(packs.flatMap((p) => p.files.map((f) => f.path)).filter((p) => !/\.(cube|3dl)$/i.test(p)))
 }

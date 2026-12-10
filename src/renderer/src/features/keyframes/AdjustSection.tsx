@@ -11,6 +11,7 @@ import { IconButton } from '../../ui/IconButton'
 import { AnimatedField } from './AnimatedField'
 import { applyKf } from './keyframeState'
 import { AutoAdjustRow } from '../color/ColorTools'
+import { LutSlot } from '../color/LutSlot'
 
 export function AdjustSection({ clip }: { clip: VisualClip }) {
   const changed = ADJUSTMENTS.some((a) => (clip.visual.adjustments[a.key as keyof VisualClip['visual']['adjustments']] ?? 0) !== 0 || clip.keyframes[`visual.adjustments.${a.key}`])
@@ -51,6 +52,7 @@ export function AdjustSection({ clip }: { clip: VisualClip }) {
           />
         ))}
       </div>
+      {(clip.type === 'video' || clip.type === 'image' || clip.type === 'adjustment') && <LutSlot clip={clip} />}
     </div>
   )
 }

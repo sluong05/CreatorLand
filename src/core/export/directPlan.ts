@@ -160,6 +160,7 @@ export function plainBaseProblem(L: VisualLayer, frame: ResolvedFrame, placed = 
   if (L.cornerRadius > 0 || (L.border.enabled && L.border.width > 0) || L.shadow.enabled || L.backgroundColor) return 'video border, corners or shadow'
   if (L.mask.shape !== 'none' || L.chromaKey.enabled) return 'video mask or chroma key'
   if (L.filter && L.filter.intensity > 0) return 'video filter'
+  if (L.lut && L.lut.intensity > 0) return 'video LUT'
   if (L.effects.length) return 'video effects'
   if (L.transition) return 'transition'
   if (L.stabilize) return 'stabilized video'
@@ -186,7 +187,7 @@ export function isDirectBlur(L: VisualLayer, frame: ResolvedFrame): boolean {
   const b = L.box
   if (!near(b.cx, frame.width / 2) || !near(b.cy, frame.height / 2) || !near(b.width, frame.width) || !near(b.height, frame.height) || Math.abs(b.rotation) > 1e-6 || b.flipH || b.flipV) return false
   if (L.effects.length !== 1 || L.effects[0].type !== 'gaussian-blur' || !(L.effects[0].params.radius > 0)) return false
-  if (L.transition || L.motionBlur || L.chromaKey.enabled || L.color || (L.filter && L.filter.intensity > 0)) return false
+  if (L.transition || L.motionBlur || L.chromaKey.enabled || L.color || (L.filter && L.filter.intensity > 0) || (L.lut && L.lut.intensity > 0)) return false
   for (const v of Object.values(L.adjustments ?? {})) if (typeof v === 'number' && Math.abs(v) > 1e-4) return false
   return true
 }

@@ -74,7 +74,7 @@ export function registerLibraryIpc(): void {
   ipcMain.handle(IPC.libraryImportPack, async (e, kind: unknown): Promise<Result<PackInfo> | null> => {
     if (!isKind(kind)) return { ok: false, error: 'Invalid pack kind' }
     const win = BrowserWindow.fromWebContents(e.sender)
-    const label = { stickers: 'Stickers', sounds: 'Sounds', luts: 'LUTs (.cube)' }[kind]
+    const label = { stickers: 'Stickers', sounds: 'Sounds', luts: 'LUTs (.cube, .3dl)' }[kind]
     const opts: Electron.OpenDialogOptions = {
       title: `Import ${label} pack: choose a folder or files`,
       buttonLabel: 'Import',

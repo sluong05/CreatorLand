@@ -31,6 +31,24 @@ run(['-f', 'lavfi', '-i', `testsrc2=s=${W}x${H}:r=30:d=1`, '-vf', 'drawbox=x=16:
 // Same scene, underexposed with a blue cast.
 run(['-i', path.join(SP, 'scene.png'), '-vf', 'colorchannelmixer=rr=0.35:gg=0.39:bb=0.42', '-frames:v', '1', path.join(SP, 'dark.png')])
 
+// LUTs: a .3dl (S-curve with a warm shift, 12-bit, blue fastest) and a 1D .cube (gamma).
+fs.mkdirSync(path.join(SP, 'luts'))
+{
+  const n = 17
+  const sc = (x) => x * x * (3 - 2 * x)
+  const rows = [Array.from({ length: n }, (_, i) => Math.round((i * 1023) / (n - 1))).join(' ')]
+  for (let r = 0; r < n; r++)
+    for (let g = 0; g < n; g++)
+      for (let b = 0; b < n; b++) rows.push([Math.min(1, sc(r / (n - 1)) * 1.08), sc(g / (n - 1)), sc(b / (n - 1)) * 0.85].map((v) => Math.round(v * 4095)).join(' '))
+  fs.writeFileSync(path.join(SP, 'luts', 'Film.3dl'), rows.join('\n') + '\n')
+  const cube = ['LUT_1D_SIZE 256']
+  for (let i = 0; i < 256; i++) {
+    const x = i / 255
+    cube.push(`${Math.pow(x, 0.6).toFixed(6)} ${Math.pow(x, 0.7).toFixed(6)} ${Math.pow(x, 0.9).toFixed(6)}`)
+  }
+  fs.writeFileSync(path.join(SP, 'luts', 'Lift.cube'), cube.join('\n') + '\n')
+}
+
 const log = (...a) => console.log('STEP', ...a)
 const S = (s) => Math.round(s * 1e6)
 const OUT = process.env.CREATORLAND_SHOTS || SP
@@ -173,7 +191,6 @@ function stats(buf, w, rect = [0, 0, W, H]) {
   await select(darkId)
   await win.waitForSelector('[data-testid="auto-adjust-run"]')
   const before = stats(await frame(tD), W)
-  log('analysis sees', JSON.stringify(await P(([id, t]) => window.__clColor.sampleMean(id, t, 'source'), [darkId, S(0.5)])), 'frame', JSON.stringify(before.rgb))
   await win.click('[data-testid="auto-adjust-run"]')
   await waitFor('auto adjust', async () => (await clip(darkId)).visual.adjustments.exposure !== 0)
   await waitFor('auto adjust done', async () => !(await win.locator('[data-testid="auto-adjust-run"]').isDisabled()))
@@ -235,7 +252,140 @@ function stats(buf, w, rect = [0, 0, W, H]) {
   await redo()
   log('colour match')
 
-  // __PART2__
+
+  // ---- 4. My presets: save the scene's look, apply it to a second copy of the scene.
+  win.on('dialog', (d) => void d.accept())
+  await editClip(sceneId, (c) => { c.visual.color.hsl.blue.saturation = -0.6 })
+  await setPlayhead(tS)
+  await select(sceneId)
+  await win.click('[data-testid="color-tab-presets"]')
+  await win.fill('[data-testid="color-preset-name"]', 'Warm test')
+  await win.click('[data-testid="color-preset-save"]')
+  await win.waitForSelector('[data-testid="color-preset-Warm test"]')
+  const presetFile = path.join(USER_DATA, 'color-presets.json')
+  let stored = JSON.parse(fs.readFileSync(presetFile, 'utf8')).presets
+  assert.equal(stored.length, 1)
+  assert.equal(stored[0].adjustments.temperature, 0.5)
+  assert.equal(stored[0].color.hsl.blue.saturation, -0.6)
+  // A third clip with the same picture, after the dark one.
+  const darkNow = await clip(darkId)
+  await setPlayhead(darkNow.start + darkNow.duration)
+  await win.dblclick('.media-card:has-text("scene.png")')
+  const copyId = (await clips()).find((c) => c.type === 'image' && c.id !== sceneId && c.id !== darkId).id
+  const copy = await clip(copyId)
+  const tC = copy.start + S(0.5)
+  await setPlayhead(tC)
+  await select(copyId)
+  await win.click('[data-testid="color-tab-presets"]')
+  await win.click('[data-testid="color-preset-Warm test"] [data-testid="color-preset-apply"]')
+  const applied = await clip(copyId)
+  assert.equal(applied.visual.adjustments.temperature, 0.5)
+  assert.equal(applied.visual.color.hsl.blue.saturation, -0.6)
+  await snap('preset-src', tS, 'auto')
+  await snap('preset-dst', tC, 'auto')
+  const pd = await diff('preset-src', 'preset-dst')
+  assert.ok(pd.max <= 1, `preset reproduces identical pixels ${JSON.stringify(pd)}`)
+  await check('preset applied', tC, 'base', { minChange: 0.5 })
+  await undo()
+  assert.equal((await clip(copyId)).visual.adjustments.temperature, 0, 'applying a preset is one undo step')
+  await redo()
+  // Rename and delete (stored in userData, so every project sees them).
+  await win.click('[data-testid="color-preset-Warm test"] button[aria-label="Rename preset"]')
+  await win.fill('[data-testid="color-preset-rename-input"]', 'Golden')
+  await win.press('[data-testid="color-preset-rename-input"]', 'Enter')
+  await win.waitForSelector('[data-testid="color-preset-Golden"]')
+  assert.equal(JSON.parse(fs.readFileSync(presetFile, 'utf8')).presets[0].name, 'Golden')
+  await win.fill('[data-testid="color-preset-name"]', 'Second')
+  await win.click('[data-testid="color-preset-save"]')
+  await win.waitForSelector('[data-testid="color-preset-Second"]')
+  await win.click('[data-testid="color-preset-Second"] button[aria-label="Delete preset"]')
+  await waitFor('preset deleted', async () => (await win.locator('[data-testid="color-preset-Second"]').count()) === 0)
+  stored = JSON.parse(fs.readFileSync(presetFile, 'utf8')).presets
+  assert.deepEqual(stored.map((p) => p.name), ['Golden'])
+  await win.screenshot({ path: path.join(OUT, 'colortools-presets.png') })
+  log('presets: save, apply (identical pixels, one undo step), rename, delete')
+
+  // ---- 5. Separate LUT slot: imported .3dl + built-in filter at once, each with its own intensity.
+  await editClip(sceneId, (c) => {
+    for (const k of Object.keys(c.visual.adjustments)) c.visual.adjustments[k] = 0
+    delete c.visual.color
+  })
+  await setPlayhead(tS)
+  await select(sceneId)
+  await snap('plain', tS, 'auto')
+  await app.evaluate(({ dialog }, files) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: files }) }, ['Film.3dl', 'Lift.cube'].map((f) => path.join(SP, 'luts', f)))
+  await win.locator('[data-testid="lut-slot"]').scrollIntoViewIfNeeded()
+  await win.click('[data-testid="lut-slot-import"]')
+  await waitFor('LUT imported into the slot', async () => !!(await clip(sceneId)).visual.lut)
+  const filmId = 'user:Imported/Film.3dl'
+  const liftId = 'user:Imported/Lift.cube'
+  await win.selectOption('[data-testid="lut-slot-select"]', filmId)
+  assert.deepEqual((await clip(sceneId)).visual.lut, { presetId: filmId, intensity: 1 })
+  await check('.3dl LUT', tS, 'plain')
+  await snap('lut-only', tS, 'auto')
+  // Built-in filter in the filter slot at the same time.
+  await editClip(sceneId, (c) => { c.visual.filter = { presetId: 'kodak-warm', intensity: 1 } })
+  await check('.3dl LUT + Warm Stock filter', tS, 'plain')
+  await snap('lut-filter', tS, 'auto')
+  assert.ok((await diff('lut-filter', 'lut-only')).mean > 1, 'the filter renders on top of the LUT')
+  await editClip(sceneId, (c) => { c.visual.lut = null })
+  await snap('filter-only', tS, 'auto')
+  assert.ok((await diff('lut-filter', 'filter-only')).mean > 1, 'the LUT renders under the filter')
+  await undo()
+  assert.equal((await clip(sceneId)).visual.lut.presetId, filmId)
+  // Intensity.
+  await typeField('[data-testid="lut-slot-intensity"]', 'Intensity', 50)
+  assert.equal((await clip(sceneId)).visual.lut.intensity, 0.5)
+  await snap('lut-half', tS, 'auto')
+  assert.ok((await diff('lut-half', 'lut-filter')).mean > 0.5, 'LUT intensity changes the picture')
+  await check('LUT 50 % + filter', tS, 'plain')
+  // 1D .cube.
+  await win.selectOption('[data-testid="lut-slot-select"]', liftId)
+  assert.equal((await clip(sceneId)).visual.lut.presetId, liftId)
+  assert.equal((await clip(sceneId)).visual.lut.intensity, 0.5, 'intensity kept when switching LUT')
+  await check('1D .cube LUT + filter', tS, 'plain')
+  await win.selectOption('[data-testid="lut-slot-select"]', filmId)
+  await win.screenshot({ path: path.join(OUT, 'colortools-lut.png') })
+
+  // Export a still through the export worker: equals the preview render (LUT + filter).
+  const out = path.join(SP, 'still.png')
+  await app.evaluate(({ dialog }, p) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: p }) }, out)
+  const r = await P(async ([t]) => {
+    const p = window.__clExport.project()
+    const s = { ...window.__clExport.defaults(0, t + 33334), format: 'png', frameMode: 'single', range: { start: t, end: t + 33334 } }
+    const outPath = await window.creatorland.export.chooseOutput('still', 'png')
+    return window.creatorland.export.start(p, { ...s, outputPath: outPath })
+  }, [tS])
+  assert.ok(r.ok, r.error)
+  for (let i = 0; ; i++) {
+    const h = await P(async () => (await window.creatorland.export.list()).history.find((j) => j.name.startsWith('still')))
+    if (h) {
+      assert.equal(h.state, 'done', h.error)
+      break
+    }
+    if (i > 400) throw new Error('export timed out')
+    await win.waitForTimeout(250)
+  }
+  const raw = execFileSync(ff, ['-v', 'error', '-i', out, '-f', 'rawvideo', '-pix_fmt', 'rgba', '-'], { maxBuffer: 1 << 28 })
+  const ref = await frame(tS)
+  let sum = 0
+  for (let i = 0; i < raw.length; i++) if ((i & 3) !== 3) sum += Math.abs(raw[i] - ref[i])
+  const mean = sum / (raw.length * 0.75)
+  assert.ok(mean < 0.5, `exported PNG equals preview render (mean ${mean.toFixed(3)})`)
+  log(`LUT slot: .3dl / 1D .cube + filter, GPU=CPU, export matches preview (mean diff ${mean.toFixed(3)})`)
+
+  // ---- 6. Saved in the .cland file.
+  await blur()
+  const rev = await P(() => window.__clPreview.editor.getState().revision)
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('menu:command', 'save'))
+  await waitFor('project saved', () => P((rev) => { const s = window.__clPreview.editor.getState(); return !!s.projectPath && s.savedRevision >= rev }, rev))
+  const file = await P(() => window.__clPreview.editor.getState().projectPath)
+  const saved = JSON.parse(fs.readFileSync(file, 'utf8'))
+  assert.deepEqual(saved.clips[sceneId].visual.lut, { presetId: filmId, intensity: 0.5 })
+  assert.equal(saved.clips[sceneId].visual.filter.presetId, 'kodak-warm')
+  assert.equal(saved.clips[darkId].visual.adjustments.temperature, (await clip(darkId)).visual.adjustments.temperature)
+  assert.equal(saved.clips[copyId].visual.adjustments.vibrance, 0)
+  log('saved in .cland')
 
   assert.deepEqual(errors, [], 'no renderer errors')
   console.log('PASS colortools e2e')

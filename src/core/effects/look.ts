@@ -1,8 +1,8 @@
 /**
  * A layer's "look": filter LUT + pixel effect chain, evaluated at one time.
  * Built from a resolved VisualLayer by `layerLook()`; rendered by the GPU
- * effect chain (renderer) or `applyLookCpu()` below. Order: LUT first, then
- * effects in the clip's order (transition effects last).
+ * effect chain (renderer) or `applyLookCpu()` below. Order: imported LUT
+ * slot, filter LUT, then effects in the clip's order (transition effects last).
  */
 import type { EffectType } from '../model/types'
 import { effectDef, paramValue } from './catalog'
@@ -18,6 +18,11 @@ export interface LookEffect {
 }
 
 export interface Look {
+  /** The clip's imported LUT slot (`visual.lut`), applied before `lut`. */
+  preLut?: Lut | null
+  /** 0..1 */
+  preLutMix?: number
+  /** The filter (built-in look or legacy imported LUT in the filter slot). */
   lut: Lut | null
   /** 0..1 */
   lutMix: number
@@ -51,7 +56,15 @@ export function lookDithers(l: Look | null | undefined): boolean {
 }
 
 export function lookIsEmpty(l: Look | null | undefined): boolean {
-  return !l || ((!l.lut || l.lutMix <= 0) && l.effects.length === 0)
+  return !l || ((!l.lut || l.lutMix <= 0) && (!l.preLut || !(l.preLutMix! > 0)) && l.effects.length === 0)
+}
+
+/** The look's LUT steps in order (imported LUT slot, then filter), skipping empty ones. */
+export function lookLuts(l: Look): { lut: Lut; mix: number }[] {
+  const out: { lut: Lut; mix: number }[] = []
+  if (l.preLut && l.preLutMix! > 0) out.push({ lut: l.preLut, mix: Math.min(1, l.preLutMix!) })
+  if (l.lut && l.lutMix > 0) out.push({ lut: l.lut, mix: Math.min(1, l.lutMix) })
+  return out
 }
 
 /**
@@ -63,11 +76,10 @@ export function applyLookCpu(data: Uint8ClampedArray, w: number, h: number, look
   const n = w * h
   let cur: Float32Array = new Float32Array(n * 4)
   for (let i = 0; i < n * 4; i++) cur[i] = data[i] / 255
-  if (look.lut && look.lutMix > 0) {
+  for (const { lut, mix: m } of lookLuts(look)) {
     const o = new Float32Array(3)
-    const m = Math.min(1, look.lutMix)
     for (let i = 0; i < n * 4; i += 4) {
-      sampleLut(look.lut, cur[i], cur[i + 1], cur[i + 2], o)
+      sampleLut(lut, cur[i], cur[i + 1], cur[i + 2], o)
       cur[i] += (o[0] - cur[i]) * m
       cur[i + 1] += (o[1] - cur[i + 1]) * m
       cur[i + 2] += (o[2] - cur[i + 2]) * m

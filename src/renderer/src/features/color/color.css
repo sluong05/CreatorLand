@@ -225,3 +225,27 @@
   background: var(--bg-3);
   color: var(--text-0);
 }
+
+/* Imported LUT slot (LutSlot.tsx, Adjust section). */
+.lut-slot {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.lut-slot__row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.lut-slot__label {
+  font-size: 11px;
+  color: var(--text-2);
+  min-width: 28px;
+}
+.lut-slot__row select {
+  flex: 1;
+  min-width: 0;
+}
+.lut-slot__intensity {
+  margin-top: 4px;
+}
