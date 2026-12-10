@@ -61,6 +61,21 @@ export function AdjustSection({ clip }: { clip: VisualClip }) {
           />
         ))}
       </div>
+      <label className="prop-check" data-tooltip="Keep skin tones natural when raising saturation, vibrance or HSL">
+        <input
+          type="checkbox"
+          data-testid="skin-protect"
+          checked={(clip.visual.adjustments.skinProtect ?? 0) > 0}
+          onChange={(e) =>
+            applyKf('Skin tone protection', (p) => {
+              const c = p.clips[clip.id]
+              if (!c || c.type === 'audio') return
+              c.visual.adjustments.skinProtect = e.target.checked ? 1 : 0
+            })
+          }
+        />
+        Protect skin tones
+      </label>
       {(clip.type === 'video' || clip.type === 'image' || clip.type === 'compound' || clip.type === 'adjustment') && <LutSlot clip={clip} />}
       {(clip.type === 'video' || clip.type === 'image' || clip.type === 'adjustment') && <LookStackRow clip={clip} />}
     </div>

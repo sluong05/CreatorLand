@@ -47,6 +47,7 @@ const browserStub: CreatorLandApi = {
   media: {
     register: async () => [],
     probe: async () => ({ ok: false, error: 'This feature needs the desktop app' }),
+    encodeSequence: async () => ({ ok: false, error: 'This feature needs the desktop app' }),
     urlFor: mediaUrl,
     pathForFile: () => '',
     poster: unavailable,

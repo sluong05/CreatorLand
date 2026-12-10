@@ -36,6 +36,8 @@ type Tab = 'hsl' | 'curves' | 'wheels' | 'match' | 'presets'
 function ensureColor(c: Clip): ColorGrade | null {
   if (!('visual' in c)) return null
   if (!c.visual.color) c.visual.color = createColorGrade()
+  // Grades made before the offset wheel (CO-009) get a neutral one.
+  c.visual.color.wheels.offset ??= { x: 0, y: 0, luma: 0 }
   return c.visual.color
 }
 
@@ -321,7 +323,7 @@ function CurvesPanel({ clip }: { clip: VisualClip }) {
 // Wheels
 // ---------------------------------------------------------------------------
 
-const WHEEL_LABELS: Record<WheelKey, string> = { lift: 'Shadows', gamma: 'Midtones', gain: 'Highlights' }
+const WHEEL_LABELS: Record<WheelKey, string> = { lift: 'Shadows', gamma: 'Midtones', gain: 'Highlights', offset: 'Offset' }
 const WHEEL_PX = 92
 
 let wheelGesture = 0

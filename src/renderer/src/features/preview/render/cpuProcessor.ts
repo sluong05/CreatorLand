@@ -8,8 +8,8 @@ import { applyLookCpu, baseLuts, chainIsEmpty } from '@core/effects/look'
 import { sampleLut } from '@core/effects/lut'
 import { applyGradePixel } from '@core/effects/colorGrade'
 import { adjustPixel, adjustValues } from '@core/effects/adjust'
-import { MASK_SHADER_ID, type PixelProcessor, type ProcessParams, type ProcessResult } from './layerProcessor'
-import { effectiveMaskShape, rasterMaskCoverage } from './maskRaster'
+import { type PixelProcessor, type ProcessParams, type ProcessResult } from './layerProcessor'
+import { maskPlan } from './maskRaster'
 
 const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v)
 const smoothstep = (a: number, b: number, x: number) => {
@@ -79,8 +79,10 @@ export class CpuProcessor implements PixelProcessor {
     const kcb = cb(kr, kg, kb)
     const kcr = cr(kr, kg, kb)
     const m = p.mask
-    const shape = MASK_SHADER_ID[effectiveMaskShape(m)] ?? 0
-    const rasterCov = shape === 5 ? rasterMaskCoverage(m, w, h) : null
+    const plan = maskPlan(m, p.masks, w, h)
+    const shape = plan.shape
+    const rasterCov = shape === 5 ? plan.cov : null
+    const lk = p.lumaKey?.enabled ? p.lumaKey : null
     const expand = (m.expansion ?? 0) * Math.min(w, h)
     const rot = (-m.rotation * Math.PI) / 180
     const cs = Math.cos(rot)
@@ -130,6 +132,11 @@ export class CpuProcessor implements PixelProcessor {
           }
           al *= mm
         }
+        if (lk) {
+          let ly = luma(r, g, b)
+          if (lk.invert) ly = 1 - ly
+          al *= clamp01((ly - lk.threshold) / Math.max(lk.softness, 0.001))
+        }
         for (const { lut, mix } of preLuts) {
           sampleLut(lut, r, g, b, lo)
           r += (lo[0] - r) * mix
@@ -165,7 +172,7 @@ export class CpuProcessor implements PixelProcessor {
         const py = v * h
         if (rasterCov) {
           let cov = rasterCov[y * w + x] / 255
-          if (m.invert) cov = 1 - cov
+          if (plan.invert) cov = 1 - cov
           if (maskAfter) maskAfter[y * w + x] = cov
           else al *= cov
         } else if (shape > 0) {
@@ -179,7 +186,7 @@ export class CpuProcessor implements PixelProcessor {
           else if (shape === 3) sd = qy
           else sd = Math.abs(qy) - hy
           let cov = coverage(sd - expand, feather)
-          if (m.invert) cov = 1 - cov
+          if (plan.invert) cov = 1 - cov
           if (maskAfter) maskAfter[y * w + x] = cov
           else al *= cov
         }

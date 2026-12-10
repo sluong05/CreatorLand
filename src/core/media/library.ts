@@ -7,6 +7,7 @@ import { createId } from '../model/ids'
 import type { Micros } from '../model/time'
 import type { Clip, Id, MediaAsset, MediaFolder, MediaKind, Project } from '../model/types'
 import { TimelineError, deleteClips } from '../timeline/operations'
+import { backgroundMediaIds, dropBackgroundMedia } from '../composition/canvasBackground'
 
 export function createFolder(p: Project, name: string, parentId: Id | null = null): MediaFolder {
   if (parentId && !p.mediaFolders[parentId]) throw new TimelineError('Parent folder not found')
@@ -234,7 +235,8 @@ function collectMedia(clips: Record<Id, Clip> | undefined, acc: Set<Id>): void {
  * timelines stashed while one is open), and the cover photo.
  */
 export function usedMediaIds(p: Project): Set<Id> {
-  const used = new Set<Id>()
+  // Photos used as a canvas background (VE-024) count as used too.
+  const used = backgroundMediaIds(p)
   collectMedia(p.clips, used)
   for (const s of Object.values(p.sequences ?? {})) collectMedia(s.clips, used)
   for (const f of p.openSequences ?? []) collectMedia(f.parent.clips, used)
@@ -280,6 +282,7 @@ export function removeMediaAssets(p: Project, mediaIds: readonly Id[], opts: { w
       .filter((c) => 'mediaId' in c && set.has(c.mediaId))
       .map((c) => c.id)
     deleteClips(p, clipIds)
+    dropBackgroundMedia(p, set)
     // Still used inside a compound clip or by the cover: removing it would break those.
     const still = mediaInUse(p, ids)
     if (still.length) throw new TimelineError(`${still.length === 1 ? 'This file is' : `${still.length} of these files are`} also used inside a compound clip or as the cover; remove it there first`)
@@ -310,5 +313,7 @@ export function mediaUsedInRange(p: Project, range: { start: Micros; end: Micros
     seen.add(m.id)
     out.push(m)
   }
+  // Canvas background photos (VE-024).
+  for (const id of backgroundMediaIds(p)) if (p.media[id] && !seen.has(id)) out.push(p.media[id])
   return out
 }

@@ -94,6 +94,38 @@ describe('derived video requests', () => {
   })
 })
 
+describe('deflicker requests (VE-030)', () => {
+  it('asks for a deflicker render (whole-second span), keys it apart, and plays it once ready', () => {
+    const { p, clip } = setup()
+    clip().deflicker = 'medium'
+    clip().sourceIn = 1_500_000
+    clip().duration = 2_000_000
+    const req = derivedRequestFor(p, clip())!
+    expect(req.spec).toEqual({ deflicker: 'medium' })
+    expect([req.startUs, req.endUs]).toEqual([1_000_000, 4_000_000])
+    expect(missingDerived(p)).toHaveLength(1)
+    // Keys: deflicker changes the key; requests without it keep their old key.
+    const plain = { spec: { denoise: 'low' as const }, startUs: 0, endUs: 1 }
+    expect(derivedKey({ ...plain, spec: { ...plain.spec, deflicker: 'low' } })).not.toBe(derivedKey(plain))
+    const m = p.media.med_v
+    m.derived = addDerived(m.derived, { path: '/c/dn.mp4', startUs: 0, endUs: 10_000_000, denoise: 'medium' })
+    expect(clipDerivedVideo(p, clip())).toBeNull()
+    m.derived = addDerived(m.derived, { path: '/c/df.mp4', startUs: 0, endUs: 10_000_000, deflicker: 'medium' })
+    expect(clipDerivedVideo(p, clip())?.path).toBe('/c/df.mp4')
+    expect(missingDerived(p)).toHaveLength(0)
+    const L = resolveFrame(p, S(0.5)).layers[0]
+    expect(L.variant?.path).toBe('/c/df.mp4')
+    // Combined with noise reduction: one file with both.
+    clip().noiseReduction = 'low'
+    expect(derivedRequestFor(p, clip())!.spec).toEqual({ deflicker: 'medium', denoise: 'low' })
+    expect(clipDerivedVideo(p, clip())).toBeNull()
+    // A freeze frame has nothing to deflicker.
+    delete clip().noiseReduction
+    clip().freezeFrame = true
+    expect(derivedRequestFor(p, clip())).toBeNull()
+  })
+})
+
 describe('resolve with a derived render', () => {
   it('flow: blends until the render is ready, then decodes the render with no blending', () => {
     const { p, clip } = setup(0.25)

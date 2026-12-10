@@ -285,6 +285,11 @@ export class FrameRenderer {
     const frame = this.resolve(project, t)
     const jobs: Promise<unknown>[] = [ensureLuts(project)]
     this.lastPrepareSeeked = false
+    // A canvas background photo (VE-024).
+    if (frame.background.type === 'image') {
+      const url = this.urlFor(project, frame.background.mediaId)
+      if (url) jobs.push(loadImage(url).ready)
+    }
     // Layers inside compound clips need their sources too.
     for (const l of flattenLayers(frame)) {
       if (!l.mediaId) continue

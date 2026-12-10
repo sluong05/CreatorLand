@@ -37,7 +37,50 @@ function makeFrame(w: number, h: number, cx: number, cy: number, r: number, seed
   return { width: w, height: h, data: d }
 }
 
+/** Textured background with an asymmetric bar + notch at (cx, cy), turned by `deg` (clockwise). */
+function makeRotFrame(w: number, h: number, cx: number, cy: number, deg: number, seed = 0): GrayFrame {
+  const d = new Uint8Array(w * h)
+  const r = (deg * Math.PI) / 180
+  const c = Math.cos(r)
+  const s = Math.sin(r)
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const n = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453
+      let v = 70 + 15 * Math.sin(x * 0.09) * Math.cos(y * 0.06) + 15 * (n - Math.floor(n)) + ((seed * 31 + x) % 3)
+      // Object coords: inverse-rotate the offset.
+      const u = (x - cx) * c + (y - cy) * s
+      const q = -(x - cx) * s + (y - cy) * c
+      if (Math.abs(u) < 22 && Math.abs(q) < 7) v = u > 10 ? 250 : 200
+      if (u > -6 && u < 4 && q > 6 && q < 14) v = 160
+      d[y * w + x] = Math.max(0, Math.min(255, Math.round(v)))
+    }
+  return { width: w, height: h, data: d }
+}
+
 describe('region tracker', () => {
+  it('KF-020: estimates the rotation of a turning target within 3°', () => {
+    const W = 240
+    const H = 160
+    const at = (i: number) => ({ x: 80 + i * 2, y: 80, a: i * 4 })
+    const tr = new RegionTracker(makeRotFrame(W, H, 80, 80, 0), { x: 80, y: 80, w: 48, h: 32 })
+    let maxErr = 0
+    let last = 0
+    for (let i = 1; i <= 45; i++) {
+      const p = at(i)
+      const r = tr.update(makeRotFrame(W, H, p.x, p.y, p.a, i))
+      maxErr = Math.max(maxErr, Math.abs(r.angle - p.a))
+      expect(Math.hypot(r.x - p.x, r.y - p.y)).toBeLessThan(3)
+      last = r.angle
+    }
+    expect(maxErr).toBeLessThan(3)
+    expect(last).toBeGreaterThan(170)
+  })
+  it('KF-020: a round target does not drift in angle', () => {
+    const tr = new RegionTracker(makeFrame(200, 120, 50, 60, 9), { x: 50, y: 60, w: 24, h: 24 })
+    let r = tr.update(makeFrame(200, 120, 53, 60, 9, 1))
+    for (let i = 2; i < 30; i++) r = tr.update(makeFrame(200, 120, 50 + 3 * i, 60, 9, i))
+    expect(Math.abs(r.angle)).toBeLessThan(3)
+  })
   it('follows a fast object on a curved path within 1.5 px', () => {
     const W = 320
     const H = 180
@@ -75,6 +118,42 @@ function trackedProject(): { p: Project; video: VideoClip; text: TextClip } {
 }
 
 describe('attaching clips to a track', () => {
+  it('KF-020: follow rotation turns the follower and its offset with the target; detach restores', () => {
+    const { p, video, text } = trackedProject()
+    // The target turns 90° clockwise over 10 s (9°/s) and stays at the frame centre.
+    const samples = Array.from({ length: 301 }, (_, i) => ({ t: Math.round((i / 300) * S(10)), x: 0.5, y: 0.5, w: 0.05, h: 0.05, confidence: 1, rot: 90 * (i / 300) }))
+    setClipTracking(p, video.id, { region: { x: 0.5, y: 0.5, w: 0.05, h: 0.05 }, startTime: 0, samples })
+    text.visual.transform.x = 0.5 + 200 / 1920
+    text.visual.transform.y = 0.5
+    text.visual.transform.rotation = 10
+    attachToTrack(p, text.id, video.id, { at: S(1), followRotation: true })
+    const f = p.clips[text.id]
+    expect(f.trackingLink?.followRotation).toBe(true)
+    expect(validateProject(p)).toEqual([])
+    const kr = f.keyframes['visual.transform.rotation']
+    expect(kr.length).toBeLessThanOrEqual(4)
+    const at = (t: number) => resolveFrame(p, t).layers.find((l) => l.clipId === text.id)!
+    expect(at(S(1)).box.rotation).toBeCloseTo(10, 1)
+    // 3 s later: +27°; the 200 px offset turned by 27° about the centre.
+    const L = at(S(4))
+    expect(Math.abs(L.box.rotation - 37)).toBeLessThan(0.5)
+    const a = (27 * Math.PI) / 180
+    expect(Math.abs(L.box.cx - (960 + 200 * Math.cos(a)))).toBeLessThan(2)
+    expect(Math.abs(L.box.cy - (540 + 200 * Math.sin(a)))).toBeLessThan(2)
+    // A mirrored tracked clip turns the other way.
+    video.visual.transform.flipH = true
+    setClipTracking(p, video.id, { ...video.tracking! })
+    expect(at(S(4)).box.rotation).toBeLessThan(0)
+    detachFromTrack(p, text.id)
+    expect(p.clips[text.id].keyframes['visual.transform.rotation']).toBeUndefined()
+    expect((p.clips[text.id] as TextClip).visual.transform.rotation).toBe(10)
+  })
+  it('KF-020: without follow rotation, the follower keeps its own rotation keys', () => {
+    const { p, video, text } = trackedProject()
+    text.keyframes['visual.transform.rotation'] = [{ id: 'k1', time: 0, value: 5, easing: 'linear' }]
+    attachToTrack(p, text.id, video.id, { at: S(1) })
+    expect(p.clips[text.id].keyframes['visual.transform.rotation']).toHaveLength(1)
+  })
   it('follower moves with the tracked point and keeps its offset; keyframes are simplified', () => {
     const { p, video, text } = trackedProject()
     text.visual.transform.x = 0.3

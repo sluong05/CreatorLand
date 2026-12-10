@@ -4,6 +4,7 @@
  * through `runCommand`.
  */
 import { breakApartCompound, closeCompound, createCompound, openCompound } from '@core/timeline/compound'
+import { openSlideshowDialog } from '../features/slideshow/SlideshowDialog'
 import { compoundTimeAt } from '@core/composition/resolve'
 import { setClipsReverse } from '@core/speed/speedOps'
 import { ensureReversedPreviews } from '../features/library/mediaJobs'
@@ -205,7 +206,8 @@ export const commandLabels: Record<CommandId, string> = {
   breakApartCompound: 'Break apart compound clip',
   openCompound: 'Edit compound clip contents',
   closeCompound: 'Leave compound clip (back to parent timeline)',
-  ...timeline3aCommandLabels
+  ...timeline3aCommandLabels,
+  slideshow: 'Photo slideshow…'
 }
 
 /** Opens the cover designer (features/cover/CoverDialog.tsx). */
@@ -434,6 +436,8 @@ export function runCommand(cmd: CommandId): void {
     }
     case 'closeCompound':
       return closeCompoundLevels(1)
+    case 'slideshow':
+      return openSlideshowDialog()
   }
 }
 

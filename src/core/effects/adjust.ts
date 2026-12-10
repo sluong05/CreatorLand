@@ -14,6 +14,7 @@
  * final write clamp).
  */
 import type { ColorAdjustments } from '../model/types'
+import { skinWeight } from './colorGrade'
 
 const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v)
 const smoothstep = (a: number, b: number, x: number) => {
@@ -36,6 +37,8 @@ export interface AdjustValues {
   whites: number
   blacks: number
   brilliance: number
+  fade: number
+  skinProtect: number
 }
 
 export function adjustValues(a: Partial<ColorAdjustments> | null | undefined): AdjustValues {
@@ -55,7 +58,9 @@ export function adjustValues(a: Partial<ColorAdjustments> | null | undefined): A
     shadows: v('shadows'),
     whites: v('whites'),
     blacks: v('blacks'),
-    brilliance: v('brilliance')
+    brilliance: v('brilliance'),
+    fade: Math.min(1, Math.max(0, v('fade'))),
+    skinProtect: Math.min(1, Math.max(0, v('skinProtect')))
   }
 }
 
@@ -68,16 +73,19 @@ export function adjustPixel(a: AdjustValues, px: number[] | Float32Array, expo =
   g = (g - 0.5) * (1 + a.contrast) + 0.5
   b = (b - 0.5) * (1 + a.contrast) + 0.5
   let l = luma(r, g, b)
-  r = l + (r - l) * (1 + a.saturation)
-  g = l + (g - l) * (1 + a.saturation)
-  b = l + (b - l) * (1 + a.saturation)
+  // Skin tone protection (CO-022): saturation / vibrance skip skin hues.
+  const keep = a.skinProtect > 0 ? 1 - a.skinProtect * skinWeight(clamp01(r), clamp01(g), clamp01(b)) : 1
+  const ks = 1 + a.saturation * keep
+  r = l + (r - l) * ks
+  g = l + (g - l) * ks
+  b = l + (b - l) * ks
   if (a.vibrance !== 0) {
     const qr = clamp01(r)
     const qg = clamp01(g)
     const qb = clamp01(b)
     const mx = Math.max(qr, qg, qb)
     const sv = mx > 0 ? (mx - Math.min(qr, qg, qb)) / mx : 0
-    const kv = 1 + a.vibrance * (1 - sv)
+    const kv = 1 + a.vibrance * (1 - sv) * keep
     r = l + (r - l) * kv
     g = l + (g - l) * kv
     b = l + (b - l) * kv
@@ -94,4 +102,9 @@ export function adjustPixel(a: AdjustValues, px: number[] | Float32Array, expo =
   px[0] = r + tone
   px[1] = g + tone
   px[2] = b + tone
+  if (a.fade > 0) {
+    // Fade (CO-005): lift the black point toward grey, white stays white.
+    const f = a.fade / 3
+    for (let i = 0; i < 3; i++) px[i] = px[i] * (1 - f) + f
+  }
 }

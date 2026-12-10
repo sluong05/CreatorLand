@@ -195,6 +195,21 @@ export type CanvasBackground =
    * WebM VP9 alpha) keep alpha 0 there, opaque exports show black.
    */
   | { type: 'transparent' }
+  /** Built-in generated pattern in two colours (VE-024). */
+  | { type: 'pattern'; pattern: BackgroundPatternId; color: string; color2: string }
+  /** An imported photo, scaled to fill the canvas (VE-024). Missing media = black. */
+  | { type: 'image'; mediaId: Id }
+
+/** Decorative photo frame styles (PH-018). */
+export type PhotoFrameStyle = 'instant' | 'film' | 'gallery' | 'card'
+export interface PhotoFrame {
+  style: PhotoFrameStyle
+  /** Main frame colour (#rrggbb). */
+  color: string
+}
+
+/** Generated canvas background patterns (core/composition/canvasBackground.ts). */
+export type BackgroundPatternId = 'stripes' | 'diagonal' | 'dots' | 'grid' | 'checks' | 'linear-gradient' | 'radial-gradient'
 
 // ---------------------------------------------------------------------------
 // Media
@@ -228,6 +243,8 @@ export interface MediaAsset {
   channels?: number
   /** Display rotation from container metadata (0/90/180/270). */
   rotation?: number
+  /** Live Photo (PH-023): path of the movie saved next to this still. */
+  livePhotoMotion?: string
   /** Optional low-res proxy generated locally (absolute path in app cache). Preview only. */
   proxyPath?: string
   /**
@@ -371,6 +388,11 @@ export interface TrackingLink {
   refSize?: number
   baseScaleX?: number
   baseScaleY?: number
+  /** Also turn with the tracked region (KF-020); the offset turns with it. */
+  followRotation?: boolean
+  /** Tracked angle (canvas degrees) and the follower's rotation when attached (for followRotation). */
+  refRotation?: number
+  baseRotation?: number
 }
 
 interface ClipBase {
@@ -440,6 +462,8 @@ export interface DerivedVideo {
   denoise?: DenoiseLevel
   /** Frame rate of a motion-interpolated (optical flow) render. */
   flowFps?: number
+  /** Deflicker window level (VE-030). */
+  deflicker?: DenoiseLevel
 }
 
 /**
@@ -473,6 +497,12 @@ export interface VideoClip extends ClipBase, MediaClipFields {
    * the clip's span (core/media/derivedVideo.ts). Absent = original.
    */
   noiseReduction?: DenoiseLevel
+  /**
+   * Deflicker (VE-030 / FX-024 / AI-032): preview and export decode a cached
+   * render with each frame's brightness evened out against its neighbours
+   * (core/media/derivedVideo.ts). Level = averaging window. Absent = original.
+   */
+  deflicker?: DenoiseLevel
   /** Motion-tracking result for this clip's footage (core/tracking). */
   tracking?: TrackingData | null
   /**
@@ -595,6 +625,12 @@ export interface Transform {
   rotation: number
   flipH: boolean
   flipV: boolean
+  /**
+   * Straighten (VE-012), degrees clockwise, -45..45: rotates the picture on top
+   * of `rotation` and zooms it just enough to cover its own box (no empty
+   * corners). Keyframable. Absent = 0.
+   */
+  straighten?: number
 }
 
 /** Fractions (0..1) of the source removed from each side. */
@@ -624,6 +660,10 @@ export type BlendMode =
   | 'saturation'
   | 'color'
   | 'luminosity'
+  /** Two-input modes computed per pixel against the backdrop (MK-002). */
+  | 'linear-burn'
+  | 'subtract'
+  | 'divide'
 
 export interface Border {
   enabled: boolean
@@ -690,6 +730,37 @@ export interface Mask {
   closed?: boolean
 }
 
+/** How an extra mask combines with the masks before it (MK-017). */
+export type MaskCombine = 'add' | 'subtract' | 'intersect'
+
+/**
+ * An extra mask after `visual.mask` (MK-017). Keyframable as
+ * `visual.masks.<id>.<field>` (centerX, centerY, width, height, rotation,
+ * feather, expansion, roundness, innerRadius). Pen paths are only supported on
+ * the first mask (`visual.mask`).
+ */
+export interface ExtraMask extends Mask {
+  id: string
+  mode: MaskCombine
+}
+
+/** Use the layer directly above as this layer's matte (MK-020); that layer is then not drawn. */
+export interface TrackMatte {
+  mode: 'alpha' | 'luma'
+  invert: boolean
+}
+
+/** Key out dark (or, inverted, bright) pixels by luminance (MK-021). Keyframable as `visual.lumaKey.<field>`. */
+export interface LumaKey {
+  enabled: boolean
+  /** Luma 0..1 at and below which pixels are transparent. */
+  threshold: number
+  /** 0..1 width of the soft ramp above the threshold. */
+  softness: number
+  /** Key out the bright pixels instead. */
+  invert: boolean
+}
+
 export interface ChromaKey {
   enabled: boolean
   /** Key color, CSS hex. */
@@ -728,6 +799,12 @@ export interface ColorAdjustments {
   clarity?: number
   /** "Light sensation": adaptive lift of shadows/midtones that eases off in highlights, -1..1 (absent = 0). CO-004. */
   brilliance?: number
+  /** Fade: lifts the black point toward grey (matte look), 0..1; 0.3 raises black to ~0.1 (CO-005). Absent = 0. */
+  fade?: number
+  /** Film grain amount 0..1, drawn by the `film-grain` kernel (CO-005). Absent = 0. */
+  grain?: number
+  /** Skin tone protection 0..1: saturation, vibrance and HSL changes skip skin hues (CO-022). Absent = 0. */
+  skinProtect?: number
 }
 
 /** The eight hue ranges of the HSL tool, in hue order. */
@@ -767,11 +844,12 @@ export interface ColorWheel {
   luma: number
 }
 
-/** Lift (shadows), gamma (midtones) and gain (highlights). */
+/** Lift (shadows), gamma (midtones) and gain (highlights), plus a global offset (CO-009; absent in older projects = neutral). */
 export interface ColorWheels {
   lift: ColorWheel
   gamma: ColorWheel
   gain: ColorWheel
+  offset?: ColorWheel
 }
 
 /**
@@ -837,6 +915,12 @@ export type EffectType =
   | 'confetti'
   | 'hearts'
   | 'sparkles'
+  // Batch 3C: cutout stroke styles (MK-015) and stylize (FX-016)
+  | 'body-offset'
+  | 'body-dashed'
+  | 'sketch'
+  | 'cartoon'
+  | 'oil-paint'
   // Internal (not in the Effects library): Adjust > Clarity runs as this multi-pass look step.
   | 'clarity'
   /** Legacy placeholder from the first schema; renders nothing. Use `VisualProps.filter` for LUTs. */
@@ -931,7 +1015,13 @@ export interface VisualProps {
   /** Fill drawn behind the layer box (e.g. for letterboxed images); null = none. */
   backgroundColor: string | null
   mask: Mask
+  /** Extra masks combined with `mask` in order (MK-017); absent/empty = just `mask`. */
+  masks?: ExtraMask[]
+  /** Track matte from the layer above (MK-020); absent/null = none. */
+  trackMatte?: TrackMatte | null
   chromaKey: ChromaKey
+  /** Luma key (MK-021); absent = off. */
+  lumaKey?: LumaKey | null
   adjustments: ColorAdjustments
   /** HSL / curves / color wheels; absent = neutral (projects saved before color tools). */
   color?: ColorGrade
@@ -962,6 +1052,8 @@ export interface VisualProps {
    * areas): overrides `settings.background`. Absent/null = the project's.
    */
   canvasBackground?: ClipCanvasBackground | null
+  /** Decorative frame drawn around the picture (PH-018, core/composition/photoFrame.ts). Absent = none. */
+  photoFrame?: PhotoFrame | null
   /**
    * Edge refinement of the layer's transparency (cutouts, chroma key; MK-013),
    * in canvas px at project resolution: `choke` > 0 shrinks the edge, < 0
@@ -1347,6 +1439,8 @@ export interface TrackSample {
   h: number
   /** 0..1 match quality; low values mean the target was probably lost. */
   confidence: number
+  /** Region rotation since the picked frame, degrees clockwise (KF-020; absent in older tracks = 0). */
+  rot?: number
 }
 
 /** Settings of a clip's follow-cam (the path itself lives in the clip's keyframes). */

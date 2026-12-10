@@ -1,7 +1,9 @@
 import { FlipHorizontal2, FlipVertical2, Lock, Unlock } from 'lucide-react'
 import { CompoundSection } from '../compound/CompoundSection'
 import { CanvasSizeFields } from './CanvasSizeFields'
-import { CanvasBackgroundSection } from './CanvasBackgroundSection'
+import { BackgroundStyleFields, CanvasBackgroundSection, firstPhotoBackground } from './CanvasBackgroundSection'
+import { LivePhotoSection, PhotoFrameSection } from './PhotoSections'
+import { defaultPattern, setProjectBackground } from '@core/composition/canvasBackground'
 import { TimecodeField } from '../../ui/TimecodeField'
 import { moveClip } from '@core/timeline/operations'
 import { setClipDuration } from '@core/timeline/retime'
@@ -270,7 +272,7 @@ function ClipProperties({ clip, project }: { clip: Clip; project: Project }) {
       {clip.type === 'compound' && <CompoundSection clip={clip} project={project} />}
       {clip.type !== 'audio' && clip.type !== 'adjustment' && <VisualSection clip={clip} />}
       {clip.type !== 'audio' && <VisualStyleSections clip={clip} />}
-      <PropSection id="canvasBg">{(clip.type === 'video' || clip.type === 'image') && <CanvasBackgroundSection clip={clip} project={project} />}</PropSection>
+      <PropSection id="canvasBg">{(clip.type === 'video' || clip.type === 'image') && <CanvasBackgroundSection clip={clip} project={project} />}{(clip.type === 'video' || clip.type === 'image') && <PhotoFrameSection clip={clip} />}{clip.type === 'image' && <LivePhotoSection clip={clip} project={project} />}</PropSection>
       <PropSection id="adjust">{(clip.type === 'video' || clip.type === 'image' || clip.type === 'compound' || (clip.type === 'adjustment' && !region)) && <AdjustSection clip={clip} />}</PropSection>
       <PropSection id="color">{(clip.type === 'video' || clip.type === 'image' || clip.type === 'compound' || (clip.type === 'adjustment' && !region)) && <ColorSection clip={clip} />}</PropSection>
       <PropSection id="animation">{(clip.type === 'video' || clip.type === 'image' || clip.type === 'shape' || clip.type === 'compound') && <AnimationSection clip={clip} />}</PropSection>
@@ -331,18 +333,41 @@ function ProjectProperties({ project }: { project: Project }) {
           <select
             value={bg.type}
             aria-label="Canvas background type"
-            onChange={(e) =>
-              editorStore
+            onChange={(e) => {
+              const r = editorStore
                 .getState()
-                .apply('Canvas background', (p) => void (p.settings.background = e.target.value === 'blur' ? { type: 'blur', amount: 0.5 } : e.target.value === 'transparent' ? { type: 'transparent' } : { type: 'color', color: '#000000' }))
-            }
+                .apply('Canvas background', (p) => {
+                  const v = e.target.value
+                  if (v === 'pattern') return void (p.settings.background = defaultPattern())
+                  if (v === 'image') {
+                    const photo = firstPhotoBackground(p)
+                    if (!photo) throw new Error('Import a photo first to use it as the background')
+                    return void (p.settings.background = photo)
+                  }
+                  p.settings.background = v === 'blur' ? { type: 'blur', amount: 0.5 } : v === 'transparent' ? { type: 'transparent' } : { type: 'color', color: '#000000' }
+                })
+              if (!r.ok) toast(r.error, 'error')
+            }}
             data-testid="project-background"
           >
             <option value="color">Color</option>
             <option value="blur">Blurred video</option>
             <option value="transparent">Transparent</option>
+            <option value="pattern">Pattern</option>
+            <option value="image">Photo</option>
           </select>
-          {bg.type === 'transparent' ? (
+          {bg.type === 'pattern' || bg.type === 'image' ? (
+            <BackgroundStyleFields
+              bg={bg}
+              project={project}
+              mergeKey="bg-style"
+              testPrefix="project-bg"
+              onChange={(v, label, key) => {
+                const r = editorStore.getState().apply(label, (p) => setProjectBackground(p, v), key ? { mergeKey: key } : undefined)
+                if (!r.ok) toast(r.error, 'error')
+              }}
+            />
+          ) : bg.type === 'transparent' ? (
             <em className="cl-hint">Exports as PNG, ProRes 4444 or WebM keep transparency</em>
           ) : bg.type === 'color' ? (
             <ColorInput

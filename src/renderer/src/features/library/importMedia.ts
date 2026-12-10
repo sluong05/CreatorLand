@@ -8,6 +8,8 @@ import { createId } from '@core/model/ids'
 import { snapToFrame, type Micros } from '@core/model/time'
 import type { Id, MediaAsset } from '@core/model/types'
 import { placeMediaSequence } from '@core/timeline/placement'
+import { detectImageSequences } from '@core/media/imageSequence'
+import { replaceClipMedia, type ReplaceResult } from '@core/timeline/replaceMedia'
 import { editorStore } from '../../state/editor'
 import { toast } from '../../state/ui'
 import { api } from '../../platform/api'
@@ -33,6 +35,8 @@ export async function importPaths(
   paths: string[],
   opts: { quiet?: boolean; includeExisting?: boolean; folderFor?: (path: string) => Id | null; mergeKey?: string } = {}
 ): Promise<MediaAsset[]> {
+  if (!paths.length) return []
+  paths = await sequencesToVideos(paths, opts.quiet)
   if (!paths.length) return []
   let registered = await api.media.register(paths)
   const rejected = paths.length - registered.length
@@ -93,6 +97,7 @@ export async function importPaths(
           sampleRate: pr.sampleRate,
           channels: pr.channels,
           rotation: pr.rotation,
+          ...(pr.livePhotoMotion ? { livePhotoMotion: pr.livePhotoMotion } : {}),
           ...(pr.convertedPath ? { convertedPath: pr.convertedPath } : {}),
           ...(pr.conversionNote ? { conversionNote: pr.conversionNote } : {}),
           ...(animation ? { animation } : {})
@@ -119,6 +124,63 @@ export async function importPaths(
   if (!opts.includeExisting) return assets
   const byPath = new Map(Object.values(editorStore.getState().project.media).map((m) => [m.path, m]))
   return registered.map((p) => byPath.get(p)).filter((m): m is MediaAsset => !!m)
+}
+
+/**
+ * Numbered stills among `paths` (PH-023): after a confirm, each run is encoded
+ * into one video at the project frame rate, which replaces its stills in the
+ * returned list. Declined (or failed) runs import as separate stills.
+ */
+async function sequencesToVideos(paths: string[], quiet?: boolean): Promise<string[]> {
+  const { sequences } = detectImageSequences(paths)
+  if (!sequences.length) return paths
+  const fps = editorStore.getState().project.settings.fps || 30
+  const replaced = new Map<string, string | null>()
+  for (const s of sequences) {
+    const secs = (s.paths.length / fps).toFixed(1)
+    if (!window.confirm(`Import the ${s.paths.length} numbered images “${s.name}” as one ${secs} s video clip at ${fps} fps?\n\nCancel imports them as separate photos.`)) continue
+    const reg = await api.media.register(s.paths)
+    if (reg.length !== s.paths.length) {
+      toast(`Some images of ${s.name} could not be read`, 'error')
+      continue
+    }
+    if (!quiet) toast(`Building a video from ${s.paths.length} images…`, 'info')
+    const r = await api.media.encodeSequence(reg, fps)
+    if (!r.ok) {
+      toast(`Could not build a video from ${s.name}: ${r.error}`, 'error')
+      continue
+    }
+    s.paths.forEach((p, i) => replaced.set(p, i === 0 ? r.value : null))
+  }
+  const out: string[] = []
+  for (const p of paths) {
+    if (!replaced.has(p)) out.push(p)
+    else if (replaced.get(p)) out.push(replaced.get(p)!)
+  }
+  return out
+}
+
+/**
+ * Live Photo (PH-023): import the movie saved with a photo clip's still and
+ * make the clip play it (same place, effects and keyframes; one undo step).
+ */
+export async function playLivePhotoMotion(clipId: Id): Promise<boolean> {
+  const st = editorStore.getState()
+  const clip = st.project.clips[clipId]
+  const still = clip && clip.type === 'image' ? st.project.media[clip.mediaId] : undefined
+  if (!still?.livePhotoMotion) {
+    toast('This photo has no Live Photo movie next to it', 'error')
+    return false
+  }
+  const [movie] = await importPaths([still.livePhotoMotion], { includeExisting: true, quiet: true, mergeKey: `live-${clipId}` })
+  if (!movie || !movie.hasVideo) {
+    toast('The Live Photo movie could not be imported', 'error')
+    return false
+  }
+  const r = editorStore.getState().apply('Play Live Photo', (p) => replaceClipMedia(p, clipId, movie.id), { mergeKey: `live-${clipId}` })
+  if (!r.ok) toast(r.error, 'error')
+  else if ((r.value as ReplaceResult).warning) toast((r.value as ReplaceResult).warning!, 'info')
+  return r.ok
 }
 
 export async function importMediaFromDialog(): Promise<void> {

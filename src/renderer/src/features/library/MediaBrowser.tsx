@@ -29,6 +29,7 @@ import { usePoster } from './posters'
 import { findMissingInFolder, relinkOne } from './relink'
 import '../../styles/library.css'
 import { REVEAL_MEDIA_EVENT } from '../timeline/timelineUi'
+import { openSlideshowDialog } from '../slideshow/SlideshowDialog'
 
 const FOLDER_DRAG_TYPE = 'application/x-creatorland-folder'
 
@@ -407,6 +408,7 @@ export function MediaBrowser({ kinds }: { kinds: MediaKind[] }) {
       { label: `Add ${n} to timeline at playhead`, onSelect: () => addSelectionToTimeline(ids) },
       { label: `Add ${n} to Favorites`, onSelect: () => toggleFavorite(ids, true) },
       { label: `Remove ${n} from Favorites`, onSelect: () => toggleFavorite(ids, false) },
+      ...(ids.filter((id) => project.media[id]?.kind === 'image').length >= 2 ? [{ label: 'Make a slideshow…', onSelect: () => openSlideshowDialog(ids) }] : []),
       { label: `Create proxies (${videos} video${videos === 1 ? '' : 's'})`, disabled: videos === 0, onSelect: () => void proxiesForSelection(ids) },
       'separator',
       ...(kinds.length === 3 ? moveTargets.map((t) => ({ label: `Move ${n} to ${t.name}`, onSelect: () => report(editorStore.getState().apply(`Move ${n} files`, (p) => moveMediaToFolder(p, ids, t.id))) })) : []),

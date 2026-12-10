@@ -25,6 +25,16 @@ export const DENOISE_FILTERS: Record<DenoiseLevel, string> = {
   high: 'nlmeans=s=5:p=7:r=9'
 }
 
+/**
+ * Deflicker per level (VE-030): FFmpeg deflicker scales each frame's mean
+ * brightness to the arithmetic mean of a moving window of N frames.
+ */
+export const DEFLICKER_FILTERS: Record<DenoiseLevel, string> = {
+  low: 'deflicker=size=5:mode=am',
+  medium: 'deflicker=size=9:mode=am',
+  high: 'deflicker=size=15:mode=am'
+}
+
 /** Motion-compensated interpolation (block motion estimation, bidirectional, overlapped blocks). */
 export function flowFilter(fps: number): string {
   return `minterpolate=fps=${fps}:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1:scd=fdiff`
@@ -34,6 +44,7 @@ export function flowFilter(fps: number): string {
 export function derivedFilter(spec: DerivedVideoSpec): string {
   // Timestamps first: minterpolate's frame grid starts at the first frame, and the output keeps its rate.
   const parts: string[] = ['setpts=PTS-STARTPTS']
+  if (spec.deflicker) parts.push(DEFLICKER_FILTERS[spec.deflicker])
   if (spec.denoise) parts.push(DENOISE_FILTERS[spec.denoise])
   if (spec.flowFps) parts.push(flowFilter(spec.flowFps))
   parts.push('format=yuv420p')

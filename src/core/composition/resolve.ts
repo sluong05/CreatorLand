@@ -12,6 +12,7 @@
  */
 import { maskWithDefaults } from '../mask/shapes'
 import { pointsAt } from '../mask/penOps'
+import { activeExtraMasks, EXTRA_MASK_ANIMATED } from '../mask/combine'
 import { applyEasing, evaluateProperty } from '../model/keyframes'
 import { createDuckEnvelope, DEFAULT_DUCKING, duckGain, type DuckEnvelope } from '../audio/ducking'
 import { clipSpeechSpans } from '../audio/speech'
@@ -26,7 +27,9 @@ import { clamp, usToSeconds, type Micros } from '../model/time'
 import { estimateMeasure, layoutText } from '../text/layout'
 import { comboMotion, effectMotion, inOutMotion, isComboPreset, loopMotion } from '../effects/animations'
 import { extendedTransitionStyle } from '../effects/transitions'
+import { isPhotoFrame } from './photoFrame'
 import { COLOR_ANIMATABLE_PATHS, createColorGrade, gradeIsNeutral, HSL_HUES, WHEELS } from '../effects/colorGrade'
+import type { PhotoFrame } from '../model/types'
 import type {
   AnimationPreset,
   AudibleClip,
@@ -41,7 +44,9 @@ import type {
   Crop,
   Effect,
   EqBand,
+  ExtraMask,
   FilterRef,
+  LumaKey,
   Id,
   Mask,
   MatteRefine,
@@ -50,6 +55,7 @@ import type {
   Shadow,
   ShapeProps,
   TextProps,
+  TrackMatte,
   Transition,
   TransitionType,
   VisualClip,
@@ -148,8 +154,17 @@ export interface VisualLayer {
   border: Border
   shadow: Shadow
   backgroundColor: string | null
+  /** Decorative frame around the picture (PH-018). */
+  photoFrame?: PhotoFrame
   mask: Mask
+  /** Extra masks combined with `mask` (MK-017), evaluated at this frame; absent = none. */
+  masks?: ExtraMask[]
+  /** Track matte (MK-020): `matteLayer` is the layer above, used as this layer's matte and not drawn itself. */
+  trackMatte?: TrackMatte
+  matteLayer?: VisualLayer
   chromaKey: ChromaKey
+  /** Luma key (MK-021), evaluated; absent = off. */
+  lumaKey?: LumaKey
   /** Edge refinement of the layer's alpha (video/image), canvas px; absent when neutral. */
   matte?: MatteRefine
   adjustments: ColorAdjustments
@@ -235,8 +250,21 @@ export function flattenLayers(frame: ResolvedFrame, out: VisualLayer[] = []): Vi
   for (const l of frame.layers) {
     out.push(l)
     if (l.nested) flattenLayers(l.nested, out)
+    // Track matte sources (MK-020) are drawn too, just not on their own.
+    if (l.matteLayer) {
+      out.push(l.matteLayer)
+      if (l.matteLayer.nested) flattenLayers(l.matteLayer.nested, out)
+    }
   }
   return out
+}
+
+/**
+ * The stand-in layer a frame source is asked for to get a canvas background
+ * photo (VE-024): an image layer with only `mediaId` set (sources key images by media).
+ */
+export function backgroundImageLayer(mediaId: Id): VisualLayer {
+  return { type: 'image', mediaId, clipId: '', trackId: '' } as unknown as VisualLayer
 }
 
 /** The clip a layer comes from (layers inside compound clips carry it themselves). */
@@ -344,6 +372,22 @@ function ev(clip: Clip, path: string, local: Micros): number {
   return evaluateProperty(clip, path, local) ?? 0
 }
 
+/** Extra masks (MK-017) with keyframed geometry evaluated at `local`. */
+function extraMasksAt(clip: VisualClip, local: Micros): { masks?: ExtraMask[] } {
+  const list = activeExtraMasks(clip.visual.masks)
+  if (!list.length) return {}
+  return {
+    masks: list.map((m) => {
+      const full = { ...maskWithDefaults(m), id: m.id, mode: m.mode }
+      for (const k of EXTRA_MASK_ANIMATED) {
+        const v = evaluateProperty(clip, `visual.masks.${m.id}.${k}`, local)
+        if (typeof v === 'number' && Number.isFinite(v)) full[k] = v
+      }
+      return full
+    })
+  }
+}
+
 /** The clip's color grade with keyframed HSL / wheel values evaluated, or null when neutral. */
 function resolveColorGrade(clip: Clip, local: Micros): ColorGrade | null {
   if (!('visual' in clip)) return null
@@ -358,7 +402,7 @@ function resolveColorGrade(clip: Clip, local: Micros): ColorGrade | null {
     a.lightness = ev(clip, `visual.color.hsl.${h.key}.lightness`, local)
   }
   for (const w of WHEELS) {
-    const o = g.wheels[w]
+    const o = (g.wheels[w] ??= { x: 0, y: 0, luma: 0 })
     o.x = ev(clip, `visual.color.wheels.${w}.x`, local)
     o.y = ev(clip, `visual.color.wheels.${w}.y`, local)
     o.luma = ev(clip, `visual.color.wheels.${w}.luma`, local)
@@ -605,6 +649,18 @@ function clockAt(clip: VisualClip, t: Micros, active: ActiveTransition | undefin
   return active ? active.clock : { local: clamp(t - clip.start, 0, Math.max(0, clip.duration - 1)), rate: 1 }
 }
 
+/**
+ * Zoom that lets a w:h picture (aspect `a` = w/h) rotated by `deg` still cover
+ * its unrotated box: max(|cos| + |sin|/a, |cos| + |sin|·a) (VE-012).
+ */
+export function straightenCover(deg: number, a: number): number {
+  const r = (deg * Math.PI) / 180
+  const c = Math.abs(Math.cos(r))
+  const s = Math.abs(Math.sin(r))
+  const ar = a > 0 && Number.isFinite(a) ? a : 1
+  return Math.max(c + s / ar, c + s * ar)
+}
+
 /** Layer crop and box at clip-local time `local` (canvas px). `src` = intrinsic size. */
 function layerGeometry(p: Project, clip: VisualClip, local: Micros, transition: TransitionStyle | undefined, src: { w: number; h: number }): { crop: Crop; box: LayerBox; reveal: number } {
   const W = p.settings.width
@@ -633,6 +689,14 @@ function layerGeometry(p: Project, clip: VisualClip, local: Micros, transition: 
     rotation: ev(clip, 'visual.transform.rotation', local) + anim.rotation + (transition?.rotation ?? 0),
     flipH: v.transform.flipH,
     flipV: v.transform.flipV
+  }
+  // Straighten (VE-012): extra rotation + the zoom that keeps the box covered.
+  const straighten = clamp(evaluateProperty(clip, 'visual.transform.straighten', local) ?? 0, -45, 45)
+  if (Math.abs(straighten) > 1e-6 && box.width && box.height) {
+    const k = straightenCover(straighten, Math.abs(box.width) / Math.abs(box.height))
+    box.width *= k
+    box.height *= k
+    box.rotation += straighten
   }
   // Edge anchoring: transform.x names the left/right edge for aligned text.
   if (clip.type === 'text' && clip.text.anchor === 'align' && clip.text.align !== 'center') {
@@ -671,6 +735,7 @@ function buildLayer(p: Project, clip: VisualClip, t: Micros, z: number, opts: Re
     border: v.border,
     shadow: v.shadow,
     backgroundColor: v.backgroundColor,
+    ...(v.photoFrame && isPhotoFrame(v.photoFrame) && (clip.type === 'image' || clip.type === 'video') ? { photoFrame: v.photoFrame } : {}),
     mask: {
       ...maskWithDefaults(v.mask),
       points: v.mask.shape === 'pen' ? pointsAt(clip, local) : (v.mask.points ?? []),
@@ -684,7 +749,25 @@ function buildLayer(p: Project, clip: VisualClip, t: Micros, z: number, opts: Re
       rotation: ev(clip, 'visual.mask.rotation', local),
       feather: ev(clip, 'visual.mask.feather', local)
     },
-    chromaKey: v.chromaKey,
+    ...extraMasksAt(clip, local),
+    chromaKey: v.chromaKey.enabled
+      ? {
+          ...v.chromaKey,
+          similarity: clamp(ev(clip, 'visual.chromaKey.similarity', local), 0, 1),
+          smoothness: clamp(ev(clip, 'visual.chromaKey.smoothness', local), 0, 1),
+          spill: clamp(ev(clip, 'visual.chromaKey.spill', local), 0, 1)
+        }
+      : v.chromaKey,
+    ...(v.lumaKey?.enabled
+      ? {
+          lumaKey: {
+            ...v.lumaKey,
+            threshold: clamp(ev(clip, 'visual.lumaKey.threshold', local), 0, 1),
+            softness: clamp(ev(clip, 'visual.lumaKey.softness', local), 0, 1)
+          }
+        }
+      : {}),
+    ...(v.trackMatte && clip.type !== 'adjustment' ? { trackMatte: { mode: v.trackMatte.mode === 'luma' ? 'luma' : 'alpha', invert: !!v.trackMatte.invert } as TrackMatte } : {}),
     ...((clip.type === 'video' || clip.type === 'image') && v.matte && (Math.abs(v.matte.choke) >= 0.5 || v.matte.feather > 0.05)
       ? { matte: { choke: clamp(Number(v.matte.choke) || 0, -40, 40), feather: clamp(Number(v.matte.feather) || 0, 0, 40) } }
       : {}),
@@ -692,7 +775,7 @@ function buildLayer(p: Project, clip: VisualClip, t: Micros, z: number, opts: Re
       Object.keys(v.adjustments).map((k) => [k, ev(clip, `visual.adjustments.${k}`, local) * adjMix + (k === 'blur' ? anim.blur : 0)])
     ) as unknown as ColorAdjustments,
     color: resolveColorGrade(clip, local),
-    filter: v.filter,
+    filter: v.filter && clip.keyframes['visual.filter.intensity']?.length ? { ...v.filter, intensity: clamp(ev(clip, 'visual.filter.intensity', local), 0, 1) } : v.filter,
     lut: v.lut ?? null,
     filterFirst: v.lookOrder === 'filter-first' || undefined,
     effects: v.effects
@@ -774,11 +857,18 @@ function buildLayer(p: Project, clip: VisualClip, t: Micros, z: number, opts: Re
 export function frameBackground(p: Project, layers: readonly VisualLayer[]): CanvasBackground {
   const base = layers.find((l) => l.type === 'video' || l.type === 'image')
   const own = base ? (p.clips[base.clipId] as VisualClip | undefined)?.visual?.canvasBackground : null
-  if (!own) return p.settings.background
+  const checked = (bg: CanvasBackground): CanvasBackground => {
+    // A background photo that was removed or never loaded shows black; a malformed pattern too.
+    if (bg.type === 'image' && p.media[bg.mediaId]?.kind !== 'image') return { type: 'color', color: '#000000' }
+    if (bg.type === 'pattern' && !(/^#[0-9a-f]{6}$/i.test(bg.color) && /^#[0-9a-f]{6}$/i.test(bg.color2))) return { type: 'color', color: '#000000' }
+    return bg
+  }
+  if (!own) return checked(p.settings.background)
+  if (own.type === 'pattern' || own.type === 'image') return checked(own)
   if (own.type === 'none') return { type: 'color', color: '#000000' }
   if (own.type === 'transparent') return { type: 'transparent' }
   if (own.type === 'blur') return { type: 'blur', amount: clamp(Number.isFinite(own.amount) ? own.amount : 0.5, 0.05, 1) }
-  return own.type === 'color' && /^#[0-9a-f]{6}$/i.test(own.color) ? own : p.settings.background
+  return own.type === 'color' && /^#[0-9a-f]{6}$/i.test(own.color) ? own : checked(p.settings.background)
 }
 
 /** Everything visible at timeline time `t`, bottom-most layer first. */
@@ -834,7 +924,30 @@ export function resolveFrame(p: Project, t: Micros, opts: ResolveOptions = {}): 
     for (const { clip, tr } of onTrack) layers.push(buildLayer(p, clip, t, z++, opts, tr))
     if (ti === main) for (const clip of forMain) layers.push(buildLayer(p, clip, t, z++, opts))
   }
+  applyTrackMattes(layers)
   return { time: t, width: p.settings.width, height: p.settings.height, background: frameBackground(p, layers), layers }
+}
+
+/**
+ * Track mattes (MK-020): a layer with `trackMatte` takes the next layer above
+ * it on another track (not an adjustment layer) as its matte. That layer is
+ * moved into `matteLayer` and no longer drawn on its own. Mutates `layers`.
+ */
+export function applyTrackMattes(layers: VisualLayer[]): void {
+  for (let i = 0; i < layers.length; i++) {
+    const L = layers[i]
+    if (!L.trackMatte || L.type === 'adjustment') continue
+    let j = i + 1
+    while (j < layers.length && (layers[j].trackId === L.trackId || layers[j].type === 'adjustment')) {
+      if (layers[j].type === 'adjustment') j = layers.length
+      else j++
+    }
+    if (j >= layers.length) continue
+    const m = layers[j]
+    // A matte layer is not itself matted.
+    L.matteLayer = { ...m, trackMatte: undefined, matteLayer: undefined }
+    layers.splice(j, 1)
+  }
 }
 
 // ---------------------------------------------------------------------------

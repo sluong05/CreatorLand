@@ -541,6 +541,14 @@
   stroke: #ff4dd2;
   pointer-events: none;
 }
+/* Motion path (KF-013): keyed position line + draggable key dots */
+.canvas-overlay__motion polyline {
+  stroke: var(--accent);
+}
+.canvas-overlay__motion circle {
+  fill: var(--accent-strong);
+  stroke: var(--text-0);
+}
 .canvas-overlay__grid line,
 .canvas-overlay__safe rect {
   stroke: rgba(255, 255, 255, 0.35);
@@ -1762,4 +1770,16 @@
 .getting-started__steps p {
   margin: 2px 0 0;
   color: var(--text-1);
+/* Photo slideshow builder (PH-022) */
+.slideshow-dialog {
+  width: min(520px, 92vw);
+}
+.slideshow-dialog__list {
+  list-style: none;
+  margin: 6px 0 10px;
+  padding: 6px 8px;
+  max-height: 180px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 6px;
 }

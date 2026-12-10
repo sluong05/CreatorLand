@@ -10,6 +10,7 @@ import { join } from 'node:path'
 import { projectsRoot } from '../services/appPaths'
 import { spawnFfmpeg } from '../services/ffmpeg'
 import { timedAudioFilter } from '../media/audioTiming'
+import { orientationFilter } from '../../core/media/exif'
 
 export class CancelledError extends Error {
   constructor() {
@@ -81,10 +82,12 @@ export interface FrameSource {
  * Stream RGBA frames from a span of a video (or a single image) at a fixed
  * frame rate and size. Back-pressure: decoding pauses while the consumer works.
  */
-export function readFrames(path: string, opts: { startUs: number; durUs: number; width: number; height: number; fps?: number; image?: boolean; signal?: AbortSignal }): FrameSource {
+export function readFrames(path: string, opts: { startUs: number; durUs: number; width: number; height: number; fps?: number; image?: boolean; orientation?: number; signal?: AbortSignal }): FrameSource {
   const { width, height } = opts
-  const filters = [...(opts.fps ? [`fps=${opts.fps}`] : []), `scale=${width}:${height}:flags=bicubic`, 'format=rgba']
-  const args = ['-v', 'error', '-nostdin', ...(opts.image ? [] : seekArgs(opts.startUs, opts.durUs)), '-i', path, '-map', '0:v:0', '-an', '-vf', filters.join(','), ...(opts.image ? ['-frames:v', '1'] : []), '-f', 'rawvideo', '-pix_fmt', 'rgba', 'pipe:1']
+  // A still with an EXIF orientation (PH-026) is turned upright first, as the app shows it.
+  const turn = opts.image ? orientationFilter(opts.orientation) : ''
+  const filters = [...(turn ? [turn] : []), ...(opts.fps ? [`fps=${opts.fps}`] : []), `scale=${width}:${height}:flags=bicubic`, 'format=rgba']
+  const args = ['-v', 'error', '-nostdin', ...(opts.image ? [] : seekArgs(opts.startUs, opts.durUs)), ...(turn ? ['-noautorotate'] : []), '-i', path, '-map', '0:v:0', '-an', '-vf', filters.join(','), ...(opts.image ? ['-frames:v', '1'] : []), '-f', 'rawvideo', '-pix_fmt', 'rgba', 'pipe:1']
   const proc = spawnFfmpeg(args)
   const done = track(proc, opts.signal).then((r) => failIf(r, opts.signal))
   done.catch(() => undefined)

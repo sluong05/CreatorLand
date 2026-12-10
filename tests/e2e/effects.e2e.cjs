@@ -95,7 +95,7 @@ const S = (s) => Math.round(s * 1e6)
   const worst = { mean: 0, p99: 0 }
   const sceneMedia = (await state()).clips.find((c) => c.id === imageId).mediaId
   const cutoutMedia = await P(() => Object.values(window.__clPreview.editor.getState().project.media).find((m) => m.name.startsWith('cutout')).id)
-  const BODY = ['body-outline', 'body-aura', 'silhouette']
+  const BODY = ['body-outline', 'body-aura', 'silhouette', 'body-offset', 'body-dashed']
   for (const type of effectTypes) {
     await editClip(imageId, (c) => { c.visual.effects = [] })
     // Body effects need transparency: run them on the cut-out picture.
@@ -114,7 +114,7 @@ const S = (s) => Math.round(s * 1e6)
       assert.ok((await diff('fx', 'base')).mean > 1, `${type} moves the layer`)
       continue
     }
-    const r = await check(type, S(0.5), BODY.includes(type) ? 'base-cutout' : 'base', { minChange: type === 'film-grain' ? 0.5 : 0.8 })
+    const r = await check(type, S(0.5), BODY.includes(type) ? 'base-cutout' : 'base', { minChange: type === 'film-grain' || type === 'oil-paint' ? 0.5 : type === 'body-dashed' ? 0.4 : 0.8 })
     if (BODY.includes(type)) await P(([id, m]) => window.__clPreview.editor.getState().apply('test', (p) => { p.clips[id].mediaId = m }), [imageId, sceneMedia])
     worst.mean = Math.max(worst.mean, r.par.mean)
     worst.p99 = Math.max(worst.p99, r.par.p99)

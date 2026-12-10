@@ -61,6 +61,7 @@ export function setEffectEnabled(p: Project, clipId: Id, effectId: Id, enabled: 
 export function setFilter(p: Project, clipId: Id, presetId: string | null, intensity = 0.8): void {
   const c = visualClip(p, clipId)
   c.visual.filter = presetId ? { presetId, intensity: Math.min(1, Math.max(0, intensity)) } : null
+  if (!presetId) delete c.keyframes['visual.filter.intensity']
 }
 
 /** Set (or clear with null) the clip's imported LUT slot (`visual.lut`, applied before the filter). */

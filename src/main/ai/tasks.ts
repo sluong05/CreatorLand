@@ -158,7 +158,7 @@ async function cutoutTask(spec: Extract<AiJobSpec, { kind: 'cutout' }>, ctx: Tas
   const engine: MattingEngine = object ? await ctx.engines.objectMatting(objModel!) : await ctx.engines.matting()
   const totalFrames = image ? 1 : Math.max(1, Math.round((spec.span.duration / 1e6) * fps))
   await produceAtomically(out, async (tmp) => {
-    const src = readFrames(spec.span.path, { startUs: spec.span.start, durUs: spec.span.duration, width, height, fps: image ? undefined : fps, image, signal: ctx.signal })
+    const src = readFrames(spec.span.path, { startUs: spec.span.start, durUs: spec.span.duration, width, height, fps: image ? undefined : fps, image, orientation: probe.orientation, signal: ctx.signal })
     const sink = writeFrames(tmp, { width, height, fps, image, signal: ctx.signal, ...(image || !probe.hasAudio ? {} : { audioFrom: { path: spec.span.path, startUs: spec.span.start, durUs: spec.span.duration } }) })
     let prev: Uint8Array | null = null
     let n = 0

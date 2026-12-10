@@ -1319,3 +1319,198 @@ export const KERNELS: Partial<Record<EffectType, Kernel>> = {
     }
   }
 }
+
+// ---------------------------------------------------------------------------
+// Batch 3C: cutout stroke styles (MK-015) and stylize (FX-016)
+// ---------------------------------------------------------------------------
+
+/** Sobel gradient magnitude of luma with a step of `k` px (both sides share it). */
+const SOBEL_GLSL = `float sobel(vec2 uv, vec2 tx) {
+  float tl = luma(S(uv + vec2(-tx.x, -tx.y)).rgb), tc = luma(S(uv + vec2(0.0, -tx.y)).rgb), tr = luma(S(uv + vec2(tx.x, -tx.y)).rgb);
+  float ml = luma(S(uv + vec2(-tx.x, 0.0)).rgb), mr = luma(S(uv + vec2(tx.x, 0.0)).rgb);
+  float bl = luma(S(uv + vec2(-tx.x, tx.y)).rgb), bc = luma(S(uv + vec2(0.0, tx.y)).rgb), br = luma(S(uv + vec2(tx.x, tx.y)).rgb);
+  float gx = -tl - 2.0 * ml - bl + tr + 2.0 * mr + br;
+  float gy = -tl - 2.0 * tc - tr + bl + 2.0 * bc + br;
+  return length(vec2(gx, gy));
+}`
+function sobelCpu(e: KernelEnv, u: number, v: number, tx: number, ty: number, s: Float32Array): number {
+  const L = (dx: number, dy: number) => {
+    e.S(u + dx, v + dy, s)
+    return luma(s[0], s[1], s[2])
+  }
+  const tl = L(-tx, -ty)
+  const tc = L(0, -ty)
+  const tr = L(tx, -ty)
+  const ml = L(-tx, 0)
+  const mr = L(tx, 0)
+  const bl = L(-tx, ty)
+  const bc = L(0, ty)
+  const br = L(tx, ty)
+  const gx = -tl - 2 * ml - bl + tr + 2 * mr + br
+  const gy = -tl - 2 * tc - tr + bl + 2 * bc + br
+  return Math.hypot(gx, gy)
+}
+
+/** Kernels that need helper functions above `vec4 fx(vec2 uv)` (see effectChain.ts KERNEL_PRELUDE). */
+export const KERNEL_PRELUDE: Partial<Record<EffectType, string>> = {
+  sketch: SOBEL_GLSL,
+  cartoon: SOBEL_GLSL
+}
+
+Object.assign(KERNELS, {
+  // Offset copy of the silhouette, drawn only where the layer is transparent.
+  'body-offset': {
+    glsl: `vec4 c = S(uv); float an = radians(P2); vec2 off = vec2(cos(an) / AR, sin(an)) * P1;
+      vec2 q = uv - off;
+      float inside = step(0.0, q.x) * step(q.x, 1.0) * step(0.0, q.y) * step(q.y, 1.0);
+      float oa = S(q).a * inside * P3 * (1.0 - c.a);
+      vec3 col = hueRgb(P0);
+      float al = c.a + oa;
+      return vec4(al > 0.0 ? (c.rgb * c.a + col * oa) / al : c.rgb, al);`,
+    cpu: (e: KernelEnv, x: number, y: number, o: Float32Array, tmp: Float32Array[]) => {
+      const [u, v] = center(e, x, y)
+      const an = (e.P[2] * Math.PI) / 180
+      const qx = u - (Math.cos(an) / e.ar) * e.P[1]
+      const qy = v - Math.sin(an) * e.P[1]
+      const inside = qx >= 0 && qx <= 1 && qy >= 0 && qy <= 1 ? 1 : 0
+      e.S(qx, qy, tmp[0])
+      const sa = tmp[0][3] * inside * e.P[3]
+      const col = hueRgb(e.P[0], tmp[1])
+      e.S(u, v, o)
+      overOutline(o, [col[0], col[1], col[2]], sa)
+    }
+  },
+  // Outline (dilated alpha, like Body Outline) cut into dashes by angle around the layer centre.
+  'body-dashed': {
+    glsl: `vec4 c = S(uv); vec2 r = vec2(P1 / AR, P1); float m = 0.0;
+      for (int i = 0; i < 16; i++) {
+        float a = float(i) * PI / 8.0; vec2 d = vec2(cos(a), sin(a));
+        m = max(m, S(uv + d * r).a); m = max(m, S(uv + d * r * 0.5).a);
+      }
+      float ang = atan(uv.y - 0.5, (uv.x - 0.5) * AR) / (2.0 * PI) + 0.5;
+      float dash = step(P3, fract(ang * floor(P2 + 0.5)));
+      vec3 col = hueRgb(P0);
+      float oa = m * dash * (1.0 - c.a);
+      float al = c.a + oa;
+      return vec4(al > 0.0 ? (c.rgb * c.a + col * oa) / al : c.rgb, al);`,
+    cpu: (e: KernelEnv, x: number, y: number, o: Float32Array, tmp: Float32Array[]) => {
+      const [u, v] = center(e, x, y)
+      const rx = e.P[1] / e.ar
+      const ry = e.P[1]
+      let m = 0
+      for (let i = 0; i < 16; i++) {
+        const a = (i * Math.PI) / 8
+        const dx = Math.cos(a)
+        const dy = Math.sin(a)
+        e.S(u + dx * rx, v + dy * ry, tmp[0])
+        m = Math.max(m, tmp[0][3])
+        e.S(u + dx * rx * 0.5, v + dy * ry * 0.5, tmp[0])
+        m = Math.max(m, tmp[0][3])
+      }
+      const ang = Math.atan2(v - 0.5, (u - 0.5) * e.ar) / (2 * Math.PI) + 0.5
+      const f = ang * Math.floor(e.P[2] + 0.5)
+      const dash = f - Math.floor(f) >= e.P[3] ? 1 : 0
+      const col = hueRgb(e.P[0], tmp[1])
+      e.S(u, v, o)
+      overOutline(o, [col[0], col[1], col[2]], m * dash)
+    }
+  },
+  // Pencil sketch: dark lines where luma changes, on paper lightly shaded by the picture's tone.
+  sketch: {
+    glsl: `vec2 tx = max(1.0, SZ.y / 720.0) / SZ; vec4 c = S(uv);
+      float e = clamp(sobel(uv, tx) * P0, 0.0, 1.0);
+      float paper = mix(1.0, 0.55 + 0.45 * luma(c.rgb), P1);
+      float v = paper * (1.0 - e);
+      return vec4(mix(c.rgb, vec3(v), P2), c.a);`,
+    cpu: (e: KernelEnv, x: number, y: number, o: Float32Array, tmp: Float32Array[]) => {
+      const [u, v] = center(e, x, y)
+      const k = Math.max(1, e.h / 720)
+      const g = clamp01(sobelCpu(e, u, v, k / e.w, k / e.h, tmp[0]) * e.P[0])
+      e.S(u, v, o)
+      const paper = mix(1, 0.55 + 0.45 * luma(o[0], o[1], o[2]), e.P[1])
+      const val = paper * (1 - g)
+      for (let i = 0; i < 3; i++) o[i] = mix(o[i], val, e.P[2])
+    }
+  },
+  // Cartoon: posterized colour with ink lines where the Sobel gradient passes the edge threshold.
+  cartoon: {
+    glsl: `vec2 tx = max(1.0, SZ.y / 720.0) / SZ; vec4 c = S(uv);
+      float L = max(2.0, floor(P1 + 0.5)) - 1.0;
+      vec3 flat_ = floor(c.rgb * L + 0.5) / L;
+      float t = 1.0 - P0;
+      float ink = smoothstep(t * 0.9, t * 0.9 + 0.08, sobel(uv, tx) * 0.5);
+      return vec4(mix(c.rgb, flat_ * (1.0 - ink), P2), c.a);`,
+    cpu: (e: KernelEnv, x: number, y: number, o: Float32Array, tmp: Float32Array[]) => {
+      const [u, v] = center(e, x, y)
+      const k = Math.max(1, e.h / 720)
+      const sb = sobelCpu(e, u, v, k / e.w, k / e.h, tmp[0])
+      e.S(u, v, o)
+      const L = Math.max(2, Math.floor(e.P[1] + 0.5)) - 1
+      const t = 1 - e.P[0]
+      const ink = smoothstep(t * 0.9, t * 0.9 + 0.08, sb * 0.5)
+      for (let i = 0; i < 3; i++) o[i] = mix(o[i], (Math.floor(o[i] * L + 0.5) / L) * (1 - ink), e.P[2])
+    }
+  },
+  // Oil paint: Kuwahara filter (mean of the least-varied of four 3×3-sample quadrants).
+  'oil-paint': {
+    glsl: `vec4 c = S(uv); vec2 r = vec2(P0 / AR, P0) * 0.5;
+      vec3 best = c.rgb; float bv = 1e9;
+      for (int q = 0; q < 4; q++) {
+        vec2 sg = vec2(q == 0 || q == 2 ? -1.0 : 1.0, q < 2 ? -1.0 : 1.0);
+        vec3 m = vec3(0.0); vec3 m2 = vec3(0.0);
+        for (int j = 0; j < 3; j++) for (int i = 0; i < 3; i++) {
+          vec3 s = S(uv + sg * vec2(float(i), float(j)) * r).rgb;
+          m += s; m2 += s * s;
+        }
+        m /= 9.0; m2 /= 9.0;
+        vec3 va = m2 - m * m;
+        float vv = va.r + va.g + va.b;
+        if (vv < bv) { bv = vv; best = m; }
+      }
+      return vec4(mix(c.rgb, best, P1), c.a);`,
+    cpu: (e: KernelEnv, x: number, y: number, o: Float32Array, tmp: Float32Array[]) => {
+      const [u, v] = center(e, x, y)
+      const rx = (e.P[0] / e.ar) * 0.5
+      const ry = e.P[0] * 0.5
+      const s = tmp[0]
+      let bv = 1e9
+      let b0 = 0
+      let b1 = 0
+      let b2 = 0
+      for (let q = 0; q < 4; q++) {
+        const sx = q === 0 || q === 2 ? -1 : 1
+        const sy = q < 2 ? -1 : 1
+        let m0 = 0
+        let m1 = 0
+        let m2 = 0
+        let s0 = 0
+        let s1 = 0
+        let s2 = 0
+        for (let j = 0; j < 3; j++)
+          for (let i = 0; i < 3; i++) {
+            e.S(u + sx * i * rx, v + sy * j * ry, s)
+            m0 += s[0]
+            m1 += s[1]
+            m2 += s[2]
+            s0 += s[0] * s[0]
+            s1 += s[1] * s[1]
+            s2 += s[2] * s[2]
+          }
+        m0 /= 9
+        m1 /= 9
+        m2 /= 9
+        const vv = s0 / 9 - m0 * m0 + (s1 / 9 - m1 * m1) + (s2 / 9 - m2 * m2)
+        if (vv < bv) {
+          bv = vv
+          b0 = m0
+          b1 = m1
+          b2 = m2
+        }
+      }
+      e.S(u, v, o)
+      o[0] = mix(o[0], b0, e.P[1])
+      o[1] = mix(o[1], b1, e.P[1])
+      o[2] = mix(o[2], b2, e.P[1])
+    }
+  }
+} satisfies Partial<Record<EffectType, Kernel>>)

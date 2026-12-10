@@ -66,7 +66,7 @@ export class MediaJobQueue {
     if (kind === 'proxy' && mediaKind !== 'video') throw new Error('Proxies are only made for videos')
     if (kind === 'reverse' && mediaKind !== 'video') throw new Error('Only videos get a reversed preview copy')
     const derived = kind === 'derived' ? checkDerivedSpec(opts.derived) : undefined
-    if (kind === 'derived' && mediaKind !== 'video') throw new Error('Noise reduction and optical flow work on videos')
+    if (kind === 'derived' && mediaKind !== 'video') throw new Error('Noise reduction, deflicker and optical flow work on videos')
     const st = await stat(path)
     const key = cacheKey(path, st.size, st.mtimeMs)
     const ext = kind === 'proxy' || kind === 'reverse' || kind === 'derived' ? 'mp4' : conversionExtension(mediaKind)
@@ -268,6 +268,8 @@ export function checkDerivedSpec(d: unknown): DerivedJobSpec {
   if (denoise === null) throw new Error('Invalid noise reduction level')
   const flowFps = o.flowFps === undefined ? undefined : Number(o.flowFps)
   if (flowFps !== undefined && !(Number.isFinite(flowFps) && flowFps >= 1 && flowFps <= 240)) throw new Error('Invalid frame rate')
-  if (!denoise && !flowFps) throw new Error('Nothing to render')
-  return { startUs: Math.round(startUs), endUs: Math.round(endUs), ...(denoise ? { denoise } : {}), ...(flowFps ? { flowFps } : {}) }
+  const deflicker = o.deflicker === undefined ? undefined : isDenoiseLevel(o.deflicker) ? o.deflicker : null
+  if (deflicker === null) throw new Error('Invalid deflicker level')
+  if (!denoise && !flowFps && !deflicker) throw new Error('Nothing to render')
+  return { startUs: Math.round(startUs), endUs: Math.round(endUs), ...(deflicker ? { deflicker } : {}), ...(denoise ? { denoise } : {}), ...(flowFps ? { flowFps } : {}) }
 }

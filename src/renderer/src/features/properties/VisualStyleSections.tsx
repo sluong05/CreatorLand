@@ -17,7 +17,7 @@ import {
 import { getAnimatable, setAnimatable } from '@core/composition/canvasEdit'
 import { resolveFrame } from '@core/composition/resolve'
 import { boxBounds } from '@core/composition/geometry'
-import type { BlendMode, VisualClip } from '@core/model/types'
+import type { BlendMode, LumaKey, TrackMatte, VisualClip } from '@core/model/types'
 import { editorStore, useEditor } from '../../state/editor'
 import { NumberField } from '../../ui/NumberField'
 import { AnimatedField } from '../keyframes/AnimatedField'
@@ -28,7 +28,7 @@ import { CROP_RATIOS } from '@core/composition/quickActions'
 import { measureText } from '../preview/textLayout'
 import { MaskSection } from './MaskSection'
 import { Pipette } from 'lucide-react'
-import { useKeyPicker } from '../preview/KeyPicker'
+import { autoKeyColor, useKeyPicker } from '../preview/KeyPicker'
 import { ColorInput } from '../../ui/ColorInput'
 import { GroupResetButton } from './GroupResetButton'
 import { PropSection } from './propTabs'
@@ -64,7 +64,10 @@ const BLEND_MODES: { id: BlendMode; label: string }[] = [
   { id: 'soft-light', label: 'Soft light' },
   { id: 'difference', label: 'Difference' },
   { id: 'exclusion', label: 'Exclusion' },
-  { id: 'add', label: 'Add' },
+  { id: 'add', label: 'Add (linear dodge)' },
+  { id: 'linear-burn', label: 'Linear burn' },
+  { id: 'subtract', label: 'Subtract' },
+  { id: 'divide', label: 'Divide' },
   { id: 'hue', label: 'Hue' },
   { id: 'saturation', label: 'Saturation' },
   { id: 'color', label: 'Color' },
@@ -183,6 +186,7 @@ export function VisualStyleSections({ clip }: { clip: VisualClip }) {
                 </option>
               ))}
             </select>
+            <TrackMatteSelect clip={clip} />
             <IconButton
               icon={<RotateCcw size={14} />}
               label="Reset position, size and rotation"
@@ -237,6 +241,26 @@ export function VisualStyleSections({ clip }: { clip: VisualClip }) {
             {(['left', 'top', 'right', 'bottom'] as const).map((s) => (
               <AnimatedField key={s} clip={clip} path={`visual.crop.${s}`} label={s[0].toUpperCase() + s.slice(1)} undoLabel="Crop" displayScale={100} precision={1} suffix="%" min={0} max={0.98} />
             ))}
+            {/* Straighten (VE-012): rotate + zoom so no corner shows the background. */}
+            <div data-testid="straighten">
+              <AnimatedField
+                clip={clip}
+                path="visual.transform.straighten"
+                label="Straighten"
+                undoLabel="Straighten"
+                suffix="°"
+                precision={1}
+                min={-45}
+                max={45}
+                step={0.5}
+                onChange={(val, k) =>
+                  edit(clip.id, 'Straighten', k, (c, l) => {
+                    if (typeof c.visual.transform.straighten !== 'number') c.visual.transform.straighten = 0
+                    setAnimatable(c, 'visual.transform.straighten', Math.max(-45, Math.min(45, val)), l)
+                  })
+                }
+              />
+            </div>
           </div>
         </div>
         </PropSection>
@@ -297,17 +321,82 @@ export function VisualStyleSections({ clip }: { clip: VisualClip }) {
             <div className="prop-grid">
               <Color label="Key" value={v.chromaKey.color} onChange={(col) => edit(clip.id, 'Key color', `ckc-${clip.id}`, (c) => void (c.visual.chromaKey.color = col))} />
               <KeyPickButton clipId={clip.id} />
-              <NumberField label="Strength" value={v.chromaKey.similarity} displayScale={100} suffix="%" min={0} max={1} onChange={(val, k) => edit(clip.id, 'Chroma key', k, (c) => void (c.visual.chromaKey.similarity = val))} />
-              <NumberField label="Edges" value={v.chromaKey.smoothness} displayScale={100} suffix="%" min={0} max={1} onChange={(val, k) => edit(clip.id, 'Chroma key', k, (c) => void (c.visual.chromaKey.smoothness = val))} />
-              <NumberField label="Spill" value={v.chromaKey.spill} displayScale={100} suffix="%" min={0} max={1} onChange={(val, k) => edit(clip.id, 'Chroma key', k, (c) => void (c.visual.chromaKey.spill = val))} />
+              <button
+                type="button"
+                className="btn btn--small"
+                data-testid="chroma-auto"
+                data-tooltip="Find the background colour automatically (the most saturated colour around the clip's edges)"
+                onClick={() => void autoKeyColor(clip.id)}
+              >
+                Auto
+              </button>
+              <AnimatedField clip={clip} path="visual.chromaKey.similarity" label="Strength" undoLabel="Chroma key" displayScale={100} suffix="%" min={0} max={1} />
+              <AnimatedField clip={clip} path="visual.chromaKey.smoothness" label="Edges" undoLabel="Chroma key" displayScale={100} suffix="%" min={0} max={1} />
+              <AnimatedField clip={clip} path="visual.chromaKey.spill" label="Spill" undoLabel="Chroma key" displayScale={100} suffix="%" min={0} max={1} />
             </div>
           )}
+          <LumaKeyFields clip={clip} />
         </div>
         </PropSection>
       )}
 
       {isMedia && <MatteEdgeSection clip={clip} />}
     </>
+  )
+}
+
+const DEFAULT_LUMA_KEY: LumaKey = { enabled: true, threshold: 0.1, softness: 0.1, invert: false }
+
+/** Luma key (MK-021): remove dark (or bright) pixels; threshold and softness are keyframable. */
+function LumaKeyFields({ clip }: { clip: VisualClip }) {
+  const lk = clip.visual.lumaKey
+  const on = !!lk?.enabled
+  return (
+    <div data-testid="luma-key">
+      <Check
+        label="Remove dark areas (luma key)"
+        checked={on}
+        onChange={(val) =>
+          edit(clip.id, 'Luma key', once('lk'), (c) => {
+            c.visual.lumaKey = { ...DEFAULT_LUMA_KEY, ...(c.visual.lumaKey ?? {}), enabled: val }
+          })
+        }
+      />
+      {on && (
+        <div className="prop-grid">
+          <AnimatedField clip={clip} path="visual.lumaKey.threshold" label="Threshold" undoLabel="Luma key" displayScale={100} suffix="%" min={0} max={1} />
+          <AnimatedField clip={clip} path="visual.lumaKey.softness" label="Softness" undoLabel="Luma key" displayScale={100} suffix="%" min={0} max={1} />
+          <Check label="Remove bright areas instead" checked={!!lk?.invert} onChange={(val) => edit(clip.id, 'Luma key', once('lki'), (c) => void (c.visual.lumaKey && (c.visual.lumaKey.invert = val)))} />
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** Track matte (MK-020): use the layer on the track above as this layer's matte. */
+function TrackMatteSelect({ clip }: { clip: VisualClip }) {
+  const tm = clip.visual.trackMatte ?? null
+  const value = tm ? `${tm.mode}${tm.invert ? '-inv' : ''}` : 'none'
+  return (
+    <select
+      value={value}
+      aria-label="Track matte"
+      data-testid="track-matte"
+      data-tooltip="Show this layer only through the layer on the track above (that layer is then hidden)"
+      onChange={(e) =>
+        edit(clip.id, 'Track matte', once('tm'), (c) => {
+          const v = e.target.value
+          if (v === 'none') delete c.visual.trackMatte
+          else c.visual.trackMatte = { mode: v.startsWith('luma') ? 'luma' : 'alpha', invert: v.endsWith('-inv') } as TrackMatte
+        })
+      }
+    >
+      <option value="none">No track matte</option>
+      <option value="alpha">Alpha matte (layer above)</option>
+      <option value="alpha-inv">Inverted alpha matte</option>
+      <option value="luma">Luma matte (layer above)</option>
+      <option value="luma-inv">Inverted luma matte</option>
+    </select>
   )
 }
 
