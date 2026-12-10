@@ -1,4 +1,4 @@
-import { Download, Home, Redo2, Save, Settings, Undo2 } from 'lucide-react'
+import { Download, History, Home, Redo2, Save, Settings, Undo2 } from 'lucide-react'
 import { LayoutToggles } from './LayoutToggles'
 import { useState } from 'react'
 import { isDirty } from '@core/store/editorStore'
@@ -59,6 +59,7 @@ export function Toolbar() {
       <div className="toolbar__right">
         <IconButton icon={<Undo2 size={16} />} label={undoLabel ? `Undo ${undoLabel}` : 'Undo'} shortcut={formatCombo('Mod+Z')} onClick={() => runCommand('undo')} disabled={!canUndo} />
         <IconButton icon={<Redo2 size={16} />} label={redoLabel ? `Redo ${redoLabel}` : 'Redo'} shortcut={formatCombo('Mod+Shift+Z')} onClick={() => runCommand('redo')} disabled={!canRedo} />
+        <IconButton icon={<History size={15} />} label="Undo history" shortcut={formatCombo('Mod+Alt+Z')} onClick={() => runCommand('historyPanel')} disabled={!canUndo && !canRedo} />
         <span className="toolbar__divider" />
         <IconButton icon={<Save size={16} />} label={saving ? 'Saving…' : dirty ? 'Save project' : saved ? 'All changes saved' : 'Save project'} shortcut={formatCombo('Mod+S')} onClick={() => runCommand('save')} disabled={saving} />
         <LayoutToggles />

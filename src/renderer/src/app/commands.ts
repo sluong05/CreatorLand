@@ -35,6 +35,8 @@ import { copySelectedKeyframes, noteClipsCopied, pasteKeyframesIfCopied } from '
 import { useEditModes } from '../features/timeline/editModes'
 import { audioCommandLabels, isAudioCommand, runAudioCommand } from './audioCommands'
 import { withUndoToast } from './undoToast'
+import { GETTING_STARTED_EVENT } from './events3a'
+import { isEchoOfKey } from './menuSync'
 import { addMarkerAtPlayhead, isTimeline3aCommand, runTimeline3aCommand, timeline3aCommandLabels } from './timeline3aCommands'
 
 const s = () => editorStore.getState()
@@ -471,11 +473,20 @@ export function runMenuCommand(cmd: MenuCommand): void {
     case 'settings':
       window.dispatchEvent(new Event(SETTINGS_DIALOG_EVENT))
       return
+    case 'gettingStarted':
+      // Help menu: works on the home screen too.
+      window.dispatchEvent(new Event(GETTING_STARTED_EVENT))
+      return
+    case 'shortcutsDialog':
+      window.dispatchEvent(new Event(SHORTCUTS_DIALOG_EVENT))
+      return
     case 'uiZoomIn':
     case 'uiZoomOut':
     case 'uiZoomReset':
       return stepUiScale(cmd)
     default:
+      // The menu accelerator and the keyboard handler saw the same press: run it once (KB-039).
+      if (isEchoOfKey(cmd)) return
       runCommand(cmd as CommandId)
   }
 }
