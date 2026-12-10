@@ -962,3 +962,20 @@ Planned additions per work stream (names are suggestions; keep them in this file
   macOS delivers Finder/Dock opens via `open-file`, often before the window exists, so
   `openFiles.ts` queues them (and argv paths), adds them to the project-path allowlist, and the
   renderer pulls them with `app.takeOpenFiles()` on start and on `app:openFilesPending`.
+
+## 5h. User library: favourites, recents, presets, brand kit (stream 2B)
+
+- **Store**: `core/library/userLibrary.ts` (pure model + sanitizers) saved as `<userData>/user-library.json` by
+  `main/library/userLibraryStore.ts` (atomic tmp+rename). IPC `userLibrary:get/set/pickLogos`
+  (`main/library/userLibraryIpc.ts`; logo paths are registered with the media allow-list on read).
+  Renderer store `state/userLibrary.ts` (`useUserLibrary`, debounced writes, `markUsed`, `toggleFavoriteItem`).
+  Holds favourites + recents per library kind, user presets (`effects`, `animation`, `audio`; captured/applied
+  with the attribute groups of `core/timeline/attributes.ts`), brand colours/fonts/logos, recent colours and the
+  default text style. Never part of the project file.
+- **Group reset** `core/timeline/groupDefaults.ts` (`resetGroup` through `editorStore.apply`).
+- **Properties tabs**: `features/properties/propTabModel.ts` maps each section to a tab per clip kind; default
+  tab "All" shows every section (so existing selectors keep working); choice kept in localStorage.
+- **Panels**: `state/ui.ts` layout gains `hideLibrary/hideProperties/hideTimeline` (+ `resetLayout`).
+- **Safe zones** `core/composition/safeZones.ts`, drawn by `CanvasOverlay`; **timecode entry** `ui/TimecodeField.tsx`
+  using `parseTimecode` (`core/model/time.ts`); **hover preview** (`hoverPreview.ts`) gains a looping window
+  used by animation cards and text templates.

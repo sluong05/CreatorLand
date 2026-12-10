@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { DEFAULT_PREFS, sanitizePrefs } from '@renderer/features/settings/prefsModel'
 import { addClip, createClipForMedia, createTextClip, validateProject, type AudioClip, type Project, type VideoClip } from '@core/index'
 import { addEffect } from '@core/effects/operations'
 import { addTrack } from '@core/timeline/operations'
@@ -277,5 +278,15 @@ describe('layout (UI-003)', () => {
   it('sanitizes stored layouts and keeps hidden flags', () => {
     expect(sanitizeLayout({ leftWidth: 'x', rightWidth: 9999999, timelineHeight: 400, hideProperties: true, hideLibrary: 'yes' })).toEqual({ ...DEFAULT_LAYOUT, timelineHeight: 400, hideProperties: true })
     expect(sanitizeLayout(null)).toEqual(DEFAULT_LAYOUT)
+  })
+})
+
+describe('default text length (TP-025)', () => {
+  it('defaults to 5 s and clamps stored values to 0.1–600 s', () => {
+    expect(DEFAULT_PREFS.textDurationUs).toBe(5_000_000)
+    expect(sanitizePrefs({ textDurationUs: 2_500_000 }).textDurationUs).toBe(2_500_000)
+    expect(sanitizePrefs({ textDurationUs: 10 }).textDurationUs).toBe(100_000)
+    expect(sanitizePrefs({ textDurationUs: 1e12 }).textDurationUs).toBe(600_000_000)
+    expect(sanitizePrefs({ textDurationUs: 'x' }).textDurationUs).toBe(5_000_000)
   })
 })

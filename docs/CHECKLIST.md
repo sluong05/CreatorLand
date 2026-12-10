@@ -415,3 +415,21 @@ export read the same thing. E2E: `tests/e2e/motion.e2e.cjs` drives each feature 
 | Stabilization / rolling-shutter fix on real wobbly phone footage | 🟡 | Steven's two clips analysed: tripod clip has nothing to fix, the 9:16 reel measures ~0.7 ms (no rolling shutter left, likely straightened in camera by the iPhone); not yet tried on a clip that visibly wobbles |
 | Re-analyze when a trimmed clip shows new footage | 🟡 | panel offers "Analyze again" (unit-tested detection); outside the analysed span the nearest correction is held |
 | Beat-sync / multicam / tracking checked on a real Mac | 🟡 | all tests ran on Linux (Electron + bundled FFmpeg) |
+
+## 5h. Libraries, presets, brand kit, panels (stream 2B)
+
+| Feature | Status | Notes / evidence |
+| --- | --- | --- |
+| Favourites (star) + Favourites filter in every library, persisted in userData | ✅ | unit `tests/core/userLibrary.test.ts`; e2e `libraries.e2e.cjs` (kept after restart) |
+| Recently used chip per library | ✅ | unit + e2e |
+| Properties tabs per clip kind ("All" default), choice remembered | ✅ | unit (every section reachable); e2e |
+| Reset per attribute group | ✅ | unit `groupDefaults`; e2e |
+| Custom presets for effects stacks, animations, audio | ✅ | unit (all three kinds); e2e for effects presets (survive restart) |
+| Brand kit: colours in every colour picker, brand fonts first, logos as stickers | ✅ | unit; e2e for colours and logos (brand fonts list: unit only) |
+| Default text style + default text length for new text | ✅ | unit; e2e for the default style (text length pref: unit, default + clamp) |
+| Hide/show library, properties, timeline + reset layout (persisted) | ✅ | e2e |
+| Click a timecode to type a time (player, timeline, clip start/duration) | ✅ | unit `parseTimecode`; e2e |
+| Vertical-video safe zones overlay | ✅ | unit; e2e |
+| Media view size/list, "used" badge + used/unused filter, hover scrub | ✅ | unit `usedMediaIds`; e2e |
+| Library right-click menu (apply, add as adjustment layer, apply to all, preview, favourite) | ✅ | e2e |
+| Live hover preview of animations and text templates | ✅ | e2e (player time loops while hovering) |
