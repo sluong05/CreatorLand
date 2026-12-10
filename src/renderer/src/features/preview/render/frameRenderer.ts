@@ -458,8 +458,8 @@ export class FrameRenderer {
   }
 
   /** Draw a frame returned by `prepare` (sources must still hold it). */
-  draw(c: CanvasRenderingContext2D, frame: ResolvedFrame, scale = 1, processor: 'auto' | 'cpu' = 'auto'): void {
-    renderFrame(c, frame, { scale, sources: this.sources(this.preparedProject!), processor: getSharedProcessor(processor), placeholders: false })
+  draw(c: CanvasRenderingContext2D, frame: ResolvedFrame, scale = 1, processor: 'auto' | 'cpu' = 'auto', transparent = false): void {
+    renderFrame(c, frame, { scale, sources: this.sources(this.preparedProject!), processor: getSharedProcessor(processor), placeholders: false, transparent })
   }
 
   /** Video decode errors for a clip (e.g. unsupported codec), for UI hints. */
@@ -482,12 +482,14 @@ export class FrameRenderer {
  *   for (const t of frameTimes) { const px = await r.renderAt(project, t); ... }
  *   r.dispose()
  */
-export function createExportRenderer(project: Project, scale = 1, opts: { sequentialVideo?: boolean } = {}) {
+export function createExportRenderer(project: Project, scale = 1, opts: { sequentialVideo?: boolean; alpha?: boolean } = {}) {
   const sequentialVideo = opts.sequentialVideo ?? true
+  // Transparent exports (PNG / ProRes 4444 / VP9 alpha): canvases keep alpha and the background is not drawn.
+  const alpha = !!opts.alpha
   const width = Math.round(project.settings.width * scale)
   const height = Math.round(project.settings.height * scale)
   const canvas = Object.assign(document.createElement('canvas'), { width, height })
-  const ctx = canvas.getContext('2d', { willReadFrequently: true, alpha: false })!
+  const ctx = canvas.getContext('2d', { willReadFrequently: true, alpha })!
   // Frames whose video all came from the sequential decoder are drawn on an
   // OffscreenCanvas: draw + pixel readback of a VideoFrame is several times
   // faster there (measured 11 ms vs 69 ms at 1080p). Frames that still use
@@ -504,10 +506,10 @@ export function createExportRenderer(project: Project, scale = 1, opts: { sequen
       const frame = await renderer.prepare(p, t)
       let c: CanvasRenderingContext2D = ctx
       if (sequentialVideo && !renderer.lastPrepareSeeked && typeof OffscreenCanvas !== 'undefined') {
-        off ??= new OffscreenCanvas(width, height).getContext('2d', { willReadFrequently: true, alpha: false })
+        off ??= new OffscreenCanvas(width, height).getContext('2d', { willReadFrequently: true, alpha })
         if (off) c = off as unknown as CanvasRenderingContext2D
       }
-      renderer.draw(c, frame, scale)
+      renderer.draw(c, frame, scale, 'auto', alpha)
       return c.getImageData(0, 0, width, height)
     },
     /**

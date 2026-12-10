@@ -21,7 +21,10 @@ import {
   FPS_PRESETS,
   footageFps,
   frameCountFor,
+  GIF_DEFAULT_FPS,
+  GIF_SIZE_PRESETS,
   normalizeSettings,
+  supportsAlpha,
   RESOLUTION_PRESETS,
   SAMPLE_RATES,
   sizeForPreset,
@@ -67,7 +70,7 @@ function savePrefs(s: ExportSettings, fpsChoice: FpsChoice): void {
   try {
     // Size/range/path/frame rate are per project; remember the rest. (Remembering
     // the frame rate exported a 30 fps project at 60 fps after one 60 fps export.)
-    const { range: _r, outputPath: _o, width: _w, height: _h, fps: _f, ...rest } = s
+    const { range: _r, outputPath: _o, width: _w, height: _h, fps: _f, coverImagePath: _c, ...rest } = s
     localStorage.setItem(PREFS_KEY, JSON.stringify(rest))
     localStorage.setItem(FPS_CHOICE_KEY, fpsChoice === 'source' ? 'source' : 'project')
   } catch {
@@ -119,7 +122,7 @@ function ExportDialogBody() {
     const base = defaultExportSettings(project, { start: 0, end: Math.max(duration, 1) })
     const { fps: _ignored, ...prefs } = loadPrefs()
     const fps = fpsChoice === 'source' && sourceFps ? sourceFps : base.fps
-    const remembered = normalizeSettings({ ...base, ...prefs, range: base.range, outputPath: '', width: base.width, height: base.height, fps })
+    const remembered = normalizeSettings({ ...base, ...prefs, range: base.range, outputPath: '', width: base.width, height: base.height, fps, alpha: project.settings.background.type === 'transparent' })
     return initialPreset ? applyExportPreset(remembered, initialPreset, project.settings) : remembered
   })
   const userPresets = useExportPresets((s) => s.user)
@@ -173,6 +176,10 @@ function ExportDialogBody() {
   const applyPreset = (id: string) => {
     setResPreset(id)
     const { width, height } = project.settings
+    if (id.startsWith('gif-')) {
+      setSettings((s) => normalizeSettings({ ...s, ...sizeForPreset(width, height, Number(id.slice(4))) }))
+      return
+    }
     const size = id === 'project' ? { width, height } : RESOLUTION_PRESETS.find((p) => p.id === id)
     if (size) setSettings((s) => normalizeSettings({ ...s, ...('short' in size ? sizeForPreset(width, height, size.short) : size) }))
   }
@@ -314,7 +321,23 @@ function ExportDialogBody() {
               </label>
               <label className="export-row">
                 <span>Format</span>
-                <select value={settings.format} onChange={(e) => patch({ format: e.target.value as ExportFormat })} data-testid="export-format">
+                <select
+                  value={settings.format}
+                  onChange={(e) => {
+                    const format = e.target.value as ExportFormat
+                    if (format === 'gif' && settings.format !== 'gif') {
+                      // GIFs are small: 480p at 15 fps unless changed.
+                      setFpsChoice('fixed')
+                      patch({ format, fps: GIF_DEFAULT_FPS, ...sizeForPreset(project.settings.width, project.settings.height, 480) })
+                      setResPreset('gif-480')
+                    } else if (format !== 'gif' && settings.format === 'gif') {
+                      setFpsChoice('project')
+                      patch({ format, fps: project.settings.fps, width: project.settings.width, height: project.settings.height })
+                      setResPreset('project')
+                    } else patch({ format })
+                  }}
+                  data-testid="export-format"
+                >
                   {EXPORT_FORMATS.map((f) => (
                     <option key={f.id} value={f.id}>
                       {f.label}
@@ -327,7 +350,7 @@ function ExportDialogBody() {
             {kind !== 'audio' && (
               <section className="export-section">
                 <h4>{kind === 'image' ? 'Image' : 'Video'}</h4>
-                {kind === 'video' && (
+                {kind === 'video' && settings.format !== 'gif' && (
                   <>
                     <label className="export-row">
                       <span>Codec</span>
@@ -373,7 +396,16 @@ function ExportDialogBody() {
                     <option value="project">
                       Project ({project.settings.width}×{project.settings.height})
                     </option>
-                    {RESOLUTION_PRESETS.map((p) => {
+                    {settings.format === 'gif' &&
+                      GIF_SIZE_PRESETS.map((n) => {
+                        const sz = sizeForPreset(project.settings.width, project.settings.height, n)
+                        return (
+                          <option key={n} value={`gif-${n}`}>
+                            GIF {n}p ({sz.width}×{sz.height})
+                          </option>
+                        )
+                      })}
+                    {settings.format !== 'gif' && RESOLUTION_PRESETS.map((p) => {
                       const sz = sizeForPreset(project.settings.width, project.settings.height, p.short)
                       return (
                         <option key={p.id} value={p.id}>
@@ -404,7 +436,45 @@ function ExportDialogBody() {
                     }}
                   />
                 )}
-                {kind === 'video' && (
+                {settings.format === 'gif' && (
+                  <>
+                    <label className="export-row">
+                      <span>Playback</span>
+                      <select value={String(settings.gifLoop ?? 0)} onChange={(e) => patch({ gifLoop: Number(e.target.value) })} data-testid="export-gif-loop">
+                        <option value="0">Loop forever</option>
+                        <option value="1">Play once</option>
+                        <option value="2">Play twice</option>
+                        <option value="3">Play 3 times</option>
+                      </select>
+                    </label>
+                    <label className="export-row">
+                      <span>Dithering</span>
+                      <select value={settings.gifDither ?? 'sierra'} onChange={(e) => patch({ gifDither: e.target.value as ExportSettings['gifDither'] })} data-testid="export-gif-dither">
+                        <option value="sierra">Smooth (error diffusion)</option>
+                        <option value="bayer">Pattern (smaller file)</option>
+                        <option value="none">None (flat colours)</option>
+                      </select>
+                    </label>
+                    <p className="export-summary">GIF has no sound and up to 256 colours per animation; one palette is built from all frames.</p>
+                  </>
+                )}
+                {(settings.format === 'png' || settings.format === 'webm' || settings.format === 'mov') && (
+                  <label className="export-row export-row--check">
+                    <span>Transparent background</span>
+                    <input
+                      type="checkbox"
+                      checked={!!settings.alpha}
+                      data-testid="export-alpha"
+                      onChange={(e) => {
+                        // MOV keeps alpha only as ProRes 4444.
+                        if (e.target.checked && settings.format === 'mov') patch({ alpha: true, videoCodec: 'prores', proresProfile: '4444' })
+                        else patch({ alpha: e.target.checked })
+                      }}
+                    />
+                    <em>{supportsAlpha(settings) ? 'Areas without a picture stay see-through' : 'Needs ProRes 4444'}</em>
+                  </label>
+                )}
+                {kind === 'video' && settings.format !== 'gif' && (
                   <>
                     <label className="export-row">
                       <span>Rate control</span>
@@ -464,7 +534,7 @@ function ExportDialogBody() {
               </section>
             )}
 
-            {kind !== 'image' && (
+            {kind !== 'image' && settings.format !== 'gif' && (
               <section className="export-section">
                 <h4>Audio</h4>
                 {kind === 'video' && (

@@ -31,7 +31,8 @@ const FILTER_NAMES: Record<ExportFormat, string> = {
   mp3: 'MP3 audio',
   wav: 'WAV audio',
   png: 'PNG image',
-  jpg: 'JPEG image'
+  jpg: 'JPEG image',
+  gif: 'Animated GIF'
 }
 
 const err = (e: unknown) => (e instanceof Error ? e.message : String(e))

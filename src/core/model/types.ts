@@ -104,6 +104,11 @@ export type CanvasBackground =
   | { type: 'color'; color: string }
   /** Blurred, scaled copy of the bottom-most visible video layer. */
   | { type: 'blur'; amount: number }
+  /**
+   * No background: the preview shows a checkerboard, transparent exports (PNG, ProRes 4444,
+   * WebM VP9 alpha) keep alpha 0 there, opaque exports show black.
+   */
+  | { type: 'transparent' }
 
 // ---------------------------------------------------------------------------
 // Media

@@ -303,17 +303,19 @@ export async function runExportWorker(jobId: string): Promise<void> {
       await w.finish(jobId)
       return
     }
-    // PNG / JPG exports stay RGB copies of the render.
-    if (directEnabled() && init.settings.format !== 'png' && init.settings.format !== 'jpg') {
+    // PNG / JPG exports stay RGB copies of the render; GIF needs every frame for its palette;
+    // transparent (alpha) exports need the renderer's alpha channel.
+    const framesOnly = init.settings.format === 'png' || init.settings.format === 'jpg' || init.settings.format === 'gif' || !!init.settings.alpha
+    if (directEnabled() && !framesOnly) {
       const res = await tryDirect(init, project)
       if (res === 'done' || res === 'cancelled') return
       console.info(`[export] direct render not used: ${res.fallback}`)
       await w.note(jobId, `Frame-by-frame export (fast export not possible: ${res.fallback}).`)
     }
-    const r = createExportRenderer(project, init.plan.renderScale, { sequentialVideo: sequentialEnabled() })
+    const r = createExportRenderer(project, init.plan.renderScale, { sequentialVideo: sequentialEnabled(), alpha: !!init.settings.alpha })
     try {
       // GPU path: draw on the GPU and encode with the hardware encoder (no pixel readback).
-      if (gpuExportEnabled() && init.settings.format !== 'png' && init.settings.format !== 'jpg') {
+      if (gpuExportEnabled() && !framesOnly) {
         const res = await runGpuExport(init, project, r)
         if (res === 'cancelled') return
         if (res === 'done') {

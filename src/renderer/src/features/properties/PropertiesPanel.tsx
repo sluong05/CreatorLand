@@ -251,13 +251,19 @@ function ProjectProperties({ project }: { project: Project }) {
             value={bg.type}
             aria-label="Canvas background type"
             onChange={(e) =>
-              editorStore.getState().apply('Canvas background', (p) => void (p.settings.background = e.target.value === 'blur' ? { type: 'blur', amount: 0.5 } : { type: 'color', color: '#000000' }))
+              editorStore
+                .getState()
+                .apply('Canvas background', (p) => void (p.settings.background = e.target.value === 'blur' ? { type: 'blur', amount: 0.5 } : e.target.value === 'transparent' ? { type: 'transparent' } : { type: 'color', color: '#000000' }))
             }
+            data-testid="project-background"
           >
             <option value="color">Color</option>
             <option value="blur">Blurred video</option>
+            <option value="transparent">Transparent</option>
           </select>
-          {bg.type === 'color' ? (
+          {bg.type === 'transparent' ? (
+            <em className="cl-hint">Exports as PNG, ProRes 4444 or WebM keep transparency</em>
+          ) : bg.type === 'color' ? (
             <input
               type="color"
               value={bg.color}

@@ -1,0 +1,6 @@
+/* Stream 2F: export options, cover designer, versions, home sort, source In/Out, preview quality badge. */
+.cl-hint {
+  color: var(--text-3);
+  font-size: 11px;
+  font-style: normal;
+}
