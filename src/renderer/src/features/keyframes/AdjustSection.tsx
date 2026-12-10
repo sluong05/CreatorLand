@@ -10,6 +10,7 @@ import type { VisualClip } from '@core/model/types'
 import { IconButton } from '../../ui/IconButton'
 import { AnimatedField } from './AnimatedField'
 import { applyKf } from './keyframeState'
+import { ApplyToAllButton } from '../attributes/ApplyToAllButton'
 
 export function AdjustSection({ clip }: { clip: VisualClip }) {
   const changed = ADJUSTMENTS.some((a) => clip.visual.adjustments[a.key as keyof VisualClip['visual']['adjustments']] !== 0 || clip.keyframes[`visual.adjustments.${a.key}`])
@@ -18,6 +19,7 @@ export function AdjustSection({ clip }: { clip: VisualClip }) {
       <div className="prop-row">
         <span className="prop-section__title">Adjust</span>
         <span style={{ marginLeft: 'auto' }}>
+          <ApplyToAllButton clipId={clip.id} group="adjust" />
           <IconButton
             icon={<RotateCcw size={13} />}
             label="Reset adjustments"

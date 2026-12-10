@@ -18,6 +18,7 @@ import { isEditableTarget, type CommandId } from '../platform/shortcuts'
 import { importMediaFromDialog } from '../features/library/importMedia'
 import { useExport } from '../features/export/exportStore'
 import { deleteSelectedKeyframes } from '../features/keyframes/keyframeState'
+import { copyAttributes, requestPasteAttributes } from '../features/attributes/attributesState'
 import { goHome, newProject, openProject, packageProject, saveAsTemplate, saveProject, saveProjectAs, useSession } from '../state/session'
 
 const s = () => editorStore.getState()
@@ -86,7 +87,9 @@ export const commandLabels: Record<CommandId, string> = {
   toggleRipple: 'Toggle ripple editing',
   toggleSnapping: 'Toggle snapping',
   deselect: 'Deselect all',
-  shortcutsDialog: 'Keyboard shortcuts…'
+  shortcutsDialog: 'Keyboard shortcuts…',
+  copyAttributes: 'Copy attributes',
+  pasteAttributes: 'Paste attributes…'
 }
 
 /** UI-level requests that a panel handles (it knows its own size/DOM). */
@@ -208,6 +211,10 @@ export function runCommand(cmd: CommandId): void {
       return st.clearSelection()
     case 'shortcutsDialog':
       return void window.dispatchEvent(new Event(SHORTCUTS_DIALOG_EVENT))
+    case 'copyAttributes':
+      return copyAttributes()
+    case 'pasteAttributes':
+      return requestPasteAttributes()
   }
 }
 

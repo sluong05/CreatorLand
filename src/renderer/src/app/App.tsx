@@ -19,6 +19,7 @@ import { TrackingDialog } from '../features/motion/TrackingDialog'
 import { ApplyTemplateDialog } from '../features/templates/ApplyTemplateDialog'
 import { ReplaceClipDialog } from '../features/templates/ReplaceClipDialog'
 import { FollowCamDialog } from '../features/motion/FollowCamDialog'
+import { PasteAttributesDialog } from '../features/attributes/PasteAttributesDialog'
 import { HomeScreen } from '../features/home/HomeScreen'
 import { UnsavedDialog } from '../features/home/UnsavedDialog'
 import { openProject, startSessionServices, useSession } from '../state/session'
@@ -111,6 +112,7 @@ export function App() {
       <UnsavedDialog />
       <Toasts />
       <ShortcutsDialog />
+      <PasteAttributesDialog />
     </div>
   )
 }

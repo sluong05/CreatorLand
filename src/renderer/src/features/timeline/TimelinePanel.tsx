@@ -33,6 +33,7 @@ import { editorStore, useEditor } from '../../state/editor'
 import { TIMELINE_ZOOM_FIT_EVENT, runCommand, toastInserted } from '../../app/commands'
 import { IconButton } from '../../ui/IconButton'
 import { openContextMenu } from '../../ui/ContextMenu'
+import { copyAttributesFrom, useAttributes } from '../attributes/attributesState'
 import { useEditTemplates } from '../templates/editTemplatesState'
 import { formatCombo, getShortcuts } from '../../platform/shortcuts'
 import { importDroppedFiles, placeOnTimeline } from '../library/importMedia'
@@ -476,6 +477,8 @@ export function TimelinePanel() {
       { label: 'Duplicate', shortcut: sc('duplicate'), onSelect: () => runCommand('duplicate') },
       { label: 'Copy', shortcut: sc('copy'), onSelect: () => runCommand('copy') },
       { label: 'Cut', shortcut: sc('cut'), onSelect: () => runCommand('cut') },
+      { label: 'Copy attributes', shortcut: sc('copyAttributes'), onSelect: () => copyAttributesFrom(clip.id) },
+      { label: 'Paste attributes…', shortcut: sc('pasteAttributes'), disabled: !useAttributes.getState().snapshot, onSelect: () => runCommand('pasteAttributes') },
       'separator',
       { label: clip.enabled ? 'Disable clip' : 'Enable clip', onSelect: () => applyOrToast(clip.enabled ? 'Disable clip' : 'Enable clip', (pr) => setClipsEnabled(pr, ids, !clip.enabled)) },
       grouped ? { label: 'Ungroup', onSelect: () => applyOrToast('Ungroup', (pr) => ungroupClips(pr, ids)) } : { label: 'Group', disabled: ids.length < 2, onSelect: () => applyOrToast('Group', (pr) => void groupClips(pr, ids)) },

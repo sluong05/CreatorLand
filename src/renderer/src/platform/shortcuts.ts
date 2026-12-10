@@ -41,6 +41,8 @@ export type CommandId =
   | 'toggleSnapping'
   | 'deselect'
   | 'shortcutsDialog'
+  | 'copyAttributes'
+  | 'pasteAttributes'
 
 export type ShortcutMap = Record<CommandId, string[]>
 
@@ -78,7 +80,9 @@ export const DEFAULT_SHORTCUTS: ShortcutMap = {
   toggleRipple: ['Mod+Shift+R'],
   toggleSnapping: ['N'],
   deselect: ['Escape'],
-  shortcutsDialog: ['Mod+/']
+  shortcutsDialog: ['Mod+/'],
+  copyAttributes: ['Mod+Alt+C'],
+  pasteAttributes: ['Mod+Alt+V']
 }
 
 /** Native-menu items that are not editor commands (shown by name). */
@@ -105,7 +109,9 @@ export const MENU_RESERVED: Readonly<Record<string, CommandId | MenuOnlyItem>> =
   'mod+a': 'selectAll',
   'mod+s': 'save',
   'mod+e': 'export',
-  'mod+i': 'import'
+  'mod+i': 'import',
+  'mod+alt+c': 'copyAttributes',
+  'mod+alt+v': 'pasteAttributes'
 }
 
 /** Commands that still fire while a text field is focused. */

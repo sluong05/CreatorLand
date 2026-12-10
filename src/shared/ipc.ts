@@ -154,6 +154,8 @@ export type MenuCommand =
   | 'duplicate'
   | 'split'
   | 'freezeFrame'
+  | 'copyAttributes'
+  | 'pasteAttributes'
   | 'delete'
   | 'save'
   | 'saveAs'

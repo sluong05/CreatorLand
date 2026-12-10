@@ -18,6 +18,7 @@ import { IconButton } from '../../ui/IconButton'
 import { useFonts } from './fonts'
 import { CaptionAnimationSection } from './CaptionAnimation'
 import './text.css'
+import { ApplyToAllButton } from '../attributes/ApplyToAllButton'
 
 let seq = 0
 const once = (prefix: string) => `${prefix}-${++seq}`
@@ -102,7 +103,10 @@ function TextStyleSection({ clip, project }: { clip: TextClip; project: Project 
   return (
     <>
       <div className="prop-section">
-        <div className="prop-section__title">Text</div>
+        <div className="prop-title-row">
+          <span className="prop-section__title">Text</span>
+          <ApplyToAllButton clipId={clip.id} group="textStyle" />
+        </div>
         <textarea
           className="prop-textarea"
           value={t.content}
@@ -317,7 +321,10 @@ export function TextProperties({ clip, project }: { clip: VisualClip; project: P
     <>
       {clip.type === 'text' ? <TextStyleSection clip={clip} project={project} /> : <ShapeSection clip={clip} project={project} />}
       <div className="prop-section">
-        <div className="prop-section__title">Animation</div>
+        <div className="prop-title-row">
+          <span className="prop-section__title">Animation</span>
+          <ApplyToAllButton clipId={clip.id} group="animation" />
+        </div>
         <AnimationRow clip={clip} which="animationIn" />
         <AnimationRow clip={clip} which="animationOut" />
       </div>

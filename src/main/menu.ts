@@ -57,6 +57,8 @@ export function buildMenu(getWindow: () => BrowserWindow | null): void {
         { label: 'Cut', accelerator: 'CmdOrCtrl+X', click: send('cut') },
         { label: 'Copy', accelerator: 'CmdOrCtrl+C', click: send('copy') },
         { label: 'Paste', accelerator: 'CmdOrCtrl+V', click: send('paste') },
+        { label: 'Copy Attributes', accelerator: 'CmdOrCtrl+Alt+C', click: send('copyAttributes') },
+        { label: 'Paste Attributes…', accelerator: 'CmdOrCtrl+Alt+V', click: send('pasteAttributes') },
         { label: 'Duplicate', accelerator: 'CmdOrCtrl+D', click: send('duplicate') },
         { label: 'Split at Playhead', accelerator: 'CmdOrCtrl+B', click: send('split') },
         { label: 'Freeze Frame', accelerator: 'CmdOrCtrl+Shift+F', click: send('freezeFrame') },
