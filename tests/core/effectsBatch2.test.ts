@@ -249,3 +249,119 @@ describe('colour stage order and Adjust intensity (CO-025)', () => {
     expect(v.adjustments.clarity).toBe(0)
   })
 })
+
+import { createEffect } from '../../src/core/effects/catalog'
+import { pixelEffects } from '../../src/core/effects/look'
+
+function grad(w: number, h: number): Uint8ClampedArray {
+  const d = new Uint8ClampedArray(w * h * 4)
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const i = (y * w + x) * 4
+      d[i] = (x * 255) / (w - 1)
+      d[i + 1] = (y * 255) / (h - 1)
+      d[i + 2] = 90
+      d[i + 3] = 255
+    }
+  return d
+}
+function fxLook(type: Parameters<typeof createEffect>[0], params: Record<string, number> = {}, time = 0.5): Look {
+  const e = createEffect(type)
+  Object.assign(e.params, params)
+  return { lut: null, lutMix: 0, effects: pixelEffects([e]), time }
+}
+
+describe('frame, split screen and particle effects (FX-008, FX-009, FX-012, FX-013)', () => {
+  it('cinematic bars at 2.35:1 on 16:9 cover exactly the expected rows', () => {
+    const w = 320
+    const h = 180
+    const d = grad(w, h)
+    applyLookCpu(d, w, h, fxLook('cinema-bars', { ratio: 2.35 }))
+    const bar = 0.5 - (0.5 * (w / h)) / 2.35 // fraction of height per bar
+    for (let y = 0; y < h; y++) {
+      const v = (y + 0.5) / h
+      const inBar = v < bar || v > 1 - bar
+      const px = Array.from(d.slice((y * w + 10) * 4, (y * w + 10) * 4 + 3))
+      if (inBar) expect(px, `row ${y}`).toEqual([0, 0, 0])
+      else expect(px[1], `row ${y}`).toBeGreaterThan(0)
+    }
+    // Slide-in: half way through the open time the bars are thinner.
+    const e = grad(w, h)
+    applyLookCpu(e, w, h, fxLook('cinema-bars', { ratio: 2.35, open: 2 }, 0.5))
+    const firstClear = (img: Uint8ClampedArray) => {
+      for (let y = 0; y < h; y++) if (img[(y * w + 10) * 4 + 1] > 0) return y
+      return h
+    }
+    expect(firstClear(e)).toBeLessThan(firstClear(d))
+    expect(firstClear(e)).toBeGreaterThan(0)
+  })
+
+  it('a 2×2 split screen shows 4 identical quarter-size copies', () => {
+    const w = 64
+    const h = 64
+    const d = grad(w, h)
+    const src = d.slice()
+    applyLookCpu(d, w, h, fxLook('split-screen', { rows: 2, columns: 2, gap: 0 }))
+    const at = (img: Uint8ClampedArray, x: number, y: number) => Array.from(img.slice((y * w + x) * 4, (y * w + x) * 4 + 3))
+    for (const [x, y] of [[3, 5], [10, 20], [30, 1]]) {
+      const q = at(d, x, y)
+      expect(at(d, x + 32, y)).toEqual(q)
+      expect(at(d, x, y + 32)).toEqual(q)
+      expect(at(d, x + 32, y + 32)).toEqual(q)
+    }
+    // Each copy is the whole picture at half size: its far corner shows the source's far corner.
+    expect(Math.abs(at(d, 31, 31)[0] - at(src, 63, 63)[0])).toBeLessThanOrEqual(6)
+  })
+
+  it('snow falls downward over a second and every particle effect is deterministic', () => {
+    const w = 160
+    const h = 90
+    const flat = () => {
+      const d = new Uint8ClampedArray(w * h * 4)
+      for (let i = 0; i < d.length; i += 4) d.set([40, 40, 60, 255], i)
+      return d
+    }
+    /** Brightness-weighted mean y of the snow. */
+    const cy = (img: Uint8ClampedArray) => {
+      let s = 0
+      let n = 0
+      for (let y = 0; y < h; y++)
+        for (let x = 0; x < w; x++) {
+          const k = img[(y * w + x) * 4] - 40
+          if (k > 20) {
+            s += y * k
+            n += k
+          }
+        }
+      return s / n
+    }
+    // Compare one flake field at t and t + 0.2 s (snow speed 0.15 heights/s moves ~2.7 px down).
+    const a = flat()
+    const b = flat()
+    applyLookCpu(a, w, h, fxLook('snow', { density: 0.2 }, 3))
+    applyLookCpu(b, w, h, fxLook('snow', { density: 0.2 }, 3.2))
+    let down = 0
+    let up = 0
+    // Track per-column centroid shift of the top-most flake rows.
+    for (let x = 0; x < w; x++) {
+      let ya = -1
+      let yb = -1
+      for (let y = 0; y < h && ya < 0; y++) if (a[(y * w + x) * 4] > 160) ya = y
+      for (let y = 0; y < h && yb < 0; y++) if (b[(y * w + x) * 4] > 160) yb = y
+      if (ya >= 0 && yb >= 0 && Math.abs(yb - ya) <= 6) {
+        if (yb > ya) down++
+        else if (yb < ya) up++
+      }
+    }
+    expect(down).toBeGreaterThan(up)
+    expect(Number.isFinite(cy(a))).toBe(true)
+    for (const type of ['snow', 'rain', 'confetti', 'hearts', 'sparkles', 'bokeh', 'light-rays', 'lens-flare'] as const) {
+      const x = flat()
+      const y = flat()
+      applyLookCpu(x, w, h, fxLook(type, {}, 1.234))
+      applyLookCpu(y, w, h, fxLook(type, {}, 1.234))
+      expect(Array.from(x), type).toEqual(Array.from(y))
+      expect(x.some((v, i) => (i & 3) !== 3 && v !== flat()[i]), `${type} draws`).toBe(true)
+    }
+  })
+})

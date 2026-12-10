@@ -660,6 +660,19 @@ export type EffectType =
   | 'body-outline'
   | 'body-aura'
   | 'silhouette'
+  // Frames, light and particles (batch 2: FX-008, FX-009, FX-012, FX-013)
+  | 'cinema-bars'
+  | 'film-frame'
+  | 'round-frame'
+  | 'split-screen'
+  | 'lens-flare'
+  | 'bokeh'
+  | 'light-rays'
+  | 'snow'
+  | 'rain'
+  | 'confetti'
+  | 'hearts'
+  | 'sparkles'
   // Internal (not in the Effects library): Adjust > Clarity runs as this multi-pass look step.
   | 'clarity'
   /** Legacy placeholder from the first schema; renders nothing. Use `VisualProps.filter` for LUTs. */
