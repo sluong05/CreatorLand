@@ -17,28 +17,29 @@ const sha = (b: Buffer | string) => createHash('sha256').update(b).digest('hex')
 const REAL = process.env.CREATORLAND_TEST_OBJECT_MODELS ?? '/home/claude/dl-models'
 
 describe('install a model from a folder (AI-040)', () => {
-  it('transformers.js folder: needs config.json + the ONNX files; checks a checksum list; marks installed so Verify works', async () => {
-    const spec = MODEL_SPECS.find((m) => m.id === 'whisper-tiny')!
-    expect(requiredRepoFiles(spec).files).toEqual(['config.json', 'onnx/encoder_model.onnx', 'onnx/decoder_model_merged_quantized.onnx'])
-    const src = join(dir, 'whisper-tiny_timestamped')
+  it('transformers.js folder: needs config.json + an ONNX file; checks a checksum list; marks installed so Verify works', async () => {
+    // Whisper now downloads from GitHub (sherpa-onnx files); the transformers.js layout is used by the translation models.
+    const spec = MODEL_SPECS.find((m) => m.purpose === 'translate' && !m.files)!
+    const id = spec.id
+    expect(requiredRepoFiles(spec)).toEqual({ files: ['config.json'], anyOnnxSuffix: '_quantized' })
+    const src = join(dir, 'opus-mt')
     mkdirSync(join(src, 'onnx'), { recursive: true })
-    writeFileSync(join(src, 'config.json'), '{"model_type":"whisper"}')
-    await expect(importModelFromFolder('whisper-tiny', src)).rejects.toThrow(/onnx\/encoder_model.onnx is missing/)
-    writeFileSync(join(src, 'onnx', 'encoder_model.onnx'), 'enc')
+    writeFileSync(join(src, 'config.json'), '{"model_type":"marian"}')
+    await expect(importModelFromFolder(id, src)).rejects.toThrow(/ONNX model file is missing/)
+    writeFileSync(join(src, 'onnx', 'encoder_model_quantized.onnx'), 'enc')
     writeFileSync(join(src, 'onnx', 'decoder_model_merged_quantized.onnx'), 'dec')
     writeFileSync(join(src, 'tokenizer.json'), '{}')
     // A checksum list that does not match -> refused, nothing installed.
-    writeFileSync(join(src, 'SHA256SUMS'), `${sha('other')}  onnx/encoder_model.onnx\n`)
-    await expect(importModelFromFolder('whisper-tiny', src)).rejects.toThrow(/does not match/)
-    expect(await isInstalled('whisper-tiny')).toBe(false)
-    writeFileSync(join(src, 'SHA256SUMS'), `${sha('enc')}  onnx/encoder_model.onnx\n${sha('dec')} *onnx/decoder_model_merged_quantized.onnx\n`)
-    const r = await importModelFromFolder('whisper-tiny', src)
+    writeFileSync(join(src, 'SHA256SUMS'), `${sha('other')}  onnx/encoder_model_quantized.onnx\n`)
+    await expect(importModelFromFolder(id, src)).rejects.toThrow(/does not match/)
+    expect(await isInstalled(id)).toBe(false)
+    writeFileSync(join(src, 'SHA256SUMS'), `${sha('enc')}  onnx/encoder_model_quantized.onnx\n${sha('dec')} *onnx/decoder_model_merged_quantized.onnx\n`)
+    const r = await importModelFromFolder(id, src)
     expect(r.checked).toBe('manifest')
-    expect(await isInstalled('whisper-tiny')).toBe(true)
-    expect(readFileSync(join(modelDir('whisper-tiny'), 'onnx', 'encoder_model.onnx'), 'utf8')).toBe('enc')
-    expect((await verifyModel('whisper-tiny')).intact).toBe(true)
-    // The install carries a checksum list, so its folder can be imported on another Mac (parent folder picked).
-    expect(existsSync(join(modelDir('whisper-tiny'), 'creatorland-model.json'))).toBe(true)
+    expect(await isInstalled(id)).toBe(true)
+    expect(readFileSync(join(modelDir(id, spec.repo), 'onnx', 'encoder_model_quantized.onnx'), 'utf8')).toBe('enc')
+    expect((await verifyModel(id)).intact).toBe(true)
+    expect(existsSync(join(modelDir(id, spec.repo), 'creatorland-model.json'))).toBe(true)
   })
 
   it('a repository folder without a checksum list installs with checksums recorded; a wrong folder is refused', async () => {
