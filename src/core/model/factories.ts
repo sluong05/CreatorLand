@@ -34,7 +34,11 @@ export const ASPECT_PRESETS: Record<Exclude<AspectPreset, 'custom'>, { width: nu
   '1:1': { width: 1080, height: 1080 },
   '4:5': { width: 1080, height: 1350 },
   '4:3': { width: 1440, height: 1080 },
-  '21:9': { width: 2560, height: 1080 }
+  '21:9': { width: 2560, height: 1080 },
+  '3:4': { width: 1080, height: 1440 },
+  '2:1': { width: 2160, height: 1080 },
+  '2.35:1': { width: 2538, height: 1080 },
+  '1.85:1': { width: 1998, height: 1080 }
 }
 
 export const DEFAULT_IMAGE_DURATION: Micros = secondsToUs(5)

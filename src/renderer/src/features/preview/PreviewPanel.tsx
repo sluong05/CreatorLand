@@ -1,7 +1,8 @@
 import { ChevronLeft, ChevronRight, Crosshair, Maximize, Pause, Play, SkipBack } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ResolvedFrame } from '@core/composition/resolve'
-import { ASPECT_PRESETS } from '@core/model/factories'
+import { ASPECT_MENU, applyAspect } from '@core/composition/canvasSize'
+import { CANVAS_SIZE_FOCUS_EVENT } from '../properties/CanvasSizeFields'
 import { ensureReversedPreviews } from '../library/mediaJobs'
 import { projectDuration } from '@core/model/queries'
 import { formatTimecode } from '@core/model/time'
@@ -24,7 +25,6 @@ import { hoverFrameHook, hoverPreviewAnimating, onHoverPreviewChange, previewPro
 import { CanvasOverlay } from './CanvasOverlay'
 import { openFollowCam } from '../motion/FollowCamDialog'
 
-const ASPECTS: AspectPreset[] = ['16:9', '9:16', '1:1', '4:5', '4:3', '21:9']
 
 function useElementSize(ref: React.RefObject<HTMLElement | null>) {
   const [size, setSize] = useState({ width: 0, height: 0 })
@@ -243,13 +243,15 @@ export function PreviewPanel() {
     dirtyRef.current = true
   }, [useProxies, backW, backH])
 
-  const setAspect = (preset: AspectPreset) => {
-    if (preset === 'custom') return
-    editorStore.getState().apply(`Aspect ratio ${preset}`, (p) => {
-      p.settings.aspectPreset = preset
-      p.settings.width = ASPECT_PRESETS[preset].width
-      p.settings.height = ASPECT_PRESETS[preset].height
-    })
+  const setAspect = (choice: AspectPreset | 'original') => {
+    if (choice === 'custom') {
+      // Custom size is typed in the Project panel: show it and focus the width.
+      editorStore.getState().clearSelection()
+      requestAnimationFrame(() => window.dispatchEvent(new Event(CANVAS_SIZE_FOCUS_EVENT)))
+      return
+    }
+    const r = editorStore.getState().apply(choice === 'original' ? 'Aspect ratio: original' : `Aspect ratio ${choice}`, (p) => applyAspect(p, choice))
+    if (!r.ok) toast(r.error, 'error')
   }
 
   return (
@@ -266,13 +268,14 @@ export function PreviewPanel() {
           >
             <Crosshair size={13} /> Follow player
           </button>
-          <select value={aspectPreset} onChange={(e) => setAspect(e.target.value as AspectPreset)} aria-label="Aspect ratio" data-tooltip="Project aspect ratio">
-            {ASPECTS.map((a) => (
+          <select value={aspectPreset} onChange={(e) => setAspect(e.target.value as AspectPreset | 'original')} aria-label="Aspect ratio" data-tooltip="Project aspect ratio" data-testid="aspect-select">
+            <option value="original">Original (first clip)</option>
+            {ASPECT_MENU.map((a) => (
               <option key={a} value={a}>
                 {a}
               </option>
             ))}
-            {aspectPreset === 'custom' && <option value="custom">Custom</option>}
+            <option value="custom">{aspectPreset === 'custom' ? `Custom ${W}×${H}` : 'Custom…'}</option>
           </select>
           <select
             value={String(quality)}

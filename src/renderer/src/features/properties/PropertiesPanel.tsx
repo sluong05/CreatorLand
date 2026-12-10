@@ -1,4 +1,5 @@
 import { FlipHorizontal2, FlipVertical2, Lock, Unlock } from 'lucide-react'
+import { CanvasSizeFields } from './CanvasSizeFields'
 import { formatTimecode } from '@core/model/time'
 import { footageFps, FPS_PRESETS } from '@shared/export'
 import type { Clip, Id, Project, VisualClip } from '@core/model/types'
@@ -181,10 +182,7 @@ function ProjectProperties({ project }: { project: Project }) {
     <div className="prop-section">
       <div className="prop-section__title">Project</div>
       <div className="prop-kv">
-        <span>Resolution</span>
-        <span className="mono">
-          {project.settings.width}×{project.settings.height}
-        </span>
+        <CanvasSizeFields project={project} />
         <span>Frame rate</span>
         <span>
           <select

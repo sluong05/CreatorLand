@@ -5,6 +5,7 @@ import { separateAudio } from '@core/audio/operations'
 import { MAX_CLIP_SPEED, setClipsReverse, speedForDuration } from '@core/speed/speedOps'
 import { MAX_AUDIBLE_SPEED } from '@core/composition/resolve'
 import { MAX_PLAY_RATE, videoRequests } from '@core/playback/videoSync'
+import { ASPECT_MENU, MAX_CANVAS_SIDE, MIN_CANVAS_SIDE, applyAspect, originalCanvasSize, setCanvasSize } from '@core/composition/canvasSize'
 import { S, baseProject, videoTrack } from './fixtures'
 
 function addVideo(p: Project, start: number) {
@@ -83,5 +84,54 @@ describe('speed to 100× and duration (VE-006, KF-014)', () => {
     expect(req[0].canPlay).toBe(false)
     setClipSpeed(p, v.id, 4)
     expect(videoRequests(p, resolveFrame(p, S(0.1)), S(0.1))[0].canPlay).toBe(true)
+  })
+})
+
+describe('aspect presets and custom size (VE-020, VE-021, PM-016)', () => {
+  it('new presets have the right ratio and even sides', () => {
+    const p = baseProject()
+    applyAspect(p, '2.35:1')
+    expect(p.settings).toMatchObject({ width: 2538, height: 1080, aspectPreset: '2.35:1' })
+    for (const a of ASPECT_MENU) {
+      applyAspect(p, a)
+      const [x, y] = a.split(':').map(Number)
+      expect(p.settings.width % 2 + (p.settings.height % 2)).toBe(0)
+      expect(Math.abs(p.settings.width / p.settings.height - x / y)).toBeLessThan(a === '21:9' ? 0.04 : 0.002) // 21:9 is the 2560×1080 ultrawide size
+    }
+  })
+
+  it('Original uses the first main-track clip (rotation applied), even sides', () => {
+    const p = baseProject()
+    expect(() => applyAspect(p, 'original')).toThrow(/Add a video or photo/)
+    p.media.med_v.width = 1080
+    p.media.med_v.height = 1350
+    addVideo(p, S(5))
+    p.media.med_i.width = 801
+    p.media.med_i.height = 601
+    addClip(p, createClipForMedia(p.media.med_i, { trackId: videoTrack(p), start: 0 }))
+    applyAspect(p, 'original')
+    expect(p.settings).toMatchObject({ width: 802, height: 602, aspectPreset: 'custom' })
+    delete p.clips[Object.values(p.clips).find((c) => c.type === 'image')!.id]
+    applyAspect(p, 'original')
+    expect(p.settings).toMatchObject({ width: 1080, height: 1350, aspectPreset: '4:5' })
+    p.media.med_v.rotation = 90
+    expect(originalCanvasSize(p)).toEqual({ width: 1350, height: 1080 })
+  })
+
+  it('custom size is clamped and made even; layers keep normalized positions', () => {
+    const p = baseProject()
+    const v = addVideo(p, 0)
+    v.visual.transform.x = 0.25
+    setCanvasSize(p, 1201, 627.6)
+    expect(p.settings).toMatchObject({ width: 1202, height: 628, aspectPreset: 'custom' })
+    setCanvasSize(p, 3, 99999)
+    expect(p.settings).toMatchObject({ width: MIN_CANVAS_SIDE, height: MAX_CANVAS_SIDE })
+    expect(() => setCanvasSize(p, Number.NaN, 10)).toThrow()
+    expect(() => setCanvasSize(p, -5, 10)).toThrow()
+    setCanvasSize(p, 1080, 1920)
+    expect(p.settings.aspectPreset).toBe('9:16')
+    const box = resolveFrame(p, 0).layers[0].box
+    expect(box.cx).toBeCloseTo(1080 * 0.25)
+    expect(validateProject(p)).toEqual([])
   })
 })

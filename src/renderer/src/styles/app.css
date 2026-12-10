@@ -1378,3 +1378,13 @@
   display: inline-flex;
   gap: 4px;
 }
+
+/* Project canvas size fields (W × H). */
+.canvas-size {
+  display: flex;
+  gap: 6px;
+}
+.canvas-size .num-field {
+  min-width: 0;
+  flex: 1;
+}

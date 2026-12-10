@@ -51,7 +51,7 @@ export interface Project {
   multicams?: Record<Id, MulticamGroup>
 }
 
-export type AspectPreset = '16:9' | '9:16' | '1:1' | '4:5' | '4:3' | '21:9' | 'custom'
+export type AspectPreset = '16:9' | '9:16' | '1:1' | '4:5' | '4:3' | '21:9' | '3:4' | '2:1' | '2.35:1' | '1.85:1' | 'custom'
 
 export interface ProjectSettings {
   /** Output/canvas resolution in pixels. */
