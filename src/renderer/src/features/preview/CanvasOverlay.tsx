@@ -43,6 +43,7 @@ import { SAFE_AREAS, captionPositionsLinked, propagateCaptionMove } from '@core/
 import { getTrack } from '@core/model/queries'
 import { safeZone } from '@core/composition/safeZones'
 import { lockedCropAspect } from './cropRatio'
+import { MotionPathOverlay } from './MotionPathOverlay'
 
 /** Which clip (if any) is in on-canvas crop mode; shared with the properties panel's Crop button. */
 export const useCropMode = create<{ clipId: string | null; set(id: string | null): void }>()((set) => ({
@@ -450,6 +451,9 @@ export function CanvasOverlay({ width, height, viewScale }: { width: number; hei
       )}
       {region && (
         <BlurRegionOverlay layer={region} px={px} toCanvas={toCanvas} width={W} height={H} editable={!lockedTracks.has(region.trackId)} />
+      )}
+      {single && !inCrop && !inPen && !inMaskEdit && project.clips[single.clipId] && (
+        <MotionPathOverlay clip={project.clips[single.clipId]} width={W} height={H} px={px} toCanvas={toCanvas} editable={editable} />
       )}
       {single && !inCrop && <MaskOverlay layer={single} px={px} toCanvas={toCanvas} width={W} height={H} editable={editable} />}
       {single && editable && !inPen && !inMaskEdit && (

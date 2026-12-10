@@ -516,6 +516,14 @@
   stroke: #ff4dd2;
   pointer-events: none;
 }
+/* Motion path (KF-013): keyed position line + draggable key dots */
+.canvas-overlay__motion polyline {
+  stroke: var(--accent);
+}
+.canvas-overlay__motion circle {
+  fill: var(--accent-strong);
+  stroke: var(--text-0);
+}
 .canvas-overlay__grid line,
 .canvas-overlay__safe rect {
   stroke: rgba(255, 255, 255, 0.35);

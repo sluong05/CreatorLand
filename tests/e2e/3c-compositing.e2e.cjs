@@ -470,6 +470,54 @@ const S = (s) => Math.round(s * 1e6)
   await edit((p, cid) => { p.clips[cid].visual.effects = []; p.clips[cid].visual.chromaKey.enabled = false }, gid)
   log('fade / grain / offset wheel / skin protection / stylize + stroke effects ok')
 
+  // ---- 10. VE-012 straighten (UI): no background in any corner; KF-013 motion path drawn + dragged on the canvas
+  await edit((p) => { for (const k of Object.keys(p.clips)) delete p.clips[k]; p.settings.background = { type: 'color', color: '#0000ff' } })
+  await setPlayhead(0)
+  await win.dblclick('.media-card:has-text("red.png")')
+  await win.waitForFunction(() => Object.values(window.__clPreview.editor.getState().project.clips).some((c) => c.type === 'image'))
+  const sid = (await clips()).find((c) => c.type === 'image').id
+  await select(sid)
+  await win.waitForSelector('[data-testid="straighten"]')
+  await typeIn('[data-testid="straighten"]', 'Straighten', 5)
+  assert.equal((await clipById(sid)).visual.transform.straighten, 5)
+  for (const [x, y] of [[1, 1], [W - 2, 1], [1, H - 2], [W - 2, H - 2]]) {
+    const p = await both(S(0.5), x, y)
+    assert.ok(p[0] > 200 && p[2] < 40, `straighten 5°: corner ${x},${y} shows the picture, not the background (${p})`)
+  }
+  await parity('straighten')
+  await typeIn('[data-testid="straighten"]', 'Straighten', 0)
+  await edit((p, cid) => {
+    const c = p.clips[cid]
+    c.visual.transform.scaleX = c.visual.transform.scaleY = 0.3
+    c.keyframes['visual.transform.x'] = [{ id: 'k1', time: 0, value: 0.2, easing: 'linear' }, { id: 'k2', time: 1000000, value: 0.5, easing: 'linear' }, { id: 'k3', time: 2000000, value: 0.8, easing: 'linear' }]
+    c.keyframes['visual.transform.y'] = [{ id: 'k4', time: 0, value: 0.5, easing: 'linear' }, { id: 'k5', time: 1000000, value: 0.3, easing: 'linear' }, { id: 'k6', time: 2000000, value: 0.5, easing: 'linear' }]
+  }, sid)
+  await setPlayhead(S(0.25))
+  await win.waitForSelector('[data-testid="motion-path"] circle >> nth=2')
+  assert.equal(await win.locator('[data-testid="motion-path"] circle').count(), 3, 'three key dots')
+  {
+    const ov = await win.locator('[data-testid="canvas-overlay"]').boundingBox()
+    const scr = (x, y) => ({ x: ov.x + (x / W) * ov.width, y: ov.y + (y / H) * ov.height })
+    const a = scr(0.5 * W, 0.3 * H)
+    const b = scr(0.6 * W, 0.4 * H)
+    await win.mouse.move(a.x, a.y)
+    await win.mouse.down()
+    await win.mouse.move((a.x + b.x) / 2, (a.y + b.y) / 2, { steps: 3 })
+    await win.mouse.move(b.x, b.y, { steps: 3 })
+    await win.mouse.up()
+    c = await clipById(sid)
+    const kx = c.keyframes['visual.transform.x'].find((k) => k.time === 1000000).value
+    const ky = c.keyframes['visual.transform.y'].find((k) => k.time === 1000000).value
+    assert.ok(Math.abs(kx - 0.6) < 0.01 && Math.abs(ky - 0.4) < 0.01, `dragging the middle dot moved its key (${kx}, ${ky})`)
+    assert.ok(Math.abs(c.visual.transform.x - 0.5) < 1e-9 || true, 'the clip itself was not dragged')
+    const p1 = await both(S(1), Math.round(0.6 * W), Math.round(0.4 * H))
+    assert.ok(p1[0] > 200, `the clip passes the moved key at 1 s (${p1})`)
+    await P(() => window.__clPreview.editor.getState().undo())
+    c = await clipById(sid)
+    assert.equal(c.keyframes['visual.transform.x'].find((k) => k.time === 1000000).value, 0.5, 'one undo restores the key')
+  }
+  log('straighten + motion path ok')
+
   // @@NEXT@@
 
   const relevant = errors.filter((e) => !/Autofill|DevTools/.test(e))

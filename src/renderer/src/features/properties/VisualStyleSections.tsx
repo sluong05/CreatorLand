@@ -241,6 +241,26 @@ export function VisualStyleSections({ clip }: { clip: VisualClip }) {
             {(['left', 'top', 'right', 'bottom'] as const).map((s) => (
               <AnimatedField key={s} clip={clip} path={`visual.crop.${s}`} label={s[0].toUpperCase() + s.slice(1)} undoLabel="Crop" displayScale={100} precision={1} suffix="%" min={0} max={0.98} />
             ))}
+            {/* Straighten (VE-012): rotate + zoom so no corner shows the background. */}
+            <div data-testid="straighten">
+              <AnimatedField
+                clip={clip}
+                path="visual.transform.straighten"
+                label="Straighten"
+                undoLabel="Straighten"
+                suffix="°"
+                precision={1}
+                min={-45}
+                max={45}
+                step={0.5}
+                onChange={(val, k) =>
+                  edit(clip.id, 'Straighten', k, (c, l) => {
+                    if (typeof c.visual.transform.straighten !== 'number') c.visual.transform.straighten = 0
+                    setAnimatable(c, 'visual.transform.straighten', Math.max(-45, Math.min(45, val)), l)
+                  })
+                }
+              />
+            </div>
           </div>
         </div>
         </PropSection>

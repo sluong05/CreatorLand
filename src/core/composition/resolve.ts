@@ -637,6 +637,18 @@ function clockAt(clip: VisualClip, t: Micros, active: ActiveTransition | undefin
   return active ? active.clock : { local: clamp(t - clip.start, 0, Math.max(0, clip.duration - 1)), rate: 1 }
 }
 
+/**
+ * Zoom that lets a w:h picture (aspect `a` = w/h) rotated by `deg` still cover
+ * its unrotated box: max(|cos| + |sin|/a, |cos| + |sin|·a) (VE-012).
+ */
+export function straightenCover(deg: number, a: number): number {
+  const r = (deg * Math.PI) / 180
+  const c = Math.abs(Math.cos(r))
+  const s = Math.abs(Math.sin(r))
+  const ar = a > 0 && Number.isFinite(a) ? a : 1
+  return Math.max(c + s / ar, c + s * ar)
+}
+
 /** Layer crop and box at clip-local time `local` (canvas px). `src` = intrinsic size. */
 function layerGeometry(p: Project, clip: VisualClip, local: Micros, transition: TransitionStyle | undefined, src: { w: number; h: number }): { crop: Crop; box: LayerBox; reveal: number } {
   const W = p.settings.width
@@ -665,6 +677,14 @@ function layerGeometry(p: Project, clip: VisualClip, local: Micros, transition: 
     rotation: ev(clip, 'visual.transform.rotation', local) + anim.rotation + (transition?.rotation ?? 0),
     flipH: v.transform.flipH,
     flipV: v.transform.flipV
+  }
+  // Straighten (VE-012): extra rotation + the zoom that keeps the box covered.
+  const straighten = clamp(evaluateProperty(clip, 'visual.transform.straighten', local) ?? 0, -45, 45)
+  if (Math.abs(straighten) > 1e-6 && box.width && box.height) {
+    const k = straightenCover(straighten, Math.abs(box.width) / Math.abs(box.height))
+    box.width *= k
+    box.height *= k
+    box.rotation += straighten
   }
   // Edge anchoring: transform.x names the left/right edge for aligned text.
   if (clip.type === 'text' && clip.text.anchor === 'align' && clip.text.align !== 'center') {

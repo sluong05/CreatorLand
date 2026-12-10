@@ -111,6 +111,7 @@ export const ANIMATABLE_PROPERTIES: AnimatablePropertyDef[] = [
 
 /** Keyframable paths of optional fields (present only once the feature is used on the clip). */
 const OPTIONAL_PROPERTIES: AnimatablePropertyDef[] = [
+  { path: 'visual.transform.straighten', label: 'Straighten', group: 'Transform', displayScale: 1, suffix: '°', precision: 1, min: -45, max: 45 },
   { path: 'visual.lumaKey.threshold', label: 'Luma key threshold', group: 'Mask', ...pct, min: 0, max: 1 },
   { path: 'visual.lumaKey.softness', label: 'Luma key softness', group: 'Mask', ...pct, min: 0, max: 1 },
   { path: 'visual.filter.intensity', label: 'Filter intensity', group: 'Effects', ...pct, min: 0, max: 1 }

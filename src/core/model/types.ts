@@ -582,6 +582,12 @@ export interface Transform {
   rotation: number
   flipH: boolean
   flipV: boolean
+  /**
+   * Straighten (VE-012), degrees clockwise, -45..45: rotates the picture on top
+   * of `rotation` and zooms it just enough to cover its own box (no empty
+   * corners). Keyframable. Absent = 0.
+   */
+  straighten?: number
 }
 
 /** Fractions (0..1) of the source removed from each side. */

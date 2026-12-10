@@ -409,3 +409,64 @@ describe('direct export plan sees the new compositing features', async () => {
     expect(plainBaseProblem(frame().layers[0], frame())).toBe('track matte')
   })
 })
+
+describe('straighten (VE-012)', async () => {
+  const { straightenCover } = await import('@core/composition/resolve')
+  const { layerCorners } = await import('@core/composition/geometry')
+  it('rotates and zooms just enough that the picture covers its own box (no empty corners)', () => {
+    expect(straightenCover(0, 16 / 9)).toBe(1)
+    const p = baseProject()
+    const v = createClipForMedia(p.media.med_v, { trackId: videoTrack(p), start: 0 }) as VideoClip
+    addClip(p, v)
+    const c = p.clips[v.id] as VideoClip
+    c.visual.transform.straighten = 5
+    const L = resolveFrame(p, S(1)).layers[0]
+    expect(L.box.rotation).toBeCloseTo(5, 6)
+    // Every canvas corner is inside the rotated picture.
+    const r = (-5 * Math.PI) / 180
+    for (const [x, y] of [[0, 0], [1920, 0], [0, 1080], [1920, 1080]]) {
+      const dx = x - L.box.cx
+      const dy = y - L.box.cy
+      const lx = dx * Math.cos(r) - dy * Math.sin(r)
+      const ly = dx * Math.sin(r) + dy * Math.cos(r)
+      expect(Math.abs(lx)).toBeLessThanOrEqual(L.box.width / 2 + 1e-6)
+      expect(Math.abs(ly)).toBeLessThanOrEqual(L.box.height / 2 + 1e-6)
+    }
+    // ...and only just: one corner touches an edge.
+    const k = L.box.width / 1920
+    expect(k).toBeCloseTo(Math.cos((5 * Math.PI) / 180) + Math.sin((5 * Math.PI) / 180) * (16 / 9), 6)
+    expect(layerCorners(L.box)).toHaveLength(4)
+    // Keyframable: 0 → 10° over 2 s.
+    upsertKeyframe(c.keyframes, 'visual.transform.straighten', 0, 0)
+    upsertKeyframe(c.keyframes, 'visual.transform.straighten', S(2), 10)
+    expect(resolveFrame(p, S(1)).layers[0].box.rotation).toBeCloseTo(5, 4)
+  })
+})
+
+describe('motion path (KF-013)', async () => {
+  const { motionPath, moveMotionKey } = await import('@core/animation/motionPath')
+  it('a clip with 3 position keys gives a path through 3 dots; dragging a dot moves that key', () => {
+    const { clip } = imageProject()
+    expect(motionPath(clip, 1920, 1080)).toBeNull()
+    upsertKeyframe(clip.keyframes, 'visual.transform.x', 0, 0.2)
+    upsertKeyframe(clip.keyframes, 'visual.transform.x', S(1), 0.5)
+    upsertKeyframe(clip.keyframes, 'visual.transform.x', S(2), 0.8)
+    upsertKeyframe(clip.keyframes, 'visual.transform.y', 0, 0.5)
+    upsertKeyframe(clip.keyframes, 'visual.transform.y', S(1), 0.2)
+    upsertKeyframe(clip.keyframes, 'visual.transform.y', S(2), 0.5)
+    const mp = motionPath(clip, 1000, 1000)!
+    expect(mp.keys.map((k) => [k.x, k.y])).toEqual([
+      [200, 500],
+      [500, 200],
+      [800, 500]
+    ])
+    expect(mp.points.length).toBeGreaterThan(50)
+    expect(mp.points[0]).toEqual({ x: 200, y: 500 })
+    expect(mp.points[mp.points.length - 1]).toEqual({ x: 800, y: 500 })
+    moveMotionKey(clip, S(1), 0.55, 0.3)
+    const after = motionPath(clip, 1000, 1000)!
+    expect(after.keys[1].x).toBeCloseTo(550, 6)
+    expect(after.keys[1].y).toBeCloseTo(300, 6)
+    expect(clip.keyframes['visual.transform.x']).toHaveLength(3)
+  })
+})
