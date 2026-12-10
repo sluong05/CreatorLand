@@ -374,8 +374,8 @@ node graph and gain curves as live playback (`features/audio/mixGraph.ts`). e2e 
 | Cache size and clear per category (never user media/projects); in-use items regenerate | ✅ | unit (`tests/main/appShell.test.ts`) + appshell-e2e (clear thumbnails + proxies; proxy and thumbnails regenerate) |
 | Render cache: heavy sections marked on the ruler, Render preview (⌥⌘R) renders them in a hidden worker with the export renderer, playback plays the file (PF-006) | ✅ | unit `tests/core/renderCache.test.ts`, `tests/main/renderCache.test.ts`; rendercache-e2e (exact paused frames, playback A/B, edit → needs render, undo → rendered, Settings › Storage) |
 | Compound clip Pre-process (KB-047) | ✅ | rendercache-e2e |
-| Export reuses app-rendered windows from earlier exports, bit-exact (EX-029) | ✅ | rendercache-e2e (framemd5 identical, job note) |
-| Long-session soak, capped image / animation / render caches (PF-018) | ✅ | rendercache-e2e soak (renderer memory ≤ 1.5× warm-up) |
+| Export reuses app-rendered windows / heavy frame-by-frame segments from earlier exports, bit-exact (EX-029) | ✅ | unit `tests/main/renderCache.test.ts` (RGBA round trip); rendercache-e2e (framemd5 identical, job note; effects export 11× faster) |
+| Long-session soak, capped image / animation / render caches (PF-018) | ✅ | rendercache-e2e soak: play / scrub / edit / undo; RSS ≤ 1.5×, JS heap after GC flat, no GL objects leaked |
 
 ## 16. Keyboard shortcuts
 

@@ -1205,6 +1205,11 @@ Planned additions per work stream (names are suggestions; keep them in this file
   same way (purpose `export`, output size, app + FFmpeg build, GPU/CPU processor, decode path);
   `export:workerRenderReuse` hands back a stored FFV1 window (`<cache>/render/export/<key>.mkv`, hard
   link of the job's own file) instead of rendering it again, so the result is bit-identical.
+  Frame-by-frame exports (effects, compounds, ...; CPU path) key every heavy 2 s segment the same way
+  (purpose `export`, version + `|rgba`); `export:workerFrameSegment` either streams a stored segment's
+  lossless RGBA (FFV1 BGRA, `main/render/args.ts storedFramesArgs`) straight into the encoder or tees
+  the frames the worker sends into a new one. Identical input bytes → bit-identical output. Not used
+  by the GPU (WebCodecs) export path.
 - **Caps** (`main/render/store.ts`): each folder is LRU-pruned to 4 GB (`CREATORLAND_RENDER_CACHE_MB`
   overrides); files in use by the running job are kept. Renderer memory caps (PF-018): decoded stills
   512 MB (`mediaSource.ts`), animated GIF/WebP frames 384 MB (`animatedImage.ts`), both LRU, never
