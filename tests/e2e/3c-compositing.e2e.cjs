@@ -49,6 +49,17 @@ FILES.push(path.join(SP, 'spin.mp4'))
 // VE-030: mid grey pulsing ±20 every other frame (25 fps).
 run(['-f', 'lavfi', '-i', `color=c=black:s=${W}x${H}:r=25:d=2`, '-vf', "geq=lum='110+20*(2*mod(N\\,2)-1)':cb=128:cr=128,format=yuv420p", '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-c:v', 'libx264', '-crf', '8', '-g', '10', path.join(SP, 'flicker.mp4')])
 FILES.push(path.join(SP, 'flicker.mp4'))
+// PH-026: a phone photo stored sideways (200×100: blue left quarter, red rest) with EXIF orientation 6.
+{
+  const plain = path.join(SP, 'plain-phone.jpg')
+  run(['-f', 'lavfi', '-i', 'color=c=red:s=200x100,drawbox=x=0:y=0:w=50:h=100:color=blue:t=fill', '-frames:v', '1', plain])
+  const d = fs.readFileSync(plain)
+  const tiff = Buffer.from([0x49, 0x49, 0x2a, 0, 8, 0, 0, 0, 1, 0, 0x12, 0x01, 3, 0, 1, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0, 0])
+  const app1 = Buffer.concat([Buffer.from('Exif\0\0', 'binary'), tiff])
+  const seg = Buffer.concat([Buffer.from([0xff, 0xe1, (app1.length + 2) >> 8, (app1.length + 2) & 255]), app1])
+  fs.writeFileSync(path.join(SP, 'phone.jpg'), Buffer.concat([d.subarray(0, 2), seg, d.subarray(2)]))
+  FILES.push(path.join(SP, 'phone.jpg'))
+}
 const SHOTS = process.env.CREATORLAND_SHOTS || SP
 
 const log = (...a) => console.log('STEP', ...a)
@@ -681,6 +692,32 @@ const S = (s) => Math.round(s * 1e6)
     assert.ok((await pulse()) > 25, 'off plays the original again')
   }
   log('deflicker ok')
+
+  // ---- 14. PH-026: EXIF orientation honoured in probe, preview / export fit and the library thumbnail
+  {
+    await edit((p) => { for (const k of Object.keys(p.clips)) delete p.clips[k]; p.settings.background = { type: 'color', color: '#000000' } })
+    const media = await P(() => Object.values(window.__clPreview.editor.getState().project.media).find((m) => m.name === 'phone.jpg'))
+    assert.deepEqual([media.width, media.height, media.rotation], [200, 100, 90], 'stored size plus a 90° turn')
+    await setPlayhead(0)
+    await win.dblclick('.media-card:has-text("phone.jpg")')
+    await win.waitForFunction(() => Object.values(window.__clPreview.editor.getState().project.clips).some((c) => c.type === 'image'))
+    // Portrait 1:2 fitted into 640×360: a 180×360 box in the middle; the stored left (blue) edge is on top.
+    const top = await both(S(0.5), 320, 20)
+    const bottom = await both(S(0.5), 320, 340)
+    const outside = await both(S(0.5), 200, 180)
+    assert.ok(top[2] > 180 && top[0] < 80, `blue on top (${top})`)
+    assert.ok(bottom[0] > 180 && bottom[2] < 80, `red below (${bottom})`)
+    assert.ok(outside[0] < 30 && outside[2] < 30, `portrait box leaves the sides empty (${outside})`)
+    await parity('exif-portrait', S(0.5))
+    const thumb = await win.waitForFunction(() => {
+      const img = document.querySelector('.media-card:has(.media-card__name[title="phone.jpg"]) img, .media-card[title*="phone.jpg"] img')
+        ?? [...document.querySelectorAll('.media-card')].find((c) => c.textContent.includes('phone.jpg'))?.querySelector('img')
+      return img && img.complete && img.naturalWidth ? [img.naturalWidth, img.naturalHeight] : null
+    }, null, { timeout: 15000 })
+    const [tw, th] = await thumb.jsonValue()
+    assert.ok(th > tw, `library thumbnail is portrait (${tw}×${th})`)
+  }
+  log('EXIF orientation ok')
 
   // @@NEXT@@
 

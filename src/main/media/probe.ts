@@ -1,5 +1,7 @@
 /** Media inspection with ffprobe. */
 import { stat } from 'node:fs/promises'
+import { orientationRotation } from '../../core/media/exif'
+import { imageOrientation } from './orientation'
 import type { MediaProbe } from '../../shared/ipc'
 import { mediaKindForPath } from '../../shared/mediaFormats'
 import { conversionReason } from '../../shared/mediaSupport'
@@ -90,7 +92,12 @@ export async function probeMedia(path: string): Promise<MediaProbe> {
     const probe = parseProbe(path, await ffprobeJson(convertedPath), { size: st.size, mtimeMs: st.mtimeMs })
     return { ...probe, kind: 'image', duration: 0, convertedPath, warnings: [...probe.warnings, 'Converted from HEIC to PNG for editing'] }
   }
-  const probe = parseProbe(path, await ffprobeJson(path), { size: st.size, mtimeMs: st.mtimeMs })
+  let probe = parseProbe(path, await ffprobeJson(path), { size: st.size, mtimeMs: st.mtimeMs })
+  if (probe.kind === 'image') {
+    // Photos stored sideways with an EXIF Orientation tag (PH-026): ffprobe reports the stored size.
+    const o = await imageOrientation(path)
+    if (o && o !== 1) probe = { ...probe, orientation: o, rotation: orientationRotation(o) || undefined }
+  }
   const note = conversionReason(probe)
   return note ? { ...probe, conversionNote: note } : probe
 }

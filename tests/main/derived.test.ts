@@ -71,6 +71,28 @@ describe('posters', () => {
   it('rejects audio', async () => {
     await expect(poster(wav)).rejects.toThrow()
   })
+  it('PH-026: a sideways phone JPG (EXIF orientation 6) probes and posters upright', async () => {
+    // 200×100 stored: blue left quarter, red rest. Orientation 6 = show turned 90° clockwise.
+    const plain = join(dir, 'plain.jpg')
+    execFileSync(ff(), ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=red:s=200x100,drawbox=x=0:y=0:w=50:h=100:color=blue:t=fill', '-frames:v', '1', plain])
+    const d = readFileSync(plain)
+    const tiff = Buffer.from([0x49, 0x49, 0x2a, 0, 8, 0, 0, 0, 1, 0, 0x12, 0x01, 3, 0, 1, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0, 0])
+    const app1 = Buffer.concat([Buffer.from('Exif\0\0', 'binary'), tiff])
+    const seg = Buffer.concat([Buffer.from([0xff, 0xe1, (app1.length + 2) >> 8, (app1.length + 2) & 255]), app1])
+    const rot = join(dir, 'phone.jpg')
+    writeFileSync(rot, Buffer.concat([d.subarray(0, 2), seg, d.subarray(2)]))
+    const pr = await probeMedia(rot)
+    expect([pr.width, pr.height, pr.rotation, pr.orientation]).toEqual([200, 100, 90, 6])
+    expect((await probeMedia(plain)).rotation).toBeUndefined()
+    const out = await poster(rot, { height: 100 })
+    const pp = await probeMedia(out)
+    expect([pp.width, pp.height]).toEqual([50, 100])
+    // Turned clockwise: the blue (stored left) edge is now on top.
+    const raw = execFileSync(ff(), ['-v', 'error', '-i', out, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'])
+    const at = (x: number, y: number) => [...raw.subarray((y * 50 + x) * 3, (y * 50 + x) * 3 + 3)]
+    expect(at(25, 5)[2]).toBeGreaterThan(150)
+    expect(at(25, 95)[0]).toBeGreaterThan(150)
+  })
 })
 
 describe('thumbnail strips', () => {

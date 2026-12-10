@@ -238,6 +238,8 @@ export interface MediaProbe {
   sampleRate?: number
   channels?: number
   rotation?: number
+  /** EXIF orientation of a still (PH-026, 2..8; absent = upright). `rotation` holds its 90° steps. */
+  orientation?: number
   /** Container/format name as reported by ffprobe. */
   format?: string
   /** Non-fatal issues, e.g. "HEIC needs conversion for preview". */
