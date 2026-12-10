@@ -6,10 +6,11 @@
  * FFmpeg). All editing logic lives in the renderer + src/core.
  */
 import { join } from 'node:path'
-import { app, BrowserWindow, nativeTheme } from 'electron'
+import { app, BrowserWindow, nativeTheme, screen } from 'electron'
+import { loadWindowState, MIN_WINDOW, trackWindowState } from './windowState'
 import { registerAllIpc } from './ipc/register'
 import { handleMediaProtocol, registerMediaSchemePrivileges } from './media/protocol'
-import { buildMenu, setRecentProjects } from './menu'
+import { buildMenu, registerMenuStateIpc, setRecentProjects } from './menu'
 import { clearRecents, onRecentsChanged } from './ipc/project'
 import { installSessionPolicies } from './security'
 import { bindElectronApp } from './services/appPaths'
@@ -27,11 +28,14 @@ const devIcon = app.isPackaged ? undefined : join(__dirname, '../../resources/ic
 
 function createWindow(): void {
   nativeTheme.themeSource = 'dark'
+  // UI-023: last size / position, clamped to the displays connected now.
+  const saved = loadWindowState(screen.getAllDisplays().map((d) => d.workArea))
   mainWindow = new BrowserWindow({
-    width: 1600,
-    height: 980,
-    minWidth: 1100,
-    minHeight: 700,
+    width: saved.width,
+    height: saved.height,
+    ...(saved.x !== undefined && saved.y !== undefined ? { x: saved.x, y: saved.y } : {}),
+    minWidth: MIN_WINDOW.width,
+    minHeight: MIN_WINDOW.height,
     show: false,
     backgroundColor: '#0b0b0f',
     ...(devIcon ? { icon: devIcon } : {}),
@@ -47,7 +51,12 @@ function createWindow(): void {
       spellcheck: false
     }
   })
-  mainWindow.once('ready-to-show', () => mainWindow?.show())
+  mainWindow.once('ready-to-show', () => {
+    if (saved.maximized) mainWindow?.maximize()
+    mainWindow?.show()
+    if (saved.fullScreen) mainWindow?.setFullScreen(true)
+  })
+  trackWindowState(mainWindow)
   mainWindow.on('closed', () => (mainWindow = null))
 
   const devUrl = process.env['ELECTRON_RENDERER_URL']
@@ -79,6 +88,7 @@ if (!gotLock) {
     registerAllIpc()
     registerOpenFilesIpc()
     buildMenu(() => mainWindow)
+    registerMenuStateIpc()
     onRecentsChanged((paths) => setRecentProjects(paths, { open: (p) => requestOpenFile(p), clear: () => void clearRecents() }))
     if (devIcon && process.platform === 'darwin') app.dock?.setIcon(devIcon)
     createWindow()

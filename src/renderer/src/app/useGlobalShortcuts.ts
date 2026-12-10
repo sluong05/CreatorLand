@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { MENU_RESERVED, eventCombo, getShortcuts, isEditableTarget, matchCommand } from '../platform/shortcuts'
 import { runCommand } from './commands'
+import { noteKeyCommand } from './menuSync'
 
 /**
  * Window-level shortcut handling. Native-menu accelerators (Cmd+Z, Cmd+C, ...)
@@ -20,6 +21,7 @@ export function useGlobalShortcuts(menuPresent: boolean): void {
       const cmd = matchCommand(getShortcuts(), combo, editing)
       if (!cmd) return
       e.preventDefault()
+      noteKeyCommand(cmd)
       runCommand(cmd)
     }
     window.addEventListener('keydown', onKey)

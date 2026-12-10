@@ -4,7 +4,7 @@
  * conflicts and combos the native menu owns are refused with an explanation.
  * Changes apply live and persist in localStorage.
  */
-import { Keyboard, RotateCcw, X } from 'lucide-react'
+import { Keyboard, Plus, RotateCcw, X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import {
   DEFAULT_SHORTCUTS,
@@ -19,6 +19,7 @@ import {
 } from '../../platform/shortcuts'
 import { commandLabels } from '../../app/commands'
 import { KEYMAP_PRESETS, matchingPreset, presetById } from '../../platform/keymapPresets'
+import { assignCombo } from '../../platform/shortcutAssign'
 
 const GROUPS: { title: string; cmds: CommandId[] }[] = [
   { title: 'Playback & navigation', cmds: ['playPause', 'frameBack', 'frameForward', 'secondBack', 'secondForward', 'prevEdit', 'nextEdit', 'prevMarker', 'nextMarker', 'jumpStart', 'jumpEnd'] },
@@ -34,7 +35,11 @@ const GROUPS: { title: string; cmds: CommandId[] }[] = [
     cmds: ['toolSelect', 'toolBlade', 'toggleSkimming', 'selectLeft', 'selectRight', 'splitAll', 'nudgeLeft', 'nudgeRight', 'nudgeLeftMore', 'nudgeRightMore', 'group', 'ungroup', 'toggleEnabled', 'toggleLink', 'toggleDropMode', 'toggleKeyframe', 'prevKeyframe', 'nextKeyframe', 'fullscreenPreview']
   },
   { title: 'Audio', cmds: ['addBeat', 'toggleAudioScrub', 'recordVoiceover'] },
-  { title: 'Player', cmds: ['toggleScopes', 'toggleCompare'] }
+  { title: 'Player', cmds: ['toggleScopes', 'toggleCompare', 'previewZoomIn', 'previewZoomOut', 'previewZoomFit', 'toggleRulers', 'toggleGuides', 'toggleFpsMeter', 'snapshotFrame'] },
+  {
+    title: 'Layers, volume & panels',
+    cmds: ['bringForward', 'bringToFront', 'sendBackward', 'sendToBack', 'toggleMainTrack', 'resetAllProperties', 'volumeUp', 'volumeDown', 'volumeUpMore', 'volumeDownMore', 'showSpeed', 'showCurveSpeed', 'addMarkerNextColor', 'focusNextPanel', 'focusPrevPanel', 'historyPanel', 'gettingStarted']
+  }
 ]
 
 /**
@@ -44,8 +49,16 @@ const GROUPS: { title: string; cmds: CommandId[] }[] = [
  */
 export function ShortcutsEditor({ onClose }: { onClose(): void }) {
   const [map, setMap] = useState<ShortcutMap>(getShortcuts)
-  const [recording, setRecording] = useState<CommandId | null>(null)
+  const [recording, setRecordingCmd] = useState<CommandId | null>(null)
+  // "+" records an extra combo; clicking the binding replaces them (KB-002).
+  const [adding, setAdding] = useState(false)
+  const setRecording = (c: CommandId | null, add = false) => {
+    setRecordingCmd(c)
+    setAdding(add)
+  }
   const [error, setError] = useState<string | null>(null)
+  /** A taken combo waiting for "Reassign". */
+  const [pending, setPending] = useState<{ cmd: CommandId; combo: string; owner: CommandId; add: boolean } | null>(null)
   const [filter, setFilter] = useState('')
 
   useEffect(() => subscribeShortcuts(setMap), [])
@@ -64,15 +77,19 @@ export function ShortcutsEditor({ onClose }: { onClose(): void }) {
         if (!combo) return
         const problem = bindingProblem(map, recording, combo)
         if (problem) {
-          setError(
-            problem.reason === 'menu'
-              ? `${formatCombo(combo)} belongs to “${(commandLabels as Record<string, string>)[problem.owner] ?? problem.owner}” in the app menu.`
-              : `${formatCombo(combo)} is already used by “${commandLabels[problem.owner]}”. Remove it there first.`
-          )
+          if (problem.reason === 'taken') {
+            setPending({ cmd: recording, combo, owner: problem.owner, add: adding })
+            // Keep recording: press another combo, or click Reassign.
+            setError(`${formatCombo(combo)} is already used by “${commandLabels[problem.owner]}”.`)
+            return
+          }
+          setPending(null)
+          setError(`${formatCombo(combo)} belongs to “${(commandLabels as Record<string, string>)[problem.owner] ?? problem.owner}” in the app menu.`)
           return
         }
-        setShortcuts({ ...map, [recording]: [combo] })
+        setShortcuts(assignCombo(map, recording, combo, adding ? 'add' : 'replace'))
         setError(null)
+        setPending(null)
         setRecording(null)
       } else if (e.key === 'Escape') {
         e.preventDefault()
@@ -82,7 +99,7 @@ export function ShortcutsEditor({ onClose }: { onClose(): void }) {
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [recording, map, onClose])
+  }, [recording, adding, map, onClose])
 
   const groups = useMemo(() => {
     const q = filter.trim().toLowerCase()
@@ -121,7 +138,32 @@ export function ShortcutsEditor({ onClose }: { onClose(): void }) {
           <RotateCcw size={13} /> Reset all
         </button>
       </div>
-      {error && <div className="shortcuts__error" role="alert">{error}</div>}
+      {error && (
+        <div className="shortcuts__error" role="alert" data-testid="shortcut-error">
+          {error}
+          {pending && (
+            <>
+              {' '}
+              <button
+                type="button"
+                className="btn btn--small"
+                data-testid="shortcut-reassign"
+                onClick={() => {
+                  setShortcuts(assignCombo(map, pending.cmd, pending.combo, pending.add ? 'add' : 'replace', pending.owner))
+                  setPending(null)
+                  setError(null)
+                  setRecording(null)
+                }}
+              >
+                Reassign to “{commandLabels[pending.cmd]}”
+              </button>{' '}
+              <button type="button" className="btn btn--small" onClick={() => (setPending(null), setError(null), setRecording(null))}>
+                Keep it there
+              </button>
+            </>
+          )}
+        </div>
+      )}
       <div className="shortcuts__list">
         {groups.map((g) => (
           <section key={g.title} className="shortcuts__group">
@@ -132,14 +174,30 @@ export function ShortcutsEditor({ onClose }: { onClose(): void }) {
                 <button
                   type="button"
                   className={`shortcuts__combo${recording === cmd ? ' is-recording' : ''}`}
+                  data-testid={`shortcut-${cmd}`}
                   onClick={() => {
                     setError(null)
+                    setPending(null)
                     setRecording(recording === cmd ? null : cmd)
                   }}
                 >
-                  {recording === cmd ? 'Press keys… (Esc cancels)' : map[cmd].length ? map[cmd].map((c) => formatCombo(c)).join('  or  ') : 'Unassigned'}
+                  {recording === cmd ? (adding ? 'Press an extra combo… (Esc cancels)' : 'Press keys… (Esc cancels)') : map[cmd].length ? map[cmd].map((c) => formatCombo(c)).join('  or  ') : 'Unassigned'}
                 </button>
                 <span className="shortcuts__actions">
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    aria-label={`Add another shortcut for ${commandLabels[cmd]}`}
+                    data-tooltip="Add another shortcut"
+                    data-testid={`shortcut-add-${cmd}`}
+                    onClick={() => {
+                      setError(null)
+                      setPending(null)
+                      setRecording(cmd, true)
+                    }}
+                  >
+                    <Plus size={12} />
+                  </button>
                   {map[cmd].length > 0 && (
                     <button type="button" className="icon-btn" aria-label={`Clear ${commandLabels[cmd]}`} data-tooltip="Remove shortcut" onClick={() => setShortcuts({ ...map, [cmd]: [] })}>
                       <X size={12} />

@@ -1,5 +1,8 @@
 import { ChevronLeft, ChevronRight, Crosshair, Maximize, Pause, Play, SkipBack } from 'lucide-react'
 import { onBundledFontsLoaded } from '../text/bundledFonts'
+import { FpsMeter, PreviewRulers, SnapshotButton } from './PlayerExtras'
+import { playerFrameStats } from './frameStats'
+import { previewFit, stepPreviewZoom } from '../../app/timeline3aCommands'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ResolvedFrame } from '@core/composition/resolve'
 import { ASPECT_MENU, applyAspect } from '@core/composition/canvasSize'
@@ -85,6 +88,7 @@ export function PreviewPanel() {
   const pad = 16
   const fitScale = Math.max(0.01, Math.min((stage.width - pad * 2) / W, (stage.height - pad * 2) / H))
   const viewScale = zoom === 'fit' ? fitScale : zoom
+  previewFit.scale = fitScale
   const cssW = Math.max(1, Math.floor(W * viewScale))
   const cssH = Math.max(1, Math.floor(H * viewScale))
   const dpr = window.devicePixelRatio || 1
@@ -167,6 +171,9 @@ export function PreviewPanel() {
       }
       // Skimming (hover over the timeline) wins; a looping hover preview (transition, animation, template) loops its window while paused.
       const t = skimTime(playback.playing) ?? hoverLoopTime(tick, playback.playing)
+      // PF-016: frames drawn / skipped while playing.
+      if (playback.playing && !playback.shuttling) playerFrameStats.frame(t, editorStore.getState().project.settings.fps, performance.now())
+      else if (playerFrameStats.drawn) playerFrameStats.reset()
       if (dirtyRef.current || playback.playing || hoverPreviewAnimating()) {
         shown = t
         dirtyRef.current = false
@@ -353,6 +360,24 @@ export function PreviewPanel() {
     }
   }, [])
 
+  // ⌘ / Ctrl + wheel (or a pinch) zooms the player (KB-033). Native listener so preventDefault works.
+  useEffect(() => {
+    const el = stageRef.current
+    if (!el) return
+    let acc = 0
+    const onWheel = (e: WheelEvent) => {
+      if (!e.metaKey && !e.ctrlKey) return
+      e.preventDefault()
+      acc += e.deltaY
+      if (Math.abs(acc) < 40) return
+      const ps = usePreviewSettings.getState()
+      ps.set({ zoom: stepPreviewZoom(ps.zoom, acc < 0 ? 1 : -1, previewFit.scale) })
+      acc = 0
+    }
+    el.addEventListener('wheel', onWheel, { passive: false })
+    return () => el.removeEventListener('wheel', onWheel)
+  }, [])
+
   useEffect(() => {
     rendererRef.current?.setUseProxies(useProxies)
     dirtyRef.current = true
@@ -431,7 +456,7 @@ export function PreviewPanel() {
             <input type="checkbox" checked={showGrid} onChange={(e) => setPreview({ showGrid: e.target.checked })} />
             Grid
           </label>
-          <label className="preview__toggle" data-tooltip="Snap to canvas centre, edges and other layers while dragging (hold Alt/Option to bypass)">
+          <label className="preview__toggle" data-tooltip="Snap to canvas centre, edges and other layers while dragging (hold ⌥ or ⌘ to bypass)">
             <input type="checkbox" checked={snapping} onChange={(e) => setPreview({ snapping: e.target.checked })} />
             Snap
           </label>
@@ -458,6 +483,8 @@ export function PreviewPanel() {
           <canvas ref={canvasRef} className="preview__canvas" width={backW} height={backH} style={{ width: cssW, height: cssH }} data-testid="preview-canvas" />
           <CanvasOverlay width={cssW} height={cssH} viewScale={viewScale} />
           {compare && <CompareDivider width={cssW} />}
+          <PreviewRulers width={cssW} height={cssH} viewScale={viewScale} />
+          <FpsMeter />
         </div>
         <ScopesPanel />
       </div>
@@ -492,6 +519,7 @@ export function PreviewPanel() {
           <IconButton icon={<ChevronRight size={16} />} label="Next frame" shortcut="→" onClick={() => runCommand('frameForward')} />
         </div>
         <div className="transport__right">
+          <SnapshotButton />
           <AudioMeter />
           <MixerButton />
           <IconButton icon={<Maximize size={14} />} label="Fullscreen preview (Esc exits)" shortcut={getShortcuts().fullscreenPreview[0] ? formatCombo(getShortcuts().fullscreenPreview[0]) : undefined} className="preview__fullscreen" onClick={() => toggleFullscreen(stageRef.current)} />

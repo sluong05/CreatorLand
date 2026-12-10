@@ -26,6 +26,12 @@ export interface PreviewSettings {
   compareSplit: number
   /** Lower the quality automatically while playback drops frames (PF-005, adaptiveQuality.ts). */
   adaptive: boolean
+  /** Rulers along the player edges (KB-034); guides are dragged out of them. */
+  showRulers?: boolean
+  /** Show the project's guides (KB-034; absent = shown). */
+  showGuides?: boolean
+  /** Playback fps / dropped-frames meter over the player (PF-016). */
+  showFps?: boolean
   set(patch: Partial<Omit<PreviewSettings, 'set'>>): void
 }
 
@@ -54,9 +60,9 @@ export const usePreviewSettings = create<PreviewSettings>()((set, get) => ({
   compareSplit: 0.5,
   set(patch) {
     set(patch)
-    const { quality, zoom, showSafeAreas, showGrid, snapping, safeZone, showScopes, scopeMode, adaptive } = get()
+    const { quality, zoom, showSafeAreas, showGrid, snapping, safeZone, showScopes, scopeMode, adaptive, showRulers, showGuides, showFps } = get()
     try {
-      localStorage.setItem(KEY, JSON.stringify({ quality, zoom, showSafeAreas, showGrid, snapping, safeZone, showScopes, scopeMode, adaptive }))
+      localStorage.setItem(KEY, JSON.stringify({ quality, zoom, showSafeAreas, showGrid, snapping, safeZone, showScopes, scopeMode, adaptive, showRulers, showGuides, showFps }))
     } catch {
       /* storage unavailable */
     }

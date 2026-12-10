@@ -23,6 +23,7 @@ import { useExportPresets } from '../export/presetStore'
 import { ShortcutsEditor } from './ShortcutsDialog'
 import { DEFAULT_PREFS, usePrefs, type AutoProxyMinSize } from './appPrefs'
 import { NEW_PROJECT_ASPECTS, NEW_PROJECT_FPS, TIMELINE_ZOOMS, UI_SCALES, type NewProjectAspect, type NewProjectFps } from './prefsModel'
+import type { ShiftStep, TrackDensity } from './prefsModel'
 import type { ProjectsLocation } from '@shared/projectTools'
 import { clearCacheCategories, formatBytes } from './cacheActions'
 import './settings.css'
@@ -334,6 +335,20 @@ function EditingPage() {
       </Row>
       <Row label="Waveforms on audio clips">
         <input type="checkbox" checked={p.timelineWaveforms} onChange={(e) => p.set({ timelineWaveforms: e.target.checked })} data-testid="pref-waveforms" aria-label="Waveforms on audio clips" />
+      </Row>
+      <Row label="Track height" hint="Taller tracks show bigger thumbnails and waveforms.">
+        <select value={p.trackDensity ?? 'normal'} onChange={(e) => p.set({ trackDensity: e.target.value as TrackDensity })} data-testid="pref-track-density" aria-label="Track height">
+          <option value="compact">Compact</option>
+          <option value="normal">Normal</option>
+          <option value="large">Large</option>
+        </select>
+      </Row>
+      <Row label="⇧ + arrow step" hint="How far Shift + Left / Right moves the playhead.">
+        <select value={p.shiftStep ?? 'second'} onChange={(e) => p.set({ shiftStep: e.target.value as ShiftStep })} data-testid="pref-shift-step" aria-label="Shift arrow step">
+          <option value="second">1 second</option>
+          <option value="f5">5 frames</option>
+          <option value="f10">10 frames</option>
+        </select>
       </Row>
     </>
   )

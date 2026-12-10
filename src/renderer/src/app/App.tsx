@@ -1,6 +1,9 @@
 import { useEffect } from 'react'
 import { isDirty } from '@core/store/editorStore'
 import { Toolbar } from '../features/toolbar/Toolbar'
+import { startMenuSync } from './menuSync'
+import { HistoryDialog } from '../features/history/HistoryDialog'
+import { GettingStartedDialog } from '../features/help/GettingStartedDialog'
 import { LibraryPanel } from '../features/library/LibraryPanel'
 import { PreviewPanel } from '../features/preview/PreviewPanel'
 import { PropertiesPanel } from '../features/properties/PropertiesPanel'
@@ -40,6 +43,7 @@ export function App() {
   const setLayout = useUi((s) => s.setLayout)
   const dirty = useEditor(isDirty)
   useGlobalShortcuts(isDesktop)
+  useEffect(() => startMenuSync(), [])
 
   useEffect(() => api.menu.onCommand(runMenuCommand), [])
   useEffect(() => {
@@ -94,6 +98,7 @@ export function App() {
         <ContextMenuLayer />
         <UnsavedDialog />
         <SettingsDialog />
+        <GettingStartedDialog />
         <Toasts />
       </>
     )
@@ -130,6 +135,8 @@ export function App() {
       <SettingsDialog />
       <CoverDialog />
       <VersionsDialog />
+      <HistoryDialog />
+      <GettingStartedDialog />
     </div>
   )
 }

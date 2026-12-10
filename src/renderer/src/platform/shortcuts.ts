@@ -101,6 +101,30 @@ export type CommandId =
   | 'breakApartCompound'
   | 'openCompound'
   | 'closeCompound'
+  | 'bringForward'
+  | 'bringToFront'
+  | 'sendBackward'
+  | 'sendToBack'
+  | 'toggleMainTrack'
+  | 'resetAllProperties'
+  | 'volumeUp'
+  | 'volumeDown'
+  | 'volumeUpMore'
+  | 'volumeDownMore'
+  | 'showSpeed'
+  | 'showCurveSpeed'
+  | 'addMarkerNextColor'
+  | 'previewZoomIn'
+  | 'previewZoomOut'
+  | 'previewZoomFit'
+  | 'toggleRulers'
+  | 'toggleGuides'
+  | 'focusNextPanel'
+  | 'focusPrevPanel'
+  | 'historyPanel'
+  | 'snapshotFrame'
+  | 'toggleFpsMeter'
+  | 'gettingStarted'
 
 export type ShortcutMap = Record<CommandId, string[]>
 
@@ -130,14 +154,14 @@ export const DEFAULT_SHORTCUTS: ShortcutMap = {
   import: ['Mod+I'],
   prevEdit: ['ArrowUp'],
   nextEdit: ['ArrowDown'],
-  prevMarker: ['Shift+ArrowUp'],
-  nextMarker: ['Shift+ArrowDown'],
+  prevMarker: ['Shift+ArrowUp', 'Alt+Shift+M'],
+  nextMarker: ['Shift+ArrowDown', 'Shift+M'],
   secondBack: ['Shift+ArrowLeft'],
   secondForward: ['Shift+ArrowRight'],
   zoomToFit: ['Shift+Z'],
   toggleRipple: ['Mod+Shift+R'],
   toggleSnapping: ['N'],
-  deselect: ['Escape'],
+  deselect: ['Escape', 'Mod+Shift+A'],
   shortcutsDialog: ['Mod+/'],
   deleteLeft: ['Q'],
   deleteRight: ['W'],
@@ -199,7 +223,31 @@ export const DEFAULT_SHORTCUTS: ShortcutMap = {
   createCompound: ['Alt+G'],
   breakApartCompound: ['Alt+Shift+G'],
   openCompound: [],
-  closeCompound: []
+  closeCompound: [],
+  bringForward: ['Mod+]'],
+  bringToFront: ['Mod+Alt+]'],
+  sendBackward: ['Mod+['],
+  sendToBack: ['Mod+Alt+['],
+  toggleMainTrack: [],
+  resetAllProperties: [],
+  volumeUp: ['Mod+Alt+.'],
+  volumeDown: ['Mod+Alt+,'],
+  volumeUpMore: ['Mod+Alt+Shift+.'],
+  volumeDownMore: ['Mod+Alt+Shift+,'],
+  showSpeed: ['Mod+R'],
+  showCurveSpeed: ['Alt+Shift+B'],
+  addMarkerNextColor: ['Alt+M'],
+  previewZoomIn: ['Alt+Shift+='],
+  previewZoomOut: ['Alt+Shift+-'],
+  previewZoomFit: ['Alt+Shift+Z'],
+  toggleRulers: ['Mod+Alt+R'],
+  toggleGuides: ['Mod+;'],
+  focusNextPanel: ['F6'],
+  focusPrevPanel: ['Shift+F6'],
+  historyPanel: ['Mod+Alt+Z'],
+  snapshotFrame: [],
+  toggleFpsMeter: [],
+  gettingStarted: []
 }
 
 /** Native-menu items that are not editor commands (shown by name). */

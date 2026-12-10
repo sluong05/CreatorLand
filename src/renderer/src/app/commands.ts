@@ -5,7 +5,6 @@
  */
 import { breakApartCompound, closeCompound, createCompound, openCompound } from '@core/timeline/compound'
 import { compoundTimeAt } from '@core/composition/resolve'
-import { addMarker } from '@core/timeline/operations'
 import { setClipsReverse } from '@core/speed/speedOps'
 import { ensureReversedPreviews } from '../features/library/mediaJobs'
 import { freezeTarget, insertFreezeFrame } from '@core/timeline/freezeFrame'
@@ -35,6 +34,10 @@ import { editCommandLabels, isEditCommand, runEditCommand } from './editCommands
 import { copySelectedKeyframes, noteClipsCopied, pasteKeyframesIfCopied } from '../features/keyframes/keyframeKeys'
 import { useEditModes } from '../features/timeline/editModes'
 import { audioCommandLabels, isAudioCommand, runAudioCommand } from './audioCommands'
+import { withUndoToast } from './undoToast'
+import { GETTING_STARTED_EVENT } from './events3a'
+import { isEchoOfKey } from './menuSync'
+import { addMarkerAtPlayhead, isTimeline3aCommand, runTimeline3aCommand, timeline3aCommandLabels } from './timeline3aCommands'
 
 const s = () => editorStore.getState()
 
@@ -133,6 +136,8 @@ export function closeCompoundLevels(levels: number): void {
   }
 }
 
+const deletedMessage = (n: number, ripple: boolean) => `Deleted ${n} clip${n === 1 ? '' : 's'}${ripple ? ' and closed the gap' : ''}`
+
 function report(r: { ok: boolean; error?: string }): void {
   if (!r.ok && r.error) toast(r.error, 'error')
 }
@@ -199,7 +204,8 @@ export const commandLabels: Record<CommandId, string> = {
   createCompound: 'Create compound clip',
   breakApartCompound: 'Break apart compound clip',
   openCompound: 'Edit compound clip contents',
-  closeCompound: 'Leave compound clip (back to parent timeline)'
+  closeCompound: 'Leave compound clip (back to parent timeline)',
+  ...timeline3aCommandLabels
 }
 
 /** Opens the cover designer (features/cover/CoverDialog.tsx). */
@@ -231,6 +237,7 @@ export function runCommand(cmd: CommandId): void {
   if (isTimelineCommand(cmd)) return runTimelineCommand(cmd)
   if (isEditCommand(cmd)) return runEditCommand(cmd)
   if (isAudioCommand(cmd)) return runAudioCommand(cmd)
+  if (isTimeline3aCommand(cmd)) return runTimeline3aCommand(cmd)
   switch (cmd) {
     case 'save':
       return void saveProject()
@@ -285,13 +292,13 @@ export function runCommand(cmd: CommandId): void {
       if (deleteSelectedGap()) return
       if (!st.selection.clipIds.length && st.selection.transitionId) return removeSelectedTransition()
       // In ripple mode a plain delete closes the gap too.
-      if (st.selection.clipIds.length) report(st.deleteSelection(st.rippleMode))
+      if (st.selection.clipIds.length) report(withUndoToast(st.deleteSelection(st.rippleMode), deletedMessage(st.selection.clipIds.length, st.rippleMode)))
       return
     case 'rippleDelete':
       if (deleteSelectedKeyframes()) return
       if (deleteSelectedGap()) return
       if (!st.selection.clipIds.length && st.selection.transitionId) return removeSelectedTransition()
-      if (st.selection.clipIds.length) report(st.deleteSelection(true))
+      if (st.selection.clipIds.length) report(withUndoToast(st.deleteSelection(true), deletedMessage(st.selection.clipIds.length, true)))
       return
     case 'selectAll':
       return st.selectAll()
@@ -315,7 +322,8 @@ export function runCommand(cmd: CommandId): void {
     case 'jumpEnd':
       return st.setPlayhead(projectDuration(st.project))
     case 'addMarker':
-      return report(st.apply('Add marker', (p) => void addMarker(p, st.playhead)))
+      // With one clip selected under the playhead, the marker goes on the clip (TL-034).
+      return addMarkerAtPlayhead()
     case 'zoomIn':
       return st.setZoom(st.pxPerSecond * 1.25)
     case 'zoomOut':
@@ -337,7 +345,11 @@ export function runCommand(cmd: CommandId): void {
     case 'secondBack':
     case 'secondForward': {
       st.setPlaying(false)
-      const t = st.playhead + (cmd === 'secondBack' ? -1 : 1) * secondsToUs(1)
+      const dir = cmd === 'secondBack' ? -1 : 1
+      // Settings › Editing: ⇧ + arrow steps 1 s, 5 or 10 frames (KB-005).
+      const step = usePrefs.getState().shiftStep ?? 'second'
+      if (step !== 'second') return st.setPlayhead(Math.max(0, stepFrames(st.playhead, dir * (step === 'f5' ? 5 : 10), fps)))
+      const t = st.playhead + dir * secondsToUs(1)
       return st.setPlayhead(snapToFrame(Math.max(0, t), fps))
     }
     case 'zoomToFit':
@@ -461,11 +473,20 @@ export function runMenuCommand(cmd: MenuCommand): void {
     case 'settings':
       window.dispatchEvent(new Event(SETTINGS_DIALOG_EVENT))
       return
+    case 'gettingStarted':
+      // Help menu: works on the home screen too.
+      window.dispatchEvent(new Event(GETTING_STARTED_EVENT))
+      return
+    case 'shortcutsDialog':
+      window.dispatchEvent(new Event(SHORTCUTS_DIALOG_EVENT))
+      return
     case 'uiZoomIn':
     case 'uiZoomOut':
     case 'uiZoomReset':
       return stepUiScale(cmd)
     default:
+      // The menu accelerator and the keyboard handler saw the same press: run it once (KB-039).
+      if (isEchoOfKey(cmd)) return
       runCommand(cmd as CommandId)
   }
 }

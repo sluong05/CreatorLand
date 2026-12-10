@@ -1,5 +1,6 @@
 /** Speed: constant speed with "keep pitch", or a smooth speed curve with presets and an editable graph. */
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { SPEED_PANEL_EVENT } from '../../app/events3a'
 import { clearSpeedCurve, MAX_CLIP_SPEED, MIN_CLIP_SPEED, setClipsReverse, setSpeedCurve, speedForDuration } from '@core/speed/speedOps'
 import { MAX_AUDIBLE_SPEED } from '@core/composition/resolve'
 import { ensureReversedPreviews, jobKey, useMediaJobs } from '../library/mediaJobs'
@@ -166,20 +167,32 @@ function ReverseToggle({ clip, project }: { clip: AudibleClip; project: Project 
 export function SpeedSection({ clip, project }: { clip: AudibleClip; project: Project }) {
   const curved = !!clip.speedCurve
   const [mode, setMode] = useState<'normal' | 'curve'>(curved ? 'curve' : 'normal')
+  const sectionRef = useRef<HTMLDivElement>(null)
+  // ⌘R / ⌥⇧B (KB-025): bring this section into view, on the Normal or Curve tab.
+  useEffect(() => {
+    const onShow = (e: Event) => {
+      const want = (e as CustomEvent<string>).detail === 'curve' ? 'curve' : 'normal'
+      setMode(want)
+      sectionRef.current?.scrollIntoView({ block: 'start', behavior: 'auto' })
+      sectionRef.current?.querySelector<HTMLElement>(`[data-speed-mode="${want}"]`)?.focus()
+    }
+    window.addEventListener(SPEED_PANEL_EVENT, onShow)
+    return () => window.removeEventListener(SPEED_PANEL_EVENT, onShow)
+  }, [])
   const frozen = clip.type === 'video' && clip.freezeFrame
   if (frozen) return <FreezeSection clip={clip} project={project} />
   const fps = project.settings.fps
   return (
-    <div className="prop-section" data-testid="speed-section">
+    <div className="prop-section" data-testid="speed-section" data-mode={mode} ref={sectionRef}>
       <div className="prop-title-row">
         <span className="prop-section__title">Speed</span>
         <GroupResetButton clipId={clip.id} group="speed" />
       </div>
       <div className="seg-toggle" role="tablist">
-        <button type="button" role="tab" aria-selected={mode === 'normal'} className={mode === 'normal' ? 'is-on' : ''} onClick={() => setMode('normal')}>
+        <button type="button" role="tab" data-speed-mode="normal" aria-selected={mode === 'normal'} className={mode === 'normal' ? 'is-on' : ''} onClick={() => setMode('normal')}>
           Normal
         </button>
-        <button type="button" role="tab" aria-selected={mode === 'curve'} className={mode === 'curve' ? 'is-on' : ''} onClick={() => setMode('curve')}>
+        <button type="button" role="tab" data-speed-mode="curve" aria-selected={mode === 'curve'} className={mode === 'curve' ? 'is-on' : ''} onClick={() => setMode('curve')}>
           Curve
         </button>
       </div>

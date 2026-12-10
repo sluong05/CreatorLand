@@ -52,7 +52,8 @@ import { TrackHeader, applyOrToast } from './TrackHeader'
 import { scrubAudioAt } from './audioScrub'
 import { useAudioSegments } from './audioSegments'
 import { AudioToolbarButtons } from './AudioToolbarButtons'
-import { trackHeight } from '@core/model/trackHeight'
+import { canRetimeByDrag, formatSpeed, retimeToDuration, type RetimeBase } from '@core/timeline/retime'
+import { TRACK_DENSITY_SCALE, setTrackDensityScale, trackHeight } from '@core/model/trackHeight'
 import { HEADER_W, RULER_H, SNAP_PX, fitZoom, maxZoomFor, toT, toX, visibleTicks } from './geometry'
 import './timeline.css'
 import { TransitionBadges } from './TransitionBadges'
@@ -63,6 +64,7 @@ import { HoverLine } from './HoverLine'
 import { effectiveDropMode, useEditModes } from './editModes'
 import { TIMELINE_FOCUS_CLIP_EVENT, signedTimecode } from './timelineKeyboard'
 import './editMenus'
+import './menus3a'
 
 export const MEDIA_DRAG_TYPE = 'application/x-creatorland-media'
 
@@ -111,6 +113,8 @@ interface DragState {
   magnetDrag: boolean
   /** Duration of the grabbed clip at gesture start (ripple trim-start is computed from it). */
   clipDuration: Micros
+  /** ⌥ held on an edge at pointer down: the drag changes speed instead of trimming (VE-044). */
+  retime?: RetimeBase | null
 }
 
 interface InsertHint {
@@ -166,6 +170,9 @@ export function TimelinePanel() {
   const linkage = useEditor((s) => s.project.settings.linkage !== false)
   const range = useEditor((s) => timelineRange(s.project))
   const gapSel = useTimelineUi((s) => s.gap)
+  // Track height preset (TL-050): applied before any lane is measured in this render.
+  const density = usePrefs((s) => s.trackDensity ?? 'normal')
+  setTrackDensityScale(TRACK_DENSITY_SCALE[density])
   const scrollRef = useRef<HTMLDivElement>(null)
   const drag = useRef<DragState | null>(null)
   const [snapLine, setSnapLine] = useState<Micros | null>(null)
@@ -239,6 +246,38 @@ export function TimelinePanel() {
     window.addEventListener(TIMELINE_FOCUS_CLIP_EVENT, onFocusClip)
     return () => window.removeEventListener(TIMELINE_FOCUS_CLIP_EVENT, onFocusClip)
   }, [])
+  // ⌥ + wheel scrolls the timeline sideways (TL-031 / KB-028). Native listener: React's wheel handler is passive.
+  useEffect(() => {
+    const el = scrollRef.current
+    if (!el) return
+    const onWheel = (e: WheelEvent) => {
+      if (!e.altKey || e.ctrlKey || e.metaKey) return
+      const d = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX
+      if (!d) return
+      e.preventDefault()
+      el.scrollLeft += d * (e.deltaMode === 1 ? 16 : 1)
+    }
+    el.addEventListener('wheel', onWheel, { passive: false })
+    return () => el.removeEventListener('wheel', onWheel)
+  }, [])
+
+  // A clip selected elsewhere (the player, a properties link) that is off screen: scroll the timeline to it (TL-052).
+  useEffect(() => {
+    if (selection.length !== 1) return
+    const el = scrollRef.current
+    const st = editorStore.getState()
+    const c = st.project.clips[selection[0]]
+    if (!el || !c || drag.current) return
+    const x0 = toX(c.start, st.pxPerSecond)
+    const x1 = toX(clipEnd(c), st.pxPerSecond)
+    const visW = el.clientWidth - HEADER_W
+    if (x1 < el.scrollLeft || x0 > el.scrollLeft + visW) el.scrollLeft = Math.max(0, x0 - 40)
+    const ti = st.project.tracks.findIndex((t) => t.id === c.trackId)
+    const top = st.project.tracks.slice(0, ti).reduce((h, t) => h + trackHeight(t), 0)
+    const h = ti >= 0 ? trackHeight(st.project.tracks[ti]) : 0
+    const visH = el.clientHeight - RULER_H
+    if (ti >= 0 && (top + h < el.scrollTop || top > el.scrollTop + visH)) el.scrollTop = Math.max(0, top - 8)
+  }, [selection])
   const audioSegments = useAudioSegments(project)
   const trackTops = useMemo(() => {
     let y = 0
@@ -247,7 +286,7 @@ export function TimelinePanel() {
       y += trackHeight(t)
       return { id: t.id, top, height: trackHeight(t) }
     })
-  }, [project.tracks])
+  }, [project.tracks, density])
   const totalTracksH = trackTops.reduce((h, t) => h + t.height, 0)
 
   // --- viewport tracking (virtualization) ---
@@ -486,7 +525,8 @@ export function TimelinePanel() {
         insert: null,
         companions,
         magnetDrag,
-        clipDuration: clip.duration
+        clipDuration: clip.duration,
+        retime: kind !== 'move' && e.altKey && canRetimeByDrag(p, clip.id) ? { duration: clip.duration, speed: (clip as { speed: number }).speed, end: clipEnd(clip) } : null
       }
       const target = e.currentTarget as HTMLElement
       target.setPointerCapture(e.pointerId)
@@ -500,7 +540,8 @@ export function TimelinePanel() {
           const what = d.insert?.mode === 'overwrite' ? 'Overwrite at' : d.insert?.mode === 'newTrack' ? 'New track at' : d.insert ? 'Insert at' : 'Start'
           setReadout({ x: ev.clientX, y: ev.clientY, start, duration: c.duration, text: `${what} ${formatTimecode(start, fpsNow)}  ${signedTimecode(start - d.clipStart, fpsNow)}` })
         } else {
-          setReadout({ x: ev.clientX, y: ev.clientY, start: c.start, duration: c.duration, text: `Duration ${formatTimecode(c.duration, fpsNow)}  ${signedTimecode(c.duration - d.clipDuration, fpsNow)}` })
+          const speed = d.retime && 'speed' in c ? `  Speed ${formatSpeed(c.speed)}` : ''
+          setReadout({ x: ev.clientX, y: ev.clientY, start: c.start, duration: c.duration, text: `Duration ${formatTimecode(c.duration, fpsNow)}  ${signedTimecode(c.duration - d.clipDuration, fpsNow)}${speed}` })
         }
       }
       const move = (ev: PointerEvent) => {
@@ -600,7 +641,13 @@ export function TimelinePanel() {
         } else {
           // Main-track clips trim as ripple while the magnet is on (Main never opens a gap).
           const ripple = s.rippleMode || (magnetOn(s.project) && s.project.clips[d.ids[0]]?.trackId === mainTrack(s.project)?.id)
-          if (d.kind === 'trim-start' && ripple) {
+          if (d.retime) {
+            // ⌥-drag an edge: same footage, new speed (VE-044).
+            const base = d.retime
+            const wanted = d.kind === 'trim-end' ? d.clipDuration + delta : d.clipDuration - delta
+            const r = s.apply('Change speed', (pr) => retimeToDuration(pr, d.ids[0], base, wanted, { ripple, fromStart: d.kind === 'trim-start' }), { mergeKey: d.key })
+            if (!r.ok) toast(r.error, 'error')
+          } else if (d.kind === 'trim-start' && ripple) {
             // Ripple keeps the clip's start, so aim for a duration (each step of the gesture re-applies from the last).
             s.apply('Trim clip', (pr) => {
               const c = pr.clips[d.ids[0]]

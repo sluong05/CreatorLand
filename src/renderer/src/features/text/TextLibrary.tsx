@@ -437,7 +437,16 @@ function SubtitlesSection() {
                   value={c.text.content}
                   onChange={(e) => editCue(c.id, e.target.value)}
                   onKeyDown={(e) => {
-                    // Enter splits the caption at the cursor; Shift+Enter is a line break.
+                    // Enter splits the caption at the cursor; Shift+Enter or ⌘Enter is a line break (KB-036).
+                    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) {
+                      e.preventDefault()
+                      const el = e.currentTarget
+                      const a = el.selectionStart
+                      const b = el.selectionEnd
+                      editCue(c.id, el.value.slice(0, a) + '\n' + el.value.slice(b))
+                      requestAnimationFrame(() => el.setSelectionRange(a + 1, a + 1))
+                      return
+                    }
                     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                       e.preventDefault()
                       splitCueAtCaret(c, e.currentTarget.selectionStart)

@@ -22,6 +22,7 @@ import type { ExportCapabilities, ExportJob, ExportSettings, ExportWorkerInit } 
 import type { AiApi } from './ai'
 import type { SmartCutApi } from './smartCut'
 import type { SfxCatalog } from './sfx'
+import type { MenuState } from './menuState'
 
 export const IPC = {
   appGetInfo: 'app:getInfo',
@@ -86,6 +87,8 @@ export const IPC = {
   projectRecoverable: 'project:recoverable',
   projectRecover: 'project:recover',
   appForceClose: 'app:forceClose',
+  /** renderer -> main: shortcuts and toggle states for the native menu (KB-039). */
+  appMenuState: 'app:menuState',
   /** main -> renderer: packaging progress */
   projectPackageProgress: 'project:packageProgress',
   /** main -> renderer: media job progress/state */
@@ -218,6 +221,67 @@ export type MenuCommand =
   | 'uiZoomIn'
   | 'uiZoomOut'
   | 'uiZoomReset'
+  | 'shortcutsDialog'
+  | 'gettingStarted'
+  | 'historyPanel'
+  | 'delete'
+  | 'rippleDelete'
+  | 'deselect'
+  | 'splitAll'
+  | 'deleteLeft'
+  | 'deleteRight'
+  | 'insertAtPlayhead'
+  | 'separateAudio'
+  | 'reverseClip'
+  | 'showSpeed'
+  | 'showCurveSpeed'
+  | 'toggleEnabled'
+  | 'group'
+  | 'ungroup'
+  | 'toggleLink'
+  | 'renameClip'
+  | 'bringForward'
+  | 'bringToFront'
+  | 'sendBackward'
+  | 'sendToBack'
+  | 'toggleMainTrack'
+  | 'resetAllProperties'
+  | 'volumeUp'
+  | 'volumeDown'
+  | 'toggleSnapping'
+  | 'toggleRipple'
+  | 'toggleMagnet'
+  | 'toggleLinkage'
+  | 'zoomIn'
+  | 'zoomOut'
+  | 'zoomToFit'
+  | 'addMarker'
+  | 'addMarkerNextColor'
+  | 'nextMarker'
+  | 'prevMarker'
+  | 'markIn'
+  | 'markOut'
+  | 'clearRange'
+  | 'playPause'
+  | 'frameBack'
+  | 'frameForward'
+  | 'jumpStart'
+  | 'jumpEnd'
+  | 'goToTime'
+  | 'playRange'
+  | 'fullscreenPreview'
+  | 'snapshotFrame'
+  | 'previewZoomIn'
+  | 'previewZoomOut'
+  | 'previewZoomFit'
+  | 'toggleRulers'
+  | 'toggleGuides'
+  | 'toggleSafeZones'
+  | 'toggleScopes'
+  | 'toggleFpsMeter'
+  | 'focusNextPanel'
+  | 'prevEdit'
+  | 'nextEdit'
 
 export type NativeEditCommand = 'undo' | 'redo' | 'cut' | 'copy' | 'paste' | 'selectAll' | 'delete'
 
@@ -454,6 +518,8 @@ export interface CreatorLandApi {
     setDocumentEdited(edited: boolean): Promise<void>
     /** Close the window without asking again (after the renderer handled unsaved changes). */
     forceClose(): Promise<void>
+    /** Native menu accelerators, key hints and checkmarks (KB-039; see shared/menuState.ts). */
+    setMenuState(state: MenuState): Promise<void>
     /** Take (and clear) the project files the OS asked CreatorLand to open, oldest first. */
     takeOpenFiles(): Promise<string[]>
     /** Called when the OS hands over another project file (then call takeOpenFiles). */

@@ -3,6 +3,7 @@
  * returns a current-schema Project (or throws). Add a step to MIGRATIONS
  * whenever PROJECT_SCHEMA_VERSION is bumped.
  */
+import { sanitizeGuides } from '../composition/guides'
 import { normalizeVoiceEffect } from '../audio/voiceEffects'
 import { normalizeAudioFx } from '../audio/audioFx'
 import { TRACK_HEIGHT_MAX, TRACK_HEIGHT_MIN } from './trackHeight'
@@ -45,6 +46,12 @@ function fillOptionalDefaults(doc: Record<string, unknown>): void {
   if (settings && typeof settings === 'object') {
     if (typeof settings.mainMagnet !== 'boolean') settings.mainMagnet = false
     if (typeof settings.linkage !== 'boolean') settings.linkage = true
+    // Player guides (KB-034): well-formed entries only.
+    if (settings.guides !== undefined) {
+      const g = sanitizeGuides(settings.guides)
+      if (g) settings.guides = g
+      else delete settings.guides
+    }
   }
   // A range must be two finite times with in < out; anything else means "no range".
   const range = doc.range as { in?: unknown; out?: unknown } | null | undefined
@@ -85,6 +92,17 @@ function fillClipDefaults(raw: unknown): void {
     if (!a || typeof a !== 'object') continue
     if (typeof a.pan !== 'number') a.pan = 0
     if (typeof a.channels !== 'string') a.channels = 'stereo'
+  }
+  // Clip markers (TL-034): drop anything that is not a list of {id, time, label, color}.
+  for (const c of Object.values(clips) as { markers?: unknown }[]) {
+    if (!c || c.markers === undefined) continue
+    const ok = Array.isArray(c.markers) ? c.markers.filter((m) => m && typeof m === 'object' && typeof m.id === 'string' && Number.isFinite(m.time)) : []
+    for (const m of ok) {
+      if (typeof m.label !== 'string') m.label = ''
+      if (typeof m.color !== 'string') m.color = '#f5a524'
+    }
+    if (ok.length) c.markers = ok
+    else delete c.markers
   }
 }
 

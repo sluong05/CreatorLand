@@ -10,7 +10,7 @@ import { clampTransitionDuration } from '@core/timeline/transitions'
 import { clearHoverPreview, setHoverPreview } from './hoverPreview'
 import { shapeRevealPath } from '../preview/render/compositor'
 import { applyTransitionHere } from './apply'
-import { CategoryChips, ChipEmpty, FavoriteStar, useCategory, useChipItems } from './LibraryGrid'
+import { CategoryChips, ChipEmpty, FavoriteStar, SearchBox, useCategory, useChipItems } from './LibraryGrid'
 import { libraryMenu } from './libraryMenu'
 import { markUsed } from '../../state/userLibrary'
 import { useTransitionFrames } from './liveThumbs'
@@ -229,11 +229,16 @@ export function TransitionsTab() {
     if (!id) return null
     return Object.values(s.project.transitions).find((t) => t.fromClipId === id || t.toClipId === id)?.type ?? null
   })
-  const items = useChipItems(TRANSITIONS, cat, 'transition', (t) => t.type, (t) => cat === 'all' || t.category === cat)
+  // UI-007: search by name (or category), like the other library tabs.
+  const [q, setQ] = useState('')
+  const needle = q.trim().toLowerCase()
+  const items = useChipItems(TRANSITIONS, cat, 'transition', (t) => t.type, (t) => cat === 'all' || t.category === cat, (t) => !needle || t.name.toLowerCase().includes(needle) || t.category.toLowerCase().includes(needle))
   return (
     <div className="fx-tab">
+      <SearchBox value={q} onChange={setQ} placeholder="Search transitions" />
       <CategoryChips items={TRANSITION_CATEGORIES} value={cat} onChange={setCat} library="transition" />
       <ChipEmpty chip={cat} count={items.length} />
+      {needle && !items.length && <p className="fx-hint" data-testid="transitions-no-match">No transition matches “{q.trim()}”.</p>}
       <label className="fx-duration">
         Duration
         <input type="range" min={0.2} max={3} step={0.1} value={dur} onChange={(e) => setDur(Number(e.target.value))} aria-label="Transition duration" />

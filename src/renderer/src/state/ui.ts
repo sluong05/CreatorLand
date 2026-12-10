@@ -21,6 +21,13 @@ export interface Toast {
   id: number
   kind: 'info' | 'error' | 'success'
   message: string
+  /** Optional button on the toast (UI-016, e.g. Undo). Running it dismisses the toast. */
+  action?: ToastAction
+}
+
+export interface ToastAction {
+  label: string
+  run(): void
 }
 
 interface UiState {
@@ -36,7 +43,7 @@ interface UiState {
   /** Default sizes, every panel shown. */
   resetLayout(): void
   setLibraryTab(tab: LibraryTab): void
-  toast(message: string, kind?: Toast['kind']): void
+  toast(message: string, kind?: Toast['kind'], action?: ToastAction): void
   dismissToast(id: number): void
 }
 
@@ -122,14 +129,15 @@ export const useUi = create<UiState>()((set, get) => ({
   setLibraryTab(libraryTab) {
     set({ libraryTab })
   },
-  toast(message, kind = 'info') {
+  toast(message, kind = 'info', action) {
     const id = ++toastSeq
-    set((s) => ({ toasts: [...s.toasts.slice(-4), { id, kind, message }] }))
-    setTimeout(() => get().dismissToast(id), kind === 'error' ? 6000 : 3000)
+    set((s) => ({ toasts: [...s.toasts.slice(-4), { id, kind, message, ...(action ? { action } : {}) }] }))
+    // Toasts with a button stay longer so there is time to reach it.
+    setTimeout(() => get().dismissToast(id), action ? 8000 : kind === 'error' ? 6000 : 3000)
   },
   dismissToast(id) {
     set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }))
   }
 }))
 
-export const toast = (message: string, kind?: Toast['kind']): void => useUi.getState().toast(message, kind)
+export const toast = (message: string, kind?: Toast['kind'], action?: ToastAction): void => useUi.getState().toast(message, kind, action)

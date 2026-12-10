@@ -23,6 +23,8 @@ import { useTimelineUi } from './timelineUi'
 import { editorStore } from '../../state/editor'
 import { toast } from '../../state/ui'
 import { clipAriaLabel, onClipKeyDown } from './timelineKeyboard'
+import { AnimationRamps, ClipBadgeIcons, ClipMarkerFlags } from './ClipDecorations'
+import { formatSpeed } from '@core/timeline/retime'
 
 /** Longest clip name kept (longer names are cut). */
 export const MAX_CLIP_NAME = 200
@@ -186,10 +188,13 @@ function ClipViewImpl({ clip, media, pps, view0, view1, height, selected, tabSto
       )}
       <div className="clip__handle clip__handle--start" onPointerDown={(e) => onPointerDown(e, clip, 'trim-start')} />
       {renaming ? <ClipRename clip={clip} /> : <span className="clip__label">{clip.type === 'text' ? clip.text.content || clip.name : clip.name}</span>}
-      {'speed' in clip && clip.speed !== 1 && <span className="clip__badge">{clip.speed}×</span>}
+      {'speed' in clip && clip.speed !== 1 && <span className="clip__badge">{formatSpeed(clip.speed)}</span>}
       {'reverse' in clip && clip.reverse && <span className="clip__badge">Reverse</span>}
       {media?.missing && <span className="clip__badge clip__badge--warn">Missing media</span>}
       {clip.type === 'compound' && <span className="clip__badge">Compound</span>}
+      <ClipBadgeIcons clip={clip} />
+      <AnimationRamps clip={clip} pps={pps} selected={selected} />
+      <ClipMarkerFlags clip={clip} pps={pps} />
       {hasWave && <ClipAudioEnvelope clip={clip as VideoClip | AudioClip} pps={pps} view0={view0} view1={view1} under={clip.type === 'video'} />}
       {(clip.type === 'audio' || (clip.type === 'video' && !clip.freezeFrame)) && media && (media.beats || media.beatEdits) && (
         <ClipBeats clip={clip} media={media} pps={pps} view0={view0} view1={view1} selected={selected} />

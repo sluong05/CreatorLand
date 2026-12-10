@@ -165,6 +165,16 @@ export interface ProjectSettings {
    * rate ('fps'), then this is cleared. Absent = fixed settings.
    */
   matchFirstClip?: 'format' | 'fps' | null
+  /** Player guides (KB-034) dragged out of the rulers; layers snap to them. Absent = none. */
+  guides?: CanvasGuide[]
+}
+
+/** A user guide on the canvas: a vertical line at x = pos·width ('x') or a horizontal one at y = pos·height ('y'). */
+export interface CanvasGuide {
+  id: Id
+  axis: 'x' | 'y'
+  /** 0..1 of the canvas width / height. */
+  pos: number
 }
 
 export interface DuckingSettings {
@@ -377,7 +387,8 @@ interface ClipBase {
   /** Per-property keyframe tracks. Keys are `AnimatableProperty` paths. */
   keyframes: KeyframeMap
   /** Follows a motion track (visual clips); the generated keyframes are the source of truth for rendering. */
-  trackingLink?: TrackingLink | null
+  trackingLink?: TrackingLink | null  /** Clip markers (TL-034): times are clip-local µs, so they move with the clip. Absent = none. */
+  markers?: Marker[]
 }
 
 /** Fields shared by clips that play a slice of a media file. */
