@@ -13,7 +13,7 @@ import { ASPECT_PRESETS, createAudioClip, createAudioProps } from '@core/model/f
 import { exportSourcePath } from '@core/model/mediaPaths'
 import { addClip, findOrCreateTrackFor } from '@core/timeline/operations'
 import type { AspectPreset, AudioClip, Clip, Id, MediaAsset, MediaClip, Project } from '@core/model/types'
-import type { AiJob, AiJobResult, AiJobSpec, AiModelId, AiStatus, SourceSpan, TtsVoice, VoicePresetId } from '@shared/ai'
+import type { AiJob, AiJobResult, AiJobSpec, AiModelId, AiStatus, CutoutSubject, ModelVerifyResult, SourceSpan, TtsVoice, VoicePresetId } from '@shared/ai'
 import { editorStore } from '../../state/editor'
 import { toast } from '../../state/ui'
 import { api } from '../../platform/api'
@@ -91,6 +91,30 @@ export async function deleteModel(id: AiModelId): Promise<void> {
   const r = await api.ai.deleteModel(id)
   if (!r.ok) toast(r.error, 'error')
   await refreshStatus()
+}
+
+/** Check an installed model's files against their checksums; returns the result shown in the panel. */
+export async function verifyModel(id: AiModelId): Promise<ModelVerifyResult | null> {
+  const model = useAi.getState().status?.models.find((m) => m.id === id)
+  const r = await api.ai.verifyModel(id)
+  if (!r.ok) {
+    toast(r.error, 'error')
+    return null
+  }
+  if (r.value.intact) toast(`${model?.label ?? id}: all ${r.value.files} files are intact`, 'success')
+  else toast(`${model?.label ?? id}: ${r.value.problems[0]}${r.value.problems.length > 1 ? ` (+${r.value.problems.length - 1} more)` : ''}. Download it again to repair it.`, 'error')
+  return r.value
+}
+
+/** Delete and download a model again (repairs a damaged install). */
+export async function redownloadModel(id: AiModelId): Promise<void> {
+  const r = await api.ai.deleteModel(id)
+  if (!r.ok) {
+    toast(r.error, 'error')
+    return
+  }
+  await refreshStatus()
+  await downloadModel(id)
 }
 
 // ---------------------------------------------------------------------------
@@ -287,7 +311,7 @@ export async function applyVoiceEffect(preset: VoicePresetId, label: string): Pr
 // Background removal (person cutout)
 // ---------------------------------------------------------------------------
 
-export async function removeBackground(): Promise<void> {
+export async function removeBackground(opts: { subject?: CutoutSubject; smoothing?: number } = {}): Promise<void> {
   const targets = selectedClips().filter((c) => (c.type === 'video' || c.type === 'image') && mediaOf(c)?.hasVideo !== false)
   if (!targets.length) {
     toast('Select a video or photo clip to remove its background', 'error')
@@ -297,7 +321,10 @@ export async function removeBackground(): Promise<void> {
     const asset = mediaOf(clip)!
     const image = clip.type === 'image'
     const span: SourceSpan = image ? { path: exportSourcePath(asset), start: 0, duration: 0 } : spanOf(clip as MediaClip, asset)
-    const r = await runJob({ kind: 'cutout', span, image }, `Remove background: ${asset.name}`)
+    const r = await runJob(
+      { kind: 'cutout', span, image, ...(opts.subject === 'object' ? { subject: 'object' as const } : {}), ...(opts.smoothing !== undefined && !image ? { smoothing: opts.smoothing } : {}) },
+      `Remove background: ${asset.name}`
+    )
     if (!r || r.kind !== 'cutout') return
     const out = await mediaForPath(r.path)
     if (!out) return

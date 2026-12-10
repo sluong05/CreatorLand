@@ -50,6 +50,8 @@ export function layerLook(L: VisualLayer, withBlur = false, H = 0): Look | null 
     // Sigma as a fraction of the layer's height (the kernels work in layer units).
     if (sigma > 0.1 && Math.abs(L.box.height) > 0) effects.push({ type: 'gaussian-blur', P: [sigma / Math.abs(L.box.height)] })
   }
+  // Cutout edge refinement first, so effects (outline, aura…) follow the refined edge.
+  if (L.matte && Math.abs(L.box.height) > 0) effects.unshift({ type: 'matte-refine', P: [L.matte.choke / Math.abs(L.box.height), L.matte.feather / Math.abs(L.box.height)] })
   if (!lut && !preLut && !effects.length) return null
   return { preLut, preLutMix: L.lut?.intensity ?? 0, lut, lutMix: L.filter?.intensity ?? 0, effects, time: L.time }
 }

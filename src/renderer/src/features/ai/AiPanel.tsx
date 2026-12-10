@@ -4,12 +4,12 @@
  * Everything runs on this computer.
  */
 import { useEffect, useMemo, useState } from 'react'
-import { Captions, Crop, Crosshair, Download, FolderOpen, Mic, PersonStanding, Scissors, Trash2, Wand2, X } from 'lucide-react'
+import { Captions, Crop, Crosshair, Download, FolderOpen, Mic, PersonStanding, RotateCw, Scissors, ShieldCheck, Trash2, Wand2, X } from 'lucide-react'
 import { CAPTION_LANGUAGES, CAPTION_LENGTHS } from '@core/ai/captions'
 import { CAPTION_STYLE_PRESETS } from '@core/text/words'
 import { BODY_EFFECTS } from '@core/effects/bodyEffects'
 import type { AspectPreset } from '@core/model/types'
-import { VOICE_PRESETS, type AiJob, type AiModelId, type AiModelInfo } from '@shared/ai'
+import { VOICE_PRESETS, type AiJob, type AiModelId, type AiModelInfo, type CutoutSubject } from '@shared/ai'
 import { useEditor } from '../../state/editor'
 import { api } from '../../platform/api'
 import {
@@ -22,8 +22,10 @@ import {
   deleteModel,
   downloadModel,
   generateCaptions,
+  redownloadModel,
   refreshStatus,
   removeBackground,
+  verifyModel,
   speak,
   useAi
 } from './aiActions'
@@ -67,11 +69,17 @@ function JobRow({ job }: { job: AiJob }) {
 }
 
 function ModelRow({ m, busy }: { m: AiModelInfo; busy: boolean }) {
+  const [check, setCheck] = useState<{ state: 'checking' } | { state: 'done'; intact: boolean; text: string } | null>(null)
+  const verify = async () => {
+    setCheck({ state: 'checking' })
+    const r = await verifyModel(m.id)
+    setCheck(r ? { state: 'done', intact: r.intact, text: r.intact ? `Verified: ${r.files} file${r.files === 1 ? '' : 's'} intact` : r.problems.join(' · ') } : null)
+  }
   return (
     <div className="ai-model" data-testid={`ai-model-${m.id}`} data-installed={m.installed ? 'true' : 'false'}>
       <div className="ai-model__text">
         <div className="ai-model__name">
-          {m.label} {m.installed && <span className="ai-badge">Installed</span>}
+          {m.label} {m.installed ? <span className="ai-badge">Installed</span> : <span className="ai-badge ai-badge--muted">Optional</span>}
         </div>
         <div className="ai-model__desc">{m.description}</div>
         {m.outdated && (
@@ -84,7 +92,28 @@ function ModelRow({ m, busy }: { m: AiModelInfo; busy: boolean }) {
         )}
         <div className="ai-model__meta">
           {mb(m.bytesOnDisk, m.sizeMb)} · {m.license}
+          {m.source ? ` · from ${m.source}` : ''}
         </div>
+        {m.installed && m.path && (
+          <div className="ai-model__meta ai-model__path" data-testid={`ai-model-path-${m.id}`} title={m.path}>
+            {m.path}
+          </div>
+        )}
+        {m.installed && (
+          <div className="ai-model__actions">
+            <button type="button" className="ai-link" data-testid={`ai-model-verify-${m.id}`} disabled={busy || check?.state === 'checking'} onClick={() => void verify()}>
+              <ShieldCheck size={12} /> {check?.state === 'checking' ? 'Checking…' : 'Verify files'}
+            </button>
+            <button type="button" className="ai-link" data-testid={`ai-model-redownload-${m.id}`} disabled={busy} onClick={() => void redownloadModel(m.id)}>
+              <RotateCw size={12} /> Download again
+            </button>
+          </div>
+        )}
+        {check?.state === 'done' && (
+          <div className={`ai-model__meta ${check.intact ? '' : 'ai-model__problem'}`} data-testid={`ai-model-check-${m.id}`} data-intact={check.intact ? 'true' : 'false'}>
+            {check.text}
+          </div>
+        )}
       </div>
       {m.installed ? (
         <button type="button" className="ai-icon-btn" aria-label={`Delete ${m.label}`} data-tooltip="Delete to free space" onClick={() => void deleteModel(m.id)}>
@@ -126,6 +155,10 @@ export function AiPanel() {
   const models = status?.models ?? []
   const speechModels = models.filter((m) => m.purpose === 'speech' && m.installed)
   const cutoutReady = models.some((m) => m.id === 'modnet' && m.installed)
+  const objectReady = models.some((m) => m.purpose === 'object' && m.installed)
+  const [subject, setSubject] = useState<CutoutSubject>('people')
+  const [matteSmoothing, setMatteSmoothing] = useState(0.25)
+  const subjectReady = subject === 'object' ? objectReady : cutoutReady
   const chosenSpeech = speechModels.find((m) => m.id === speechModel)?.id ?? speechModels.find((m) => m.id === 'whisper-base')?.id ?? speechModels[0]?.id
   const jobList = useMemo(() => Object.values(jobs).sort((a, b) => Number(a.id.slice(3)) - Number(b.id.slice(3))), [jobs])
   const downloading = new Set(jobList.filter((j) => j.kind === 'download' && (j.state === 'queued' || j.state === 'running')).map((j) => j.label))
@@ -254,10 +287,30 @@ export function AiPanel() {
       </Section>
 
       <Section icon={<Scissors size={16} />} title="Remove background" testId="ai-cutout">
-        <button type="button" className="ai-btn ai-btn--primary" data-testid="ai-remove-bg" disabled={!cutoutReady} onClick={() => void removeBackground()}>
+        <label className="ai-field">
+          <span>Subject</span>
+          <select value={subject} onChange={(e) => setSubject(e.target.value as CutoutSubject)} data-testid="ai-cutout-subject">
+            <option value="people">People</option>
+            <option value="object">Any object (products, animals, things)</option>
+          </select>
+        </label>
+        <label className="ai-field" data-tooltip="Steadies the cutout edge from frame to frame (less flicker). Higher values can leave a faint trail on fast movement.">
+          <span>Edge steadiness (video): {matteSmoothing < 0.15 ? 'off' : matteSmoothing < 0.4 ? 'normal' : matteSmoothing < 0.65 ? 'steady' : 'very steady'}</span>
+          <input type="range" min={0} max={0.85} step={0.05} value={matteSmoothing} onChange={(e) => setMatteSmoothing(Number(e.target.value))} data-testid="ai-cutout-smoothing" />
+        </label>
+        <button type="button" className="ai-btn ai-btn--primary" data-testid="ai-remove-bg" disabled={!subjectReady} onClick={() => void removeBackground({ subject, smoothing: matteSmoothing })}>
           Remove background from selected clip
         </button>
-        <p className="ai-hint">{cutoutReady ? 'Keeps the people in a video or photo and makes the rest transparent. Clips below it on the timeline show through.' : 'Download the person cutout model below to use this.'}</p>
+        <p className="ai-hint">
+          {!subjectReady
+            ? subject === 'object'
+              ? 'Download an object cutout model below (ISNet or U²-Net) to use this.'
+              : 'Download the person cutout model below to use this.'
+            : subject === 'object'
+              ? 'Keeps the main subject of a video or photo (any kind) and makes the rest transparent. Clips below it on the timeline show through.'
+              : 'Keeps the people in a video or photo and makes the rest transparent. Clips below it on the timeline show through.'}{' '}
+          Refine the edge afterwards in the clip’s Cutout edge settings.
+        </p>
       </Section>
 
       <Section icon={<PersonStanding size={16} />} title="Body effects" testId="ai-body">
@@ -315,7 +368,9 @@ export function AiPanel() {
       </Section>
 
       <Section icon={<Download size={16} />} title="AI models (optional downloads)" testId="ai-models">
-        <p className="ai-hint">Everything runs on this Mac. Models download from huggingface.co only when you click Download, and are never needed for the rest of the app.</p>
+        <p className="ai-hint">
+          Every model is optional: the rest of the app never needs them. Everything runs on this Mac; a model downloads (from huggingface.co or github.com, as listed) only when you click Download, and its files are checked against SHA-256 checksums.
+        </p>
         {models.map((m) => (
           <ModelRow key={m.id} m={m} busy={downloading.has(`Download ${m.label}`)} />
         ))}

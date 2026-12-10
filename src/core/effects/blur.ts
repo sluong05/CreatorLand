@@ -21,6 +21,7 @@
  *    dithered (effect chain + `applyLookCpu`) so gradients don't band.
  */
 import type { BufRef, Pass, PassEnv, PassKernel, PassPlanner } from './passes'
+import { mattePasses } from './matte'
 
 // ---------------------------------------------------------------------------
 // Shared helpers
@@ -526,5 +527,7 @@ export const MULTIPASS: Record<string, PassPlanner> = {
     const a = (P[1] * Math.PI) / 180
     const ar = w / h
     return directionalBlurPasses('in', 'out', w, h, Math.cos(a) * P[0], Math.sin(a) * ar * P[0]).passes
-  }
+  },
+  /** Cutout edge refinement (matte.ts): P0 choke, P1 feather sigma (fractions of the layer height). */
+  'matte-refine': (P, w, h) => mattePasses(P, w, h, gaussianBlurPasses)
 }

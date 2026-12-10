@@ -46,6 +46,17 @@ export function fakeEngines(): Engines {
         }
       }
     },
+    async objectMatting() {
+      // Stand-in "any object": every pixel clearly different from the top-left corner colour.
+      return {
+        async matte(rgba, w, h) {
+          const out = new Uint8Array(w * h)
+          const [r, g, b] = [rgba[0], rgba[1], rgba[2]]
+          for (let i = 0; i < w * h; i++) out[i] = Math.abs(rgba[i * 4] - r) + Math.abs(rgba[i * 4 + 1] - g) + Math.abs(rgba[i * 4 + 2] - b) > 90 ? 255 : 0
+          return out
+        }
+      }
+    },
     async download(id, onProgress) {
       for (let i = 1; i <= 4; i++) {
         await new Promise((r) => setTimeout(r, 50))

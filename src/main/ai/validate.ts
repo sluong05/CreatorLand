@@ -29,7 +29,14 @@ export function validateSpec(raw: unknown): AiJobSpec {
         translate: s.translate === true
       }
     case 'cutout':
-      return { kind: 'cutout', span: validSpan(s.span), image: s.image === true }
+      if (s.subject !== undefined && s.subject !== 'people' && s.subject !== 'object') throw new Error('Unknown cutout subject')
+      return {
+        kind: 'cutout',
+        span: validSpan(s.span),
+        image: s.image === true,
+        ...(s.subject === 'object' ? { subject: 'object' as const } : {}),
+        ...(s.smoothing !== undefined ? { smoothing: num(s.smoothing, 0, 0.85) } : {})
+      }
     case 'reframe':
       return { kind: 'reframe', span: validSpan(s.span), ...(s.samplesPerSecond ? { samplesPerSecond: num(s.samplesPerSecond, 1, 10) } : {}) }
     case 'tts':

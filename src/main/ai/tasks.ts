@@ -110,20 +110,38 @@ export function generatedName(sourcePath: string, tag: string, parts: unknown[],
 /** Bumped when cutouts get better, so an old cutout of the same clip isn't reused. 2 = person-focused crops (personMatte.ts). */
 export const CUTOUT_VERSION = 2
 
-/** Blend this frame's matte with the previous one where they barely differ, which removes edge flicker without ghosting. */
-export function stabilizeMatte(cur: Uint8Array, prev: Uint8Array | null): Uint8Array {
-  if (!prev) return cur
+/**
+ * Blend this frame's matte with the previous one where they barely differ,
+ * which removes edge flicker without ghosting. `smoothing` (0..1, default
+ * 0.25) is the weight of the previous frame; larger values steady the edges
+ * more (MK-013), and the change threshold grows with it so real movement still
+ * passes through unblended.
+ */
+export function stabilizeMatte(cur: Uint8Array, prev: Uint8Array | null, smoothing = 0.25): Uint8Array {
+  if (!prev || !(smoothing > 0)) return cur
+  const k = Math.min(0.85, smoothing)
+  const limit = 48 + Math.round(48 * Math.max(0, (k - 0.25) / 0.6))
   const out = new Uint8Array(cur.length)
   for (let i = 0; i < cur.length; i++) {
     const a = cur[i]
     const b = prev[i]
-    out[i] = Math.abs(a - b) < 48 ? (a * 3 + b + 2) >> 2 : a
+    out[i] = Math.abs(a - b) < limit ? Math.round(a * (1 - k) + b * k) : a
   }
   return out
 }
 
+/** Installed general-object model to use (best first), or null. */
+export async function objectModel(): Promise<AiModelId | null> {
+  for (const id of ['isnet-general', 'u2netp'] as const) if (await isInstalled(id)) return id
+  return null
+}
+
 async function cutoutTask(spec: Extract<AiJobSpec, { kind: 'cutout' }>, ctx: TaskContext): Promise<AiJobResult> {
-  await requireModel('modnet')
+  const object = spec.subject === 'object'
+  const objModel = object ? await objectModel() : null
+  if (object && !objModel) throw new Error('Download an object cutout model (ISNet or U²-Net) in the AI panel first.')
+  if (!object) await requireModel('modnet')
+  const smoothing = spec.smoothing ?? 0.25
   const probe = await probeMedia(spec.span.path)
   if (!probe.hasVideo || !probe.width || !probe.height) throw new Error('This file has no picture to cut out')
   const image = spec.image ?? probe.kind === 'image'
@@ -133,9 +151,11 @@ async function cutoutTask(spec: Extract<AiJobSpec, { kind: 'cutout' }>, ctx: Tas
   const dispH = swap ? probe.width : probe.height
   const { width, height } = workingSize(dispW, dispH, image ? 4096 : 1920)
   const fps = image ? 1 : Math.min(60, Math.max(1, Math.round((probe.fps ?? 30) * 1000) / 1000))
-  const out = join(generatedDir('Cutouts'), generatedName(spec.span.path, 'cutout', [st.size, st.mtimeMs, spec.span.start, spec.span.duration, width, height, CUTOUT_VERSION], image ? 'png' : 'webm'))
-  ctx.progress(0.01, 'Loading person cutout model')
-  const engine: MattingEngine = await ctx.engines.matting()
+  // People cutouts keep their old names (cached results stay valid); other settings are part of the name.
+  const extra = object || smoothing !== 0.25 ? [object ? objModel : 'people', smoothing] : []
+  const out = join(generatedDir('Cutouts'), generatedName(spec.span.path, 'cutout', [st.size, st.mtimeMs, spec.span.start, spec.span.duration, width, height, CUTOUT_VERSION, ...extra], image ? 'png' : 'webm'))
+  ctx.progress(0.01, object ? 'Loading object cutout model' : 'Loading person cutout model')
+  const engine: MattingEngine = object ? await ctx.engines.objectMatting(objModel!) : await ctx.engines.matting()
   const totalFrames = image ? 1 : Math.max(1, Math.round((spec.span.duration / 1e6) * fps))
   await produceAtomically(out, async (tmp) => {
     const src = readFrames(spec.span.path, { startUs: spec.span.start, durUs: spec.span.duration, width, height, fps: image ? undefined : fps, image, signal: ctx.signal })
@@ -143,11 +163,12 @@ async function cutoutTask(spec: Extract<AiJobSpec, { kind: 'cutout' }>, ctx: Tas
     let prev: Uint8Array | null = null
     let n = 0
     // Person-focused passes: reliable on wide shots where the person is small (see personMatte.ts).
-    const matter = new PersonMatter(engine, { keepFrames: Math.round(fps) })
+    // Any object: one full-frame pass of the salient-object model.
+    const matter = object ? engine : new PersonMatter(engine, { keepFrames: Math.round(fps) })
     try {
       for await (const frame of src.frames()) {
         if (ctx.signal.aborted) throw new CancelledError()
-        const alpha = stabilizeMatte(await matter.matte(frame, width, height), prev)
+        const alpha = stabilizeMatte(await matter.matte(frame, width, height), prev, smoothing)
         prev = alpha
         for (let i = 0, j = 3; i < alpha.length; i++, j += 4) frame[j] = alpha[i]
         await sink.write(frame)

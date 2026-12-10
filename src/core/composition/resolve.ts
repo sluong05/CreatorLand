@@ -42,6 +42,7 @@ import type {
   FilterRef,
   Id,
   Mask,
+  MatteRefine,
   MediaAsset,
   Project,
   Shadow,
@@ -144,6 +145,8 @@ export interface VisualLayer {
   backgroundColor: string | null
   mask: Mask
   chromaKey: ChromaKey
+  /** Edge refinement of the layer's alpha (video/image), canvas px; absent when neutral. */
+  matte?: MatteRefine
   adjustments: ColorAdjustments
   /** HSL / curves / wheels evaluated at this frame; null = neutral. */
   color: ColorGrade | null
@@ -590,6 +593,9 @@ function buildLayer(p: Project, clip: VisualClip, t: Micros, z: number, opts: Re
       feather: ev(clip, 'visual.mask.feather', local)
     },
     chromaKey: v.chromaKey,
+    ...((clip.type === 'video' || clip.type === 'image') && v.matte && (Math.abs(v.matte.choke) >= 0.5 || v.matte.feather > 0.05)
+      ? { matte: { choke: clamp(Number(v.matte.choke) || 0, -40, 40), feather: clamp(Number(v.matte.feather) || 0, 0, 40) } }
+      : {}),
     adjustments: Object.fromEntries(
       Object.keys(v.adjustments).map((k) => [k, ev(clip, `visual.adjustments.${k}`, local) + (k === 'blur' ? anim.blur : 0)])
     ) as unknown as ColorAdjustments,

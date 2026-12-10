@@ -7,15 +7,24 @@
  * transformers.js under `<modelsDir>/<repo>/...`; a marker file records a
  * completed download so a half-finished one never counts as installed.
  */
-import { mkdirSync } from 'node:fs'
+import { createReadStream, mkdirSync } from 'node:fs'
 import { readdir, rm, stat, writeFile, readFile } from 'node:fs/promises'
-import { join } from 'node:path'
-import type { AiModelId, AiModelInfo } from '../../shared/ai'
+import { createHash } from 'node:crypto'
+import { join, relative, sep } from 'node:path'
+import type { AiModelId, AiModelInfo, ModelVerifyResult } from '../../shared/ai'
 import { stateDir } from '../services/appPaths'
+
+/** A model file downloaded directly (not through transformers.js), checked against its SHA-256. */
+export interface ModelFile {
+  name: string
+  url: string
+  sha256: string
+  bytes: number
+}
 
 export interface ModelSpec {
   id: AiModelId
-  purpose: 'speech' | 'cutout'
+  purpose: 'speech' | 'cutout' | 'object'
   label: string
   description: string
   sizeMb: number
@@ -23,6 +32,10 @@ export interface ModelSpec {
   repo: string
   /** transformers.js dtype per ONNX file (keeps downloads small without hurting quality much). */
   dtype: Record<string, string> | string
+  /** Direct downloads (raw ONNX files); absent = a transformers.js repository from huggingface.co. */
+  files?: ModelFile[]
+  /** General-object matting models: square input size and per-channel normalization (rembg's settings). */
+  input?: { size: number; mean: [number, number, number]; std: [number, number, number] }
 }
 
 export const MODEL_SPECS: readonly ModelSpec[] = [
@@ -65,8 +78,58 @@ export const MODEL_SPECS: readonly ModelSpec[] = [
     license: 'Apache-2.0',
     repo: 'Xenova/modnet',
     dtype: 'fp32'
+  },
+  {
+    id: 'isnet-general',
+    purpose: 'object',
+    label: 'Object cutout: ISNet general (recommended)',
+    description: 'Removes the background behind any main subject: products, animals, objects and people. Best edges; about 1 s per frame on Apple Silicon.',
+    sizeMb: 171,
+    license: 'Apache-2.0 (DIS / ISNet)',
+    repo: 'xuebinqin/DIS',
+    dtype: 'fp32',
+    files: [
+      {
+        name: 'isnet-general-use.onnx',
+        url: 'https://github.com/danielgatis/rembg/releases/download/v0.0.0/isnet-general-use.onnx',
+        sha256: '60920e99c45464f2ba57bee2ad08c919a52bbf852739e96947fbb4358c0d964a',
+        bytes: 178648008
+      }
+    ],
+    input: { size: 1024, mean: [0.5, 0.5, 0.5], std: [1, 1, 1] }
+  },
+  {
+    id: 'u2netp',
+    purpose: 'object',
+    label: 'Object cutout: U²-Net small (fast)',
+    description: 'Small, fast general-object cutout. Softer edges than ISNet; good for quick previews and long videos.',
+    sizeMb: 4.4,
+    license: 'Apache-2.0 (U²-Net)',
+    repo: 'xuebinqin/U-2-Net',
+    dtype: 'fp32',
+    files: [
+      {
+        name: 'u2netp.onnx',
+        url: 'https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2netp.onnx',
+        sha256: '309c8469258dda742793dce0ebea8e6dd393174f89934733ecc8b14c76f4ddd8',
+        bytes: 4574861
+      }
+    ],
+    input: { size: 320, mean: [0.485, 0.456, 0.406], std: [0.229, 0.224, 0.225] }
   }
 ]
+
+/** Folder holding a model's files: `<models>/<repo>` (transformers.js layout) or `<models>/files/<id>`. */
+export function modelDir(id: AiModelId, repo?: string): string {
+  const s = modelSpec(id)
+  if (s.files) return join(modelsDir(), 'files', s.id)
+  return join(modelsDir(), ...(repo ?? s.repo).split('/'))
+}
+
+/** Where the download comes from (shown before downloading). */
+export function modelSource(s: ModelSpec): string {
+  return s.files ? new URL(s.files[0].url).host : 'huggingface.co'
+}
 
 export function modelSpec(id: unknown): ModelSpec {
   const s = MODEL_SPECS.find((m) => m.id === id)
@@ -115,6 +178,7 @@ export async function listModels(): Promise<AiModelInfo[]> {
   for (const s of MODEL_SPECS) {
     const installed = await isInstalled(s.id)
     const repo = installed ? await installedRepo(s.id) : s.repo
+    const dir = modelDir(s.id, repo)
     out.push({
       id: s.id,
       purpose: s.purpose,
@@ -123,17 +187,72 @@ export async function listModels(): Promise<AiModelInfo[]> {
       sizeMb: s.sizeMb,
       license: s.license,
       repo: s.repo,
+      source: modelSource(s),
+      path: dir,
       installed,
       ...(installed && repo !== s.repo ? { outdated: true } : {}),
-      ...(installed ? { bytesOnDisk: await dirSize(join(modelsDir(), ...repo.split('/'))) } : {})
+      ...(installed ? { bytesOnDisk: await dirSize(dir) } : {})
     })
   }
   return out
 }
 
+/** SHA-256 (hex) of a file, streamed. */
+export function sha256File(path: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const h = createHash('sha256')
+    createReadStream(path)
+      .on('data', (c) => h.update(c))
+      .on('error', reject)
+      .on('end', () => resolve(h.digest('hex')))
+  })
+}
+
+async function listFiles(dir: string): Promise<string[]> {
+  const out: string[] = []
+  const entries = await readdir(dir, { withFileTypes: true }).catch(() => [])
+  for (const e of entries) {
+    const p = join(dir, e.name)
+    if (e.isDirectory()) out.push(...(await listFiles(p)))
+    else if (e.isFile()) out.push(p)
+  }
+  return out
+}
+
+/**
+ * Record a finished download. The marker lists every file with its SHA-256
+ * so a later Verify can tell whether a file was damaged or removed.
+ */
 export async function markInstalled(id: AiModelId): Promise<void> {
   mkdirSync(join(modelsDir(), '.installed'), { recursive: true })
-  await writeFile(markerPath(id), JSON.stringify({ id, repo: modelSpec(id).repo, installedAt: new Date().toISOString() }))
+  const s = modelSpec(id)
+  const dir = modelDir(id)
+  const files: Record<string, string> = {}
+  for (const f of await listFiles(dir)) files[relative(dir, f).split(sep).join('/')] = await sha256File(f)
+  await writeFile(markerPath(id), JSON.stringify({ id, repo: s.repo, installedAt: new Date().toISOString(), files }))
+}
+
+/**
+ * Check an installed model: every recorded file present with the same SHA-256
+ * (and, for direct downloads, the published checksum).
+ */
+export async function verifyModel(id: AiModelId): Promise<ModelVerifyResult> {
+  const s = modelSpec(id)
+  if (!(await isInstalled(id))) throw new Error(`${s.label} is not installed`)
+  const info = (await installedInfo(id)) as { files?: Record<string, string>; repo?: string } | null
+  const dir = modelDir(id, typeof info?.repo === 'string' && info.repo ? info.repo : undefined)
+  const expected: Record<string, string> = { ...(info?.files ?? {}) }
+  for (const f of s.files ?? []) expected[f.name] = f.sha256
+  const problems: string[] = []
+  const names = Object.keys(expected)
+  if (!names.length) problems.push('No checksums were recorded for this download (installed by an older version). Download it again to verify it later.')
+  for (const name of names) {
+    const path = join(dir, ...name.split('/'))
+    const actual = await sha256File(path).catch(() => null)
+    if (actual === null) problems.push(`${name} is missing`)
+    else if (actual !== expected[name]) problems.push(`${name} is damaged (checksum differs)`)
+  }
+  return { intact: problems.length === 0, files: names.length, problems }
 }
 
 export async function installedInfo(id: AiModelId): Promise<{ installedAt: string } | null> {
@@ -149,5 +268,6 @@ export async function deleteModel(id: AiModelId): Promise<void> {
   const s = modelSpec(id)
   const repo = await installedRepo(id)
   await rm(markerPath(id), { force: true })
-  for (const r of new Set([repo, s.repo])) await rm(join(modelsDir(), ...r.split('/')), { recursive: true, force: true })
+  if (s.files) await rm(modelDir(id), { recursive: true, force: true })
+  else for (const r of new Set([repo, s.repo])) await rm(join(modelsDir(), ...r.split('/')), { recursive: true, force: true })
 }

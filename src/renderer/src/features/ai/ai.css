@@ -205,3 +205,24 @@
   background: var(--accent);
   transition: width 0.2s;
 }
+
+/* Model manager details (AI-040) */
+.ai-badge--muted {
+  background: var(--bg-3);
+  color: var(--text-2);
+}
+.ai-model__path {
+  font-family: ui-monospace, monospace;
+  font-size: 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ai-model__actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 4px;
+}
+.ai-model__problem {
+  color: var(--danger);
+}

@@ -13,6 +13,8 @@ export default defineConfig({
     resolve: { alias },
     build: {
       rollupOptions: {
+        // Native ONNX runtime (raw model sessions in the AI worker); shipped unpacked by electron-builder.yml.
+        external: ['onnxruntime-node'],
         // ai-worker runs local AI models in an Electron utility process (src/main/ai/worker.ts).
         // stabilize-worker measures camera motion in a worker thread (src/main/analysis/stabilizeWorker.ts).
         input: {

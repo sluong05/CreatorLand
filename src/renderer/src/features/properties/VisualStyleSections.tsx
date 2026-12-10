@@ -82,6 +82,36 @@ function edit(id: string, label: string, key: string, fn: (c: VisualClip, local:
   )
 }
 
+/** Cutout edge refinement (MK-013): shrink/expand and feather the layer's transparency. */
+function MatteEdgeSection({ clip }: { clip: VisualClip }) {
+  const m = clip.visual.matte ?? { choke: 0, feather: 0 }
+  const set = (label: string, key: string, patch: Partial<{ choke: number; feather: number }>) =>
+    edit(clip.id, label, key, (c) => {
+      const next = { choke: 0, feather: 0, ...(c.visual.matte ?? {}), ...patch }
+      if (Math.abs(next.choke) < 0.5 && next.feather <= 0.05) delete c.visual.matte
+      else c.visual.matte = next
+    })
+  return (
+    <div className="prop-section" data-testid="matte-edge-section">
+      <div className="prop-section__title">Cutout edge</div>
+      <div className="prop-grid">
+        <NumberField
+          label="Shrink"
+          value={m.choke}
+          precision={0}
+          suffix=" px"
+          min={-20}
+          max={20}
+          step={1}
+          onChange={(val, k) => set('Cutout edge shrink', k, { choke: Math.round(Math.max(-20, Math.min(20, val))) })}
+        />
+        <NumberField label="Feather" value={m.feather} precision={1} suffix=" px" min={0} max={20} step={0.5} onChange={(val, k) => set('Cutout edge feather', k, { feather: Math.max(0, Math.min(20, val)) })} />
+      </div>
+      <p className="library-note">For cutouts and chroma key: Shrink removes a halo (negative values grow the edge), Feather softens it.</p>
+    </div>
+  )
+}
+
 function Check({ label, checked, onChange }: { label: string; checked: boolean; onChange(v: boolean): void }) {
   return (
     <label className="prop-check">
@@ -252,6 +282,8 @@ export function VisualStyleSections({ clip }: { clip: VisualClip }) {
           )}
         </div>
       )}
+
+      {isMedia && <MatteEdgeSection clip={clip} />}
     </>
   )
 }

@@ -52,7 +52,8 @@ export function hasPixelKernel(type: EffectType): boolean {
  * they don't band. Dither = (hash3(x, y, 0) - 0.5) / 255, identical on GPU/CPU.
  */
 export function lookDithers(l: Look | null | undefined): boolean {
-  return !!l && l.effects.some((e) => !!MULTIPASS[e.type])
+  // Edge refinement only reshapes alpha: no gradients to dither.
+  return !!l && l.effects.some((e) => !!MULTIPASS[e.type] && e.type !== 'matte-refine')
 }
 
 export function lookIsEmpty(l: Look | null | undefined): boolean {

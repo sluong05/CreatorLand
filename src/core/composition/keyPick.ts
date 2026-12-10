@@ -39,6 +39,7 @@ export function keySampleProject(project: Project, clipId: Id): Project | null {
   v.backgroundColor = null
   v.motionBlur = null
   delete v.canvasBackground
+  delete v.matte
   if (c.type === 'video') {
     c.slowMo = undefined
     c.stabilization = null

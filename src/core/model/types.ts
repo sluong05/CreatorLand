@@ -634,6 +634,7 @@ export interface ColorGrade {
 
 /** Built-in effects. Definitions (names, params, ranges): `core/effects/catalog.ts`. */
 export type EffectType =
+  | 'matte-refine'
   | 'grayscale'
   | 'sepia'
   | 'invert'
@@ -774,6 +775,17 @@ export interface VisualProps {
    * areas): overrides `settings.background`. Absent/null = the project's.
    */
   canvasBackground?: ClipCanvasBackground | null
+  /**
+   * Edge refinement of the layer's transparency (cutouts, chroma key; MK-013),
+   * in canvas px at project resolution: `choke` > 0 shrinks the edge, < 0
+   * grows it; `feather` softens it (Gaussian sigma). Absent = untouched.
+   */
+  matte?: MatteRefine | null
+}
+
+export interface MatteRefine {
+  choke: number
+  feather: number
 }
 
 /** Per-clip canvas background: 'none' is plain black (no fill, no blur). */

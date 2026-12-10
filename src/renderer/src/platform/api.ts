@@ -111,7 +111,8 @@ const browserStub: CreatorLandApi = {
     cancelJob: async () => false,
     listJobs: async () => [],
     onJob: () => () => undefined,
-    revealModels: async () => undefined
+    revealModels: async () => undefined,
+    verifyModel: async () => ({ ok: false, error: 'This feature needs the desktop app' })
   },
   smartCut: {
     levels: async () => NEEDS_DESKTOP,

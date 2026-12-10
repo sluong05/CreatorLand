@@ -70,6 +70,9 @@ function fakeEngines(blocks: number[] = []): Engines {
         }
       }
     },
+    async objectMatting() {
+      return this.matting()
+    },
     async download(_id, onProgress) {
       onProgress(0.5, 'Downloading model.onnx')
     }
@@ -83,7 +86,7 @@ function ctx(engines: Engines, progress: [number, string?][] = []): TaskContext 
 describe('model catalog', () => {
   it('lists optional models, none installed until downloaded; delete removes them', async () => {
     const before = await listModels()
-    expect(before.map((m) => m.id)).toEqual(['whisper-tiny', 'whisper-base', 'whisper-small', 'modnet'])
+    expect(before.map((m) => m.id)).toEqual(['whisper-tiny', 'whisper-base', 'whisper-small', 'modnet', 'isnet-general', 'u2netp'])
     expect(before.every((m) => !m.installed && m.sizeMb > 0 && m.license)).toBe(true)
     const r = await runTask({ kind: 'download', modelId: 'whisper-tiny' }, ctx(fakeEngines()))
     expect(r).toEqual({ kind: 'download', modelId: 'whisper-tiny' })
