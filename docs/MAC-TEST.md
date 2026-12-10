@@ -63,12 +63,12 @@ a microphone (the built-in one is fine), and an internet connection for step 9 o
 
 ## Camera and screen recording (MI-022 / MI-023)
 
-- [ ] **11b. Camera recording.** Media panel → *Record video* → Camera → Record for a few
+- [ ] **11b. Camera recording.** Media panel → the camera button (*Record camera…*, also in the File menu) → Record for a few
   seconds → Stop. *Expect:* macOS asks "CreatorLand would like to access the camera" (first time
   only); after allowing, the recording (with microphone sound) lands on the timeline at the
   playhead and in the media library. With *Don't Allow*, a message points to System Settings ›
   Privacy & Security › Camera.
-- [ ] **11c. Screen recording permission.** *Record video* → Screen. The first time, macOS shows
+- [ ] **11c. Screen recording permission.** File menu → *Record screen…*. The first time, macOS shows
   the Screen Recording prompt; allow CreatorLand in System Settings › Privacy & Security › Screen
   Recording and **quit and reopen** CreatorLand (macOS requires a restart). *Expect:* the screen
   and window list shows live thumbnails (not blank or wallpaper-only); without the permission the
