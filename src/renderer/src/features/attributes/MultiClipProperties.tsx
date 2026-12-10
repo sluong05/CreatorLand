@@ -251,10 +251,8 @@ function AnimationSection({ clips, ids }: { clips: Clip[]; ids: Id[] }) {
   return (
     <div className="prop-section" data-testid="multi-animation">
       <div className="prop-section__title">Animation</div>
-      <div className="prop-grid">
-        {row('animationIn', 'In')}
-        {row('animationOut', 'Out')}
-      </div>
+      {row('animationIn', 'In')}
+      {row('animationOut', 'Out')}
     </div>
   )
 }
