@@ -268,3 +268,38 @@
 .caption-word .num-field__label {
   width: auto;
 }
+
+/* Caption tools: find & replace, re-split, batch actions (CaptionTools.tsx). */
+.cap-find {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.cap-find__row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  color: var(--text-2);
+}
+.cap-find__row input[type='text'] {
+  flex: 1;
+  min-width: 80px;
+}
+.cap-find__count {
+  min-width: 28px;
+  font-size: 10.5px;
+  color: var(--text-2);
+  text-align: right;
+}
+.cap-find__opts {
+  font-size: 11px;
+}
+.cap-find__chars {
+  width: 58px;
+}
+.cue__actions {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}

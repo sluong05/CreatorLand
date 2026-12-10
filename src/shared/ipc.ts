@@ -155,6 +155,8 @@ export type MenuCommand =
   | 'duplicate'
   | 'split'
   | 'freezeFrame'
+  | 'removeSilences'
+  | 'splitScenes'
   | 'delete'
   | 'save'
   | 'saveAs'

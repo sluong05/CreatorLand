@@ -2,14 +2,14 @@
  * Left-panel "Text" tab: quick text, templates (built-in + saved), shapes and
  * the subtitle editor with SRT import/export.
  */
-import { Circle, Download, Minus, MoveRight, Plus, Square, Star, Trash2, Triangle, Upload } from 'lucide-react'
+import { Circle, Download, Merge, Minus, MoveRight, Plus, Square, Star, Trash2, Triangle, Upload } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { createShapeClip, createTextClip } from '@core/model/factories'
 import { formatTimecode } from '@core/model/time'
 import { clipEnd, clipsOnTrack } from '@core/model/queries'
 import { addClip, findOrCreateTrackFor } from '@core/timeline/operations'
 import { parseSrt, serializeSrt } from '@core/text/srt'
-import { addSubtitleCue, importSubtitleCues, subtitleCuesFromTrack, subtitleTracks } from '@core/text/subtitles'
+import { addSubtitleCue, applySubtitleStyleToTrack, importSubtitleCues, subtitleCuesFromTrack, subtitleTracks } from '@core/text/subtitles'
 import { setTextContent } from '@core/text/words'
 import { BUILT_IN_TEMPLATES, insertTemplate, templateFromClips, type GraphicTemplate } from '@core/text/templates'
 import type { Id, ShapeKind, TextClip, TextProps } from '@core/model/types'
@@ -19,6 +19,7 @@ import { api } from '../../platform/api'
 import { openContextMenu, type MenuEntry } from '../../ui/ContextMenu'
 import { TemplateThumb } from './TemplateThumb'
 import { useUserTemplates } from './userTemplates'
+import { FindReplace, Resplit, mergeSelected, mergeWithNext, splitCueAtCaret } from './CaptionTools'
 import './text.css'
 
 const st = () => editorStore.getState()
@@ -217,6 +218,26 @@ function SubtitlesSection() {
     )
 
   const deleteCue = (id: Id) => st().apply('Delete subtitle', (p) => void delete p.clips[id])
+  const chosen = cues.filter((c) => selection.includes(c.id))
+  const deleteChosen = () => {
+    const ids = chosen.map((c) => c.id)
+    const r = st().apply(`Delete ${ids.length} subtitles`, (p) => {
+      for (const id of ids) delete p.clips[id]
+    })
+    if (!r.ok) toast(r.error, 'error')
+  }
+  /** Cmd/Ctrl-click toggles a cue in the selection, Shift-click selects a run from the last selected cue. */
+  const pickCue = (e: React.MouseEvent, c: TextClip) => {
+    st().setPlayhead(c.start)
+    if (e.metaKey || e.ctrlKey) return st().select(selection.includes(c.id) ? selection.filter((id) => id !== c.id) : [...selection, c.id])
+    const last = [...selection].reverse().find((id) => cues.some((x) => x.id === id))
+    if (e.shiftKey && last) {
+      const i0 = cues.findIndex((x) => x.id === last)
+      const i1 = cues.findIndex((x) => x.id === c.id)
+      return st().select(cues.slice(Math.min(i0, i1), Math.max(i0, i1) + 1).map((x) => x.id))
+    }
+    st().select([c.id])
+  }
 
   return (
     <Section
@@ -244,8 +265,40 @@ function SubtitlesSection() {
       <button type="button" className="btn" onClick={addCue} data-testid="add-subtitle">
         <Plus size={14} /> Add subtitle at playhead
       </button>
+      {cues.length > 0 && <FindReplace project={project} trackId={track?.id ?? null} />}
+      {track && cues.length > 0 && <Resplit trackId={track.id} />}
+      {cues.length > 0 && (
+        <div className="cap-find__row" data-testid="caption-batch">
+          <button type="button" className="btn" onClick={() => st().select(cues.map((c) => c.id))} data-testid="caption-select-all">
+            Select all
+          </button>
+          <button type="button" className="btn" disabled={!chosen.length} onClick={deleteChosen} data-testid="caption-delete-selected">
+            Delete {chosen.length || ''} selected
+          </button>
+          {chosen.length > 1 && (
+            <button type="button" className="btn" onClick={() => mergeSelected(chosen.map((c) => c.id))} data-testid="caption-merge-selected">
+              Merge
+            </button>
+          )}
+          {chosen.length > 1 && (
+            <button
+              type="button"
+              className="btn"
+              data-testid="caption-style-selected"
+              data-tooltip="Give the selected subtitles the look of the first one"
+              onClick={() => {
+                const r = st().apply('Apply style to selected subtitles', (p) => applySubtitleStyleToTrack(p, chosen[0].id, chosen.slice(1).map((c) => c.id)))
+                if (r.ok) toast(`Styled ${r.value} subtitles like the first one`, 'success')
+                else toast(r.error, 'error')
+              }}
+            >
+              Match style
+            </button>
+          )}
+        </div>
+      )}
       {cues.length === 0 ? (
-        <p className="library-note">Add subtitles one by one at the playhead, or import an .srt file. They go on a Subtitles track and export with the video.</p>
+        <p className="library-note">Add subtitles one by one at the playhead, or import an .srt file. They go on a Subtitles track and export with the video. In the list, Enter splits a subtitle at the cursor.</p>
       ) : (
         <ol className="cue-list" aria-label="Subtitle list">
           {cues.map((c) => {
@@ -255,19 +308,36 @@ function SubtitlesSection() {
                 <button
                   type="button"
                   className="cue__time mono"
-                  onClick={() => {
-                    st().setPlayhead(c.start)
-                    st().select([c.id])
-                  }}
-                  data-tooltip="Jump to this subtitle"
+                  onClick={(e) => pickCue(e, c)}
+                  data-tooltip="Jump to this subtitle (⇧ / ⌘ to select several)"
+                  data-testid="cue-time"
                 >
                   {formatTimecode(c.start, fps)}
                   <span>{formatTimecode(clipEnd(c), fps)}</span>
                 </button>
-                <textarea className="cue__text" rows={Math.min(3, c.text.content.split('\n').length)} value={c.text.content} onChange={(e) => editCue(c.id, e.target.value)} aria-label="Subtitle text" />
-                <button type="button" className="icon-btn cue__del" onClick={() => deleteCue(c.id)} aria-label="Delete subtitle" data-tooltip="Delete subtitle">
-                  <Trash2 size={13} />
-                </button>
+                <textarea
+                  className="cue__text"
+                  rows={Math.min(3, c.text.content.split('\n').length)}
+                  value={c.text.content}
+                  onChange={(e) => editCue(c.id, e.target.value)}
+                  onKeyDown={(e) => {
+                    // Enter splits the caption at the cursor; Shift+Enter is a line break.
+                    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                      e.preventDefault()
+                      splitCueAtCaret(c, e.currentTarget.selectionStart)
+                    }
+                  }}
+                  aria-label="Subtitle text"
+                  data-testid="cue-text"
+                />
+                <div className="cue__actions">
+                  <button type="button" className="icon-btn cue__del" onClick={() => deleteCue(c.id)} aria-label="Delete subtitle" data-tooltip="Delete subtitle">
+                    <Trash2 size={13} />
+                  </button>
+                  <button type="button" className="icon-btn cue__del" onClick={() => mergeWithNext(project, c)} aria-label="Merge with next subtitle" data-tooltip="Merge with the next subtitle" data-testid="cue-merge-next">
+                    <Merge size={13} />
+                  </button>
+                </div>
               </li>
             )
           })}

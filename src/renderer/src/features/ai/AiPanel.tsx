@@ -5,7 +5,7 @@
  */
 import { useEffect, useMemo, useState } from 'react'
 import { Captions, Crop, Crosshair, Download, FolderOpen, Mic, PersonStanding, Scissors, Trash2, Wand2, X } from 'lucide-react'
-import { CAPTION_LANGUAGES } from '@core/ai/captions'
+import { CAPTION_LANGUAGES, CAPTION_LENGTHS } from '@core/ai/captions'
 import { CAPTION_STYLE_PRESETS } from '@core/text/words'
 import { BODY_EFFECTS } from '@core/effects/bodyEffects'
 import type { AspectPreset } from '@core/model/types'
@@ -110,6 +110,8 @@ export function AiPanel() {
   const [language, setLanguage] = useState('')
   const [translate, setTranslate] = useState(false)
   const [captionStyle, setCaptionStyle] = useState(CAPTION_STYLE_PRESETS[0].id)
+  const [captionLength, setCaptionLength] = useState('standard')
+  const [captionChars, setCaptionChars] = useState<number | null>(null)
   const [voice, setVoice] = useState('')
   const [rate, setRate] = useState(1)
   const [ttsText, setTtsText] = useState('')
@@ -179,10 +181,24 @@ export function AiPanel() {
                 <option value="plain">Plain subtitles</option>
               </select>
             </label>
+            <label className="ai-field">
+              <span>Caption length</span>
+              <select value={captionLength} onChange={(e) => setCaptionLength(e.target.value)} data-testid="ai-caption-length">
+                {CAPTION_LENGTHS.map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {l.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="ai-field">
+              <span>Max characters per caption (optional)</span>
+              <input type="number" min={8} max={120} step={1} placeholder="Preset" value={captionChars ?? ''} data-testid="ai-caption-chars" onChange={(e) => setCaptionChars(e.target.value === '' ? null : Number(e.target.value))} />
+            </label>
             <label className="ai-check">
               <input type="checkbox" checked={translate} onChange={(e) => setTranslate(e.target.checked)} /> Translate captions to English
             </label>
-            <button type="button" className="ai-btn ai-btn--primary" data-testid="ai-generate-captions" disabled={!scope.count} onClick={() => chosenSpeech && void generateCaptions({ modelId: chosenSpeech, language, translate, styleId: captionStyle })}>
+            <button type="button" className="ai-btn ai-btn--primary" data-testid="ai-generate-captions" disabled={!scope.count} onClick={() => chosenSpeech && void generateCaptions({ modelId: chosenSpeech, language, translate, styleId: captionStyle, length: captionLength, maxChars: captionChars })}>
               Generate captions
             </button>
             <p className="ai-hint">{scope.count ? (scope.selected ? `Captions the ${scope.count} selected clip${scope.count > 1 ? 's' : ''}.` : `Captions all ${scope.count} clip${scope.count > 1 ? 's' : ''} with sound. Select clips to caption only those.`) : 'Add a clip with speech to the timeline.'} Captions land on a new text track where you can edit each one; change the animation or word timing in the caption's properties.</p>

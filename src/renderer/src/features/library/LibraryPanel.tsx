@@ -1,10 +1,11 @@
-import { AudioLines, BrainCircuit, Clapperboard, Film, LayoutTemplate, Music, Smile, Sparkles, SlidersHorizontal, Type } from 'lucide-react'
+import { AudioLines, BrainCircuit, Scissors, Clapperboard, Film, LayoutTemplate, Music, Smile, Sparkles, SlidersHorizontal, Type } from 'lucide-react'
 import type { MediaKind } from '@core/model/types'
 import { useUi, type LibraryTab } from '../../state/ui'
 import { MediaBrowser } from './MediaBrowser'
 import { VoiceoverRecorder } from '../audio/VoiceoverRecorder'
 import { TextLibrary } from '../text/TextLibrary'
 import { AiPanel } from '../ai/AiPanel'
+import { SmartCutPanel } from '../smartcut/SmartCutPanel'
 import { EffectsTab } from '../effects/EffectsTab'
 import { FiltersTab } from '../effects/FiltersTab'
 import { TransitionsTab } from '../effects/TransitionsTab'
@@ -26,7 +27,8 @@ const TABS: { id: LibraryTab; label: string; icon: React.ReactNode }[] = [
   { id: 'effects', label: 'Effects', icon: <Sparkles size={18} /> },
   { id: 'filters', label: 'Filters', icon: <SlidersHorizontal size={18} /> },
   { id: 'templates', label: 'Templates', icon: <LayoutTemplate size={18} /> },
-  { id: 'ai', label: 'AI', icon: <BrainCircuit size={18} /> }
+  { id: 'ai', label: 'AI', icon: <BrainCircuit size={18} /> },
+  { id: 'smartcut', label: 'Smart cut', icon: <Scissors size={18} /> }
 ]
 
 export { addMediaToTimeline } from './addMedia'
@@ -54,6 +56,7 @@ export function LibraryPanel() {
         )}
         {tab === 'text' && <TextLibrary />}
         {tab === 'ai' && <AiPanel />}
+        {tab === 'smartcut' && <SmartCutPanel />}
         {tab === 'stickers' && <StickersTab />}
         {tab === 'sounds' && <SoundsTab />}
         {tab === 'transitions' && <TransitionsTab />}
