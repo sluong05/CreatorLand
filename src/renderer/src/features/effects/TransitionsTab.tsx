@@ -3,7 +3,11 @@ import { transitionStyle } from '@core/composition/resolve'
 import { TRANSITIONS, TRANSITION_CATEGORIES, type TransitionCategory } from '@core/effects/transitions'
 import { blendTransitionCpu, isShaderTransition, premultiply } from '@core/effects/shaderTransitions'
 import type { TransitionType } from '@core/model/types'
-import { useEditor } from '../../state/editor'
+import { editorStore, useEditor } from '../../state/editor'
+import { cutNear } from '@core/effects/operations'
+import { setTransition } from '@core/timeline/operations'
+import { clampTransitionDuration } from '@core/timeline/transitions'
+import { clearHoverPreview, setHoverPreview } from './hoverPreview'
 import { shapeRevealPath } from '../preview/render/compositor'
 import { applyTransitionHere } from './apply'
 import { CategoryChips, useCategory } from './LibraryGrid'
@@ -122,9 +126,33 @@ function drawPreview(g: CanvasRenderingContext2D, type: TransitionType, p: numbe
   })
 }
 
+/**
+ * Hovering a card previews the transition in the player (TR-012): a derived
+ * project with the transition at the cut near the playhead (or the selected
+ * clip's cut), looped over the transition window. No undo step, never saved.
+ */
+function previewTransitionInPlayer(type: TransitionType, duration: number): void {
+  const st = editorStore.getState()
+  if (st.playing) return
+  const sel = st.selection.clipIds.find((id) => st.project.clips[id] && st.project.clips[id].type !== 'audio') ?? null
+  const cut = cutNear(st.project, st.playhead, sel)
+  if (!cut) return
+  const d = clampTransitionDuration(st.project, cut.fromClipId, cut.toClipId, duration)
+  if (!(d > 0)) return
+  setHoverPreview({
+    key: `tr:${type}`,
+    clipIds: [],
+    animate: false,
+    recipe: (p) => void setTransition(p, cut.fromClipId, cut.toClipId, type, d),
+    loop: { from: Math.max(0, cut.time - Math.floor(d / 2)), to: cut.time + Math.ceil(d / 2) }
+  })
+}
+
 function TransitionCard({ type, name, onPick, onAll, duration, active, tiles }: { type: TransitionType; name: string; onPick(): void; onAll(): void; duration: number; active: boolean; tiles: Tiles | null }) {
   const ref = useRef<HTMLCanvasElement>(null)
   const [hover, setHover] = useState(false)
+  const drag = assetDragProps(() => ({ kind: 'transition', type, duration }))
+  useEffect(() => () => clearHoverPreview(`tr:${type}`), [type])
   useEffect(() => {
     const g = ref.current?.getContext('2d')
     if (!g) return
@@ -146,12 +174,26 @@ function TransitionCard({ type, name, onPick, onAll, duration, active, tiles }: 
     <button
       type="button"
       className={`fx-card${active ? ' is-active' : ''}`}
-      onClick={onPick}
-      onMouseEnter={() => setHover(true)}
-      onMouseLeave={() => setHover(false)}
+      onClick={() => {
+        clearHoverPreview(`tr:${type}`)
+        onPick()
+      }}
+      onMouseEnter={() => {
+        setHover(true)
+        previewTransitionInPlayer(type, duration)
+      }}
+      onMouseLeave={() => {
+        setHover(false)
+        clearHoverPreview(`tr:${type}`)
+      }}
+      onDragStart={(e) => {
+        clearHoverPreview(`tr:${type}`)
+        drag.onDragStart(e)
+      }}
       data-testid={`transition-${type}`}
       title={`${name}: click to add at the cut, or drag onto a cut`}
-      {...assetDragProps(() => ({ kind: 'transition', type, duration }))}
+      draggable
+      onDragEnd={drag.onDragEnd}
       onContextMenu={(e) =>
         openContextMenu(e, [
           { label: 'Add at the cut near the playhead', onSelect: onPick },

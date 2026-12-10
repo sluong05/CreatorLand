@@ -15,6 +15,7 @@ import type { ResolvedFrame } from '@core/composition/resolve'
 import { effectMotion } from '@core/effects/animations'
 import { clipEnd } from '@core/model/queries'
 import type { Effect, Id, Project } from '@core/model/types'
+import type { Micros } from '@core/model/time'
 import { editorStore } from '../../state/editor'
 
 export interface HoverPreview {
@@ -25,6 +26,8 @@ export interface HoverPreview {
   recipe: (p: Project) => void
   /** Advance effect time while paused (animated effects). */
   animate: boolean
+  /** Transitions (TR-012): loop the player over this timeline window while paused. */
+  loop?: { from: Micros; to: Micros }
 }
 
 let current: HoverPreview | null = null
@@ -100,7 +103,24 @@ export function previewProject(base: Project): Project {
 
 /** Whether the viewer must keep redrawing while paused (animated preview). */
 export function hoverPreviewAnimating(): boolean {
-  return !!current?.animate
+  return !!current?.animate || !!current?.loop
+}
+
+/** Pause at each end of a looped window (ms), so the cut is readable. */
+const LOOP_HOLD_MS = 250
+
+/**
+ * The time the player should show: the playhead, or while a transition card is
+ * hovered (and the timeline is paused) a time looping over the cut window.
+ */
+export function hoverLoopTime(t: Micros, playing: boolean): Micros {
+  const loop = current?.loop
+  if (!loop || playing) return t
+  const span = Math.max(1, loop.to - loop.from)
+  const spanMs = span / 1000
+  const ms = (performance.now() - startedAt) % (spanMs + LOOP_HOLD_MS * 2)
+  const k = Math.min(1, Math.max(0, (ms - LOOP_HOLD_MS) / spanMs))
+  return Math.min(loop.to - 1, Math.round(loop.from + k * span))
 }
 
 /**

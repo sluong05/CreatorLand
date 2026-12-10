@@ -21,7 +21,7 @@ import { usePreviewSettings, type PreviewQuality, type PreviewZoom } from './pre
 import { AudioMeter } from './AudioMeter'
 import { MixerButton } from '../audio/Mixer'
 import { onLutLoaded } from '../effects/lutStore'
-import { hoverFrameHook, hoverPreviewAnimating, onHoverPreviewChange, previewProject } from '../effects/hoverPreview'
+import { hoverFrameHook, hoverLoopTime, hoverPreviewAnimating, onHoverPreviewChange, previewProject } from '../effects/hoverPreview'
 import { CanvasOverlay } from './CanvasOverlay'
 import { openFollowCam } from '../motion/FollowCamDialog'
 import { compareTargets, withoutColour } from '@core/composition/compare'
@@ -123,7 +123,8 @@ export function PreviewPanel() {
     }
     let raf = 0
     const loop = () => {
-      const t = playback.tick()
+      // Hovering a transition card loops its cut window (TR-012).
+      const t = hoverLoopTime(playback.tick(), playback.playing)
       if (dirtyRef.current || playback.playing || hoverPreviewAnimating()) {
         dirtyRef.current = false
         // Hover previews draw a derived project (no undo step, never exported).
