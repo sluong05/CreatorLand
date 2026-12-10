@@ -1,6 +1,6 @@
 /** Read-only helpers over a Project. Pure; safe to use on immer drafts. */
 import type { Micros } from './time'
-import type { AudibleClip, Clip, Id, MediaClip, Project, Track, TrackKind, VisualClip } from './types'
+import type { AudibleClip, Clip, CompoundClip, Id, MediaClip, Project, Track, TrackKind, VisualClip } from './types'
 
 export function clipEnd(clip: Pick<Clip, 'start' | 'duration'>): Micros {
   return clip.start + clip.duration
@@ -78,6 +78,29 @@ export function clipsAtTime(project: Project, t: Micros): Clip[] {
   return Object.values(project.clips).filter((c) => c.start <= t && t < clipEnd(c))
 }
 
+/** Clips that play a span of a timed source with `sourceIn` / `speed`: video, audio and compound clips. */
+export function isTimedClip(clip: Clip): clip is MediaClip | CompoundClip {
+  return clip.type === 'video' || clip.type === 'audio' || clip.type === 'compound'
+}
+
+/**
+ * Content of nested sequence `id` as it currently is: the top-level timeline
+ * when it is the innermost open one (core/timeline/compound.ts), else the
+ * stored copy in `project.sequences`.
+ */
+export function sequenceContent(p: Project, id: Id): Pick<Project, 'tracks' | 'clips' | 'transitions' | 'markers'> | null {
+  const frames = p.openSequences ?? []
+  if (frames.length && frames[frames.length - 1].sequenceId === id) return p
+  return p.sequences?.[id] ?? null
+}
+
+/** Length of a timeline (end of its last clip). */
+export function timelineDuration(t: Pick<Project, 'clips'>): Micros {
+  let end = 0
+  for (const c of Object.values(t.clips)) end = Math.max(end, clipEnd(c))
+  return end
+}
+
 /** Source-media span consumed by a media clip (µs of source). */
 export function sourceSpan(clip: Pick<MediaClip, 'duration' | 'speed'>): Micros {
   return Math.round(clip.duration * clip.speed)
@@ -97,5 +120,12 @@ export function groupMembers(project: Project, clipId: Id): Id[] {
 export function mediaUsageCount(project: Project, mediaId: Id): number {
   let n = 0
   for (const c of Object.values(project.clips)) if ('mediaId' in c && c.mediaId === mediaId) n++
+  // Clips inside compound clips (nested sequences) and timelines stashed while one is open.
+  const open = new Set((project.openSequences ?? []).map((f) => f.sequenceId))
+  for (const f of project.openSequences ?? []) for (const c of Object.values(f.parent.clips)) if ('mediaId' in c && c.mediaId === mediaId) n++
+  for (const s of Object.values(project.sequences ?? {})) {
+    if (open.has(s.id)) continue
+    for (const c of Object.values(s.clips)) if ('mediaId' in c && c.mediaId === mediaId) n++
+  }
   return n
 }

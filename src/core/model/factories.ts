@@ -2,6 +2,7 @@
  * Constructors with sensible defaults for every model object. Always create
  * model objects through these so new optional fields get defaults in one place.
  */
+import { applySourceRange } from '../media/sourceRange'
 import { DEFAULT_MASK_FONT } from '../mask/shapes'
 import { createColorGrade } from '../effects/colorGrade'
 import { createId } from './ids'
@@ -34,11 +35,24 @@ export const ASPECT_PRESETS: Record<Exclude<AspectPreset, 'custom'>, { width: nu
   '1:1': { width: 1080, height: 1080 },
   '4:5': { width: 1080, height: 1350 },
   '4:3': { width: 1440, height: 1080 },
-  '21:9': { width: 2560, height: 1080 }
+  '21:9': { width: 2560, height: 1080 },
+  '3:4': { width: 1080, height: 1440 },
+  '2:1': { width: 2160, height: 1080 },
+  '2.35:1': { width: 2538, height: 1080 },
+  '1.85:1': { width: 1998, height: 1080 }
 }
 
 export const DEFAULT_IMAGE_DURATION: Micros = secondsToUs(5)
 export const DEFAULT_TEXT_DURATION: Micros = secondsToUs(5)
+
+/** Length of new photo clips: DEFAULT_IMAGE_DURATION unless the app's preference changed it. */
+let imageDurationDefault: Micros = DEFAULT_IMAGE_DURATION
+export function setDefaultImageDuration(us: Micros): void {
+  if (Number.isFinite(us) && us >= 100_000 && us <= 3_600_000_000) imageDurationDefault = Math.round(us)
+}
+export function defaultImageDuration(): Micros {
+  return imageDurationDefault
+}
 
 export function nowIso(): string {
   return new Date().toISOString()
@@ -100,7 +114,15 @@ export function createColorAdjustments(): ColorAdjustments {
     shadows: 0,
     blur: 0,
     sharpen: 0,
-    vignette: 0
+    vignette: 0,
+    vibrance: 0,
+    whites: 0,
+    blacks: 0,
+    clarity: 0,
+    brilliance: 0,
+    fade: 0,
+    grain: 0,
+    skinProtect: 0
   }
 }
 
@@ -138,6 +160,9 @@ export function createVisualProps(overrides: Partial<VisualProps> = {}): VisualP
     adjustments: createColorAdjustments(),
     color: createColorGrade(),
     filter: null,
+    lut: null,
+    lookOrder: 'adjust-first',
+    adjustMix: 1,
     effects: [],
     animationIn: null,
     animationOut: null,
@@ -158,6 +183,8 @@ export function createAudioProps(overrides: Partial<AudioProps> = {}): AudioProp
     denoise: { enabled: false, strength: 0.5 },
     normalizeLufs: null,
     duckUnderVoice: false,
+    pan: 0,
+    channels: 'stereo',
     ...overrides
   }
 }
@@ -189,7 +216,7 @@ export function createVideoClip(media: MediaAsset, at: PlaceArgs): VideoClip {
   }
 }
 
-export function createImageClip(media: MediaAsset, at: PlaceArgs, duration = DEFAULT_IMAGE_DURATION): ImageClip {
+export function createImageClip(media: MediaAsset, at: PlaceArgs, duration = imageDurationDefault): ImageClip {
   return {
     id: createId('clp'),
     type: 'image',
@@ -229,11 +256,12 @@ export function createAudioClip(media: MediaAsset, at: PlaceArgs): AudioClip {
 export function createClipForMedia(media: MediaAsset, at: PlaceArgs): VideoClip | ImageClip | AudioClip {
   switch (media.kind) {
     case 'video':
-      return createVideoClip(media, at)
+      // The source In/Out marked in the media preview (MI-009) limits new clips.
+      return applySourceRange(createVideoClip(media, at), media)
     case 'image':
       return createImageClip(media, at)
     case 'audio':
-      return createAudioClip(media, at)
+      return applySourceRange(createAudioClip(media, at), media)
   }
 }
 
@@ -310,6 +338,7 @@ export function createAdjustmentClip(at: PlaceArgs, duration = DEFAULT_TEXT_DURA
     enabled: true,
     groupId: null,
     keyframes: {},
-    visual: createVisualProps({ fit: 'stretch' })
+    visual: createVisualProps({ fit: 'stretch' }),
+    applyTo: 'below'
   }
 }

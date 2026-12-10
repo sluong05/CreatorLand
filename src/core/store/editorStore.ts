@@ -15,11 +15,14 @@ import { produce, freeze, setAutoFreeze } from 'immer'
 import { createStore, type StoreApi } from 'zustand/vanilla'
 import { createProject } from '../model/factories'
 import type { Micros } from '../model/time'
-import type { Clip, Id, MediaAsset, Project } from '../model/types'
+import type { Clip, Id, MediaAsset, Project, Sequence } from '../model/types'
 import { pasteClips, deleteClips, duplicateClips, splitAt } from '../timeline/operations'
 import { emptyHistory, pushHistory, redoHistory, undoHistory, type HistoryState } from './history'
 import { groupMembers, projectDuration } from '../model/queries'
 import { syncTrackingAfterEdit } from '../tracking/attach'
+import { afterEditLinkage } from '../timeline/magnet'
+import { applyMatchFirstClip } from '../composition/matchFirstClip'
+import { assertCanPlaceSequence, importSequences, sequencesFor } from '../timeline/compound'
 
 setAutoFreeze(true)
 
@@ -28,11 +31,19 @@ export type ApplyResult<R> = { ok: true; value: R } | { ok: false; error: string
 export interface ApplyOptions {
   /** Consecutive applies with the same mergeKey become one undo step (drag gestures, slider scrubs). */
   mergeKey?: string
+  /**
+   * false: the edit already moved linked clips itself (a drag that carries
+   * them), so the linkage post-pass must not move them again. The main-track
+   * magnet still applies. See core/timeline/magnet.ts.
+   */
+  linkage?: boolean
 }
 
 export interface Selection {
   clipIds: Id[]
   trackId: Id | null
+  /** A transition selected on the timeline (exclusive with clipIds; selecting clips clears it). */
+  transitionId?: Id | null
 }
 
 export interface EditorState {
@@ -51,10 +62,17 @@ export interface EditorState {
   /** Timeline zoom in pixels per second. */
   pxPerSecond: number
   clipboard: Clip[]
+  /** Nested sequences the clipboard's compound clips need (so they paste into other projects too). */
+  clipboardSequences?: Record<Id, Sequence>
   /** Ripple editing: trims and deletes shift later clips on the track. */
   rippleMode: boolean
   /** Snap drags to clip edges, markers and the playhead. */
   snapping: boolean
+  /**
+   * Transport rate for J/K/L shuttle: 1 = normal, 2/4/8 fast forward,
+   * negative = reverse. Only read when `playing`.
+   */
+  playRate: number
 
   // --- project mutations (undoable) ---
   apply<R>(label: string, recipe: (draft: Project) => R, opts?: ApplyOptions): ApplyResult<R>
@@ -75,12 +93,15 @@ export interface EditorState {
   select(clipIds: Id[], opts?: { additive?: boolean; expandGroups?: boolean }): void
   selectTrack(trackId: Id | null): void
   clearSelection(): void
+  /** Select one transition (clears the clip selection); null deselects it. */
+  selectTransition(id: Id | null): void
   selectAll(): void
   setPlayhead(t: Micros): void
   setPlaying(playing: boolean): void
   setZoom(pxPerSecond: number): void
   setRippleMode(on: boolean): void
   setSnapping(on: boolean): void
+  setPlayRate(rate: number): void
 
   // --- clipboard & common commands ---
   copySelection(): number
@@ -100,7 +121,8 @@ export function isDirty(s: Pick<EditorState, 'revision' | 'savedRevision'>): boo
 function pruneSelection(project: Project, sel: Selection): Selection {
   return {
     clipIds: sel.clipIds.filter((id) => project.clips[id]),
-    trackId: sel.trackId && project.tracks.some((t) => t.id === sel.trackId) ? sel.trackId : null
+    trackId: sel.trackId && project.tracks.some((t) => t.id === sel.trackId) ? sel.trackId : null,
+    transitionId: sel.transitionId && project.transitions[sel.transitionId] ? sel.transitionId : null
   }
 }
 
@@ -120,6 +142,7 @@ export function createEditorStore(initial?: Project): EditorStore {
     clipboard: [],
     rippleMode: false,
     snapping: true,
+    playRate: 1,
 
     apply(label, recipe, opts = {}) {
       const prev = get().project
@@ -133,10 +156,16 @@ export function createEditorStore(initial?: Project): EditorStore {
         return { ok: false, error: e instanceof Error ? e.message : String(e) }
       }
       if (next === prev) return { ok: true, value: value as never }
-      next = produce(next, (d) => {
+      // Opening / closing a compound clip swaps whole timelines: nothing was edited, so no post-pass.
+      const navigated = prev.openSequences !== next.openSequences && (prev.openSequences?.length ?? 0) !== (next.openSequences?.length ?? 0)
+      if (!navigated) next = produce(next, (d) => {
         d.updatedAt = new Date().toISOString()
         // Clips following a motion track get fresh keyframes when the tracked clip changes.
         syncTrackingAfterEdit(prev, d as Project)
+        // Main-track magnet (no gaps on Main) and linkage (overlays follow their main clip).
+        afterEditLinkage(prev, d as Project, { linkage: opts.linkage })
+        // New "match first clip" projects take the first video/photo's size and frame rate.
+        if (d.settings.matchFirstClip) applyMatchFirstClip(d as Project)
       })
       set((s) => ({
         project: next,
@@ -217,7 +246,7 @@ export function createEditorStore(initial?: Project): EditorStore {
         else ids.forEach((id) => cur.add(id))
         ids = [...cur]
       }
-      set({ selection: { ...selection, clipIds: ids } })
+      set({ selection: { ...selection, clipIds: ids, transitionId: null } })
     },
 
     selectTrack(trackId) {
@@ -228,8 +257,13 @@ export function createEditorStore(initial?: Project): EditorStore {
       set({ selection: { clipIds: [], trackId: null } })
     },
 
+    selectTransition(id) {
+      const ok = id && get().project.transitions[id] ? id : null
+      set((s) => ({ selection: { ...s.selection, clipIds: [], transitionId: ok } }))
+    },
+
     selectAll() {
-      set((s) => ({ selection: { ...s.selection, clipIds: Object.keys(s.project.clips) } }))
+      set((s) => ({ selection: { ...s.selection, clipIds: Object.keys(s.project.clips), transitionId: null } }))
     },
 
     setPlayhead(t) {
@@ -253,17 +287,27 @@ export function createEditorStore(initial?: Project): EditorStore {
       set({ snapping })
     },
 
+    setPlayRate(rate) {
+      const r = Number.isFinite(rate) && rate !== 0 ? Math.max(-16, Math.min(16, rate)) : 1
+      set({ playRate: r })
+    },
+
     copySelection() {
       const { project, selection } = get()
       const clips = selection.clipIds.map((id) => project.clips[id]).filter(Boolean)
-      set({ clipboard: clips })
+      set({ clipboard: clips, clipboardSequences: sequencesFor(project, clips) })
       return clips.length
     },
 
     paste() {
-      const { clipboard, playhead } = get()
+      const { clipboard, clipboardSequences, playhead } = get()
       if (!clipboard.length) return { ok: false, error: 'Clipboard is empty' }
-      const r = get().apply('Paste', (p) => pasteClips(p, clipboard, playhead))
+      const r = get().apply('Paste', (p) => {
+        // Compound clips: bring their sequences along (other project) and refuse cycles / too deep nesting.
+        importSequences(p, clipboardSequences)
+        for (const c of clipboard) if (c.type === 'compound') assertCanPlaceSequence(p, c.sequenceId)
+        return pasteClips(p, clipboard, playhead)
+      })
       if (r.ok) get().select(r.value, { expandGroups: false })
       return r
     },

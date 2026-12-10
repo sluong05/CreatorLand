@@ -8,6 +8,7 @@
  * ordinary subtitle clips on their own subtitle track (`insertCaptionTrack`).
  */
 import { clipEnd } from '../model/queries'
+import { curvedLocalAt } from '../speed/speedCurve'
 import { secondsToUs, type Micros } from '../model/time'
 import type { Id, MediaClip, Project } from '../model/types'
 import { TimelineError } from '../timeline/operations'
@@ -55,6 +56,22 @@ export interface CueOptions {
   minSeconds?: number
   /** Keep non-speech annotations like "[Music]" or "(laughs)" (default false). */
   keepAnnotations?: boolean
+  /** Max words on one caption (default: no limit). "Short" captions use 1-3. */
+  maxWords?: number
+}
+
+/** Caption length presets offered when generating or re-splitting captions. */
+export const CAPTION_LENGTHS: { id: string; label: string; opts: CueOptions }[] = [
+  { id: 'short', label: 'Short (1-3 words)', opts: { maxWords: 3, maxChars: 20 } },
+  { id: 'medium', label: 'Medium (about 24 characters)', opts: { maxChars: 24 } },
+  { id: 'standard', label: 'Standard (about 42 characters)', opts: { maxChars: 42 } }
+]
+
+/** Cue options for a length preset id, with an optional custom max characters (8-120). */
+export function cueOptionsFor(lengthId: string, maxChars?: number | null): CueOptions {
+  const base = CAPTION_LENGTHS.find((l) => l.id === lengthId)?.opts ?? CAPTION_LENGTHS[2].opts
+  if (maxChars != null && Number.isFinite(maxChars)) return { ...base, maxChars: Math.round(Math.min(120, Math.max(8, maxChars))) }
+  return { ...base }
 }
 
 /** Whisper writes these for silence/noise. */
@@ -92,7 +109,9 @@ export function segmentsToCues(segments: readonly SpeechSegment[], totalSeconds:
     let end = s.end ?? nextStart ?? totalSeconds
     if (!(end > start)) end = Math.min(totalSeconds, start + Math.max(minSeconds, text.length / 15))
     end = Math.min(end, totalSeconds > start ? totalSeconds : end)
-    const pieces = splitText(text, maxChars, Math.max(1, Math.ceil((end - start) / maxSeconds)))
+    const nWords = text.split(' ').filter(Boolean).length
+    const minPieces = Math.max(1, Math.ceil((end - start) / maxSeconds), opts.maxWords ? Math.ceil(nWords / opts.maxWords) : 1)
+    const pieces = splitText(text, maxChars, minPieces, opts.maxWords)
     const totalChars = pieces.reduce((n, p) => n + p.length, 0)
     let t = start
     for (const piece of pieces) {
@@ -135,7 +154,7 @@ function cleanWords(words: readonly SpeechWord[], keepAnnotations?: boolean): Sp
  * `maxChars` / `maxSeconds`, breaking early after sentence punctuation or at a
  * pause; every word keeps its recognized time.
  */
-function wordsToCues(segments: readonly SpeechSegment[], totalSeconds: number, opts: CueOptions): SecondsCue[] {
+export function wordsToCues(segments: readonly SpeechSegment[], totalSeconds: number, opts: CueOptions): SecondsCue[] {
   const maxChars = opts.maxChars ?? 42
   const maxSeconds = opts.maxSeconds ?? 5
   const minSeconds = opts.minSeconds ?? 0.5
@@ -156,7 +175,8 @@ function wordsToCues(segments: readonly SpeechSegment[], totalSeconds: number, o
       const last = cur[cur.length - 1]
       const pause = w.start - last.end > 0.6
       const sentence = /[.!?…]$/.test(last.text) && len > maxChars * 0.4
-      if (len > maxChars || w.end - cur[0].start > maxSeconds || pause || sentence) flush()
+      const full = !!opts.maxWords && cur.length >= opts.maxWords
+      if (len > maxChars || w.end - cur[0].start > maxSeconds || pause || sentence || full) flush()
     }
     cur.push(w)
   }
@@ -176,7 +196,7 @@ function wordsToCues(segments: readonly SpeechSegment[], totalSeconds: number, o
  * Break `text` into pieces no longer than `maxChars` (unless a single word is
  * longer) and at least `minPieces` pieces when there are enough words.
  */
-export function splitText(text: string, maxChars: number, minPieces = 1): string[] {
+export function splitText(text: string, maxChars: number, minPieces = 1, maxWords?: number): string[] {
   const words = text.split(' ').filter(Boolean)
   if (!words.length) return []
   // Balanced pieces: as few as fit in maxChars (or minPieces), each about the same length.
@@ -188,7 +208,7 @@ export function splitText(text: string, maxChars: number, minPieces = 1): string
   for (let i = 0; i < words.length; i++) {
     const w = words[i]
     const add = (len ? 1 : 0) + w.length
-    if (len && len + add > target) {
+    if (len && (len + add > target || (maxWords && cur.length >= maxWords))) {
       pieces.push(cur.join(' '))
       cur = []
       len = 0
@@ -209,16 +229,22 @@ export function splitText(text: string, maxChars: number, minPieces = 1): string
 /**
  * Place cues (seconds relative to the transcribed audio, which starts at
  * `clip.sourceIn` and runs at 1x) onto the timeline: shift by the clip start,
- * divide by the clip's speed, and drop/clip anything outside the clip.
+ * map source time through the clip's speed (and speed curve, AI-001: a speed
+ * ramp plays the words where the ramp puts them), and drop/clip anything
+ * outside the clip.
  */
-export function cuesForClip(cues: readonly SecondsCue[], clip: Pick<MediaClip, 'start' | 'duration' | 'speed' | 'reverse'>): CaptionCue[] {
+export function cuesForClip(cues: readonly SecondsCue[], clip: Pick<MediaClip, 'start' | 'duration' | 'speed' | 'reverse'> & { speedCurve?: MediaClip['speedCurve'] }): CaptionCue[] {
   const speed = clip.speed > 0 ? clip.speed : 1
   const end = clipEnd(clip)
+  const c0 = { ...clip, speed }
+  const span = clip.duration * speed
+  // Timeline time at which source offset `off` (µs from sourceIn) plays.
+  const at = (off: number): Micros => clip.start + Math.round(curvedLocalAt(c0, clip.reverse ? span - off : off))
   const map = (a: number, b: number): [Micros, Micros] =>
     clip.reverse
       ? // Reversed playback: source time runs backwards from the clip's end.
-        [end - Math.round(secondsToUs(b) / speed), end - Math.round(secondsToUs(a) / speed)]
-      : [clip.start + Math.round(secondsToUs(a) / speed), clip.start + Math.round(secondsToUs(b) / speed)]
+        [at(secondsToUs(b)), at(secondsToUs(a))]
+      : [at(secondsToUs(a)), at(secondsToUs(b))]
   const out: CaptionCue[] = []
   for (const c of cues) {
     let [s, e] = map(c.start, c.end)

@@ -19,12 +19,16 @@ import { shiftWords, splitCaptionWords } from '../text/words'
 import { createTrack } from '../model/factories'
 import { adjustmentTrackFor } from './adjustment'
 import { retimeCurvedClip } from '../speed/speedOps'
+import { shiftClipMarkers, splitClipMarkers } from './clipMarkers'
 import {
   clipEnd,
   clipsOnTrack,
   getTrack,
   isMediaClip,
   isRangeFree,
+  isTimedClip,
+  sequenceContent,
+  timelineDuration,
   sourceSpan,
   trackAcceptsClip,
   trackIndex
@@ -60,6 +64,12 @@ function requireUnlocked(p: Project, trackId: Id): void {
 
 /** Max timeline duration a media clip can have given its sourceIn and speed. */
 function maxDurationFor(p: Project, clip: Clip): Micros {
+  if (clip.type === 'compound') {
+    // The rest of the nested sequence from the in-point.
+    const seq = sequenceContent(p, clip.sequenceId)
+    if (!seq) return Number.MAX_SAFE_INTEGER
+    return Math.max(MIN_CLIP_DURATION, Math.floor((timelineDuration(seq) - clip.sourceIn) / clip.speed))
+  }
   if (!isMediaClip(clip) || clip.type === 'video' && clip.freezeFrame) return Number.MAX_SAFE_INTEGER
   const media = p.media[clip.mediaId]
   if (!media) return Number.MAX_SAFE_INTEGER
@@ -203,7 +213,7 @@ export function trimClipStart(p: Project, id: Id, newStart: Micros, opts: TrimOp
   const c = requireClip(p, id)
   requireUnlocked(p, c.trackId)
   const end = clipEnd(c)
-  const media = isMediaClip(c) && !(c.type === 'video' && c.freezeFrame)
+  const media = (isMediaClip(c) && !(c.type === 'video' && c.freezeFrame)) || c.type === 'compound'
   if (opts.ripple) {
     // delta > 0 shortens (in-point moves later), delta < 0 extends.
     let delta = Math.min(newStart - c.start, c.duration - MIN_CLIP_DURATION)
@@ -212,6 +222,7 @@ export function trimClipStart(p: Project, id: Id, newStart: Micros, opts: TrimOp
     if (delta === 0) return
     c.keyframes = sliceKeyframes(c.keyframes, delta, c.duration)
     if (c.type === 'text') shiftWords(c.text, delta)
+    shiftClipMarkers(c, delta)
     if (isMediaClip(c) && c.speedCurve) retimeCurvedClip(c, delta, c.duration)
     else {
       if (media) c.sourceIn = Math.max(0, c.sourceIn + Math.round(delta * c.speed))
@@ -235,9 +246,10 @@ export function trimClipStart(p: Project, id: Id, newStart: Micros, opts: TrimOp
   const delta = start - c.start
   if (delta === 0) return
   if (isMediaClip(c) && c.speedCurve) retimeCurvedClip(c, delta, c.duration)
-  else if (isMediaClip(c)) c.sourceIn = Math.max(0, c.sourceIn + Math.round(delta * c.speed))
+  else if (isTimedClip(c)) c.sourceIn = Math.max(0, c.sourceIn + Math.round(delta * c.speed))
   c.keyframes = sliceKeyframes(c.keyframes, delta, c.duration)
   if (c.type === 'text') shiftWords(c.text, delta)
+  shiftClipMarkers(c, delta)
   c.start = start
   c.duration = end - start
   pruneTransitions(p)
@@ -292,7 +304,7 @@ export function splitClip(p: Project, id: Id, t: Micros): [Id, Id] | null {
     right.duration = c.duration
     retimeCurvedClip(right, offset, c.duration)
     retimeCurvedClip(c, 0, offset)
-  } else if (isMediaClip(right) && isMediaClip(c) && !(c.type === 'video' && c.freezeFrame)) {
+  } else if (isTimedClip(right) && isTimedClip(c) && !(c.type === 'video' && c.freezeFrame)) {
     right.sourceIn = c.sourceIn + Math.round(offset * c.speed)
   }
   // Fade-in belongs to the left half, fade-out to the right half.
@@ -305,6 +317,7 @@ export function splitClip(p: Project, id: Id, t: Micros): [Id, Id] | null {
     right.visual.animationIn = null
   }
   if (c.type === 'text' && right.type === 'text') splitCaptionWords(c, right, offset)
+  splitClipMarkers(c, right, offset)
   c.keyframes = sliceKeyframes(c.keyframes, 0, offset)
   c.duration = offset
   p.clips[right.id] = right
@@ -382,7 +395,7 @@ export function duplicateClips(p: Project, ids: readonly Id[]): Id[] {
  * original track first, then any free compatible track, then a new track.
  * Groups are preserved with fresh group ids.
  */
-export function pasteClips(p: Project, clips: readonly Clip[], at: Micros, opts: { anchor?: Micros } = {}): Id[] {
+export function pasteClips(p: Project, clips: readonly Clip[], at: Micros, opts: { anchor?: Micros; preferTrackId?: Id } = {}): Id[] {
   if (!clips.length) return []
   const anchor = opts.anchor ?? Math.min(...clips.map((c) => c.start))
   const groupMap = new Map<Id, Id>()
@@ -396,7 +409,9 @@ export function pasteClips(p: Project, clips: readonly Clip[], at: Micros, opts:
       copy.groupId = groupMap.get(copy.groupId)!
     }
     if ('mediaId' in copy && !p.media[copy.mediaId]) throw new TimelineError('Pasted clip references missing media')
-    const track = findOrCreateTrackFor(p, copy.type, copy.start, copy.duration, original.trackId)
+    // A paste aimed at a track (context menu "Paste here") tries that track first when the clip fits there.
+    const aimed = opts.preferTrackId && getTrack(p, opts.preferTrackId) && trackAcceptsClip(getTrack(p, opts.preferTrackId)!.kind, copy.type) ? opts.preferTrackId : undefined
+    const track = findOrCreateTrackFor(p, copy.type, copy.start, copy.duration, aimed ?? original.trackId)
     copy.trackId = track.id
     if (copy.type === 'audio') copy.linkedClipId = null
     p.clips[copy.id] = copy
@@ -428,12 +443,12 @@ export function ungroupClips(p: Project, ids: readonly Id[]): void {
  */
 export function setClipSpeed(p: Project, id: Id, speed: number): void {
   const c = requireClip(p, id)
-  if (!isMediaClip(c)) throw new TimelineError('Only video/audio clips have speed')
+  if (!isTimedClip(c)) throw new TimelineError('Only video/audio/compound clips have speed')
   requireUnlocked(p, c.trackId)
   if (!(speed > 0)) throw new TimelineError('Speed must be positive')
   const span = sourceSpan(c)
   c.speed = speed
-  c.speedCurve = null // a constant speed replaces any ramp
+  if (c.type !== 'compound') c.speedCurve = null // a constant speed replaces any ramp
   const wanted = Math.max(MIN_CLIP_DURATION, Math.round(span / speed))
   const next = clipsOnTrack(p, c.trackId).find((o) => o.id !== c.id && o.start >= c.start)
   const room = next ? next.start - c.start : Number.MAX_SAFE_INTEGER

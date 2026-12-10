@@ -153,17 +153,22 @@ export function plainBaseProblem(L: VisualLayer, frame: ResolvedFrame, placed = 
   const b = L.box
   if (!placed && !fillsCanvas(L, frame)) return 'video does not fill the canvas'
   if (!(b.width >= 1 && b.height >= 1) || !Number.isFinite(b.cx) || !Number.isFinite(b.cy)) return 'video too small'
-  if (!fillsCanvas(L, frame) && !coversCanvas(L, frame) && frame.background.type !== 'color') return 'blurred background behind a video that does not fill the canvas'
+  if (!fillsCanvas(L, frame) && !coversCanvas(L, frame) && frame.background.type === 'blur') return 'blurred background behind a video that does not fill the canvas'
   if (Math.abs(b.rotation) > 1e-6 || b.flipH || b.flipV) return 'rotated or flipped video'
   if (L.opacity < 0.9999 || L.blendMode !== 'normal') return 'video opacity or blend mode'
   if (L.crop.left || L.crop.top || L.crop.right || L.crop.bottom) return 'cropped video'
   if (L.cornerRadius > 0 || (L.border.enabled && L.border.width > 0) || L.shadow.enabled || L.backgroundColor) return 'video border, corners or shadow'
-  if (L.mask.shape !== 'none' || L.chromaKey.enabled) return 'video mask or chroma key'
+  if (L.mask.shape !== 'none' || L.chromaKey.enabled || L.masks?.length || L.lumaKey?.enabled) return 'video mask or chroma key'
+  if (L.trackMatte) return 'track matte'
+  if (L.photoFrame) return 'photo frame'
   if (L.filter && L.filter.intensity > 0) return 'video filter'
+  if (L.lut && L.lut.intensity > 0) return 'video LUT'
   if (L.effects.length) return 'video effects'
   if (L.transition) return 'transition'
   if (L.stabilize) return 'stabilized video'
   if (L.frameMix) return 'smooth slow-mo or speed blur'
+  if (L.variant) return 'noise reduction, optical-flow slow-mo or background removal'
+  if (L.matte) return 'cutout edge refinement'
   if (L.motionBlur) return 'motion blur'
   for (const v of Object.values(L.adjustments ?? {})) if (typeof v === 'number' && Math.abs(v) > 1e-4) return 'video colour adjustments'
   if (L.color) return 'video color grade (HSL, curves or wheels)'
@@ -186,7 +191,8 @@ export function isDirectBlur(L: VisualLayer, frame: ResolvedFrame): boolean {
   const b = L.box
   if (!near(b.cx, frame.width / 2) || !near(b.cy, frame.height / 2) || !near(b.width, frame.width) || !near(b.height, frame.height) || Math.abs(b.rotation) > 1e-6 || b.flipH || b.flipV) return false
   if (L.effects.length !== 1 || L.effects[0].type !== 'gaussian-blur' || !(L.effects[0].params.radius > 0)) return false
-  if (L.transition || L.motionBlur || L.chromaKey.enabled || L.color || (L.filter && L.filter.intensity > 0)) return false
+  if (L.masks?.length || L.trackMatte || L.lumaKey?.enabled) return false
+  if (L.transition || L.motionBlur || L.chromaKey.enabled || L.color || (L.filter && L.filter.intensity > 0) || (L.lut && L.lut.intensity > 0)) return false
   for (const v of Object.values(L.adjustments ?? {})) if (typeof v === 'number' && Math.abs(v) > 1e-4) return false
   return true
 }
@@ -255,12 +261,15 @@ export function planDirect(
     if (blurKey && !blurKeys.has(blurKey) && blurKeys.size >= MAX_BLUR_STATES) problem = 'moving or animated blur region'
     for (const L of above) {
       if (problem) break
-      if (L.type === 'video') problem = 'video above another layer (picture-in-picture)'
+      if (L.type === 'compound') problem = 'compound clip'
+      else if (L.type === 'video') problem = 'video above another layer (picture-in-picture)'
       else if (L.type === 'adjustment') problem = 'adjustment layer'
       else if (L.blendMode !== 'normal') problem = 'blend mode on a title or image'
       else if (L.motionBlur) problem = 'motion blur on a title or image'
+      else if (L.trackMatte) problem = 'track matte'
     }
     if (!problem && !base && f.background.type === 'blur' && above.some((l) => l.type === 'image')) problem = 'blurred background behind an image'
+    if (!problem && (f.background.type === 'pattern' || f.background.type === 'image') && !(base && coversCanvas(base, f))) problem = 'pattern or photo canvas background'
     // A clip whose size changes from frame to frame (animated zoom / scale): each size would be its own cut.
     const box = base && !problem ? { clipId: base.clipId, w: base.box.width, h: base.box.height } : null
     if (box && lastBox && lastBox.clipId === box.clipId && (Math.abs(lastBox.w - box.w) > 1e-6 || Math.abs(lastBox.h - box.h) > 1e-6)) problem = 'zooming video (animated scale)'

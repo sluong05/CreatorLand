@@ -2,15 +2,22 @@ import { useMemo, useState } from 'react'
 import { EMOJI, EMOJI_CATEGORIES, EMOJI_LOOP, STICKERS, STICKER_CATEGORIES, emojiDef, stickerDef, type EmojiCategory, type StickerCategory } from '@core/library/stickers'
 import { createClipForMedia } from '@core/model/factories'
 import { addClip } from '@core/timeline/operations'
-import { findOverlayTrack, setLoopAnimation } from '@core/effects/operations'
+import { setLoopAnimation } from '@core/effects/operations'
+import { stickerTrackForDrop } from '@core/timeline/assetDrop'
 import type { AnimationPreset, MediaAsset } from '@core/model/types'
 import type { PackInfo } from '@shared/ipc'
 import { api } from '../../platform/api'
 import { editorStore } from '../../state/editor'
 import { toast } from '../../state/ui'
 import { importPaths } from '../library/importMedia'
-import { CategoryChips, Card, SearchBox, useCategory } from './LibraryGrid'
+import { CategoryChips, Card, ChipEmpty, SearchBox, useCategory, useChipItems } from './LibraryGrid'
+import { openContextMenu } from '../../ui/ContextMenu'
+import { libraryMenu } from './libraryMenu'
+import { markUsed } from '../../state/userLibrary'
+import { BrandLogosSection } from '../brand/BrandKit'
 import { PackManager, usePacks } from './packs'
+import { useMotion } from '../settings/appPrefs'
+import { assetDragProps, type DropPlace } from './assetDrag'
 
 // Shipped with the app next to the artwork (the hint below references it so the build keeps it).
 import emojiLicenseUrl from '../../assets/emoji/LICENSE.txt?url'
@@ -49,15 +56,15 @@ async function mediaForPath(path: string): Promise<MediaAsset | null> {
   return find()
 }
 
-/** Add an image/video file as an overlay clip at the playhead, sized like a sticker. */
-export async function addStickerFile(path: string, name: string, loop: AnimationPreset = 'none'): Promise<string | null> {
+/** Add an image/video file as an overlay clip at the playhead (or where it was dropped), sized like a sticker. */
+export async function addStickerFile(path: string, name: string, loop: AnimationPreset = 'none', place?: DropPlace): Promise<string | null> {
   const media = await mediaForPath(path)
   if (!media) return null
   const st = editorStore.getState()
   const r = st.apply(`Add sticker ${name}`, (p) => {
-    const probe = createClipForMedia(media, { trackId: '', start: st.playhead })
+    const probe = createClipForMedia(media, { trackId: '', start: place ? place.at : st.playhead })
     if (probe.type === 'audio') throw new Error('Not a visual file')
-    const trackId = findOverlayTrack(p, probe.start, probe.duration)
+    const trackId = stickerTrackForDrop(p, probe.start, probe.duration, place?.trackId)
     const clip = addClip(p, { ...probe, trackId })
     if (clip.type !== 'audio') {
       clip.visual.transform.scaleX = 0.35
@@ -74,8 +81,8 @@ export async function addStickerFile(path: string, name: string, loop: Animation
   return r.value
 }
 
-/** Add a drawn sticker (`heart`, `tennis-ace`, ...) or an emoji (`emoji-1f3be`) at the playhead. */
-export async function addBuiltinSticker(id: string): Promise<string | null> {
+/** Add a drawn sticker (`heart`, `tennis-ace`, ...) or an emoji (`emoji-1f3be`) at the playhead, or at a drop place. */
+export async function addBuiltinSticker(id: string, place?: DropPlace): Promise<string | null> {
   const def = stickerDef(id)
   const emoji = def ? undefined : emojiDef(id)
   if (!def && !emoji) return null
@@ -92,7 +99,9 @@ export async function addBuiltinSticker(id: string): Promise<string | null> {
       if (!r.ok) throw new Error(r.error)
       path = r.value
     }
-    return def ? await addStickerFile(path, def.name, def.loop) : await addStickerFile(path, emoji!.name, EMOJI_LOOP[emoji!.cat])
+    const clip = def ? await addStickerFile(path, def.name, def.loop, place) : await addStickerFile(path, emoji!.name, EMOJI_LOOP[emoji!.cat], place)
+    if (clip) markUsed('sticker', id)
+    return clip
   } catch (e) {
     toast(e instanceof Error ? e.message : String(e), 'error')
     return null
@@ -103,14 +112,28 @@ type StickerSet = 'drawn' | 'emoji'
 
 export function StickersTab() {
   const [set, setSet] = useState<StickerSet>('drawn')
+  // PR-019: animated stickers stay still with reduced motion until clicked.
+  const reducedMotion = useMotion((s) => s.reduced)
   const [cat, setCat] = useCategory<StickerCategory>()
   const [ecat, setEcat] = useCategory<EmojiCategory>()
   const [q, setQ] = useState('')
   const packs = usePacks('stickers')
   const query = q.trim().toLowerCase()
-  const items = useMemo(() => STICKERS.filter((s) => (cat === 'all' || s.category === cat) && (!query || s.name.toLowerCase().includes(query))), [cat, query])
+  const items = useChipItems(STICKERS, cat, 'sticker', (s) => s.id, (s) => cat === 'all' || s.category === cat, (s) => !query || s.name.toLowerCase().includes(query))
   const emoji = useMemo(() => EMOJI.filter((e) => (ecat === 'all' || e.cat === ecat) && (!query || e.name.toLowerCase().includes(query))), [ecat, query])
   const urls = useMemo(() => new Map(STICKERS.map((s) => [s.id, svgUrl(s.svg)])), [])
+  const stickerCard = (id: string, name: string, thumb: string | undefined, testId: string) => (
+    <Card
+      key={id}
+      title={name}
+      thumb={thumb}
+      onClick={() => void addBuiltinSticker(id)}
+      testId={testId}
+      drag={assetDragProps({ kind: 'sticker', id })}
+      fav={{ kind: 'sticker', id }}
+      onContextMenu={(e) => openContextMenu(e, libraryMenu({ kind: 'sticker', id, name, addToTimeline: { run: () => void addBuiltinSticker(id) } }))}
+    />
+  )
   return (
     <div className="fx-tab">
       <div className="fx-chips fx-chips--sets" role="tablist" aria-label="Sticker set">
@@ -124,26 +147,22 @@ export function StickersTab() {
       <SearchBox value={q} onChange={setQ} placeholder={set === 'emoji' ? 'Search emoji' : 'Search stickers'} />
       {set === 'drawn' ? (
         <>
-          <CategoryChips items={STICKER_CATEGORIES} value={cat} onChange={setCat} />
-          <div className="fx-grid fx-grid--stickers">
-            {items.map((s) => (
-              <Card key={s.id} title={s.name} thumb={urls.get(s.id)} onClick={() => void addBuiltinSticker(s.id)} testId={`sticker-${s.id}`} />
-            ))}
-          </div>
+          <CategoryChips items={STICKER_CATEGORIES} value={cat} onChange={setCat} library="sticker" />
+          <ChipEmpty chip={cat} count={items.length} />
+          <div className="fx-grid fx-grid--stickers">{items.map((s) => stickerCard(s.id, s.name, urls.get(s.id), `sticker-${s.id}`))}</div>
         </>
       ) : (
         <>
           <CategoryChips items={EMOJI_CATEGORIES} value={ecat} onChange={setEcat} />
           <div className="fx-grid fx-grid--stickers" data-testid="emoji-grid">
-            {emoji.map((e) => (
-              <Card key={e.id} title={e.name} thumb={emojiUrls.get(e.id)} onClick={() => void addBuiltinSticker(`emoji-${e.id}`)} testId={`sticker-emoji-${e.id}`} />
-            ))}
+            {emoji.map((e) => stickerCard(`emoji-${e.id}`, e.name, emojiUrls.get(e.id), `sticker-emoji-${e.id}`))}
           </div>
           <p className="fx-hint" data-license={emojiLicenseUrl}>
             Emoji artwork: Noto Color Emoji by Google (Apache License 2.0).
           </p>
         </>
       )}
+      <BrandLogosSection />
       <PackManager
         kind="stickers"
         title="My sticker packs"
@@ -154,8 +173,8 @@ export function StickersTab() {
             {p.files.map((f) => {
               const isVideo = /\.(webm|mov)$/i.test(f.name)
               return (
-                <Card key={f.path} title={f.name} thumb={isVideo ? undefined : api.media.urlFor(f.path)} onClick={() => void addStickerFile(f.path, f.name)} testId={`pack-sticker-${f.name}`}>
-                  {isVideo && <video src={api.media.urlFor(f.path)} muted loop autoPlay playsInline />}
+                <Card key={f.path} title={f.name} thumb={isVideo ? undefined : api.media.urlFor(f.path)} onClick={() => void addStickerFile(f.path, f.name)} testId={`pack-sticker-${f.name}`} drag={assetDragProps({ kind: 'stickerFile', path: f.path, name: f.name })}>
+                  {isVideo && <video src={api.media.urlFor(f.path)} muted loop autoPlay={!reducedMotion} playsInline onClick={(e) => reducedMotion && void e.currentTarget.play()} />}
                 </Card>
               )
             })}

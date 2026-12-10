@@ -10,7 +10,22 @@
  */
 import { maskUnitPath, maskWithDefaults, pathToLayer, tracePath, type FullMask } from '@core/mask/shapes'
 import { coverageFromDistance, planMaskGrid, signedDistance } from '@core/mask/sdf'
-import type { Mask, MaskShape } from '@core/model/types'
+import type { ExtraMask, Mask, MaskShape } from '@core/model/types'
+import { combinedMaskCoverage } from '@core/mask/combine'
+
+/** Shader id per mask shape (raster shapes share 5). */
+export const MASK_SHADER_ID: Record<string, number> = { none: 0, rectangle: 1, ellipse: 2, linear: 3, mirror: 4, star: 5, polygon: 5, heart: 5, text: 5, pen: 5 }
+
+/**
+ * What the pixel pass applies as the layer's mask at w×h: an analytic shape id
+ * (1..4, computed in the shader / CPU loop), or a coverage grid (shape 5) for
+ * raster shapes and for several masks combined (MK-017, invert already baked in).
+ */
+export function maskPlan(mask: Mask, masks: readonly ExtraMask[] | undefined, w: number, h: number): { shape: number; cov: Uint8Array | null; invert: boolean } {
+  if (masks?.length) return { shape: 5, cov: combinedMaskCoverage(mask, masks, w, h, rasterMaskCoverage), invert: false }
+  const shape = MASK_SHADER_ID[effectiveMaskShape(mask)] ?? 0
+  return { shape, cov: shape === 5 ? rasterMaskCoverage(mask, w, h) : null, invert: !!mask.invert }
+}
 
 /** The shape actually rendered: an empty pen path or blank text mask shows the whole layer. */
 export function effectiveMaskShape(m: Mask): MaskShape {

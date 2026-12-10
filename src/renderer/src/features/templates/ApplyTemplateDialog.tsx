@@ -10,7 +10,7 @@ import { useMemo, useState } from 'react'
 import { projectDuration } from '@core/model/queries'
 import { formatDuration } from '@core/model/time'
 import type { Id, MediaAsset } from '@core/model/types'
-import { applyEditTemplate, autoFill, defaultPlacement, slotAccepts, templateDurationOf, templateSlots, type EditTemplate, type TemplateSlot } from '@core/templates/editTemplates'
+import { applyEditTemplate, autoFill, defaultPlacement, slotAccepts, templateDurationOf, templateSlots, templateTextFields, type EditTemplate, type TemplateSlot } from '@core/templates/editTemplates'
 import { editorStore, useEditor } from '../../state/editor'
 import { toast } from '../../state/ui'
 import { api } from '../../platform/api'
@@ -94,6 +94,9 @@ function Dialog({ tpl }: { tpl: EditTemplate }) {
   const settings = useEditor((s) => s.project.settings)
   const slots = useMemo(() => templateSlots(tpl), [tpl])
   const [fills, setFills] = useState<Record<Id, Id>>({})
+  // TP-007: the template's text, retyped here (empty keeps the template's words).
+  const textFields = useMemo(() => templateTextFields(tpl), [tpl])
+  const [texts, setTexts] = useState<Record<Id, string>>({})
   const [placement, setPlacement] = useState<Placement>(placementFor(tpl))
   const library = useMemo(() => Object.values(media).filter((m) => !m.missing).sort((a, b) => a.name.localeCompare(b.name)), [media])
 
@@ -119,7 +122,7 @@ function Dialog({ tpl }: { tpl: EditTemplate }) {
   const apply = () => {
     const st = editorStore.getState()
     const base = defaultPlacement(placement === 'start' ? 'intro' : placement === 'end' ? 'outro' : placement === 'overlay' ? 'overlay' : 'edit', st.project, st.playhead)
-    const r = st.apply(`Use template “${tpl.name}”`, (p) => applyEditTemplate(p, tpl, { ...base, fills }))
+    const r = st.apply(`Use template “${tpl.name}”`, (p) => applyEditTemplate(p, tpl, { ...base, fills, texts }))
     if (!r.ok) return toast(r.error, 'error')
     st.select(r.value.clipIds)
     st.setPlayhead(r.value.at)
@@ -167,6 +170,27 @@ function Dialog({ tpl }: { tpl: EditTemplate }) {
             </>
           ) : (
             <p className="fx-hint">This template has no placeholders; it is added exactly as it was saved.</p>
+          )}
+          {textFields.length > 0 && (
+            <div className="tpl-texts" data-testid="tpl-apply-texts">
+              <p className="fx-hint">Text in this template. Leave a field as it is to keep the template's words.</p>
+              {textFields.map((f) => (
+                <label key={f.clipId} className="tpl-text">
+                  <span>
+                    {f.label} <em>at {secs(f.offset)}</em>
+                  </span>
+                  <textarea
+                    rows={f.text.includes('\n') ? 2 : 1}
+                    value={texts[f.clipId] ?? f.text}
+                    maxLength={2000}
+                    aria-label={f.label}
+                    data-testid="tpl-apply-text"
+                    onChange={(e) => setTexts({ ...texts, [f.clipId]: e.target.value })}
+                    onKeyDown={(e) => e.stopPropagation()}
+                  />
+                </label>
+              ))}
+            </div>
           )}
           <label className="tpl-apply__where">
             <span>Where</span>

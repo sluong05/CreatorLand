@@ -299,13 +299,15 @@
 }
 .library-media__bar {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
   padding: 10px;
   align-items: center;
 }
 .search {
   flex: 1;
-  min-width: 0;
+  /* The bar wraps rather than squeezing the search box to nothing in a narrow library. */
+  min-width: 120px;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -366,7 +368,7 @@
   padding: 1px 4px;
   border-radius: 3px;
   background: rgba(0, 0, 0, 0.6);
-  color: var(--text-0);
+  color: var(--on-accent);
 }
 .media-card__add {
   position: absolute;
@@ -376,7 +378,7 @@
   height: 20px;
   border-radius: 50%;
   border: none;
-  background: var(--accent);
+  background: var(--accent-fill);
   color: var(--on-accent);
   display: none;
   align-items: center;
@@ -384,6 +386,31 @@
   cursor: pointer;
 }
 .media-card:hover .media-card__add {
+  display: flex;
+}
+/* MI-021: star toggle; always visible when starred, on hover otherwise. */
+.media-card__star {
+  position: absolute;
+  left: 4px;
+  bottom: 4px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(0, 0, 0, 0.55);
+  color: var(--on-accent);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+}
+.media-card__star.is-on {
+  display: flex;
+  color: var(--warn);
+}
+.media-card:hover .media-card__star,
+.media-card__star:focus-visible {
   display: flex;
 }
 .media-card__name {
@@ -515,6 +542,14 @@
 .canvas-overlay__guide {
   stroke: #ff4dd2;
   pointer-events: none;
+}
+/* Motion path (KF-013): keyed position line + draggable key dots */
+.canvas-overlay__motion polyline {
+  stroke: var(--accent);
+}
+.canvas-overlay__motion circle {
+  fill: var(--accent-strong);
+  stroke: var(--text-0);
 }
 .canvas-overlay__grid line,
 .canvas-overlay__safe rect {
@@ -1106,6 +1141,71 @@
 .clip__badge--warn {
   background: var(--danger);
 }
+/* TL-043: effect / filter / mask ... icons on a clip. */
+.clip__icons {
+  position: relative;
+  z-index: 1;
+  align-self: flex-start;
+  margin-top: 3px;
+  display: inline-flex;
+  gap: 2px;
+  padding: 1px 3px;
+  border-radius: 3px;
+  background: rgba(0, 0, 0, 0.35);
+  color: var(--text-0);
+  flex-shrink: 1;
+  overflow: hidden;
+}
+.clip__icon {
+  display: inline-flex;
+  pointer-events: auto;
+}
+/* TR-023: In / Out animation spans at the clip's head and tail. */
+.clip__anim {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  pointer-events: none;
+  /* No z-index here: it would make a stacking context that traps the grip (z-index 3)
+     under clip trim handles (z-index 1), so a ramp ending near a handle couldn't be grabbed. */
+}
+.clip__anim--in {
+  background: linear-gradient(90deg, var(--accent-soft), transparent);
+  border-right: 1px dashed var(--accent);
+}
+.clip__anim--out {
+  background: linear-gradient(270deg, var(--accent-soft), transparent);
+  border-left: 1px dashed var(--accent);
+}
+.clip__anim-grip {
+  position: absolute;
+  top: 0;
+  height: 40%;
+  width: 7px;
+  cursor: col-resize;
+  pointer-events: auto;
+  background: var(--accent);
+  opacity: 0.8;
+  z-index: 3;
+}
+.clip__anim--in .clip__anim-grip {
+  right: -4px;
+}
+.clip__anim--out .clip__anim-grip {
+  left: -4px;
+}
+/* TL-034: clip markers (move with the clip). */
+.clip__marker {
+  position: absolute;
+  bottom: 0;
+  width: 9px;
+  height: 10px;
+  margin-left: -4px;
+  z-index: 3;
+  cursor: pointer;
+  background: currentColor;
+  clip-path: polygon(50% 0, 100% 45%, 100% 100%, 0 100%, 0 45%);
+}
 .clip.is-missing {
   background-image: repeating-linear-gradient(135deg, rgba(240, 82, 82, 0.25) 0 6px, transparent 6px 12px);
 }
@@ -1243,8 +1343,14 @@
   cursor: pointer;
 }
 .context-menu__item:hover:not(:disabled) {
-  background: var(--accent);
+  background: var(--accent-fill);
   color: var(--on-accent);
+}
+.context-menu__item:focus-visible:not(:disabled),
+.context-menu__item:focus:not(:disabled):not(:hover) {
+  outline: none;
+  background: var(--bg-4);
+  color: var(--text-0);
 }
 .context-menu__item:disabled {
   opacity: 0.4;
@@ -1264,6 +1370,17 @@
   height: 1px;
   margin: 4px 6px;
   background: var(--line-strong);
+}
+.context-menu__parent {
+  position: relative;
+}
+.context-menu__item.is-open {
+  background: var(--bg-3);
+}
+.context-menu--sub {
+  position: absolute;
+  left: calc(100% + 2px);
+  top: -4px;
 }
 .toasts {
   position: fixed;
@@ -1292,6 +1409,23 @@
 }
 .toast--success {
   border-color: var(--accent);
+}
+.toast--action {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.toast__action {
+  background: none;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  color: var(--accent);
+  font-weight: 600;
+  padding: 2px 10px;
+  cursor: pointer;
+}
+.toast__action:hover {
+  background: var(--bg-3);
 }
 
 .prop-inline {
@@ -1349,7 +1483,7 @@
   font-size: 10px;
   white-space: nowrap;
   color: var(--on-accent);
-  background: var(--accent);
+  background: var(--accent-fill);
 }
 
 /* Blur region box editor (features/mask/BlurRegionOverlay.tsx) */
@@ -1377,4 +1511,279 @@
 .blur-styles {
   display: inline-flex;
   gap: 4px;
+}
+
+/* Project canvas size fields (W × H). */
+.canvas-size {
+  display: flex;
+  gap: 6px;
+}
+.canvas-size .num-field {
+  min-width: 0;
+  flex: 1;
+}
+
+/* Per-clip canvas background (swatches, blur presets). */
+.canvas-bg__swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin: 6px 0;
+}
+.canvas-bg__swatch {
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  border: 1px solid var(--line-strong);
+  padding: 0;
+  cursor: pointer;
+}
+.canvas-bg__swatch.is-on,
+.canvas-bg__swatches .btn.is-on {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+/* Chroma-key eyedropper: catches the next click on the player. */
+.canvas-overlay__picker {
+  fill: transparent;
+  cursor: crosshair;
+  pointer-events: all;
+}
+
+/* On-canvas mask handles (shape masks). */
+.mask-gizmo__body {
+  fill: transparent;
+  stroke: var(--accent);
+  pointer-events: all;
+  cursor: move;
+}
+.mask-gizmo__handle,
+.mask-gizmo__center {
+  fill: var(--text-0);
+  stroke: var(--accent-strong);
+  cursor: pointer;
+}
+.mask-gizmo__center {
+  cursor: move;
+}
+.mask-gizmo__rotate {
+  fill: var(--bg-overlay);
+  stroke: var(--accent);
+  cursor: grab;
+}
+.mask-gizmo__feather,
+.mask-gizmo__round {
+  fill: var(--accent);
+  stroke: var(--text-0);
+  cursor: ns-resize;
+}
+.mask-gizmo__round {
+  cursor: nwse-resize;
+}
+.mask-gizmo__arm {
+  stroke: var(--accent);
+  opacity: 0.8;
+}
+
+/* Stream 3A player additions: fps meter (PF-016), rulers and guides (KB-034). */
+.preview__fps {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  z-index: 5;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--bg-overlay);
+  border: 1px solid var(--line-strong);
+  color: var(--text-1);
+  font-size: 11px;
+  pointer-events: none;
+}
+.preview__fps.is-low {
+  border-color: var(--warn);
+  color: var(--warn);
+}
+.preview-rulers {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+  z-index: 4;
+}
+.preview-rulers__top,
+.preview-rulers__left {
+  position: absolute;
+  background: var(--bg-2);
+  color: var(--text-2);
+  font-size: 9px;
+  overflow: hidden;
+  pointer-events: auto;
+  user-select: none;
+}
+.preview-rulers__top {
+  left: 0;
+  right: 0;
+  cursor: s-resize;
+  border-bottom: 1px solid var(--line-strong);
+}
+.preview-rulers__left {
+  top: 0;
+  bottom: 0;
+  cursor: e-resize;
+  border-right: 1px solid var(--line-strong);
+}
+.preview-rulers__tick {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  padding-left: 2px;
+  border-left: 1px solid var(--line-strong);
+  line-height: 14px;
+}
+.preview-rulers__tick--v {
+  left: 0;
+  right: 0;
+  bottom: auto;
+  padding: 0;
+  border-left: none;
+  border-top: 1px solid var(--line-strong);
+  writing-mode: vertical-rl;
+  line-height: 12px;
+}
+.preview-guide {
+  position: absolute;
+  pointer-events: auto;
+  z-index: 3;
+}
+.preview-guide::after {
+  content: '';
+  position: absolute;
+  background: var(--accent);
+  opacity: 0.85;
+}
+.preview-guide--x {
+  top: 0;
+  bottom: 0;
+  width: 7px;
+  margin-left: -3px;
+  cursor: ew-resize;
+}
+.preview-guide--x::after {
+  left: 3px;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+}
+.preview-guide--y {
+  left: 0;
+  right: 0;
+  height: 7px;
+  margin-top: -3px;
+  cursor: ns-resize;
+}
+.preview-guide--y::after {
+  top: 3px;
+  left: 0;
+  right: 0;
+  height: 1px;
+}
+.preview-guide.is-ghost {
+  pointer-events: none;
+}
+.preview-guide.is-out::after {
+  background: var(--danger);
+}
+.panel:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* PM-014 undo history */
+.history-dialog {
+  width: min(420px, calc(100vw - 32px));
+}
+.history-list {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+  max-height: 60vh;
+  overflow: auto;
+}
+.history-list__row {
+  width: 100%;
+  text-align: left;
+  background: none;
+  border: none;
+  border-radius: var(--radius-sm);
+  padding: 5px 8px;
+  color: var(--text-0);
+  cursor: pointer;
+}
+.history-list__row:hover {
+  background: var(--bg-3);
+}
+.history-list__row.is-undone {
+  color: var(--text-3);
+  font-style: italic;
+}
+.history-list__now {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--accent);
+  border-top: 1px solid var(--accent);
+  margin: 4px 0;
+  padding-top: 2px;
+}
+
+/* UI-024 getting started */
+.welcome-card {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  width: 280px;
+  z-index: 50;
+  padding: 12px 14px;
+  border-radius: var(--radius);
+  background: var(--bg-overlay);
+  border: 1px solid var(--line-strong);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
+}
+.welcome-card p {
+  margin: 6px 0 10px;
+  color: var(--text-1);
+}
+.welcome-card__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.getting-started {
+  width: min(560px, calc(100vw - 32px));
+}
+.getting-started__steps {
+  margin: 0;
+  padding-left: 20px;
+}
+.getting-started__steps li {
+  margin-bottom: 10px;
+}
+.getting-started__steps p {
+  margin: 2px 0 0;
+  color: var(--text-1);
+}
+/* Photo slideshow builder (PH-022) */
+.slideshow-dialog {
+  width: min(520px, 92vw);
+}
+.slideshow-dialog__list {
+  list-style: none;
+  margin: 6px 0 10px;
+  padding: 6px 8px;
+  max-height: 180px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 6px;
 }

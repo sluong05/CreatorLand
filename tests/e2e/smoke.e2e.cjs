@@ -17,10 +17,11 @@ execFileSync(ff, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=orange:size
 execFileSync(ff, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=220:duration=6', path.join(SP, 'music.wav')])
 console.log('fixtures + screenshots in', SP)
 const log = (...a) => console.log('STEP', ...a)
+let errors = []
 ;(async () => {
   const app = await _electron.launch({ env: { ...process.env, CREATORLAND_CACHE: path.join(SP, 'cache'), CREATORLAND_HOME: path.join(SP, 'home') }, executablePath: require('electron') /* resolves the binary, downloading it on first use (Electron 45+) */, args: ['--no-sandbox', '.'] })
   const win = await app.firstWindow()
-  const errors = []
+  errors = []
   win.on('pageerror', (e) => errors.push('pageerror: ' + e.message))
   win.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + m.text()) })
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1600, 960))
@@ -142,5 +143,5 @@ const log = (...a) => console.log('STEP', ...a)
   assert.deepEqual(errors, [], 'no renderer errors')
   log('ALL PASSED')
   await app.close()
-})().catch((e) => { console.error('FAIL', e.message); process.exit(1) })
+})().catch((e) => { console.error('FAIL', e.message); try { console.error('page errors:', JSON.stringify(errors)) } catch {} process.exit(1) })
 

@@ -120,21 +120,57 @@ function MixerPanel({ onClose }: { onClose: () => void }) {
         <TrackRow key={t.id} track={t} />
       ))}
       {hasVoice && (
-        <label className="mixer__duck">
-          <span>Ducking depth</span>
-          <input
-            type="range"
-            min={-30}
-            max={-3}
-            step={1}
-            value={ducking.amountDb}
-            aria-label="Ducking depth"
-            onChange={(e) =>
-              editorStore.getState().apply('Ducking depth', (p) => void (p.settings.ducking = { ...ducking, amountDb: Number(e.target.value) }), { mergeKey: 'ducking-depth' })
-            }
-          />
-          <span className="mono">{ducking.amountDb} dB</span>
-        </label>
+        <>
+          <label className="mixer__duck">
+            <span>Ducking depth</span>
+            <input
+              type="range"
+              min={-30}
+              max={-3}
+              step={1}
+              value={ducking.amountDb}
+              aria-label="Ducking depth"
+              data-testid="ducking-depth"
+              onChange={(e) =>
+                editorStore.getState().apply('Ducking depth', (p) => void (p.settings.ducking = { ...ducking, amountDb: Number(e.target.value) }), { mergeKey: 'ducking-depth' })
+              }
+            />
+            <span className="mono">{ducking.amountDb} dB</span>
+          </label>
+          {/* AU-022: how fast music dips before speech and comes back after it. */}
+          <label className="mixer__duck">
+            <span>Ducking attack</span>
+            <input
+              type="range"
+              min={0}
+              max={2000}
+              step={50}
+              value={Math.round(ducking.attack / 1000)}
+              aria-label="Ducking attack"
+              data-testid="ducking-attack"
+              onChange={(e) =>
+                editorStore.getState().apply('Ducking attack', (p) => void (p.settings.ducking = { ...ducking, attack: Number(e.target.value) * 1000 }), { mergeKey: 'ducking-attack' })
+              }
+            />
+            <span className="mono">{Math.round(ducking.attack / 1000)} ms</span>
+          </label>
+          <label className="mixer__duck">
+            <span>Ducking release</span>
+            <input
+              type="range"
+              min={0}
+              max={3000}
+              step={50}
+              value={Math.round(ducking.release / 1000)}
+              aria-label="Ducking release"
+              data-testid="ducking-release"
+              onChange={(e) =>
+                editorStore.getState().apply('Ducking release', (p) => void (p.settings.ducking = { ...ducking, release: Number(e.target.value) * 1000 }), { mergeKey: 'ducking-release' })
+              }
+            />
+            <span className="mono">{Math.round(ducking.release / 1000)} ms</span>
+          </label>
+        </>
       )}
     </div>
   )

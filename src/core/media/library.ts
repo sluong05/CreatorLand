@@ -5,8 +5,9 @@
  */
 import { createId } from '../model/ids'
 import type { Micros } from '../model/time'
-import type { Id, MediaAsset, MediaFolder, MediaKind, Project } from '../model/types'
-import { TimelineError } from '../timeline/operations'
+import type { Clip, Id, MediaAsset, MediaFolder, MediaKind, Project } from '../model/types'
+import { TimelineError, deleteClips } from '../timeline/operations'
+import { backgroundMediaIds, dropBackgroundMedia } from '../composition/canvasBackground'
 
 export function createFolder(p: Project, name: string, parentId: Id | null = null): MediaFolder {
   if (parentId && !p.mediaFolders[parentId]) throw new TimelineError('Parent folder not found')
@@ -139,6 +140,8 @@ export function relinkMedia(p: Project, id: Id, c: RelinkCandidate): void {
   })
   delete m.missing
   delete m.proxyPath
+  delete m.reversedPath
+  delete m.derived
   delete m.relativePath
   if (c.convertedPath) m.convertedPath = c.convertedPath
   else delete m.convertedPath
@@ -155,7 +158,7 @@ export function mediaUsedUntil(p: Project, mediaId: Id): Micros {
 }
 
 export type MediaSort = 'date' | 'name' | 'duration' | 'size' | 'type'
-export type MediaFilter = 'all' | MediaKind | 'missing'
+export type MediaFilter = 'all' | MediaKind | 'missing' | 'used' | 'unused' | 'favorites'
 
 export interface LibraryQuery {
   query?: string
@@ -171,9 +174,14 @@ const KIND_ORDER: Record<MediaKind, number> = { video: 0, image: 1, audio: 2 }
 
 export function queryMedia(p: Project, q: LibraryQuery): MediaAsset[] {
   const text = q.query?.trim().toLowerCase() ?? ''
+  const used = q.filter === 'used' || q.filter === 'unused' ? usedMediaIds(p) : null
   const list = Object.values(p.media).filter((m) => {
     if (q.kinds && !q.kinds.includes(m.kind)) return false
-    if (q.filter === 'missing' ? !m.missing : q.filter && q.filter !== 'all' && m.kind !== q.filter) return false
+    if (used) {
+      if (used.has(m.id) !== (q.filter === 'used')) return false
+    } else if (q.filter === 'favorites') {
+      if (!m.favorite) return false
+    } else if (q.filter === 'missing' ? !m.missing : q.filter && q.filter !== 'all' && m.kind !== q.filter) return false
     if (q.folderId !== undefined && m.folderId !== q.folderId) return false
     if (text && !m.name.toLowerCase().includes(text) && !(m.path.split(/[\\/]/).pop() ?? '').toLowerCase().includes(text)) return false
     return true
@@ -201,4 +209,111 @@ export function childFolders(p: Project, parentId: Id | null): MediaFolder[] {
   return Object.values(p.mediaFolders)
     .filter((f) => f.parentId === parentId)
     .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }))
+}
+
+/**
+ * Library multi-select: the items between `anchor` and `target` in display
+ * order (inclusive), as for a Shift-click. Falls back to just `target` when
+ * the anchor is no longer listed.
+ */
+export function rangeSelection(order: readonly Id[], anchor: Id | null, target: Id): Id[] {
+  const b = order.indexOf(target)
+  if (b < 0) return []
+  const a = anchor ? order.indexOf(anchor) : -1
+  if (a < 0) return [target]
+  return a <= b ? order.slice(a, b + 1) : order.slice(b, a + 1).reverse()
+}
+
+/** Media ids used by clips in `clips` into `acc`. */
+function collectMedia(clips: Record<Id, Clip> | undefined, acc: Set<Id>): void {
+  for (const c of Object.values(clips ?? {})) if ('mediaId' in c && c.mediaId) acc.add(c.mediaId)
+}
+
+/**
+ * Ids of media the project uses (MI-012 "used" badge and filter, MI-013): clips
+ * on the timeline, inside compound clips (nested sequences, and the parent
+ * timelines stashed while one is open), and the cover photo.
+ */
+export function usedMediaIds(p: Project): Set<Id> {
+  // Photos used as a canvas background (VE-024) count as used too.
+  const used = backgroundMediaIds(p)
+  collectMedia(p.clips, used)
+  for (const s of Object.values(p.sequences ?? {})) collectMedia(s.clips, used)
+  for (const f of p.openSequences ?? []) collectMedia(f.parent.clips, used)
+  if (p.cover?.source === 'image' && p.cover.mediaId) used.add(p.cover.mediaId)
+  return used
+}
+
+/** Ids among `mediaIds` that the project uses (see usedMediaIds). */
+export function mediaInUse(p: Project, mediaIds: readonly Id[]): Id[] {
+  const used = usedMediaIds(p)
+  return mediaIds.filter((id) => used.has(id))
+}
+
+/** Media nothing in the project uses (MI-013), optionally only of some kinds. */
+export function unusedMediaIds(p: Project, kinds?: readonly MediaKind[]): Id[] {
+  const used = usedMediaIds(p)
+  return Object.values(p.media)
+    .filter((m) => !used.has(m.id) && (!kinds || kinds.includes(m.kind)))
+    .map((m) => m.id)
+}
+
+/** Star or unstar media (MI-021). */
+export function setMediaFavorite(p: Project, mediaIds: readonly Id[], on: boolean): void {
+  for (const id of mediaIds) {
+    const m = p.media[id]
+    if (!m) continue
+    if (on) m.favorite = true
+    else delete m.favorite
+  }
+}
+
+/**
+ * Remove media from the project. Media used on the timeline is refused
+ * unless `withClips`, which also deletes the clips that use it.
+ */
+export function removeMediaAssets(p: Project, mediaIds: readonly Id[], opts: { withClips?: boolean } = {}): number {
+  const ids = mediaIds.filter((id) => p.media[id])
+  const used = mediaInUse(p, ids)
+  if (used.length && !opts.withClips) throw new TimelineError(`${used.length} of these files ${used.length === 1 ? 'is' : 'are'} used on the timeline`)
+  if (used.length) {
+    const set = new Set(used)
+    const clipIds = Object.values(p.clips)
+      .filter((c) => 'mediaId' in c && set.has(c.mediaId))
+      .map((c) => c.id)
+    deleteClips(p, clipIds)
+    dropBackgroundMedia(p, set)
+    // Still used inside a compound clip or by the cover: removing it would break those.
+    const still = mediaInUse(p, ids)
+    if (still.length) throw new TimelineError(`${still.length === 1 ? 'This file is' : `${still.length} of these files are`} also used inside a compound clip or as the cover; remove it there first`)
+  }
+  for (const id of ids) delete p.media[id]
+  return ids.length
+}
+
+/**
+ * Media an export of [start, end) needs: assets of enabled clips overlapping
+ * the range (clips on hidden tracks count only for their audio, muted tracks
+ * only for their picture). Ordered by first use.
+ */
+export function mediaUsedInRange(p: Project, range: { start: Micros; end: Micros }): MediaAsset[] {
+  const tracks = new Map(p.tracks.map((t) => [t.id, t]))
+  const clips = Object.values(p.clips)
+    .filter((c) => 'mediaId' in c && c.enabled !== false && c.start < range.end && c.start + c.duration > range.start)
+    .sort((a, b) => a.start - b.start)
+  const out: MediaAsset[] = []
+  const seen = new Set<Id>()
+  for (const c of clips) {
+    const m = p.media[(c as { mediaId: Id }).mediaId]
+    const t = tracks.get(c.trackId)
+    if (!m || seen.has(m.id) || !t) continue
+    const visible = !t.hidden && c.type !== 'audio'
+    const audible = !t.muted && (c.type === 'audio' || (c.type === 'video' && m.hasAudio))
+    if (!visible && !audible) continue
+    seen.add(m.id)
+    out.push(m)
+  }
+  // Canvas background photos (VE-024).
+  for (const id of backgroundMediaIds(p)) if (p.media[id] && !seen.has(id)) out.push(p.media[id])
+  return out
 }

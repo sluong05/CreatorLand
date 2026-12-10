@@ -268,3 +268,365 @@
 .caption-word .num-field__label {
   width: auto;
 }
+
+/* Caption tools: find & replace, re-split, batch actions (CaptionTools.tsx). */
+.cap-find {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.cap-find__row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  color: var(--text-2);
+}
+.cap-find__row input[type='text'] {
+  flex: 1;
+  min-width: 80px;
+}
+.cap-find__count {
+  min-width: 28px;
+  font-size: 10.5px;
+  color: var(--text-2);
+  text-align: right;
+}
+.cap-find__opts {
+  font-size: 11px;
+}
+.cap-find__chars {
+  width: 58px;
+}
+.cue__actions {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/* Font picker (search, favourites, recent). */
+.font-picker {
+  position: relative;
+}
+.font-picker__trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  gap: 6px;
+  padding: 4px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-2);
+  color: var(--text-0);
+  font-size: 13px;
+  cursor: pointer;
+  text-align: left;
+}
+.font-picker__trigger span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.font-picker__pop {
+  position: absolute;
+  z-index: 40;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-overlay);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+.font-picker__search {
+  width: 100%;
+}
+.font-picker__list {
+  overflow-y: auto;
+  min-height: 26px;
+}
+.font-picker__header {
+  display: flex;
+  align-items: flex-end;
+  padding: 0 6px 3px;
+  color: var(--text-2);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.font-picker__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 4px 0 8px;
+  border-radius: 4px;
+  color: var(--text-1);
+  cursor: pointer;
+}
+.font-picker__row.is-active {
+  background: var(--bg-3);
+  color: var(--text-0);
+}
+.font-picker__row.is-current {
+  color: var(--accent);
+}
+.font-picker__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+}
+.font-picker__star {
+  display: inline-flex;
+  padding: 3px;
+  border: 0;
+  background: none;
+  color: var(--text-3);
+  cursor: pointer;
+}
+.font-picker__star:hover,
+.font-picker__star.is-on {
+  color: var(--warn);
+}
+.font-picker__empty {
+  margin: 4px 6px;
+  color: var(--text-2);
+  font-size: 12px;
+}
+
+/* One-click text styles. */
+.text-style-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(40px, 1fr));
+  gap: 4px;
+}
+.text-style-chip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 34px;
+  padding: 0 4px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--checker-a);
+  font-size: 16px;
+  cursor: pointer;
+  overflow: hidden;
+}
+.text-style-chip:hover {
+  border-color: var(--accent);
+}
+.text-style-chip--wide {
+  font-size: 12px;
+  max-width: 160px;
+}
+.text-style-chip--wide span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.text-style-mine {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.text-style-mine__item {
+  display: inline-flex;
+  align-items: center;
+}
+.text-extra-strokes {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+/* Inline text editor on the preview canvas. */
+.canvas-text-editor {
+  position: absolute;
+  z-index: 30;
+  margin: 0;
+  padding: 0;
+  border: 1px dashed var(--accent);
+  background: transparent;
+  resize: none;
+  overflow: hidden;
+  outline: none;
+  white-space: pre;
+  caret-color: var(--accent);
+  transform-origin: center center;
+  line-height: 1;
+}
+
+/* Caption list timing fields and keyword tools. */
+.cue__times {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: row;
+  gap: 4px;
+}
+.cue__tc {
+  width: 74px;
+  padding: 1px 3px;
+  font-family: var(--mono);
+  font-size: 11px;
+}
+.cue__tc.is-bad {
+  border-color: var(--danger);
+}
+.template-filter {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.template-cats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.template-cats button {
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--bg-2);
+  color: var(--text-1);
+  font-size: 11px;
+  cursor: pointer;
+}
+.template-cats button.is-active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--text-0);
+}
+.caption-keywords__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+.caption-keyword {
+  padding: 1px 6px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--bg-2);
+  color: var(--text-1);
+  font-size: 11px;
+  cursor: pointer;
+}
+.caption-keyword.is-on {
+  border-color: currentColor;
+  font-weight: 700;
+}
+/* TP-005: inline rename of a saved template. */
+.template-card__rename {
+  width: 100%;
+  margin-top: 4px;
+}
+.text-lib__share {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+/* TX-023 selection styling */
+.text-runs {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 6px 0;
+  padding: 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-2);
+}
+.text-runs__title {
+  font-size: 11px;
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.text-runs__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.text-runs__row > .num-field {
+  flex: 0 0 auto;
+  width: auto;
+  max-width: 110px;
+}
+.text-runs__hint {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 6px 0;
+  font-size: 11px;
+  color: var(--text-2);
+}
+.text-case-select {
+  max-width: 116px;
+}
+
+/* TX-006 fonts */
+.text-font-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.text-font-row > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+.missing-fonts {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 6px 0;
+  padding: 8px;
+  border: 1px solid var(--warn);
+  border-radius: var(--radius-sm);
+  background: var(--bg-2);
+  font-size: 11px;
+  color: var(--text-1);
+}
+.missing-fonts__title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--warn);
+}
+.missing-fonts__row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.missing-fonts__row select {
+  flex: 1;
+  min-width: 0;
+}
+
+/* TX-030 speech linked to its text */
+.speech-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 6px 0;
+  font-size: 11px;
+  color: var(--text-2);
+}
+.speech-link.is-stale {
+  color: var(--warn);
+}
+.speech-link .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}

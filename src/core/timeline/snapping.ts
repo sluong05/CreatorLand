@@ -1,4 +1,5 @@
 /** Snap-point collection for timeline drags (clip edges, markers, playhead). */
+import { visibleClipMarkers } from './clipMarkers'
 import { clipEnd } from '../model/queries'
 import type { Micros } from '../model/time'
 import type { Id, Project } from '../model/types'
@@ -21,6 +22,7 @@ export function collectSnapPoints(p: Project, opts: SnapOptions = {}): Micros[] 
     pts.add(clipEnd(c))
   }
   if (opts.includeMarkers !== false) for (const m of p.markers) pts.add(m.time)
+  if (opts.includeMarkers !== false) for (const c of Object.values(p.clips)) if (!opts.exclude?.has(c.id)) for (const m of visibleClipMarkers(c)) pts.add(c.start + m.time)
   if (opts.includeBeats !== false) for (const b of projectBeats(p)) pts.add(b.t)
   if (opts.playhead !== undefined) pts.add(opts.playhead)
   return [...pts].sort((a, b) => a - b)

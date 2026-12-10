@@ -1,0 +1,49 @@
+/* Paste attributes dialog, Apply-to-all buttons and multi-clip properties (features/attributes). */
+.paste-attrs {
+  width: min(360px, 92vw);
+}
+.paste-attrs__list {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 12px;
+  padding: 8px 0 4px;
+}
+.paste-attrs__all {
+  padding-top: 6px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 6px;
+}
+.apply-all {
+  margin-left: auto;
+  padding: 2px 8px;
+  font-size: 11px;
+  color: var(--text-2);
+}
+.apply-all:hover {
+  color: var(--text-0);
+}
+.prop-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.multi-field--mixed input,
+.multi-field--mixed select {
+  color: var(--text-2);
+  font-style: italic;
+}
+.multi-slider {
+  display: grid;
+  grid-template-columns: 84px 1fr 48px;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-1);
+}
+.multi-slider > span:last-child {
+  text-align: right;
+  font-family: var(--mono);
+  color: var(--text-2);
+}
+.multi-slider--mixed input[type='range'] {
+  opacity: 0.5;
+}

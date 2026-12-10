@@ -1,6 +1,9 @@
 import { useEffect } from 'react'
 import { isDirty } from '@core/store/editorStore'
 import { Toolbar } from '../features/toolbar/Toolbar'
+import { startMenuSync } from './menuSync'
+import { HistoryDialog } from '../features/history/HistoryDialog'
+import { GettingStartedDialog } from '../features/help/GettingStartedDialog'
 import { LibraryPanel } from '../features/library/LibraryPanel'
 import { PreviewPanel } from '../features/preview/PreviewPanel'
 import { PropertiesPanel } from '../features/properties/PropertiesPanel'
@@ -10,7 +13,15 @@ import { Resizer } from '../ui/Resizer'
 import { TooltipLayer } from '../ui/Tooltip'
 import { ContextMenuLayer } from '../ui/ContextMenu'
 import { Toasts } from '../ui/Toasts'
-import { ShortcutsDialog } from '../features/settings/ShortcutsDialog'
+import { SettingsDialog } from '../features/settings/SettingsDialog'
+import { CoverDialog } from '../features/cover/CoverDialog'
+import { AutoCutDialog } from '../features/motion/AutoCutDialog'
+import { RecordVideoDialog } from '../features/library/RecordVideoDialog'
+import { VersionsDialog } from '../features/versions/VersionsDialog'
+import { SlideshowDialog } from '../features/slideshow/SlideshowDialog'
+import { applyPrefsAtStartup } from '../features/settings/appPrefs'
+import { loadUserLibrary } from '../state/userLibrary'
+import '../styles/userLibrary.css'
 import { ExportDialog } from '../features/export/ExportDialog'
 import { subscribeExportUpdates } from '../features/export/exportStore'
 import { installExportTestHooks } from '../features/export/testHooks'
@@ -19,6 +30,10 @@ import { TrackingDialog } from '../features/motion/TrackingDialog'
 import { ApplyTemplateDialog } from '../features/templates/ApplyTemplateDialog'
 import { ReplaceClipDialog } from '../features/templates/ReplaceClipDialog'
 import { FollowCamDialog } from '../features/motion/FollowCamDialog'
+import { RemoveObjectDialog } from '../features/ai/RemoveObjectDialog'
+import { PasteAttributesDialog } from '../features/attributes/PasteAttributesDialog'
+import { MissingFontsWatcher } from '../features/text/MissingFonts'
+import { registerUserFonts } from '../features/text/userFonts'
 import { HomeScreen } from '../features/home/HomeScreen'
 import { UnsavedDialog } from '../features/home/UnsavedDialog'
 import { openProject, startSessionServices, useSession } from '../state/session'
@@ -34,6 +49,7 @@ export function App() {
   const setLayout = useUi((s) => s.setLayout)
   const dirty = useEditor(isDirty)
   useGlobalShortcuts(isDesktop)
+  useEffect(() => startMenuSync(), [])
 
   useEffect(() => api.menu.onCommand(runMenuCommand), [])
   useEffect(() => {
@@ -44,6 +60,9 @@ export function App() {
     })
   }, [])
   useEffect(startSessionServices, [])
+  useEffect(applyPrefsAtStartup, [])
+  useEffect(loadUserLibrary, [])
+  useEffect(() => void registerUserFonts(), [])
   // Project files opened from Finder / the Dock (queued by main until we are ready).
   useEffect(() => {
     const take = async () => {
@@ -85,13 +104,27 @@ export function App() {
         <TooltipLayer />
         <ContextMenuLayer />
         <UnsavedDialog />
+        <SettingsDialog />
+        <GettingStartedDialog />
         <Toasts />
       </>
     )
   return (
-    <div className="app" style={{ gridTemplateRows: `44px minmax(220px, 1fr) 4px ${layout.timelineHeight}px` }} onContextMenu={(e) => e.preventDefault()}>
+    <div
+      className={`app${layout.hideLibrary ? ' app--hide-library' : ''}${layout.hideProperties ? ' app--hide-properties' : ''}${layout.hideTimeline ? ' app--hide-timeline' : ''}`}
+      style={{ gridTemplateRows: layout.hideTimeline ? '44px minmax(220px, 1fr) 0px 0px' : `44px minmax(220px, 1fr) 4px ${layout.timelineHeight}px` }}
+      onContextMenu={(e) => {
+        // Text fields keep the native menu (spelling suggestions, cut / copy / paste; TX-056).
+        const el = e.target as HTMLElement
+        if (el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement && el.type === 'text') || el.isContentEditable) return
+        e.preventDefault()
+      }}
+    >
       <Toolbar />
-      <div className="workspace" style={{ gridTemplateColumns: `${layout.leftWidth}px 4px minmax(320px, 1fr) 4px ${layout.rightWidth}px` }}>
+      <div
+        className="workspace"
+        style={{ gridTemplateColumns: `${layout.hideLibrary ? '0px 0px' : `${layout.leftWidth}px 4px`} minmax(320px, 1fr) ${layout.hideProperties ? '0px 0px' : `4px ${layout.rightWidth}px`}` }}
+      >
         <LibraryPanel />
         <Resizer direction="vertical" label="Resize library" size={layout.leftWidth} min={220} max={maxSide} sign={1} onResize={(leftWidth) => setLayout({ leftWidth })} />
         <PreviewPanel />
@@ -100,6 +133,7 @@ export function App() {
       </div>
       <Resizer direction="horizontal" label="Resize timeline" size={layout.timelineHeight} min={160} max={Math.max(200, window.innerHeight - 320)} sign={-1} onResize={(timelineHeight) => setLayout({ timelineHeight })} />
       <TimelinePanel />
+      <MissingFontsWatcher />
       <TooltipLayer />
       <ContextMenuLayer />
       <ExportDialog />
@@ -108,9 +142,18 @@ export function App() {
       <ApplyTemplateDialog />
       <ReplaceClipDialog />
       <FollowCamDialog />
+      <RemoveObjectDialog />
       <UnsavedDialog />
       <Toasts />
-      <ShortcutsDialog />
+      <PasteAttributesDialog />
+      <SettingsDialog />
+      <CoverDialog />
+      <AutoCutDialog />
+      <VersionsDialog />
+      <HistoryDialog />
+      <GettingStartedDialog />
+      <SlideshowDialog />
+      <RecordVideoDialog />
     </div>
   )
 }

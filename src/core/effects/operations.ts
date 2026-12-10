@@ -3,7 +3,7 @@
  * Pure draft mutations like timeline/operations.ts (throw TimelineError on bad
  * input); call them inside `editorStore.apply(label, recipe)`.
  */
-import type { AnimationPreset, EffectType, Id, Project, TransitionType, VisualClip } from '../model/types'
+import type { AnimationPreset, EffectType, Id, LookOrder, Project, TransitionType, VisualClip } from '../model/types'
 import type { Micros } from '../model/time'
 import { clipEnd } from '../model/queries'
 import { isVisualTrackKind } from '../model/queries'
@@ -61,6 +61,13 @@ export function setEffectEnabled(p: Project, clipId: Id, effectId: Id, enabled: 
 export function setFilter(p: Project, clipId: Id, presetId: string | null, intensity = 0.8): void {
   const c = visualClip(p, clipId)
   c.visual.filter = presetId ? { presetId, intensity: Math.min(1, Math.max(0, intensity)) } : null
+  if (!presetId) delete c.keyframes['visual.filter.intensity']
+}
+
+/** Set (or clear with null) the clip's imported LUT slot (`visual.lut`, applied before the filter). */
+export function setLutSlot(p: Project, clipId: Id, presetId: string | null, intensity = 1): void {
+  const c = visualClip(p, clipId)
+  c.visual.lut = presetId ? { presetId, intensity: Math.min(1, Math.max(0, Number.isFinite(intensity) ? intensity : 1)) } : null
 }
 
 export function setLoopAnimation(p: Project, clipId: Id, preset: AnimationPreset, period: Micros = 1_000_000): void {
@@ -128,4 +135,17 @@ export function findOverlayTrack(p: Project, start: Micros, duration: Micros): I
     if (!busy) return t.id
   }
   return addTrack(p, 'video', 0).id
+}
+
+/** Stacking order of the clip's colour stages (CO-025). */
+export function setLookOrder(p: Project, clipIds: readonly Id[], order: LookOrder): void {
+  if (order !== 'adjust-first' && order !== 'filter-first') throw new TimelineError('Invalid order')
+  for (const id of clipIds) visualClip(p, id).visual.lookOrder = order
+}
+
+/** Intensity 0..1 of the clip's Adjust section (CO-025). */
+export function setAdjustMix(p: Project, clipIds: readonly Id[], mix: number): void {
+  if (!Number.isFinite(mix)) throw new TimelineError('Invalid intensity')
+  const v = Math.min(1, Math.max(0, mix))
+  for (const id of clipIds) visualClip(p, id).visual.adjustMix = v
 }

@@ -12,12 +12,18 @@
   --line-strong: #383a48;
   --text-0: #f5f7fa;
   --text-1: #bcc0cc;
-  --text-2: #858a99;
-  --text-3: #5d6170;
+  /* PR-020: secondary text tokens meet WCAG AA (≥4.5:1) on --bg-0/1/2. */
+  --text-2: #a0a4b2;
+  --text-3: #9a9fb0; /* PR-020: also ≥4.5:1 on hover/active --bg-3/4 */
   --accent-from: #ff6a5b; /* coral */
   --accent-to: #d946ef; /* magenta */
-  --accent-gradient: linear-gradient(135deg, var(--accent-from), var(--accent-to));
-  --accent: #ff5c7a; /* solid accent: text, borders, focus, playhead */
+  /* PR-020: fills behind --on-accent labels are deeper versions of the brand
+     stops, so white labels stay ≥4.5:1 across the gradient (also at hover). */
+  --accent-fill-from: #c4372b;
+  --accent-fill-to: #a81fbb;
+  --accent-fill: #c81e54; /* solid fill behind --on-accent labels */
+  --accent-gradient: linear-gradient(135deg, var(--accent-fill-from), var(--accent-fill-to));
+  --accent: #ff6f8a; /* solid accent: text, borders, focus, playhead (≥4.5:1 on --bg-0..4) */
   --accent-strong: #f0457f;
   --accent-soft: rgba(255, 92, 122, 0.14);
   --accent-glow: rgba(240, 69, 127, 0.35);
@@ -31,6 +37,11 @@
   --clip-text: #7a3fb8;
   --clip-shape: #a03a7c;
   --clip-adjustment: #8a6a1f;
+  --beat-tick: #ffd54a; /* beat marks on audio clips */
+  --beat-tick-bar: #ffb020;
+  --clip-compound: #2f6b73;
+  --render-cached: #3fbf7f; /* render bar: section played from the render cache */
+  --render-needed: var(--warn); /* render bar: heavy section not rendered */
   --checker-a: #262731;
   --checker-b: #1c1d25;
   --radius: 8px;
@@ -119,4 +130,97 @@ input[type='color'] {
 .mono {
   font-family: var(--mono);
   font-variant-numeric: tabular-nums;
+}
+
+/* Keyboard focus rings (PR-017): visible only for keyboard focus (:focus-visible),
+   never on mouse clicks. Inputs keep their own focus style above. */
+button:focus-visible,
+a:focus-visible,
+summary:focus-visible,
+[role='tab']:focus-visible,
+[role='button']:focus-visible,
+[role='menuitem']:focus-visible,
+[role='option']:focus-visible,
+[tabindex]:not(input):not(select):not(textarea):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+input[type='checkbox']:focus-visible,
+input[type='radio']:focus-visible,
+input[type='range']:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.resizer:focus-visible::after {
+  background: var(--accent);
+}
+.project-card:focus-visible .project-card__cover {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Light theme (PR-010): Settings › General › Theme, or follow the system
+   appearance. Only tokens change; the preview, clip colours and
+   video overlays keep their own colours. */
+:root[data-theme='light'] {
+  --bg-0: #e9ebf0;
+  --bg-1: #f6f7f9;
+  --bg-2: #ffffff;
+  --bg-3: #eceef3;
+  --bg-4: #dfe2e9;
+  --bg-overlay: #ffffff;
+  --line: #d9dce4;
+  --line-strong: #c3c7d1;
+  --text-0: #14161c;
+  --text-1: #3a3e4a;
+  --text-2: #545968;
+  --text-3: #5f6473;
+  --accent: #b8194d; /* PR-020: ≥4.5:1 on every light background */
+  --accent-strong: #a8174a;
+  --accent-soft: rgba(214, 36, 90, 0.12);
+  --accent-glow: rgba(214, 36, 90, 0.25);
+  --checker-a: #e2e4ea;
+  --checker-b: #f4f5f8;
+  color-scheme: light;
+}
+
+/* High contrast (PR-020): brighter text and lines, stronger selection and focus. */
+:root[data-contrast='high'] {
+  --text-1: #e6e8ee;
+  --text-2: #c9ccd6;
+  --text-3: #b3b7c3;
+  --line: #4a4c5c;
+  --line-strong: #7a7d90;
+  /* Deeper accent fills: labels on them ≥7:1 */
+  --accent-fill-from: #a12d22;
+  --accent-fill-to: #8a199a;
+  --accent-fill: #a8174a;
+}
+:root[data-contrast='high'][data-theme='light'] {
+  --text-1: #1f2229;
+  --text-2: #33363f;
+  --text-3: #3d414b;
+  --line: #9ea3b0;
+  --line-strong: #6b7080;
+}
+:root[data-contrast='high'] .clip.is-selected,
+:root[data-contrast='high'] .clip[aria-selected='true'] {
+  outline: 2px dashed var(--text-0);
+  outline-offset: -4px;
+}
+:root[data-contrast='high'] button:focus-visible,
+:root[data-contrast='high'] [tabindex]:focus-visible {
+  outline-width: 3px;
+}
+
+/* Reduced motion (PR-019): no UI transitions or looping animations. Card
+   previews only play after a click (see useMotion in settings/appPrefs.ts). */
+:root[data-motion='reduce'] *,
+:root[data-motion='reduce'] *::before,
+:root[data-motion='reduce'] *::after {
+  transition-duration: 0s !important;
+  transition-delay: 0s !important;
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  scroll-behavior: auto !important;
 }

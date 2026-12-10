@@ -11,16 +11,25 @@
  *  2. implement the handler in src/main/ipc/<module>.ts and register it,
  *  3. expose it in src/preload/index.ts.
  */
+import type { ProjectToolsApi } from './projectTools'
+import type { AppSettingsApi } from './appSettings'
 import type { BeatAnalysis, MediaKind, Project, StabilizeAnalysis, TrackSample } from '../core/model/types'
 import type { GraphicTemplate } from '../core/text/templates'
+import type { SavedTextStyle } from '../core/text/textLook'
 import type { EditTemplate } from '../core/templates/editTemplates'
+import type { ColorPreset } from '../core/effects/colorPresets'
+import type { UserLibrary } from '../core/library/userLibrary'
 import type { ExportCapabilities, ExportJob, ExportSettings, ExportWorkerInit } from './export'
 import type { AiApi } from './ai'
+import type { SmartCutApi } from './smartCut'
+import type { RenderCacheApi } from './renderCache'
 import type { SfxCatalog } from './sfx'
+import type { MenuState } from './menuState'
 
 export const IPC = {
   appGetInfo: 'app:getInfo',
   appNativeEdit: 'app:nativeEdit',
+  appCopyText: 'app:copyText',
   appSetTitle: 'app:setDocumentEdited',
   /** Project files macOS asked us to open (Finder double-click, Dock drop) waiting for the renderer. */
   appTakeOpenFiles: 'app:takeOpenFiles',
@@ -29,15 +38,34 @@ export const IPC = {
   dialogOpenMedia: 'dialog:openMedia',
   mediaRegister: 'media:register',
   mediaProbe: 'media:probe',
+  mediaEncodeSequence: 'media:encodeSequence',
   textListFonts: 'text:listFonts',
+  textImportFont: 'text:importFont',
+  textUserFonts: 'text:userFonts',
+  textReadUserFont: 'text:readUserFont',
   textTemplatesList: 'textTemplates:list',
   textTemplatesSave: 'textTemplates:save',
   textTemplatesDelete: 'textTemplates:delete',
+  textStylesList: 'textStyles:list',
+  textStylesSave: 'textStyles:save',
+  textStylesDelete: 'textStyles:delete',
+  subtitlesWriteSidecar: 'subtitles:writeSidecar',
   editTemplatesList: 'editTemplates:list',
   editTemplatesSave: 'editTemplates:save',
   editTemplatesRename: 'editTemplates:rename',
   editTemplatesDelete: 'editTemplates:delete',
   editTemplatesReveal: 'editTemplates:reveal',
+  editTemplatesExport: 'editTemplates:export',
+  editTemplatesImport: 'editTemplates:import',
+  presetsFileSave: 'presetsFile:save',
+  presetsFileOpen: 'presetsFile:open',
+  colorPresetsList: 'colorPresets:list',
+  colorPresetsSave: 'colorPresets:save',
+  colorPresetsRename: 'colorPresets:rename',
+  colorPresetsDelete: 'colorPresets:delete',
+  userLibraryGet: 'userLibrary:get',
+  userLibrarySet: 'userLibrary:set',
+  userLibraryPickLogos: 'userLibrary:pickLogos',
   subtitlesOpen: 'subtitles:open',
   subtitlesSave: 'subtitles:save',
   mediaPoster: 'media:poster',
@@ -49,6 +77,8 @@ export const IPC = {
   mediaRelinkFile: 'media:relinkFile',
   mediaRelinkSearch: 'media:relinkSearch',
   mediaReveal: 'media:reveal',
+  cacheStats: 'cache:stats',
+  cacheClear: 'cache:clear',
   projectList: 'project:list',
   projectListTemplates: 'project:listTemplates',
   projectFolders: 'project:folders',
@@ -59,6 +89,7 @@ export const IPC = {
   projectDuplicate: 'project:duplicate',
   projectDelete: 'project:delete',
   projectReveal: 'project:reveal',
+  projectRevealFolder: 'project:revealFolder',
   projectSaveTemplate: 'project:saveTemplate',
   projectFromTemplate: 'project:fromTemplate',
   projectPackage: 'project:package',
@@ -67,6 +98,8 @@ export const IPC = {
   projectRecoverable: 'project:recoverable',
   projectRecover: 'project:recover',
   appForceClose: 'app:forceClose',
+  /** renderer -> main: shortcuts and toggle states for the native menu (KB-039). */
+  appMenuState: 'app:menuState',
   /** main -> renderer: packaging progress */
   projectPackageProgress: 'project:packageProgress',
   /** main -> renderer: media job progress/state */
@@ -77,9 +110,11 @@ export const IPC = {
   audioSpeech: 'audio:speech',
   audioSaveRecording: 'audio:saveRecording',
   audioMicAccess: 'audio:micAccess',
+  audioExtract: 'audio:extract',
   exportCapabilities: 'export:capabilities',
   exportChooseOutput: 'export:chooseOutput',
   exportStart: 'export:start',
+  exportStartBatch: 'export:startBatch',
   exportCancel: 'export:cancel',
   exportList: 'export:list',
   exportClearHistory: 'export:clearHistory',
@@ -99,6 +134,8 @@ export const IPC = {
   exportWorkerRenderBegin: 'export:workerRenderBegin',
   exportWorkerRenderFrame: 'export:workerRenderFrame',
   exportWorkerRenderEnd: 'export:workerRenderEnd',
+  exportWorkerRenderReuse: 'export:workerRenderReuse',
+  exportWorkerFrameSegment: 'export:workerFrameSegment',
   exportWorkerEncodedBegin: 'export:workerEncodedBegin',
   exportWorkerEncodedChunk: 'export:workerEncodedChunk',
   exportWorkerEncodedAbort: 'export:workerEncodedAbort',
@@ -122,10 +159,36 @@ export const IPC = {
   libraryListPacks: 'library:listPacks',
   libraryImportPack: 'library:importPack',
   libraryRemovePack: 'library:removePack',
+  libraryRemovePackFile: 'library:removePackFile',
+  libraryRenamePackFile: 'library:renamePackFile',
   libraryReadLut: 'library:readLut',
   /** main -> renderer: application menu command */
-  menuCommand: 'menu:command'
+  menuCommand: 'menu:command',
+  recordSources: 'record:sources',
+  recordSelectSource: 'record:selectSource',
+  recordAccess: 'record:access',
+  recordBegin: 'record:begin',
+  recordChunk: 'record:chunk',
+  recordFinish: 'record:finish',
+  recordCancel: 'record:cancel'
 } as const
+
+/** App cache categories (generated files the app can make again). */
+export type CacheCategory = 'thumbnails' | 'waveforms' | 'audio' | 'analysis' | 'proxies' | 'converted' | 'export' | 'derived' | 'render'
+
+export interface CacheCategoryStat {
+  id: CacheCategory
+  label: string
+  description: string
+  bytes: number
+  files: number
+}
+
+export interface CacheClearResult {
+  freed: number
+  /** Categories left alone because a job is using them. */
+  skipped: { id: CacheCategory; reason: string }[]
+}
 
 export type Result<T> = { ok: true; value: T } | { ok: false; error: string }
 
@@ -154,6 +217,18 @@ export type MenuCommand =
   | 'duplicate'
   | 'split'
   | 'freezeFrame'
+  | 'copyAttributes'
+  | 'pasteAttributes'
+  | 'removeSilences'
+  | 'splitScenes'
+  | 'toggleLibraryPanel'
+  | 'togglePropertiesPanel'
+  | 'toggleTimelinePanel'
+  | 'resetLayout'
+  | 'createCompound'
+  | 'breakApartCompound'
+  | 'recordScreen'
+  | 'recordCamera'
   | 'delete'
   | 'save'
   | 'saveAs'
@@ -165,6 +240,74 @@ export type MenuCommand =
   | 'import'
   | 'export'
   | 'settings'
+  | 'importFolder'
+  | 'projectVersions'
+  | 'editCover'
+  | 'uiZoomIn'
+  | 'uiZoomOut'
+  | 'uiZoomReset'
+  | 'shortcutsDialog'
+  | 'gettingStarted'
+  | 'historyPanel'
+  | 'delete'
+  | 'rippleDelete'
+  | 'deselect'
+  | 'splitAll'
+  | 'deleteLeft'
+  | 'deleteRight'
+  | 'insertAtPlayhead'
+  | 'separateAudio'
+  | 'reverseClip'
+  | 'showSpeed'
+  | 'showCurveSpeed'
+  | 'toggleEnabled'
+  | 'group'
+  | 'ungroup'
+  | 'toggleLink'
+  | 'renameClip'
+  | 'bringForward'
+  | 'bringToFront'
+  | 'sendBackward'
+  | 'sendToBack'
+  | 'toggleMainTrack'
+  | 'resetAllProperties'
+  | 'volumeUp'
+  | 'volumeDown'
+  | 'toggleSnapping'
+  | 'toggleRipple'
+  | 'toggleMagnet'
+  | 'toggleLinkage'
+  | 'zoomIn'
+  | 'zoomOut'
+  | 'zoomToFit'
+  | 'addMarker'
+  | 'addMarkerNextColor'
+  | 'nextMarker'
+  | 'prevMarker'
+  | 'markIn'
+  | 'markOut'
+  | 'clearRange'
+  | 'playPause'
+  | 'frameBack'
+  | 'frameForward'
+  | 'jumpStart'
+  | 'jumpEnd'
+  | 'goToTime'
+  | 'playRange'
+  | 'toggleLoop'
+  | 'fullscreenPreview'
+  | 'snapshotFrame'
+  | 'previewZoomIn'
+  | 'previewZoomOut'
+  | 'previewZoomFit'
+  | 'toggleRulers'
+  | 'toggleGuides'
+  | 'toggleSafeZones'
+  | 'toggleScopes'
+  | 'toggleFpsMeter'
+  | 'focusNextPanel'
+  | 'prevEdit'
+  | 'nextEdit'
 
 export type NativeEditCommand = 'undo' | 'redo' | 'cut' | 'copy' | 'paste' | 'selectAll' | 'delete'
 
@@ -185,6 +328,10 @@ export interface MediaProbe {
   sampleRate?: number
   channels?: number
   rotation?: number
+  /** EXIF orientation of a still (PH-026, 2..8; absent = upright). `rotation` holds its 90° steps. */
+  orientation?: number
+  /** Live Photo: the movie next to this still (same name, .MOV), PH-023. */
+  livePhotoMotion?: string
   /** Container/format name as reported by ffprobe. */
   format?: string
   /** Non-fatal issues, e.g. "HEIC needs conversion for preview". */
@@ -195,7 +342,21 @@ export interface MediaProbe {
   conversionNote?: string
 }
 
-export type MediaJobKind = 'proxy' | 'convert'
+/** 'reverse': a reversed copy of a video for smooth live preview of reversed clips (main/media/reverse.ts). */
+/** 'derived': noise-reduced / motion-interpolated render of a span (core/media/derivedVideo.ts). */
+export type MediaJobKind = 'proxy' | 'convert' | 'reverse' | 'derived'
+
+/** What a 'derived' job renders, and (when done) the source time of the file's time 0. */
+export interface DerivedJobSpec {
+  denoise?: 'low' | 'medium' | 'high'
+  flowFps?: number
+  /** Deflicker window level (VE-030). */
+  deflicker?: 'low' | 'medium' | 'high'
+  startUs: number
+  endUs: number
+  /** Set by main when the job is done: source time (µs) of the output's first frame. */
+  fileStartUs?: number
+}
 
 export interface MediaJob {
   id: string
@@ -208,6 +369,10 @@ export interface MediaJob {
   /** 0..1 */
   progress: number
   error?: string
+  /** 'derived' jobs: the render settings. */
+  derived?: DerivedJobSpec
+  /** Proxy made of key frames only (PF-017): every frame decodes on its own, so seeks are instant. */
+  intra?: boolean
 }
 
 export interface ThumbnailStripResult {
@@ -239,6 +404,10 @@ export interface ProjectListing {
   coverMediaPath?: string
   /** clmedia:// URL of a cover image, if one could be made. */
   coverUrl?: string
+  /** A cover was chosen in the editor (Cover button). */
+  hasCover?: boolean
+  /** Size of the project file in bytes. */
+  fileSize?: number
   /** False for recent projects stored elsewhere. */
   inProjectsFolder: boolean
 }
@@ -283,8 +452,9 @@ export interface RelinkMatch {
   path: string
 }
 
-/** A subtitle file the user picked: base name (no extension) and decoded text. */
+/** A subtitle file the user picked: base name (no extension), extension (lower case, no dot) and decoded text. */
 export interface SubtitleFile {
+  ext?: string
   name: string
   content: string
 }
@@ -302,6 +472,18 @@ export interface PcmProcessing {
   denoise?: number | null
   /** Voice enhance amount 0..1 (after denoise); null/undefined = off. */
   enhance?: number | null
+  /**
+   * Neural speech enhancement (DeepFilterNet 3) strength 0..1, applied first; null/undefined = off.
+   * Without the model installed, main uses afftdn at the same strength instead.
+   */
+  neural?: number | null
+  /** Voice changer effect (core/audio/voiceEffects.ts), applied last; null/undefined = off. */
+  voice?: { preset: string; pitch: number; timbre: number; intensity: number } | null
+  /**
+   * AU-020 vocal isolation ('vocals') / removal ('music') with Spleeter, applied first; null/undefined = off.
+   * Without the model installed, main serves the full mix instead.
+   */
+  stem?: 'vocals' | 'music' | null
 }
 
 export interface LoudnessResult {
@@ -312,6 +494,16 @@ export interface LoudnessResult {
 }
 
 export type MicAccess = 'granted' | 'denied' | 'restricted' | 'not-determined' | 'unknown'
+
+/** Screen / camera recording (MI-023 / MI-024, main/media/capture.ts). */
+export type CaptureKind = 'screen' | 'camera'
+export interface CaptureSource {
+  id: string
+  name: string
+  kind: 'screen' | 'window'
+  /** PNG data URL ('' when unavailable). */
+  thumbnail: string
+}
 /** Audio-sync result for one camera angle relative to the first: A time = this time + offsetSec. */
 export interface AngleSyncResult {
   offsetSec: number
@@ -376,10 +568,14 @@ export interface CreatorLandApi {
     getInfo(): Promise<AppInfo>
     /** Run a native edit command on the focused text field (used when an input has focus). */
     nativeEdit(cmd: NativeEditCommand): Promise<void>
+    /** Put plain text on the system clipboard (e.g. the chapter list, EX-025). */
+    copyText(text: string): Promise<boolean>
     /** Tell macOS whether the document has unsaved changes (dot in the close button). */
     setDocumentEdited(edited: boolean): Promise<void>
     /** Close the window without asking again (after the renderer handled unsaved changes). */
     forceClose(): Promise<void>
+    /** Native menu accelerators, key hints and checkmarks (KB-039; see shared/menuState.ts). */
+    setMenuState(state: MenuState): Promise<void>
     /** Take (and clear) the project files the OS asked CreatorLand to open, oldest first. */
     takeOpenFiles(): Promise<string[]>
     /** Called when the OS hands over another project file (then call takeOpenFiles). */
@@ -401,6 +597,8 @@ export interface CreatorLandApi {
     /** Moves the file to the Trash. */
     delete(path: string): Promise<Result<void>>
     reveal(path: string): Promise<Result<void>>
+    /** Open the projects folder in Finder. */
+    revealFolder(): Promise<Result<void>>
     saveTemplate(project: Project, name: string): Promise<Result<string>>
     /** New unsaved project from a template. */
     fromTemplate(path: string): Promise<Result<OpenedProject>>
@@ -425,6 +623,8 @@ export interface CreatorLandApi {
      */
     register(paths: string[]): Promise<string[]>
     probe(path: string): Promise<Result<MediaProbe>>
+    /** Encode registered numbered stills (one run) into a video at `fps` (PH-023); returns its path, registered. */
+    encodeSequence(paths: string[], fps: number): Promise<Result<string>>
     /** URL usable in <video>/<img>/<audio>/fetch for a registered path. */
     urlFor(path: string): string
     /** Absolute path of a File from a drop event. */
@@ -436,7 +636,7 @@ export interface CreatorLandApi {
     /** Audio peaks (100/s). Rejects on error. */
     waveform(path: string, opts?: { decodePath?: string }): Promise<WaveformResult>
     /** Start (or join) a background proxy/conversion job. */
-    startJob(kind: MediaJobKind, path: string, opts?: { videoPlayable?: boolean }): Promise<Result<MediaJob>>
+    startJob(kind: MediaJobKind, path: string, opts?: { videoPlayable?: boolean; derived?: DerivedJobSpec; /** Proxy short side: 540 (default), 720 or 1080 (PF-003). */ proxyHeight?: number; /** All-intra proxy (PF-017). */ intra?: boolean }): Promise<Result<MediaJob>>
     cancelJob(jobId: string): Promise<boolean>
     onJob(cb: (job: MediaJob) => void): () => void
     /** Whether originals still exist unchanged (size compared). Registers the ones found. */
@@ -447,6 +647,10 @@ export interface CreatorLandApi {
     relinkSearch(files: { id: string; name: string; fileSize?: number }[]): Promise<RelinkMatch[]>
     /** Show a registered file in Finder. */
     reveal(path: string): Promise<void>
+    /** Size of each app cache category (Settings > Storage). */
+    cacheStats(): Promise<CacheCategoryStat[]>
+    /** Delete the generated files of these cache categories. Never touches user media or projects. */
+    clearCache(categories: CacheCategory[]): Promise<Result<CacheClearResult>>
   }
   audio: {
     /** Decode a media file's audio to the PCM cache (once) and describe it. */
@@ -461,6 +665,8 @@ export interface CreatorLandApi {
     saveRecording(bytes: Uint8Array, mimeType: string): Promise<Result<string>>
     /** Ask macOS for microphone access (prompts the first time). Other platforms: 'granted'. */
     micAccess(): Promise<MicAccess>
+    /** Save a video's sound as a lossless FLAC in <projects root>/Generated/Audio (MI-025). Returns the registered path. */
+    extract(path: string): Promise<Result<string>>
   }
   export: {
     capabilities(): Promise<ExportCapabilities>
@@ -468,6 +674,8 @@ export interface CreatorLandApi {
     chooseOutput(suggestedName: string, format: ExportSettings['format']): Promise<string | null>
     /** Queue an export of a project snapshot. */
     start(project: unknown, settings: ExportSettings): Promise<Result<ExportJob>>
+    /** EX-031: one job per range, named `<chosen name> - <label>` next to the chosen file. */
+    startBatch(project: unknown, settings: ExportSettings, items: { start: number; end: number; label: string }[]): Promise<Result<ExportJob[]>>
     cancel(jobId: string): Promise<boolean>
     /** Active/queued jobs and the persisted history (newest first). */
     list(): Promise<{ jobs: ExportJob[]; history: ExportJob[] }>
@@ -502,9 +710,23 @@ export interface CreatorLandApi {
        * at a time, in timeline order: renderBegin, renderFrame × frames (RGBA of `size`),
        * renderEnd. `total` = rendered frames in the whole export (progress). False = cancelled.
        */
-      renderBegin(jobId: string, index: number, frames: number, total: number, size: { width: number; height: number }): Promise<boolean>
+      renderBegin(jobId: string, index: number, frames: number, total: number, size: { width: number; height: number }, key?: string): Promise<boolean>
       renderFrame(jobId: string, data: Uint8Array): Promise<boolean>
       renderEnd(jobId: string): Promise<'ok' | 'cancelled' | { fallback: string }>
+      /**
+       * EX-029: window `index` has content key `key` (core/render/renderCache.ts); if a window with
+       * that key was rendered by an earlier export it is reused ('reused', nothing to send), else
+       * 'miss' (render it with renderBegin; pass the key there so it is kept). False = cancelled.
+       */
+      renderReuse(jobId: string, index: number, frames: number, total: number, size: { width: number; height: number }, key: string): Promise<'reused' | 'miss' | false>
+      /**
+       * EX-029, frame-by-frame export: the next `frames` frames (one heavy 2 s segment) have
+       * content key `key`. If an earlier export stored them, main feeds them to the encoder
+       * itself ('reused': skip them; bit-identical lossless RGBA). Else 'miss': send them with
+       * frame() as usual; with `store` main also keeps them losslessly for later exports.
+       * False = cancelled.
+       */
+      frameSegment(jobId: string, key: string, frames: number, store: boolean): Promise<'reused' | 'miss' | 'restart' | false>
       /**
        * GPU export path: the worker encodes with WebCodecs (hardware encoder) and main only
        * muxes. encodedBegin once the first chunk exists, encodedChunk per chunk (Annex B,
@@ -520,6 +742,20 @@ export interface CreatorLandApi {
       /** Add a diagnostic note to the job (shown in the export queue). */
       note(jobId: string, note: string): Promise<void>
     }
+  }
+  record: {
+    /** Screens and windows that can be recorded. */
+    sources(): Promise<Result<CaptureSource[]>>
+    /** The source the next getDisplayMedia call records. */
+    selectSource(id: string): Promise<boolean>
+    /** macOS privacy status (asks for camera / microphone the first time). */
+    access(kind: CaptureKind | 'microphone'): Promise<MicAccess>
+    /** Start streaming a take to disk; returns its id. */
+    begin(kind: CaptureKind): Promise<Result<string>>
+    chunk(id: string, bytes: Uint8Array): Promise<Result<true>>
+    /** Convert the take to MP4 in <projects root>/Recordings; returns the registered path. */
+    finish(id: string): Promise<Result<string>>
+    cancel(id: string): Promise<void>
   }
   analysis: {
     /** Detect tempo and beats of a file's audio (cached). Beat times are source µs. */
@@ -560,23 +796,39 @@ export interface CreatorLandApi {
     /** Let the user pick a folder (or files) and copy them in as a pack. Null when cancelled. */
     importPack(kind: LibraryPackKind): Promise<Result<PackInfo> | null>
     removePack(kind: LibraryPackKind, name: string): Promise<boolean>
-    /** Text of an imported .cube LUT, by FilterRef id `user:<pack>/<file>`. */
+    /** Delete one file of a pack (CO-011). */
+    removePackFile(kind: LibraryPackKind, pack: string, file: string): Promise<boolean>
+    /** Rename one file of a pack, keeping its extension; returns the new file name (CO-011). */
+    renamePackFile(kind: LibraryPackKind, pack: string, file: string, name: string): Promise<Result<string>>
+    /** Text of an imported .cube LUT, by FilterRef id: `user:#<uuid>` (stable, CO-011) or legacy `user:<pack>/<file>`. */
     readLut(id: string): Promise<Result<string>>
   }
   menu: {
     onCommand(cb: (cmd: MenuCommand) => void): () => void
   }
   text: {
-    /** Installed font family names (scanned locally, cached). */
+    /** Installed font family names (scanned locally, cached) plus the user's imported fonts. */
     listFonts(): Promise<string[]>
+    /** TX-006: pick .ttf/.otf files and copy them into Library/Fonts. value null = cancelled. */
+    importFont(): Promise<Result<UserFont[] | null>>
+    /** Imported fonts (family + file name in Library/Fonts). */
+    listUserFonts(): Promise<UserFont[]>
+    /** Bytes of an imported font file (for FontFace). */
+    readUserFont(file: string): Promise<Result<Uint8Array>>
     /** The user's saved text/graphic templates (stored in the app data folder). */
     listTemplates(): Promise<GraphicTemplate[]>
     saveTemplate(template: GraphicTemplate): Promise<Result<GraphicTemplate>>
     deleteTemplate(id: string): Promise<boolean>
-    /** Pick and read an .srt file. value null = cancelled. */
+    /** Pick and read a subtitle file (.srt, .vtt, .ass, .ssa, .lrc, .txt). value null = cancelled. */
     openSubtitleFile(): Promise<Result<SubtitleFile | null>>
-    /** Save dialog + write an .srt. value = written path, null = cancelled. */
-    saveSubtitleFile(content: string, suggestedName: string): Promise<Result<string | null>>
+    /** Save dialog + write captions (format = file extension, default srt). value = written path, null = cancelled. */
+    saveSubtitleFile(content: string, suggestedName: string, format?: 'srt' | 'vtt' | 'txt'): Promise<Result<string | null>>
+    /** Write captions next to an exported file: `<video path without extension>.<format>`. value = written path. */
+    writeCaptionSidecar(videoPath: string, format: 'srt' | 'vtt' | 'txt', content: string): Promise<Result<string>>
+    /** The user's saved text / caption styles (stored in the app data folder). */
+    listStyles(): Promise<SavedTextStyle[]>
+    saveStyle(style: SavedTextStyle): Promise<Result<SavedTextStyle>>
+    deleteStyle(id: string): Promise<boolean>
   }
   /**
    * Edit templates: saved edits (intro, outro, a whole edit, an overlay) with
@@ -590,9 +842,46 @@ export interface CreatorLandApi {
     delete(id: string): Promise<boolean>
     /** Open the templates folder in Finder. */
     reveal(): Promise<void>
+    /** TP-023: save dialog, then write the template and copies of its media as one .cltemplatepack file. Value null = cancelled. */
+    exportPack(id: string): Promise<Result<{ path: string; files: number; missing: number } | null>>
+    /** TP-023: open dialog for .cltemplatepack / .cltemplate files; imports them (media unpacked next to the templates). Value null = cancelled. */
+    importPacks(): Promise<Result<{ imported: EditTemplate[]; failed: string[] } | null>>
+  }
+  /** TP-023: presets and text templates as a JSON file (.clpresets). */
+  presetsFile: {
+    /** Save dialog, then write `json`. Value = path, null = cancelled. */
+    save(json: string, suggestedName: string): Promise<Result<string | null>>
+    /** Open dialog; value = the file's text, null = cancelled. */
+    open(): Promise<Result<{ name: string; text: string } | null>>
   }
   /** Offline AI tools (captions, text-to-speech, voice changer, cutout, reframe). */
   ai: AiApi
+  /** Speech-driven cuts (silences, transcript) and scene detection (shared/smartCut.ts). */
+  smartCut: SmartCutApi
+  /** Covers, version history, projects folder, folder import, copy media into project, UI zoom (shared/projectTools.ts). */
+  projectTools: ProjectToolsApi
+  /** Main-process settings: hardware decoding, proxy folder, native theme (shared/appSettings.ts). */
+  appSettings: AppSettingsApi
+  renderCache: RenderCacheApi
+  /** Saved colour presets (Adjust + grade + LUT + filter), stored in the app data folder. */
+  colorPresets: {
+    list(): Promise<ColorPreset[]>
+    save(preset: ColorPreset): Promise<Result<ColorPreset>>
+    rename(id: string, name: string): Promise<Result<ColorPreset>>
+    delete(id: string): Promise<boolean>
+  }
+  /**
+   * The user's library data (favourites, recents, saved presets, brand kit,
+   * default text style): one JSON file in the app data folder, validated on
+   * read and write. Brand logo files are registered for reading on get.
+   */
+  userLibrary: {
+    get(): Promise<UserLibrary>
+    /** Replace the stored library; returns the validated copy that was saved. */
+    set(lib: UserLibrary): Promise<Result<UserLibrary>>
+    /** Choose image files for the brand kit (registered for reading). Empty when cancelled. */
+    pickLogos(): Promise<string[]>
+  }
 }
 
 /** Kinds of user content packs. */
@@ -600,5 +889,12 @@ export type LibraryPackKind = 'stickers' | 'sounds' | 'luts'
 
 export interface PackInfo {
   name: string
-  files: { name: string; path: string }[]
+  /** `id`: stable LUT id (`user:#<uuid>`, CO-011); LUT packs only. */
+  files: { name: string; path: string; id?: string }[]
+}
+
+/** A font the user imported (TX-006). */
+export interface UserFont {
+  family: string
+  file: string
 }

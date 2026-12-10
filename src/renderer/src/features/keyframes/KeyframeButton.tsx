@@ -11,6 +11,7 @@ import { toggleKeyframes } from '@core/timeline/keyframeOps'
 import type { Clip } from '@core/model/types'
 import { editorStore, useEditor } from '../../state/editor'
 import { applyKf, clipLocal } from './keyframeState'
+import { noteKeyframeGroup } from './keyframeKeys'
 import './keyframes.css'
 
 export function DiamondIcon({ filled, size = 11 }: { filled: boolean; size?: number }) {
@@ -55,7 +56,10 @@ export function KeyframeButton({ clip, paths, label, nav = true }: Props) {
         aria-label={tip}
         data-tooltip={tip}
         data-kf-paths={paths.join(',')}
-        onClick={() => applyKf(here ? 'Remove keyframe' : 'Add keyframe', (p) => toggleKeyframes(p, clip.id, paths, local))}
+        onClick={() => {
+          noteKeyframeGroup(paths, label)
+          applyKf(here ? 'Remove keyframe' : 'Add keyframe', (p) => toggleKeyframes(p, clip.id, paths, local))
+        }}
       >
         <DiamondIcon filled={here} />
       </button>

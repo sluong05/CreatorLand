@@ -16,6 +16,7 @@
  */
 import { decodeStartFor, presentationOrder, readMp4VideoIndex, sampleAt, type Mp4VideoIndex } from '@core/media/mp4Index'
 import { SEEK_EPSILON } from '@core/playback/videoSync'
+import { decoderAcceleration } from './decodePref'
 
 /** Read [offset, offset+length) of a clmedia:// URL with an HTTP Range request. */
 async function readRange(url: string, offset: number, length: number): Promise<Uint8Array> {
@@ -86,6 +87,7 @@ export class SequentialVideoSource {
         codedWidth: r.index.codedWidth,
         codedHeight: r.index.codedHeight,
         optimizeForLatency: false,
+        hardwareAcceleration: decoderAcceleration(),
         ...(r.index.colorSpace ? { colorSpace: r.index.colorSpace as VideoColorSpaceInit } : {})
       }
       const sup = await VideoDecoder.isConfigSupported(config)

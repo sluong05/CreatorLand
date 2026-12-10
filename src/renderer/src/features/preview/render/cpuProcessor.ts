@@ -4,10 +4,12 @@
  * formula for formula, so results match within rounding. Slower (JS loop over
  * the layer's on-screen pixels) but keeps every feature working.
  */
-import { applyLookCpu, lookIsEmpty } from '@core/effects/look'
+import { applyLookCpu, baseLuts, chainIsEmpty } from '@core/effects/look'
+import { sampleLut } from '@core/effects/lut'
 import { applyGradePixel } from '@core/effects/colorGrade'
-import { MASK_SHADER_ID, type PixelProcessor, type ProcessParams, type ProcessResult } from './layerProcessor'
-import { effectiveMaskShape, rasterMaskCoverage } from './maskRaster'
+import { adjustPixel, adjustValues } from '@core/effects/adjust'
+import { type PixelProcessor, type ProcessParams, type ProcessResult } from './layerProcessor'
+import { maskPlan } from './maskRaster'
 
 const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v)
 const smoothstep = (a: number, b: number, x: number) => {
@@ -77,8 +79,10 @@ export class CpuProcessor implements PixelProcessor {
     const kcb = cb(kr, kg, kb)
     const kcr = cr(kr, kg, kb)
     const m = p.mask
-    const shape = MASK_SHADER_ID[effectiveMaskShape(m)] ?? 0
-    const rasterCov = shape === 5 ? rasterMaskCoverage(m, w, h) : null
+    const plan = maskPlan(m, p.masks, w, h)
+    const shape = plan.shape
+    const rasterCov = shape === 5 ? plan.cov : null
+    const lk = p.lumaKey?.enabled ? p.lumaKey : null
     const expand = (m.expansion ?? 0) * Math.min(w, h)
     const rot = (-m.rotation * Math.PI) / 180
     const cs = Math.cos(rot)
@@ -88,10 +92,15 @@ export class CpuProcessor implements PixelProcessor {
     const feather = m.feather * Math.min(w, h)
     const radius = Math.min(p.radiusPx * k, Math.min(w, h) * 0.5)
     const expo = Math.pow(2, a.exposure * 2)
+    const adj = adjustValues(a)
+    const cpx = [0, 0, 0]
     const grade = p.grade ?? null
     const gpx = [0, 0, 0]
     // With a look the mask applies AFTER it (see LayerProcessor.process).
-    const maskAfter = !lookIsEmpty(p.look) && shape > 0 ? new Float32Array(w * h) : null
+    const maskAfter = !chainIsEmpty(p.look) && shape > 0 ? new Float32Array(w * h) : null
+    // Filter before Adjust (CO-025): LUTs run here, before the adjustments.
+    const preLuts = baseLuts(p.look).slice(0, 2)
+    const lo = new Float32Array(3)
     for (let y = 0; y < h; y++) {
       for (let x = 0; x < w; x++) {
         const i = (y * w + x) * 4
@@ -123,25 +132,24 @@ export class CpuProcessor implements PixelProcessor {
           }
           al *= mm
         }
-        r = r * expo + a.brightness * 0.3
-        g = g * expo + a.brightness * 0.3
-        b = b * expo + a.brightness * 0.3
-        r = (r - 0.5) * (1 + a.contrast) + 0.5
-        g = (g - 0.5) * (1 + a.contrast) + 0.5
-        b = (b - 0.5) * (1 + a.contrast) + 0.5
-        let l = luma(r, g, b)
-        r = l + (r - l) * (1 + a.saturation)
-        g = l + (g - l) * (1 + a.saturation)
-        b = l + (b - l) * (1 + a.saturation)
-        r += a.temperature * 0.1
-        b -= a.temperature * 0.1
-        g -= a.tint * 0.1
-        l = luma(clamp01(r), clamp01(g), clamp01(b))
-        const hl = a.highlights * 0.25 * smoothstep(0.5, 1, l)
-        const sh = a.shadows * 0.25 * (1 - smoothstep(0, 0.5, l))
-        r += hl + sh
-        g += hl + sh
-        b += hl + sh
+        if (lk) {
+          let ly = luma(r, g, b)
+          if (lk.invert) ly = 1 - ly
+          al *= clamp01((ly - lk.threshold) / Math.max(lk.softness, 0.001))
+        }
+        for (const { lut, mix } of preLuts) {
+          sampleLut(lut, r, g, b, lo)
+          r += (lo[0] - r) * mix
+          g += (lo[1] - g) * mix
+          b += (lo[2] - b) * mix
+        }
+        cpx[0] = r
+        cpx[1] = g
+        cpx[2] = b
+        adjustPixel(adj, cpx, expo)
+        r = cpx[0]
+        g = cpx[1]
+        b = cpx[2]
         if (grade) {
           gpx[0] = clamp01(r)
           gpx[1] = clamp01(g)
@@ -164,7 +172,7 @@ export class CpuProcessor implements PixelProcessor {
         const py = v * h
         if (rasterCov) {
           let cov = rasterCov[y * w + x] / 255
-          if (m.invert) cov = 1 - cov
+          if (plan.invert) cov = 1 - cov
           if (maskAfter) maskAfter[y * w + x] = cov
           else al *= cov
         } else if (shape > 0) {
@@ -178,7 +186,7 @@ export class CpuProcessor implements PixelProcessor {
           else if (shape === 3) sd = qy
           else sd = Math.abs(qy) - hy
           let cov = coverage(sd - expand, feather)
-          if (m.invert) cov = 1 - cov
+          if (plan.invert) cov = 1 - cov
           if (maskAfter) maskAfter[y * w + x] = cov
           else al *= cov
         }
@@ -189,7 +197,7 @@ export class CpuProcessor implements PixelProcessor {
         d[i + 3] = al * 255
       }
     }
-    if (!lookIsEmpty(p.look)) applyLookCpu(d, w, h, p.look!)
+    if (!chainIsEmpty(p.look)) applyLookCpu(d, w, h, p.look!)
     if (maskAfter) for (let j = 0; j < maskAfter.length; j++) d[j * 4 + 3] = d[j * 4 + 3] * maskAfter[j]
     c.putImageData(img, 0, 0)
     return { canvas: this.canvas, sx: 0, sy: 0, sw: w, sh: h }

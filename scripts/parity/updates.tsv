@@ -1,0 +1,389 @@
+# id	status	batch	note
+TL-008	FULL	1	Q/W delete left/right (unit timelineMagnet.test.ts + e2e timeline1a)
+KB-014	FULL	1	Q/W
+VE-002	FULL	1	Q/W
+TL-035	FULL	1	I/O range, ⌥X, ⇧Space play range, ruler shading, saved in project (e2e timeline1a)
+KB-009	FULL	1	I/O marks
+EX-016	FULL	1	export dialog defaults to the In/Out range; exact frame count (e2e timeline1a)
+TL-014	FULL	1	click a gap to select, Delete closes it
+TL-002	FULL	1	main-track magnet P, saved in project
+KB-026	PARTIAL	1	magnet P and linkage ` done; preview axis S still missing
+TL-004	FULL	1	linkage: overlays starting inside a main clip and separated audio follow it
+KB-004	FULL	1	J/K/L shuttle (picture only at rates other than 1x)
+TL-044	FULL	1	rename clips (menu, F2, properties)
+KB-046	FULL	1	rename
+KB-040	FULL	1	clip context menu registry
+KB-041	FULL	1	paste + paste attributes in clip menu
+KB-042	FULL	1	separate/restore audio in clip menu
+KB-043	FULL	1	speed submenu and reverse in clip menu
+KB-045	FULL	1	show in media library
+KB-049	FULL	1	empty timeline / ruler menus
+KB-051	FULL	1	preview canvas menu
+AU-012	FULL	1	audio actions in clip menu
+TL-022	FULL	1	copy/paste attributes with group dialog (unit attributes.test.ts + e2e attributes)
+KB-018	FULL	1	⌘⌥C / ⌘⌥V
+VE-034	FULL	1	copy/paste attributes
+CO-020	FULL	1	copy/paste adjust, filter, effects, animation
+TP-021	FULL	1	copy/paste incl. text style
+TP-022	FULL	1	Apply to all per section
+AU-017	FULL	1	audio Apply to all + multi-clip audio edits
+VE-035	FULL	1	multi-clip property editing, mixed values shown as —
+TL-041	FULL	1	transition badges on the timeline: select, edit, delete (e2e transitionsTimeline)
+TR-009	FULL	1	transitions on the timeline
+TR-008	FULL	1	drag badge edges / duration field
+TR-010	FULL	1	apply transition to all cuts
+TL-042	FULL	1	apply transition to all cuts
+TR-011	FULL	1	drag a transition onto a cut
+UI-008	PARTIAL	1	effects/filters/stickers/text/transitions drag onto the timeline; shapes still click-only
+TP-020	FULL	1	drag library items onto timeline
+TL-039	FULL	1	volume line + fade handles on clips (e2e audioenvelope)
+AU-003	FULL	1	drag volume line (segment drag between keys not built)
+AU-005	FULL	1	fade handles
+AU-042	PARTIAL	1	waveform follows volume/keys/fades/normalize; ducking + crossfades not drawn
+AU-006	PARTIAL	1	equal-power crossfade under video transitions (preview + export); overlapping clips on one audio track not possible (track model)
+AU-055	FULL	1	pan (keyframable) + channel mode
+AI-005	FULL	1	remove pauses (Smart cut tab; e2e speech incl. export)
+AU-053	FULL	1	remove silences
+AI-007	FULL	1	transcript panel: delete words to cut (fake recognizer in e2e)
+TX-047	FULL	1	edit video by editing transcript
+AI-006	PARTIAL	1	filler/repeat detection + removal; real Whisper may drop fillers before they can be found (not prompted to keep them)
+AI-021	FULL	1	FFmpeg scene detection, cancellable, cached; split clip + linked audio
+TX-041	FULL	1	find & replace in captions/text
+TX-039	FULL	1	split/merge captions
+TX-042	FULL	1	caption length presets + re-split
+TX-040	FULL	1	batch select/delete captions
+CO-002	FULL	1	vibrance (GPU = CPU, e2e colortools)
+CO-003	FULL	1	whites/blacks
+CO-012	FULL	1	auto adjust (strong casts >20% only partly removed)
+AI-025	FULL	1	auto adjust
+CO-013	FULL	1	colour match (Lab mean/std onto Adjust sliders)
+CO-015	FULL	1	saved colour presets
+CO-010	FULL	1	separate LUT slot, .3dl + 1D .cube
+VE-005	FULL	1	reverse video in UI; smooth playback via cached reversed proxy; exact export
+VE-006	FULL	1	speed 0.1–100x + duration field (silent above 10x)
+KF-014	FULL	1	speed 0.1–100x + duration
+VE-020	FULL	1	aspect presets incl. Original, 3:4, 2:1, 2.35:1, 1.85:1
+VE-021	FULL	1	custom canvas size
+PM-016	FULL	1	custom resolution + presets
+VE-022	FULL	1	per-clip colour background (pixel-tested preview + export)
+VE-023	FULL	1	per-clip blur background
+MK-006	FULL	1	chroma-key eyedropper on the preview
+MK-010	FULL	1	on-canvas mask handles (move, resize, rotate, feather, round)
+VE-040	FULL	1	7 new in/out presets + 6 combos
+TR-018	FULL	1	clip In animations
+TR-019	FULL	1	clip Out animations
+TR-020	FULL	1	combo animations
+PR-001	FULL	1	Settings window with 7 pages, every setting applies (e2e appshell)
+PM-020	FULL	1	preferences
+PR-003	FULL	1	cache sizes + clear per category
+PR-017	FULL	1	:focus-visible rings
+MI-004	PARTIAL	1	AVI/MPG/3GP/MXF/FLV/WMV/VOB/OGV imported via conversion; MPEG-TS (.ts/.mts/.m2ts) untested (Linux ffmpeg crashes on TS)
+MI-015	FULL	1	library multi-select + batch add/proxy/move/remove (multi-card drag not built)
+EX-024	FULL	1	offline media check before export with relink
+EX-019	FULL	1	export presets: 5 built-in + user presets
+PF-002	FULL	1	auto proxies by rule
+TP-017	FULL	1	animated GIF stickers play in preview + export
+MI-006	PARTIAL	1	animated GIF plays (tested); animated WebP same code, untested
+VE-033	FULL	1	same as AI-021 scene split
+AU-054	PARTIAL	1	same as AI-006
+TX-046	PARTIAL	1	same as AI-006
+AI-026	FULL	1	same as CO-013 colour match
+PF-009	FULL	1	same as PR-003 cache management
+CO-016	FULL	1	Adjust Apply to all (batch 1 attributes)
+UI-029	FULL	1	same as VE-035
+PH-006	FULL	1	same as CO-012 auto adjust
+PR-007	FULL	1	Settings > Editing default durations
+PH-002	FULL	1	Settings > Editing default photo duration
+PR-004	FULL	1	Settings > Playback & proxies
+PR-013	FULL	1	Settings > Export defaults
+UI-019	FULL	1	play In/Out range ⇧Space
+TX-019	FULL	2	22 original one-click text styles (e2e 2a-text)
+TP-012	FULL	2	save text style presets
+TP-013	FULL	2	save caption style templates
+TX-003	FULL	2	double-click text in the player to edit in place
+TX-005	FULL	2	font search, favourites, recents
+TX-013	FULL	2	gradient text fill
+TX-015	FULL	2	up to 3 extra outlines
+TX-018	FULL	2	text glow
+TX-011	FULL	2	drag side handles to set wrap width
+TX-026	FULL	2	10 per-letter / per-word animations
+TX-027	FULL	2	keyframable font size, spacing, outline, box, colours
+KF-004	FULL	2	keyframable text properties
+TX-021	FULL	2	6 bubble/frame shapes
+TX-050	FULL	2	import VTT/ASS/LRC/TXT
+TX-052	FULL	2	export captions SRT/VTT/TXT
+EX-013	FULL	2	captions file from the export dialog
+TX-035	PARTIAL	2	replace captions on regenerate: unit-tested, UI path needs a real Whisper model
+TX-038	FULL	2	per-cue start/end fields
+TX-055	FULL	2	linked caption positions + platform safe area
+TX-044	FULL	2	automatic keyword highlight (heuristic)
+AI-037	PARTIAL	2	keyword highlight done; emoji in captions not built
+TP-003	FULL	2	text template search + categories
+TP-010	FULL	2	favourites in every library (e2e libraries)
+UI-009	FULL	2	favourites
+TP-011	FULL	2	recently used
+UI-012	FULL	2	properties tabs per clip type
+UI-013	FULL	2	reset per property group
+TP-014	FULL	2	custom presets: effects stacks, animations, audio
+TP-015	FULL	2	brand kit: colours, fonts, logos
+TP-025	FULL	2	default text style and length
+UI-003	FULL	2	hide/show panels + reset layout (⌘1/2/3)
+UI-018	FULL	2	click a timecode to type a time (⌘J)
+UI-020	FULL	2	vertical-video safe zones overlay
+UI-027	FULL	2	media list/size views
+MI-012	FULL	2	used badge + used/unused filter
+MI-008	FULL	2	hover-scrub media thumbnails
+KB-053	FULL	2	library item right-click menu
+TP-024	FULL	2	hover preview of animations/templates in the player
+TL-005	FULL	2	skimming (S)
+KB-026	FULL	2	magnet P, linkage `, skimming S
+TL-006	FULL	2	select A / blade B tools
+KB-013	FULL	2	A / B
+TL-007	FULL	2	select left/right [ ]
+KB-020	FULL	2	[ ]
+TL-010	FULL	2	split all tracks ⌘⇧B
+KB-010	FULL	2	⌘⇧B
+TL-012	FULL	2	move/trim readout
+TL-048	FULL	2	nudge ⌥←/→
+KB-017	FULL	2	⌘G / ⌘⇧G
+KB-019	FULL	2	V enable/disable
+KB-044	FULL	2	link/unlink audio ⌘L
+TL-047	FULL	2	insert vs overwrite on Main
+TL-016	FULL	2	overlay overlap goes to a new track
+KB-031	FULL	2	⌥K, ⌥[ ⌥]
+KF-009	FULL	2	box-select keyframes, move together
+KF-010	FULL	2	copy/paste keyframes
+KF-011	FULL	2	add keyframe at playhead ⌥K
+KB-032	FULL	2	fullscreen preview ⌘⌥F, Esc
+KB-012	FULL	2	⌘⇧F stays freeze frame (menu); fullscreen preview on ⌘⌥F (documented)
+KB-054	FULL	2	keyboard navigation in context menus
+PR-016	FULL	2	keyboard-operable timeline
+KB-003	FULL	2	keymap presets (CreatorLand / Premiere-style / Final Cut-style)
+TL-024	FULL	2	toolbar mirror, rotate 90°, crop ratios, reverse
+VE-014	FULL	2	rotate 90°
+VE-011	FULL	2	crop ratio presets
+AU-036	FULL	2	beat marks on audio clips (e2e audio2d)
+TL-045	FULL	2	beat marks on clips
+AU-037	FULL	2	manual beats ⇧B
+AU-039	FULL	2	snap to beats
+KF-024	FULL	2	beats as snap points for keyframes/edits
+AU-052	FULL	2	fit music to video length
+AU-023	FULL	2	non-destructive voice changer + presets
+AU-024	FULL	2	pitch / formant / intensity
+AU-061	FULL	2	audio effects: filters, reverb, echo, distortion
+AU-044	FULL	2	audio scrubbing ⇧S
+AU-043	FULL	2	track height / waveform zoom
+AU-042	FULL	2	waveform shows volume, fades, ducking, crossfades
+AU-057	FULL	2	master loudness target on export
+EX-010	FULL	2	audio-only export WAV/M4A/MP3/FLAC
+AU-013	FULL	2	extract audio to the library
+MI-025	FULL	2	extract audio
+AU-033	PARTIAL	2	record button R + latency compensation; not tried with a real Mac mic
+AU-018	FULL	2	audio attributes copy/paste
+FX-004	FULL	2	effect/filter segments with Apply to (e2e 2e-effects)
+FX-022	FULL	2	filter segments
+CO-014	FULL	2	scopes: histogram, waveform, parade, vectorscope
+CO-018	FULL	2	before/after split compare
+CO-023	FULL	2	white balance eyedropper
+CO-004	FULL	2	clarity + brilliance (GPU = CPU)
+CO-025	FULL	2	adjust/filter order and intensity
+FX-013	FULL	2	frame effects
+FX-012	FULL	2	split-screen layouts 2/3/4/9
+VE-038	FULL	2	split-screen layouts
+FX-008	FULL	2	lens flare, light leak, bokeh, rays
+FX-009	FULL	2	snow, rain, confetti, hearts, sparkles
+TR-004	FULL	2	zoom/camera transitions
+TR-006	FULL	2	shape/mask transitions
+TR-007	FULL	2	3D transitions (cube, page curl, flip, door)
+TR-012	FULL	2	transition preview loops in the player on hover
+TR-024	FULL	1	animation to multiple clips via attributes/multi-edit
+EX-012	FULL	2	GIF export (e2e 2f-export)
+EX-021	FULL	2	alpha export PNG / ProRes 4444 / WebM VP9
+PH-020	FULL	2	transparent PNG
+EX-022	PARTIAL	2	cover embedded in MP4; MOV/WebM get a sidecar JPEG
+PH-021	FULL	2	cover designer (frame/photo + text)
+TL-029	FULL	2	project cover
+EX-023	PARTIAL	2	notification + Dock progress; not seen on a real Mac
+UI-022	PARTIAL	2	same as EX-023
+PM-009	FULL	2	version history
+PM-015	FULL	2	unsaved prompt e2e
+PM-018	FULL	2	File > Open Recent
+PM-019	FULL	2	default projects folder
+PR-002	FULL	2	projects folder
+PR-008	FULL	2	new project defaults incl. match first clip
+MI-003	FULL	2	import a folder
+MI-009	FULL	2	source In/Out
+MI-022	FULL	2	copy media into project
+UI-005	FULL	2	home search/sort + aspect presets
+PF-004	FULL	2	preview quality e2e
+PF-005	FULL	2	adaptive preview
+PR-010	PARTIAL	2	UI scale done; no light theme
+PR-011	PARTIAL	2	thumbnails on/off tested; follow-playhead/default zoom untested
+TL-019	FULL	2	compound clips (e2e compound)
+KB-022	FULL	2	⌥G / ⌥⇧G
+KB-047	PARTIAL	2	compound in clip menu; Pre-process (render to cache) not built
+VE-008	FULL	2	optical-flow slow-mo (FFmpeg minterpolate, cached)
+KF-017	FULL	2	optical-flow slow-mo
+AI-029	FULL	2	motion-compensated interpolation (classical, not neural)
+VE-029	FULL	2	reduce noise Low/Medium/High
+FX-023	FULL	2	denoise
+AI-024	FULL	2	denoise (classical filters)
+AI-010	FULL	2	any-object cutout with optional ISNet / u2netp models (real models tested)
+PH-009	FULL	2	any-object photo cutout
+MK-012	FULL	2	object cutout on video
+FX-028	PARTIAL	2	no manual refine brush
+MK-013	FULL	2	edge shrink/feather/temporal smoothing
+AI-040	FULL	2	model manager: licence, size, path, checksum, re-download
+VE-041	FULL	3	stream 3A
+VE-044	FULL	3	stream 3A
+TR-023	FULL	3	stream 3A
+VE-026	FULL	3	stream 3A
+VE-018	FULL	3	stream 3A
+VE-042	FULL	3	stream 3A
+KB-023	FULL	3	stream 3A
+KB-024	FULL	3	stream 3A
+KB-025	FULL	3	stream 3A
+KB-029	FULL	3	stream 3A
+KB-030	FULL	3	stream 3A
+KB-005	FULL	3	stream 3A
+KB-028	FULL	3	stream 3A
+KB-033	FULL	3	stream 3A
+KB-034	FULL	3	stream 3A
+KB-035	FULL	3	stream 3A
+KB-036	FULL	3	stream 3A
+KB-038	FULL	3	stream 3A
+KB-039	FULL	3	stream 3A
+KB-002	FULL	3	stream 3A
+UI-016	FULL	3	stream 3A
+UI-025	FULL	3	stream 3A
+PM-014	FULL	3	stream 3A
+UI-023	FULL	3	stream 3A
+UI-024	FULL	3	stream 3A
+PF-016	FULL	3	stream 3A
+EX-015	FULL	3	stream 3A
+TL-031	FULL	3	stream 3A
+TL-034	FULL	3	stream 3A
+TL-043	FULL	3	stream 3A
+TL-050	FULL	3	stream 3A
+UI-007	FULL	3	stream 3A
+KB-021	PARTIAL	3	Cmd+Shift+A deselects; Opt+X kept for Clear In/Out
+TL-052	PARTIAL	3	scroll to selected done; track collapse not done
+PR-010	FULL	3	stream 3B
+PR-019	FULL	3	stream 3B
+PR-020	FULL	3	stream 3B
+PR-018	FULL	3	stream 3B
+PR-021	FULL	3	stream 3B
+PR-022	FULL	3	stream 3B
+PR-005	FULL	3	stream 3B
+PR-006	FULL	3	stream 3B
+PM-007	FULL	3	stream 3B
+PR-011	FULL	3	stream 3B
+PR-012	FULL	3	stream 3B
+PR-014	FULL	3	stream 3B
+PF-003	FULL	3	stream 3B
+PM-003	FULL	3	stream 3B
+PM-004	FULL	3	stream 3B
+MI-013	FULL	3	stream 3B
+MI-021	FULL	3	stream 3B
+CO-011	FULL	3	stream 3B
+TP-005	FULL	3	stream 3B
+TP-023	FULL	3	stream 3B
+TP-007	FULL	3	stream 3B
+MK-017	FULL	3	stream 3C
+MK-020	FULL	3	stream 3C
+MK-021	FULL	3	stream 3C
+MK-007	FULL	3	stream 3C
+KF-005	FULL	3	stream 3C
+MK-002	FULL	3	stream 3C
+MK-019	FULL	3	stream 3C
+MK-015	FULL	3	stream 3C
+FX-016	FULL	3	stream 3C
+CO-005	FULL	3	stream 3C
+CO-009	FULL	3	stream 3C
+CO-022	FULL	3	stream 3C
+VE-012	FULL	3	stream 3C
+KF-013	FULL	3	stream 3C
+KF-020	FULL	3	stream 3C
+VE-024	FULL	3	stream 3C
+VE-030	FULL	3	stream 3C
+FX-024	FULL	3	stream 3C
+AI-032	FULL	3	stream 3C
+PH-026	FULL	3	stream 3C
+PH-023	FULL	3	stream 3C
+PH-018	FULL	3	stream 3C
+PH-022	FULL	3	stream 3C
+TX-023	FULL	3	stream 3D
+TX-006	FULL	3	stream 3D
+TX-009	FULL	3	stream 3D
+TX-008	FULL	3	stream 3D
+TX-020	FULL	3	stream 3D
+TX-045	FULL	3	stream 3D
+TX-030	FULL	3	stream 3D
+TX-053	FULL	3	stream 3D
+TX-056	FULL	3	stream 3D
+TP-001	FULL	3	stream 3D
+TR-016	FULL	3	stream 3D
+TR-017	FULL	3	stream 3D
+KF-015	FULL	3	stream 3D
+KF-016	FULL	3	stream 3D
+AI-020	FULL	3	stream 3D
+AU-006	FULL	3	stream 3E
+AU-022	FULL	3	stream 3E
+AU-019	FULL	3	stream 3E
+AU-034	FULL	3	stream 3E
+AU-038	FULL	3	stream 3E
+AU-048	FULL	3	stream 3E
+AU-060	FULL	3	stream 3E
+MI-023	FULL	3	stream 3E
+MI-024	FULL	3	stream 3E
+MI-028	FULL	3	stream 3E
+EX-003	FULL	3	stream 3E
+EX-011	FULL	3	stream 3E
+EX-020	FULL	3	stream 3E
+EX-025	FULL	3	stream 3E
+EX-031	FULL	3	stream 3E
+EX-018	FULL	3	stream 3E
+PF-017	FULL	3	stream 3E
+PF-006	FULL	3	stream 3F render cache
+KB-047	FULL	3	stream 3F render cache
+EX-029	FULL	3	stream 3F render cache
+PF-018	FULL	3	stream 3F render cache
+AU-015	FULL	3	DeepFilterNet optional model, +12 dB SNR measured
+AI-013	FULL	3	neural voice enhance (DeepFilterNet)
+AI-015	FULL	3	Kokoro TTS optional model, licence-clean
+TX-029	FULL	3	neural TTS (Kokoro)
+AI-028	FULL	3	body effects on object matte fallback
+FX-017	FULL	3	body effects
+VE-045	FULL	3	body effects
+AI-003	PARTIAL	3	translation engine + UI; real Opus-MT weights untested (huggingface blocked)
+AI-009	PARTIAL	3	reframe falls back to object model when MODNet missing
+AI-001	FULL	4	real Whisper (GitHub sherpa-onnx export) with DTW word timing; speed-ramp timing fixed
+AI-007	FULL	4	real word timing + speed-curve mapping
+AI-040	FULL	4	install from folder with checksum verify
+PM-022	FULL	4	schema v2, newer projects refused
+MI-023	PARTIAL	4	not yet run on macOS (MAC-TEST rows added)
+MK-012	FULL	4	non-destructive cutout, source size up to 4096, toggle
+UI-019	FULL	4	loop toggle Cmd+Shift+L
+TL-047	FULL	4	Option-drop replaces a main-track clip
+PR-020	FULL	4	accent labels >= 4.5:1
+KB-043	FULL	4	Crop submenu in clip menu
+TR-014	FULL	4	transitions use handle footage; A/V in sync
+AU-006	FULL	4	picture follows audio through transitions
+CO-011	FULL	4	stable LUT ids; compound preload; cache keys hash LUT/font files
+TR-015	FULL	4	re-audit: favourites already done
+FX-020	FULL	4	re-audit: favourites already done
+TP-018	PARTIAL	4	re-audit: 321 Noto emoji stickers
+TX-031	FULL	4	same as AI-015 (Kokoro local TTS)
+TX-036	PARTIAL	4	same as AI-003
+AI-018	EXTERNAL	4	re-audit: generative, needs an LLM/video model
+AI-035	EXTERNAL	4	re-audit: dubbing needs translation + voice cloning
+AI-006	FULL	4	real Whisper filler words
+TX-046	FULL	4	filler word removal
+AU-054	FULL	4	filler word detection
+AU-020	FULL	4	Spleeter 2-stem isolate/remove vocals (MIT)
+PH-013	FULL	4	Real-ESRGAN upscale (BSD-3)
+VE-031	FULL	4	Real-ESRGAN video upscale
+AI-023	FULL	4	AI upscale
+PH-011	FULL	4	LaMa object removal on photos (Apache-2.0)
+AI-030	PARTIAL	4	video object removal only for a fixed area
+PH-024	FULL	4	3D photo via Depth Anything V2 Small (Apache-2.0)

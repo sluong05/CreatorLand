@@ -33,4 +33,20 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
-      - run: xvfb-run -a npm run test:e2e
+  e2e:
+    # The Electron e2e suite is split across parallel jobs (one job ran past 30 minutes).
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: xvfb-run -a -s "-screen 0 1920x1080x24" node scripts/run-e2e-shard.cjs ${{ matrix.shard }} 3

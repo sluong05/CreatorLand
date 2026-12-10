@@ -9,7 +9,9 @@ import { PenTool, Trash2 } from 'lucide-react'
 import { setAnimatable } from '@core/composition/canvasEdit'
 import { initialMaskGeometry, maskWithDefaults, MASK_SHAPES } from '@core/mask/shapes'
 import { clearPath, pointPath, POINT_KEYS } from '@core/mask/penOps'
-import type { MaskShape, VisualClip } from '@core/model/types'
+import type { MaskCombine, MaskShape, VisualClip } from '@core/model/types'
+import { addExtraMask, EXTRA_MASK_SHAPES, MASK_COMBINE_MODES, removeExtraMask } from '@core/mask/combine'
+import { Plus, X } from 'lucide-react'
 import { editorStore } from '../../state/editor'
 import { NumberField } from '../../ui/NumberField'
 import { AnimatedField } from '../keyframes/AnimatedField'
@@ -17,6 +19,9 @@ import { KeyframeButton } from '../keyframes/KeyframeButton'
 import { applyKf, clipLocal } from '../keyframes/keyframeState'
 import { useFonts } from '../text/fonts'
 import { usePenMode } from '../mask/penMode'
+import { useMaskEdit } from '../mask/maskEditMode'
+import { Move } from 'lucide-react'
+import { GroupResetButton } from './GroupResetButton'
 
 let seq = 0
 const once = (name: string) => `${name}-${++seq}`
@@ -53,6 +58,8 @@ export function MaskSection({ clip }: { clip: VisualClip }) {
   const m = maskWithDefaults(clip.visual.mask)
   const penId = usePenMode((s) => s.clipId)
   const setPen = usePenMode((s) => s.set)
+  const maskEditOn = useMaskEdit((s) => s.clipId === clip.id)
+  const setMaskEdit = useMaskEdit((s) => s.set)
   const fonts = useFonts()
   const shape = m.shape
   const animatedField = (path: string, label: string, undo: string, extra: Record<string, unknown>) => (
@@ -71,7 +78,10 @@ export function MaskSection({ clip }: { clip: VisualClip }) {
   const fontList = fonts.includes(m.fontFamily) ? fonts : [m.fontFamily, ...fonts]
   return (
     <div className="prop-section" data-testid="mask-section">
-      <div className="prop-section__title">Mask</div>
+      <div className="prop-title-row">
+        <span className="prop-section__title">Mask</span>
+        <GroupResetButton clipId={clip.id} group="mask" />
+      </div>
       <div className="prop-row">
         <select
           value={shape}
@@ -92,6 +102,7 @@ export function MaskSection({ clip }: { clip: VisualClip }) {
               mk.shape = next
             })
             setPen(next === 'pen' ? clip.id : null)
+            setMaskEdit(next !== 'pen' && next !== 'none' ? clip.id : null)
           }}
         >
           {MASK_SHAPES.map((s) => (
@@ -100,6 +111,18 @@ export function MaskSection({ clip }: { clip: VisualClip }) {
             </option>
           ))}
         </select>
+        {shape !== 'none' && !isPen && (
+          <button
+            type="button"
+            className={maskEditOn ? 'btn btn--primary btn--small' : 'btn btn--small'}
+            data-testid="mask-edit-toggle"
+            aria-pressed={maskEditOn}
+            data-tooltip="Move, resize, rotate and feather the mask with handles on the player (Enter or Esc to finish)"
+            onClick={() => setMaskEdit(maskEditOn ? null : clip.id)}
+          >
+            <Move size={13} /> {maskEditOn ? 'Done' : 'Adjust on player'}
+          </button>
+        )}
         {shape !== 'none' && <Check label="Invert" testId="mask-invert" checked={m.invert} onChange={(on) => editMask(clip.id, 'Invert mask', once('minv'), (c) => void (c.visual.mask.invert = on))} />}
       </div>
 
@@ -187,6 +210,107 @@ export function MaskSection({ clip }: { clip: VisualClip }) {
           )}
         </div>
       )}
+      <ExtraMasks clip={clip} />
+    </div>
+  )
+}
+
+/** Edit extra mask `mid` of clip `id` (MK-017). */
+function editExtra(id: string, mid: string, label: string, key: string, fn: (m: NonNullable<VisualClip['visual']['masks']>[number], c: VisualClip) => void) {
+  editMask(id, label, key, (c) => {
+    const m = c.visual.masks?.find((x) => x.id === mid)
+    if (m) fn(m, c)
+  })
+}
+
+/** Extra masks combined with the first one: Add (union), Subtract, Intersect (MK-017). */
+function ExtraMasks({ clip }: { clip: VisualClip }) {
+  const list = clip.visual.masks ?? []
+  const shapes = MASK_SHAPES.filter((s) => EXTRA_MASK_SHAPES.has(s.id))
+  return (
+    <div className="mask-extra" data-testid="mask-extra">
+      {list.map((raw, i) => {
+        const m = maskWithDefaults(raw)
+        const base = `visual.masks.${raw.id}`
+        const field = (k: string, label: string, undo: string, extra: Record<string, unknown>) => (
+          <AnimatedField
+            clip={clip}
+            path={`${base}.${k}`}
+            label={label}
+            undoLabel={undo}
+            {...extra}
+            onChange={(v, key) => editMask(clip.id, undo, key, (c, local) => setAnimatable(c, `${base}.${k}`, v, local))}
+          />
+        )
+        return (
+          <div key={raw.id} className="mask-extra__item" data-testid={`mask-extra-${i}`}>
+            <div className="prop-row">
+              <span className="prop-section__title">Mask {i + 2}</span>
+              <select
+                value={raw.mode}
+                aria-label={`Mask ${i + 2} combine mode`}
+                data-testid={`mask-extra-mode-${i}`}
+                onChange={(e) => editExtra(clip.id, raw.id, 'Mask mode', once('mmode'), (x) => void (x.mode = e.target.value as MaskCombine))}
+              >
+                {MASK_COMBINE_MODES.map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={raw.shape}
+                aria-label={`Mask ${i + 2} shape`}
+                data-testid={`mask-extra-shape-${i}`}
+                onChange={(e) => editExtra(clip.id, raw.id, 'Mask shape', once('mshape'), (x) => void (x.shape = e.target.value as MaskShape))}
+              >
+                {shapes.map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+              <Check label="Invert" checked={m.invert} onChange={(on) => editExtra(clip.id, raw.id, 'Invert mask', once('minv'), (x) => void (x.invert = on))} />
+              <button
+                type="button"
+                className="btn btn--small"
+                aria-label={`Remove mask ${i + 2}`}
+                data-testid={`mask-extra-remove-${i}`}
+                onClick={() => editMask(clip.id, 'Remove mask', once('mrem'), (c) => removeExtraMask(c, raw.id))}
+              >
+                <X size={12} />
+              </button>
+            </div>
+            {m.shape === 'text' && (
+              <input
+                className="prop-input"
+                value={m.text}
+                aria-label={`Mask ${i + 2} text`}
+                onChange={(e) => editExtra(clip.id, raw.id, 'Mask text', `mxtext-${raw.id}`, (x) => void (x.text = e.target.value))}
+              />
+            )}
+            <div className="prop-grid">
+              {field('centerX', 'X', 'Mask position', { displayScale: 100, precision: 1, suffix: '%' })}
+              {field('centerY', 'Y', 'Mask position', { displayScale: 100, precision: 1, suffix: '%' })}
+              {m.shape !== 'linear' && field('width', 'W', 'Mask size', { displayScale: 100, suffix: '%', min: 0 })}
+              {m.shape !== 'linear' && field('height', 'H', 'Mask size', { displayScale: 100, suffix: '%', min: 0 })}
+              {field('rotation', 'Rotate', 'Mask rotation', { suffix: '°' })}
+              {field('feather', 'Feather', 'Mask feather', { displayScale: 100, suffix: '%', min: 0, max: 1 })}
+              {field('expansion', 'Expand', 'Mask expand', { displayScale: 100, precision: 1, suffix: '%', min: -0.5, max: 0.5 })}
+              {(m.shape === 'rectangle' || m.shape === 'star' || m.shape === 'polygon') && field('roundness', 'Round', 'Mask roundness', { displayScale: 100, suffix: '%', min: 0, max: 1 })}
+            </div>
+          </div>
+        )
+      })}
+      <button
+        type="button"
+        className="btn btn--small"
+        data-testid="mask-add"
+        data-tooltip="Add another mask; it adds to, cuts from or intersects with the masks above"
+        onClick={() => editMask(clip.id, 'Add mask', once('madd'), (c) => void addExtraMask(c, 'ellipse', 'add'))}
+      >
+        <Plus size={12} /> Add mask
+      </button>
     </div>
   )
 }

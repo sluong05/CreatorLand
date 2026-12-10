@@ -3,18 +3,24 @@
  * process. Exposes a narrow, typed API (`window.creatorland`) — no Node,
  * fs, shell or raw ipcRenderer access leaks to the page.
  */
-import { contextBridge, ipcRenderer, webUtils } from 'electron'
+import { contextBridge, ipcRenderer, webFrame, webUtils } from 'electron'
 import type { ExportJob } from '../shared/export'
 import { IPC, type CreatorLandApi, type MediaJob, type MenuCommand, type PackageProgress, type StabilizeEvent, type TrackingEvent } from '../shared/ipc'
 import { mediaUrl } from '../shared/mediaFormats'
 import { AI_IPC, type AiJob } from '../shared/ai'
+import { SMART_CUT_IPC, type SceneProgress } from '../shared/smartCut'
+import { PROJECT_TOOLS_IPC } from '../shared/projectTools'
+import { APP_SETTINGS_IPC } from '../shared/appSettings'
+import { RENDER_CACHE_IPC, type RenderCacheEvent } from '../shared/renderCache'
 
 const api: CreatorLandApi = {
   app: {
     getInfo: () => ipcRenderer.invoke(IPC.appGetInfo),
     nativeEdit: (cmd) => ipcRenderer.invoke(IPC.appNativeEdit, cmd),
+    copyText: (text) => ipcRenderer.invoke(IPC.appCopyText, text),
     setDocumentEdited: (edited) => ipcRenderer.invoke(IPC.appSetTitle, edited),
     forceClose: () => ipcRenderer.invoke(IPC.appForceClose),
+    setMenuState: (state) => ipcRenderer.invoke(IPC.appMenuState, state),
     takeOpenFiles: () => ipcRenderer.invoke(IPC.appTakeOpenFiles),
     onOpenFilesPending: (cb) => {
       const listener = () => cb()
@@ -33,6 +39,7 @@ const api: CreatorLandApi = {
     duplicate: (path) => ipcRenderer.invoke(IPC.projectDuplicate, path),
     delete: (path) => ipcRenderer.invoke(IPC.projectDelete, path),
     reveal: (path) => ipcRenderer.invoke(IPC.projectReveal, path),
+    revealFolder: () => ipcRenderer.invoke(IPC.projectRevealFolder),
     saveTemplate: (project, name) => ipcRenderer.invoke(IPC.projectSaveTemplate, project, name),
     fromTemplate: (path) => ipcRenderer.invoke(IPC.projectFromTemplate, path),
     package: (project) => ipcRenderer.invoke(IPC.projectPackage, project),
@@ -52,6 +59,7 @@ const api: CreatorLandApi = {
   media: {
     register: (paths) => ipcRenderer.invoke(IPC.mediaRegister, paths),
     probe: (path) => ipcRenderer.invoke(IPC.mediaProbe, path),
+    encodeSequence: (paths, fps) => ipcRenderer.invoke(IPC.mediaEncodeSequence, paths, fps),
     urlFor: (path) => mediaUrl(path),
     pathForFile: (file) => webUtils.getPathForFile(file),
     poster: (path, opts) => ipcRenderer.invoke(IPC.mediaPoster, path, opts),
@@ -67,7 +75,9 @@ const api: CreatorLandApi = {
     checkFiles: (files) => ipcRenderer.invoke(IPC.mediaCheckFiles, files),
     relinkFile: (name) => ipcRenderer.invoke(IPC.mediaRelinkFile, name),
     relinkSearch: (files) => ipcRenderer.invoke(IPC.mediaRelinkSearch, files),
-    reveal: (path) => ipcRenderer.invoke(IPC.mediaReveal, path)
+    reveal: (path) => ipcRenderer.invoke(IPC.mediaReveal, path),
+    cacheStats: () => ipcRenderer.invoke(IPC.cacheStats),
+    clearCache: (categories) => ipcRenderer.invoke(IPC.cacheClear, categories)
   },
   audio: {
     pcmInfo: (path, proc) => ipcRenderer.invoke(IPC.audioPcmInfo, path, proc ?? null),
@@ -75,12 +85,14 @@ const api: CreatorLandApi = {
     analyze: (path, fromUs, toUs, proc) => ipcRenderer.invoke(IPC.audioAnalyze, path, fromUs, toUs, proc ?? null),
     speech: (path) => ipcRenderer.invoke(IPC.audioSpeech, path),
     saveRecording: (bytes, mimeType) => ipcRenderer.invoke(IPC.audioSaveRecording, bytes, mimeType),
-    micAccess: () => ipcRenderer.invoke(IPC.audioMicAccess)
+    micAccess: () => ipcRenderer.invoke(IPC.audioMicAccess),
+    extract: (path) => ipcRenderer.invoke(IPC.audioExtract, path)
   },
   export: {
     capabilities: () => ipcRenderer.invoke(IPC.exportCapabilities),
     chooseOutput: (name, format) => ipcRenderer.invoke(IPC.exportChooseOutput, name, format),
     start: (project, settings) => ipcRenderer.invoke(IPC.exportStart, project, settings),
+    startBatch: (project, settings, items) => ipcRenderer.invoke(IPC.exportStartBatch, project, settings, items),
     cancel: (id) => ipcRenderer.invoke(IPC.exportCancel, id),
     list: () => ipcRenderer.invoke(IPC.exportList),
     clearHistory: () => ipcRenderer.invoke(IPC.exportClearHistory),
@@ -101,7 +113,9 @@ const api: CreatorLandApi = {
       overlay: (id, index, png) => ipcRenderer.invoke(IPC.exportWorkerOverlay, id, index, png),
       direct: (id, spec) => ipcRenderer.invoke(IPC.exportWorkerDirect, id, spec),
       hlgProbe: (id, mediaId) => ipcRenderer.invoke(IPC.exportWorkerHlgProbe, id, mediaId),
-      renderBegin: (id, index, frames, total, size) => ipcRenderer.invoke(IPC.exportWorkerRenderBegin, id, index, frames, total, size),
+      renderBegin: (id, index, frames, total, size, key) => ipcRenderer.invoke(IPC.exportWorkerRenderBegin, id, index, frames, total, size, key),
+      renderReuse: (id, index, frames, total, size, key) => ipcRenderer.invoke(IPC.exportWorkerRenderReuse, id, index, frames, total, size, key),
+      frameSegment: (id, key, frames, store) => ipcRenderer.invoke(IPC.exportWorkerFrameSegment, id, key, frames, store),
       renderFrame: (id, data) => ipcRenderer.invoke(IPC.exportWorkerRenderFrame, id, data),
       renderEnd: (id) => ipcRenderer.invoke(IPC.exportWorkerRenderEnd, id),
       encodedBegin: (id, info) => ipcRenderer.invoke(IPC.exportWorkerEncodedBegin, id, info),
@@ -109,6 +123,15 @@ const api: CreatorLandApi = {
       encodedAbort: (id) => ipcRenderer.invoke(IPC.exportWorkerEncodedAbort, id),
       note: (id, note) => ipcRenderer.invoke(IPC.exportWorkerNote, id, note)
     }
+  },
+  record: {
+    sources: () => ipcRenderer.invoke(IPC.recordSources),
+    selectSource: (id) => ipcRenderer.invoke(IPC.recordSelectSource, id),
+    access: (kind) => ipcRenderer.invoke(IPC.recordAccess, kind),
+    begin: (kind) => ipcRenderer.invoke(IPC.recordBegin, kind),
+    chunk: (id, bytes) => ipcRenderer.invoke(IPC.recordChunk, id, bytes),
+    finish: (id) => ipcRenderer.invoke(IPC.recordFinish, id),
+    cancel: (id) => ipcRenderer.invoke(IPC.recordCancel, id)
   },
   analysis: {
     beats: (path) => ipcRenderer.invoke(IPC.analysisBeats, path),
@@ -142,6 +165,8 @@ const api: CreatorLandApi = {
     listPacks: (kind) => ipcRenderer.invoke(IPC.libraryListPacks, kind),
     importPack: (kind) => ipcRenderer.invoke(IPC.libraryImportPack, kind),
     removePack: (kind, name) => ipcRenderer.invoke(IPC.libraryRemovePack, kind, name),
+    removePackFile: (kind, pack, file) => ipcRenderer.invoke(IPC.libraryRemovePackFile, kind, pack, file),
+    renamePackFile: (kind, pack, file, name) => ipcRenderer.invoke(IPC.libraryRenamePackFile, kind, pack, file, name),
     readLut: (id) => ipcRenderer.invoke(IPC.libraryReadLut, id)
   },
   menu: {
@@ -153,18 +178,42 @@ const api: CreatorLandApi = {
   },
   text: {
     listFonts: () => ipcRenderer.invoke(IPC.textListFonts),
+    importFont: () => ipcRenderer.invoke(IPC.textImportFont),
+    listUserFonts: () => ipcRenderer.invoke(IPC.textUserFonts),
+    readUserFont: (file) => ipcRenderer.invoke(IPC.textReadUserFont, file),
     listTemplates: () => ipcRenderer.invoke(IPC.textTemplatesList),
     saveTemplate: (t) => ipcRenderer.invoke(IPC.textTemplatesSave, t),
     deleteTemplate: (id) => ipcRenderer.invoke(IPC.textTemplatesDelete, id),
     openSubtitleFile: () => ipcRenderer.invoke(IPC.subtitlesOpen),
-    saveSubtitleFile: (content, name) => ipcRenderer.invoke(IPC.subtitlesSave, content, name)
+    saveSubtitleFile: (content, name, format) => ipcRenderer.invoke(IPC.subtitlesSave, content, name, format),
+    writeCaptionSidecar: (videoPath, format, content) => ipcRenderer.invoke(IPC.subtitlesWriteSidecar, videoPath, format, content),
+    listStyles: () => ipcRenderer.invoke(IPC.textStylesList),
+    saveStyle: (s) => ipcRenderer.invoke(IPC.textStylesSave, s),
+    deleteStyle: (id) => ipcRenderer.invoke(IPC.textStylesDelete, id)
   },
   editTemplates: {
     list: () => ipcRenderer.invoke(IPC.editTemplatesList),
     save: (t) => ipcRenderer.invoke(IPC.editTemplatesSave, t),
     rename: (id, name) => ipcRenderer.invoke(IPC.editTemplatesRename, id, name),
     delete: (id) => ipcRenderer.invoke(IPC.editTemplatesDelete, id),
-    reveal: () => ipcRenderer.invoke(IPC.editTemplatesReveal)
+    reveal: () => ipcRenderer.invoke(IPC.editTemplatesReveal),
+    exportPack: (id) => ipcRenderer.invoke(IPC.editTemplatesExport, id),
+    importPacks: () => ipcRenderer.invoke(IPC.editTemplatesImport)
+  },
+  presetsFile: {
+    save: (json, name) => ipcRenderer.invoke(IPC.presetsFileSave, json, name),
+    open: () => ipcRenderer.invoke(IPC.presetsFileOpen)
+  },
+  colorPresets: {
+    list: () => ipcRenderer.invoke(IPC.colorPresetsList),
+    save: (p) => ipcRenderer.invoke(IPC.colorPresetsSave, p),
+    rename: (id, name) => ipcRenderer.invoke(IPC.colorPresetsRename, id, name),
+    delete: (id) => ipcRenderer.invoke(IPC.colorPresetsDelete, id)
+  },
+  userLibrary: {
+    get: () => ipcRenderer.invoke(IPC.userLibraryGet),
+    set: (lib) => ipcRenderer.invoke(IPC.userLibrarySet, lib),
+    pickLogos: () => ipcRenderer.invoke(IPC.userLibraryPickLogos)
   },
   ai: {
     status: () => ipcRenderer.invoke(AI_IPC.status),
@@ -178,7 +227,64 @@ const api: CreatorLandApi = {
       ipcRenderer.on(AI_IPC.job, listener)
       return () => ipcRenderer.removeListener(AI_IPC.job, listener)
     },
-    revealModels: () => ipcRenderer.invoke(AI_IPC.revealModels)
+    revealModels: () => ipcRenderer.invoke(AI_IPC.revealModels),
+    verifyModel: (id) => ipcRenderer.invoke(AI_IPC.verifyModel, id),
+    importModel: (id) => ipcRenderer.invoke(AI_IPC.importModel, id)
+  },
+  smartCut: {
+    levels: (path) => ipcRenderer.invoke(SMART_CUT_IPC.levels, path),
+    scenes: (req) => ipcRenderer.invoke(SMART_CUT_IPC.scenes, req),
+    cancelScenes: (id) => ipcRenderer.invoke(SMART_CUT_IPC.cancelScenes, id),
+    onSceneProgress: (cb) => {
+      const listener = (_e: unknown, p: SceneProgress) => cb(p)
+      ipcRenderer.on(SMART_CUT_IPC.sceneProgress, listener)
+      return () => ipcRenderer.removeListener(SMART_CUT_IPC.sceneProgress, listener)
+    }
+  },
+  projectTools: {
+    writeCover: (id, jpeg) => ipcRenderer.invoke(PROJECT_TOOLS_IPC.writeCover, id, jpeg),
+    saveCoverImage: (bytes, name, ext) => ipcRenderer.invoke(PROJECT_TOOLS_IPC.saveCoverImage, bytes, name, ext),
+    versions: (id) => ipcRenderer.invoke(PROJECT_TOOLS_IPC.versions, id),
+    restoreVersion: (id, versionId) => ipcRenderer.invoke(PROJECT_TOOLS_IPC.restoreVersion, id, versionId),
+    setVersionPolicy: (p) => ipcRenderer.invoke(PROJECT_TOOLS_IPC.setVersionPolicy, p),
+    location: () => ipcRenderer.invoke(PROJECT_TOOLS_IPC.location),
+    chooseLocation: () => ipcRenderer.invoke(PROJECT_TOOLS_IPC.chooseLocation),
+    resetLocation: () => ipcRenderer.invoke(PROJECT_TOOLS_IPC.resetLocation),
+    openMediaFolder: () => ipcRenderer.invoke(PROJECT_TOOLS_IPC.openMediaFolder),
+    expandFolders: (paths) => ipcRenderer.invoke(PROJECT_TOOLS_IPC.expandFolders, paths),
+    copyIntoProject: (paths, id, name) => ipcRenderer.invoke(PROJECT_TOOLS_IPC.copyIntoProject, paths, id, name),
+    setZoom: (f) => {
+      if (Number.isFinite(f)) webFrame.setZoomFactor(Math.min(1.5, Math.max(0.8, f)))
+    },
+    getZoom: () => webFrame.getZoomFactor()
+  },
+  appSettings: {
+    get: () => ipcRenderer.invoke(APP_SETTINGS_IPC.get),
+    setHardwareDecoding: (on) => ipcRenderer.invoke(APP_SETTINGS_IPC.setHardwareDecoding, on),
+    chooseProxyFolder: () => ipcRenderer.invoke(APP_SETTINGS_IPC.chooseProxyFolder),
+    resetProxyFolder: () => ipcRenderer.invoke(APP_SETTINGS_IPC.resetProxyFolder),
+    setTheme: (source) => ipcRenderer.invoke(APP_SETTINGS_IPC.setTheme, source),
+    relaunch: () => ipcRenderer.invoke(APP_SETTINGS_IPC.relaunch),
+    reset: () => ipcRenderer.invoke(APP_SETTINGS_IPC.reset)
+  },
+  renderCache: {
+    start: (req) => ipcRenderer.invoke(RENDER_CACHE_IPC.start, req),
+    cancel: (id) => ipcRenderer.invoke(RENDER_CACHE_IPC.cancel, id),
+    lookup: (keys) => ipcRenderer.invoke(RENDER_CACHE_IPC.lookup, keys),
+    status: () => ipcRenderer.invoke(RENDER_CACHE_IPC.status),
+    onEvent: (cb) => {
+      const listener = (_e: unknown, ev: RenderCacheEvent) => cb(ev)
+      ipcRenderer.on(RENDER_CACHE_IPC.event, listener)
+      return () => ipcRenderer.removeListener(RENDER_CACHE_IPC.event, listener)
+    },
+    worker: {
+      init: (id) => ipcRenderer.invoke(RENDER_CACHE_IPC.workerInit, id),
+      begin: (id, key, frames, size) => ipcRenderer.invoke(RENDER_CACHE_IPC.workerBegin, id, key, frames, size),
+      frame: (id, data) => ipcRenderer.invoke(RENDER_CACHE_IPC.workerFrame, id, data),
+      end: (id) => ipcRenderer.invoke(RENDER_CACHE_IPC.workerEnd, id),
+      done: (id) => ipcRenderer.invoke(RENDER_CACHE_IPC.workerDone, id),
+      fail: (id, msg) => ipcRenderer.invoke(RENDER_CACHE_IPC.workerFail, id, msg)
+    }
   }
 }
 

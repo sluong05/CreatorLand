@@ -118,20 +118,20 @@ const log = (...a) => console.log('STEP', ...a)
   await win.waitForFunction((t) => Object.values(window.__clPreview.editor.getState().project.clips).some((c) => c.type === 'audio' && c.start === t), caps[1].start, { timeout: 20000 })
   log('text to speech ok')
 
-  // ---- Voice changer on the video's sound: moves it to a processed audio clip, undo restores.
+  // ---- Voice changer on the video's sound: a clip setting (non-destructive, AU-023), None removes it.
   await selectVideo()
+  const plainRms = await P(() => window.__clPreview.mixRms(0, 900000))
   await win.click('[data-testid="ai-voice-robot"]')
-  await win.waitForFunction((id) => window.__clPreview.editor.getState().project.clips[id].audioDetached === true, videoClipId, { timeout: 20000 })
+  await win.waitForFunction((id) => window.__clPreview.editor.getState().project.clips[id].audio.voiceEffect?.preset === 'robot', videoClipId, { timeout: 20000 })
   s = await state()
-  const robot = s.clips.find((c) => c.type === 'audio' && c.linkedClipId === videoClipId)
-  assert.ok(robot && s.media[robot.mediaId].path.endsWith('.flac'), 'processed voice clip')
-  assert.equal(robot.start, 0)
+  assert.equal(s.clips.find((c) => c.id === videoClipId).audioDetached, false, 'the sound stays on the video clip')
   const rms = await P(() => window.__clPreview.mixRms(0, 900000))
   assert.ok(rms[0] > 0.02, `processed voice is heard (rms ${rms[0]})`)
-  await P(() => window.__clPreview.editor.getState().undo())
+  await win.click('[data-testid="ai-voice-none"]')
   s = await state()
-  assert.equal(s.clips.find((c) => c.id === videoClipId).audioDetached, false, 'undo restores the original voice')
-  assert.ok(!s.clips.some((c) => c.linkedClipId === videoClipId), 'undo removes the processed clip')
+  assert.equal(s.clips.find((c) => c.id === videoClipId).audio.voiceEffect, null, 'None removes the effect without undo')
+  const back = await P(() => window.__clPreview.mixRms(0, 900000))
+  assert.ok(Math.abs(back[0] - plainRms[0]) < 1e-4, `original voice back (${back[0]} vs ${plainRms[0]})`)
   log('voice changer ok')
 
   // ---- Body effects: cutout copy above the clip with a neon outline; spotlight; afterimage trail.
@@ -188,14 +188,14 @@ const log = (...a) => console.log('STEP', ...a)
   await P(() => window.__clPreview.editor.getState().apply('bg', (p) => { p.settings.background = { type: 'color', color: '#ffff00' } }))
   await selectVideo()
   await win.click('[data-testid="ai-remove-bg"]')
-  await win.waitForFunction((id) => {
-    const s = window.__clPreview.editor.getState()
-    return s.project.media[s.project.clips[id].mediaId].path.endsWith('.webm')
-  }, videoClipId, { timeout: 60000 })
+  // MK-012: non-destructive. The clip keeps its media (and sound); visual.cutout points at the render.
+  const mediaBefore = (await state()).clips.find((c) => c.id === videoClipId).mediaId
+  await win.waitForFunction((id) => !!window.__clPreview.editor.getState().project.clips[id].visual.cutout?.path, videoClipId, { timeout: 60000 })
   s = await state()
-  const cut = s.media[s.clips.find((c) => c.id === videoClipId).mediaId]
-  assert.ok(cut.path.includes(path.join('Generated', 'Cutouts')), 'cutout saved in Generated/Cutouts')
-  assert.ok(cut.hasAudio, 'cutout keeps the sound')
+  const cutClip = s.clips.find((c) => c.id === videoClipId)
+  assert.equal(cutClip.mediaId, mediaBefore, 'original media kept')
+  assert.ok(cutClip.visual.cutout.path.endsWith('.webm') && cutClip.visual.cutout.path.includes(path.join('Generated', 'Cutouts')), 'cutout saved in Generated/Cutouts')
+  assert.ok(s.media[mediaBefore].hasAudio, 'clip keeps the sound (original media)')
   // Project is 1920x1080, source 640x360 -> x3. At t=0 the red box spans x 40..120, y 100..260 (source px).
   const person = await P(() => window.__clPreview.pixelAt(0, 80 * 3, 180 * 3))
   const background = await P(() => window.__clPreview.pixelAt(0, 500 * 3, 50 * 3))

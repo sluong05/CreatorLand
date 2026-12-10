@@ -12,6 +12,8 @@ import {
   readLut,
   registerPackFiles,
   removePack,
+  removePackFile,
+  renamePackFile,
   storeSticker
 } from './library'
 import { loadSfxCatalog, sfxPreviewPath, sfxProjectPath } from './sfx'
@@ -74,7 +76,7 @@ export function registerLibraryIpc(): void {
   ipcMain.handle(IPC.libraryImportPack, async (e, kind: unknown): Promise<Result<PackInfo> | null> => {
     if (!isKind(kind)) return { ok: false, error: 'Invalid pack kind' }
     const win = BrowserWindow.fromWebContents(e.sender)
-    const label = { stickers: 'Stickers', sounds: 'Sounds', luts: 'LUTs (.cube)' }[kind]
+    const label = { stickers: 'Stickers', sounds: 'Sounds', luts: 'LUTs (.cube, .3dl)' }[kind]
     const opts: Electron.OpenDialogOptions = {
       title: `Import ${label} pack: choose a folder or files`,
       buttonLabel: 'Import',
@@ -88,6 +90,20 @@ export function registerLibraryIpc(): void {
       const pack = await importPack(kind, r.filePaths)
       await registerPackFiles([pack])
       return { ok: true, value: { name: pack.name, files: pack.files } }
+    } catch (e) {
+      return err(e)
+    }
+  })
+
+  ipcMain.handle(IPC.libraryRemovePackFile, async (_e, kind: unknown, pack: unknown, file: unknown): Promise<boolean> => {
+    if (!isKind(kind) || typeof pack !== 'string' || typeof file !== 'string') return false
+    return removePackFile(kind, pack, file)
+  })
+
+  ipcMain.handle(IPC.libraryRenamePackFile, async (_e, kind: unknown, pack: unknown, file: unknown, name: unknown): Promise<Result<string>> => {
+    if (!isKind(kind) || typeof pack !== 'string' || typeof file !== 'string' || typeof name !== 'string') return { ok: false, error: 'Invalid request' }
+    try {
+      return { ok: true, value: await renamePackFile(kind, pack, file, name) }
     } catch (e) {
       return err(e)
     }

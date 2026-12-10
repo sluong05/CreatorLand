@@ -13,7 +13,7 @@
 import type { Effect, EffectType } from '../model/types'
 import { createId } from '../model/ids'
 
-export type EffectCategory = 'color' | 'retro' | 'light' | 'distort' | 'blur' | 'stylize' | 'motion' | 'body'
+export type EffectCategory = 'color' | 'retro' | 'light' | 'distort' | 'blur' | 'stylize' | 'motion' | 'body' | 'frame' | 'particles'
 
 export interface EffectParamDef {
   key: string
@@ -338,6 +338,155 @@ export const EFFECTS: EffectDef[] = [
   }
 ]
 
+// ---- Batch 2: frames, split screen, light and particles (procedural, deterministic per frame)
+EFFECTS.push(
+  {
+    type: 'cinema-bars',
+    name: 'Cinematic Bars',
+    category: 'frame',
+    description: 'Letterbox bars to a wide aspect ratio; can slide in at the start.',
+    params: [
+      { key: 'ratio', label: 'Aspect ratio', min: 1, max: 3, default: 2.35, step: 0.01, unit: 'x' },
+      { key: 'amount', label: 'Amount', min: 0, max: 1, default: 1, step: 0.01 },
+      { key: 'open', label: 'Slide in (s)', min: 0, max: 5, default: 0, step: 0.1 },
+      { key: 'brightness', label: 'Bar brightness', min: 0, max: 1, default: 0, step: 0.01 }
+    ]
+  },
+  {
+    type: 'film-frame',
+    name: 'Film Strip',
+    category: 'frame',
+    description: 'Film edges with sprocket holes.',
+    params: [
+      { key: 'width', label: 'Border width', min: 0.02, max: 0.2, default: 0.07, step: 0.005 },
+      amount(1)
+    ]
+  },
+  {
+    type: 'round-frame',
+    name: 'Rounded Frame',
+    category: 'frame',
+    description: 'The picture in a soft rounded window.',
+    params: [
+      { key: 'margin', label: 'Margin', min: 0, max: 0.3, default: 0.06, step: 0.005 },
+      { key: 'radius', label: 'Corner radius', min: 0, max: 0.5, default: 0.08, step: 0.005 },
+      { key: 'softness', label: 'Softness', min: 0, max: 0.2, default: 0.02, step: 0.005 },
+      { key: 'brightness', label: 'Background', min: 0, max: 1, default: 0.05, step: 0.01 }
+    ]
+  },
+  {
+    type: 'split-screen',
+    name: 'Split Screen',
+    category: 'frame',
+    description: 'Tiles the picture into rows × columns of copies.',
+    params: [
+      { key: 'rows', label: 'Rows', min: 1, max: 4, default: 2, step: 1 },
+      { key: 'columns', label: 'Columns', min: 1, max: 4, default: 2, step: 1 },
+      { key: 'gap', label: 'Gap', min: 0, max: 0.05, default: 0, step: 0.001 }
+    ]
+  },
+  {
+    type: 'lens-flare',
+    name: 'Lens Flare',
+    category: 'light',
+    description: 'Sun glare with a streak and ghost rings toward the centre.',
+    params: [
+      { key: 'x', label: 'Light X', min: 0, max: 1, default: 0.25, step: 0.01 },
+      { key: 'y', label: 'Light Y', min: 0, max: 1, default: 0.25, step: 0.01 },
+      { key: 'intensity', label: 'Intensity', min: 0, max: 2, default: 1, step: 0.01 },
+      { key: 'hue', label: 'Ghost hue', min: 0, max: 360, default: 30, step: 1, unit: 'deg' }
+    ]
+  },
+  {
+    type: 'bokeh',
+    name: 'Bokeh Lights',
+    category: 'light',
+    description: 'Soft out-of-focus light discs drifting up.',
+    animated: true,
+    params: [
+      amount(1),
+      { key: 'size', label: 'Size', min: 0.02, max: 0.25, default: 0.1, step: 0.005 },
+      { key: 'hue', label: 'Hue', min: 0, max: 360, default: 40, step: 1, unit: 'deg' },
+      { key: 'speed', label: 'Drift', min: 0, max: 3, default: 1, step: 0.1 }
+    ]
+  },
+  {
+    type: 'light-rays',
+    name: 'Light Rays',
+    category: 'light',
+    description: 'Soft beams fanning out from a light source.',
+    animated: true,
+    params: [
+      { key: 'x', label: 'Source X', min: 0, max: 1, default: 0.3, step: 0.01 },
+      { key: 'y', label: 'Source Y', min: -0.5, max: 1, default: -0.1, step: 0.01 },
+      { key: 'intensity', label: 'Intensity', min: 0, max: 2, default: 0.8, step: 0.01 },
+      { key: 'speed', label: 'Speed', min: 0, max: 3, default: 0.5, step: 0.05 }
+    ]
+  },
+  {
+    type: 'snow',
+    name: 'Snow',
+    category: 'particles',
+    description: 'Snowflakes drifting down.',
+    animated: true,
+    params: [
+      { key: 'density', label: 'Density', min: 0, max: 1, default: 0.5, step: 0.01 },
+      { key: 'speed', label: 'Speed', min: 0, max: 1, default: 0.15, step: 0.01 },
+      { key: 'size', label: 'Size', min: 0.002, max: 0.03, default: 0.012, step: 0.001 }
+    ]
+  },
+  {
+    type: 'rain',
+    name: 'Rain',
+    category: 'particles',
+    description: 'Falling rain streaks.',
+    animated: true,
+    params: [
+      { key: 'density', label: 'Density', min: 0, max: 1, default: 0.5, step: 0.01 },
+      { key: 'speed', label: 'Speed', min: 0, max: 3, default: 1.2, step: 0.05 },
+      { key: 'length', label: 'Length', min: 0.01, max: 0.1, default: 0.04, step: 0.005 }
+    ]
+  },
+  {
+    type: 'confetti',
+    name: 'Confetti',
+    category: 'particles',
+    description: 'Colourful paper bits tumbling down.',
+    animated: true,
+    params: [
+      { key: 'density', label: 'Density', min: 0, max: 1, default: 0.5, step: 0.01 },
+      { key: 'speed', label: 'Speed', min: 0, max: 1, default: 0.25, step: 0.01 },
+      { key: 'size', label: 'Size', min: 0.003, max: 0.03, default: 0.014, step: 0.001 }
+    ]
+  },
+  {
+    type: 'hearts',
+    name: 'Floating Hearts',
+    category: 'particles',
+    description: 'Hearts floating upward.',
+    animated: true,
+    params: [
+      { key: 'density', label: 'Density', min: 0, max: 1, default: 0.4, step: 0.01 },
+      { key: 'speed', label: 'Speed', min: 0, max: 1, default: 0.12, step: 0.01 },
+      { key: 'size', label: 'Size', min: 0.005, max: 0.05, default: 0.02, step: 0.001 },
+      { key: 'hue', label: 'Hue', min: 0, max: 360, default: 350, step: 1, unit: 'deg' }
+    ]
+  },
+  {
+    type: 'sparkles',
+    name: 'Sparkles',
+    category: 'particles',
+    description: 'Twinkling four-point stars.',
+    animated: true,
+    params: [
+      { key: 'density', label: 'Density', min: 0, max: 1, default: 0.5, step: 0.01 },
+      { key: 'rate', label: 'Twinkle', min: 0.1, max: 4, default: 1, step: 0.1, unit: 'hz' },
+      { key: 'size', label: 'Size', min: 0.005, max: 0.08, default: 0.04, step: 0.001 },
+      { key: 'hue', label: 'Hue (0 = gold)', min: 0, max: 360, default: 0, step: 1, unit: 'deg' }
+    ]
+  }
+)
+
 export const EFFECT_CATEGORIES: { id: EffectCategory; label: string }[] = [
   { id: 'color', label: 'Color' },
   { id: 'retro', label: 'Retro' },
@@ -346,8 +495,70 @@ export const EFFECT_CATEGORIES: { id: EffectCategory; label: string }[] = [
   { id: 'blur', label: 'Blur' },
   { id: 'stylize', label: 'Stylize' },
   { id: 'motion', label: 'Motion' },
-  { id: 'body', label: 'Body' }
+  { id: 'body', label: 'Body' },
+  { id: 'frame', label: 'Frames' },
+  { id: 'particles', label: 'Particles' }
 ]
+
+// ---- Batch 3C: cutout stroke styles (MK-015) and stylize looks (FX-016)
+EFFECTS.push(
+  {
+    type: 'body-offset',
+    name: 'Offset Stroke',
+    category: 'body',
+    description: 'A coloured copy of a cut-out subject, sticker or text, shifted behind it (only shows outside the subject).',
+    params: [
+      { key: 'hue', label: 'Color', min: 0, max: 360, default: 330, step: 1, unit: 'deg' },
+      { key: 'distance', label: 'Distance', min: 0, max: 0.1, default: 0.025, step: 0.001 },
+      { key: 'angle', label: 'Angle', min: 0, max: 360, default: 45, step: 1, unit: 'deg' },
+      { key: 'opacity', label: 'Opacity', min: 0, max: 1, default: 1, step: 0.01 }
+    ]
+  },
+  {
+    type: 'body-dashed',
+    name: 'Dashed Outline',
+    category: 'body',
+    description: 'Dashed outline around a cut-out subject, sticker or text.',
+    params: [
+      { key: 'hue', label: 'Color', min: 0, max: 360, default: 50, step: 1, unit: 'deg' },
+      { key: 'width', label: 'Width', min: 0.001, max: 0.03, default: 0.006, step: 0.001 },
+      { key: 'dashes', label: 'Dashes', min: 4, max: 96, default: 32, step: 1 },
+      { key: 'gap', label: 'Gap', min: 0, max: 0.9, default: 0.45, step: 0.01 }
+    ]
+  },
+  {
+    type: 'sketch',
+    name: 'Pencil Sketch',
+    category: 'stylize',
+    description: 'Grey pencil lines on paper.',
+    params: [
+      { key: 'lines', label: 'Lines', min: 0, max: 4, default: 1.6, step: 0.01 },
+      { key: 'shading', label: 'Shading', min: 0, max: 1, default: 0.35, step: 0.01 },
+      amount()
+    ]
+  },
+  {
+    type: 'cartoon',
+    name: 'Cartoon',
+    category: 'stylize',
+    description: 'Flat colour areas with dark ink outlines.',
+    params: [
+      { key: 'edges', label: 'Edges', min: 0, max: 1, default: 0.3, step: 0.01 },
+      { key: 'levels', label: 'Levels', min: 2, max: 12, default: 5, step: 1 },
+      amount()
+    ]
+  },
+  {
+    type: 'oil-paint',
+    name: 'Oil Paint',
+    category: 'stylize',
+    description: 'Smooth painted brush areas that keep edges (Kuwahara filter).',
+    params: [
+      { key: 'brush', label: 'Brush', min: 0.001, max: 0.012, default: 0.005, step: 0.0005 },
+      amount()
+    ]
+  }
+)
 
 const BY_TYPE = new Map(EFFECTS.map((e) => [e.type, e]))
 

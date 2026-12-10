@@ -14,7 +14,8 @@
  */
 import type { Micros } from '../model/time'
 import { clipsOnTrack } from '../model/queries'
-import type { CaptionWord, Id, Project, TextClip, TextProps, WordAnimation, WordStyle } from '../model/types'
+import { projectWordRuns, remapRuns } from './runs'
+import type { CaptionWord, Id, Project, TextClip, TextProps, TextRun, WordAnimation, WordStyle } from '../model/types'
 
 /** Words of a caption, as the timing list indexes them (whitespace-separated, newlines included). */
 export function contentWords(content: string): string[] {
@@ -52,7 +53,7 @@ export function sanitizeWords(words: readonly CaptionWord[]): CaptionWord[] {
     const s = Math.round(w.start)
     const e = Math.max(s, Math.round(w.end))
     const step = (e - s) / parts.length
-    parts.forEach((t, i) => out.push({ text: t, start: Math.round(s + step * i), end: Math.round(s + step * (i + 1)) }))
+    parts.forEach((t, i) => out.push({ text: t, start: Math.round(s + step * i), end: Math.round(s + step * (i + 1)), ...(w.emphasis ? { emphasis: true } : {}) }))
   }
   for (let i = 1; i < out.length; i++) {
     if (out[i].start < out[i - 1].start) out[i].start = out[i - 1].start
@@ -95,7 +96,7 @@ export function retimeWords(old: readonly CaptionWord[], content: string, fallba
     else j++
   }
   const out: (CaptionWord | null)[] = next.map(() => null)
-  for (const [i, j] of anchors) out[j] = { text: next[j], start: old[i].start, end: old[i].end }
+  for (const [i, j] of anchors) out[j] = { text: next[j], start: old[i].start, end: old[i].end, ...(old[i].emphasis ? { emphasis: true } : {}) }
   // Fill each gap between anchors (and before the first / after the last).
   const bounds: [number, number][] = [[-1, -1], ...anchors, [n, m]]
   for (let k = 0; k < bounds.length - 1; k++) {
@@ -140,7 +141,14 @@ export function retimeWords(old: readonly CaptionWord[], content: string, fallba
  */
 export function setTextContent(clip: TextClip, content: string): void {
   const old = clip.text.words
+  const before = clip.text.content
   clip.text.content = content
+  if (clip.text.runs?.length) {
+    // Style runs follow the edit (core/text/runs.ts).
+    const runs = remapRuns(clip.text.runs, before, content)
+    if (runs.length) clip.text.runs = runs
+    else delete clip.text.runs
+  }
   if (old?.length || hasWordAnimation(clip.text)) {
     const words = retimeWords(old ?? [], content, { start: 0, end: clip.duration })
     if (words.length) clip.text.words = words
@@ -174,10 +182,21 @@ export function splitCaptionWords(left: TextClip, right: TextClip, offset: Micro
   if (cut <= 0 || cut >= words.length) return
   const l = words.slice(0, cut)
   const r = words.slice(cut).map((w) => ({ ...w, start: w.start - offset, end: w.end - offset }))
+  const old = left.text.content
+  const runs = left.text.runs
   left.text.words = l.map((w) => ({ ...w, end: Math.min(w.end, offset) }))
   left.text.content = l.map((w) => w.text).join(' ')
   right.text.words = r.map((w) => ({ ...w, start: Math.max(0, w.start) }))
   right.text.content = r.map((w) => w.text).join(' ')
+  if (runs?.length) {
+    setRuns(left.text, projectWordRuns(old, runs, 0, l.length, left.text.content))
+    setRuns(right.text, projectWordRuns(old, runs, l.length, r.length, right.text.content))
+  }
+}
+
+function setRuns(t: TextProps, runs: TextRun[]): void {
+  if (runs.length) t.runs = runs
+  else delete t.runs
 }
 
 /** Set one word's start (its predecessor's end follows); times are clamped between neighbours. */

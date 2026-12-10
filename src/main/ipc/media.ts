@@ -6,13 +6,17 @@
  */
 import { BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { basename } from 'node:path'
-import { IPC, type FileCheckStatus, type MediaJob, type MediaJobKind, type RelinkMatch, type Result, type ThumbnailStripResult, type WaveformResult } from '../../shared/ipc'
+import { IPC, type CacheCategory, type CacheClearResult, type FileCheckStatus, type MediaJob, type MediaJobKind, type RelinkMatch, type Result, type ThumbnailStripResult, type WaveformResult } from '../../shared/ipc'
 import { ALL_MEDIA_EXTENSIONS, mediaKindForPath, mediaUrl } from '../../shared/mediaFormats'
 import { allowGeneratedRoot, allowPath, isAllowed, registerPaths, validateMediaPath } from '../media/pathPolicy'
 import { poster, thumbnailStrip, waveform } from '../media/derived'
 import { MediaJobQueue } from '../media/jobs'
 import { checkFile, findInFolder } from '../media/relink'
 import { cacheDir } from '../services/appPaths'
+import { forgetPcmCache } from '../media/audioPcm'
+import { cacheStats, clearCache, isCacheCategory } from '../media/cacheAdmin'
+import { exportManager } from './export'
+import { renderCacheManager } from '../render/ipc'
 
 function requireAllowed(p: unknown, what = 'File'): string {
   if (typeof p !== 'string' || !isAllowed(p)) throw new Error(`${what} has not been imported`)
@@ -57,9 +61,10 @@ export function registerMediaLibraryIpc(): void {
 
   ipcMain.handle(IPC.mediaStartJob, async (_e, kind: unknown, path: unknown, opts: unknown): Promise<Result<MediaJob>> => {
     try {
-      if (kind !== 'proxy' && kind !== 'convert') throw new Error('Unknown job kind')
+      if (kind !== 'proxy' && kind !== 'convert' && kind !== 'reverse' && kind !== 'derived') throw new Error('Unknown job kind')
       const p = requireAllowed(path)
-      const job = await mediaJobQueue().start(kind as MediaJobKind, p, { videoPlayable: (opts as { videoPlayable?: unknown } | undefined)?.videoPlayable === true })
+      const o = opts as { videoPlayable?: unknown; derived?: unknown; proxyHeight?: unknown; intra?: unknown } | undefined
+      const job = await mediaJobQueue().start(kind as MediaJobKind, p, { videoPlayable: o?.videoPlayable === true, proxyHeight: typeof o?.proxyHeight === 'number' ? o.proxyHeight : undefined, intra: kind === 'proxy' && o?.intra === true, ...(kind === 'derived' ? { derived: o?.derived as never } : {}) })
       return { ok: true, value: job }
     } catch (e) {
       return { ok: false, error: e instanceof Error ? e.message : String(e) }
@@ -117,6 +122,29 @@ export function registerMediaLibraryIpc(): void {
     const found = await findInFolder(r.filePaths[0], wanted)
     const registered = new Set(await registerPaths(found.map((f) => f.path)))
     return found.filter((f) => registered.has(f.path))
+  })
+
+  ipcMain.handle(IPC.cacheStats, () => cacheStats())
+
+  ipcMain.handle(IPC.cacheClear, async (_e, categories: unknown): Promise<Result<CacheClearResult>> => {
+    try {
+      if (!Array.isArray(categories) || !categories.every(isCacheCategory)) throw new Error('Unknown cache category')
+      const r = await clearCache(categories as CacheCategory[], {
+        busy: (c) => {
+          if (c === 'proxies' || c === 'converted' || c === 'derived') {
+            const kind = c === 'proxies' ? 'proxy' : c === 'derived' ? 'derived' : 'convert'
+            if (mediaJobQueue().list().some((j) => j.kind === kind && (j.state === 'queued' || j.state === 'running'))) return 'a media job is running'
+          }
+          if (c === 'export' && exportManager().list().jobs.length) return 'an export is running'
+          if (c === 'render' && (renderCacheManager().busy() || exportManager().list().jobs.length)) return 'a render or export is running'
+          return null
+        }
+      })
+      if (categories.includes('audio')) forgetPcmCache()
+      return { ok: true, value: r }
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : String(e) }
+    }
   })
 
   ipcMain.handle(IPC.mediaReveal, (_e, path: unknown) => {

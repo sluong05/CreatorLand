@@ -12,23 +12,30 @@
  */
 import { maskWithDefaults } from '../mask/shapes'
 import { pointsAt } from '../mask/penOps'
+import { activeExtraMasks, EXTRA_MASK_ANIMATED } from '../mask/combine'
 import { applyEasing, evaluateProperty } from '../model/keyframes'
-import { createDuckEnvelope, DEFAULT_DUCKING, duckGain, type DuckEnvelope } from '../audio/ducking'
+import { clipDuckEnvelope, createDuckEnvelope, DEFAULT_DUCKING, duckGain, sanitizeDucking, type DuckEnvelope } from '../audio/ducking'
 import { clipSpeechSpans } from '../audio/speech'
 import { activeBands } from '../audio/eq'
 import { findLoudness, normalizeGain } from '../audio/loudness'
+import { crossfadeGain, fadeGain, type CrossfadeSpan } from '../audio/envelope'
+import { normalizeVoiceEffect } from '../audio/voiceEffects'
 import { curvedSourceOffset, instantSpeed } from '../speed/speedCurve'
 import { DEFAULT_SHUTTER, frameMix, motionBlurSamples, shutterDuration, type FrameMixEntry, type LayerMotionBlur } from './temporal'
-import { clipEnd, isVisualTrackKind } from '../model/queries'
+import { clipEnd, isVisualTrackKind, sequenceContent } from '../model/queries'
 import { clamp, usToSeconds, type Micros } from '../model/time'
 import { estimateMeasure, layoutText } from '../text/layout'
-import { effectMotion, loopMotion } from '../effects/animations'
+import { comboMotion, effectMotion, inOutMotion, isComboPreset, loopMotion } from '../effects/animations'
 import { extendedTransitionStyle } from '../effects/transitions'
+import { isPhotoFrame } from './photoFrame'
+import { applyTransitionParams, transitionProgress } from '../effects/transitionParams'
 import { COLOR_ANIMATABLE_PATHS, createColorGrade, gradeIsNeutral, HSL_HUES, WHEELS } from '../effects/colorGrade'
+import type { ClipCutout, PhotoFrame } from '../model/types'
 import type {
   AnimationPreset,
   AudibleClip,
   BlendMode,
+  CompoundClip,
   Border,
   CanvasBackground,
   ChromaKey,
@@ -38,20 +45,29 @@ import type {
   Crop,
   Effect,
   EqBand,
+  ExtraMask,
   FilterRef,
+  LumaKey,
   Id,
   Mask,
+  MatteRefine,
   MediaAsset,
   Project,
   Shadow,
   ShapeProps,
   TextProps,
+  TrackMatte,
   Transition,
   TransitionType,
-  VisualClip
+  VisualClip,
+  VideoClip,
+  VoiceEffect
 } from '../model/types'
 import { stabilizeAt, type StabilizeTransform } from '../stabilize/stabilize'
+import { clipDerivedVideo } from '../media/derivedVideo'
 import { wordAnimState, type WordAnimState } from '../text/words'
+import { isCharPreset, type TextCharAnim } from '../text/charAnim'
+import { textPropsAt } from '../text/textKeyframes'
 
 // ---------------------------------------------------------------------------
 // Types
@@ -112,6 +128,8 @@ export interface VisualLayer {
   mediaId?: Id
   /** For video: the source time (µs) to display. */
   sourceTime?: Micros
+  /** Animated images: time (µs) into one loop of the animation to display (core/model/types.ts `MediaAsset.animation`). */
+  imageTime?: Micros
   /** For stabilized video: how the picture moves inside its box at this frame (core/stabilize). */
   stabilize?: StabilizeTransform
   /**
@@ -119,6 +137,12 @@ export interface VisualLayer {
    * (smooth slow-mo, speed blur; see temporal.ts). At least two entries.
    */
   frameMix?: FrameMixEntry[]
+  /**
+   * Video decoded from a derived file instead of the media (noise reduction,
+   * optical-flow slow-mo; core/media/derivedVideo.ts). `sourceTime` and
+   * `frameMix` times are then in that file's time: source time − `offset`.
+   */
+  variant?: { path: string; offset: Micros; fps?: number }
   /** Motion blur: average the drawn layer over these shutter samples (see temporal.ts). */
   motionBlur?: LayerMotionBlur
   /** Intrinsic source size in px (media size, or measured text/shape size). */
@@ -132,12 +156,27 @@ export interface VisualLayer {
   border: Border
   shadow: Shadow
   backgroundColor: string | null
+  /** Decorative frame around the picture (PH-018). */
+  photoFrame?: PhotoFrame
   mask: Mask
+  /** Extra masks combined with `mask` (MK-017), evaluated at this frame; absent = none. */
+  masks?: ExtraMask[]
+  /** Track matte (MK-020): `matteLayer` is the layer above, used as this layer's matte and not drawn itself. */
+  trackMatte?: TrackMatte
+  matteLayer?: VisualLayer
   chromaKey: ChromaKey
+  /** Luma key (MK-021), evaluated; absent = off. */
+  lumaKey?: LumaKey
+  /** Edge refinement of the layer's alpha (video/image), canvas px; absent when neutral. */
+  matte?: MatteRefine
   adjustments: ColorAdjustments
   /** HSL / curves / wheels evaluated at this frame; null = neutral. */
   color: ColorGrade | null
   filter: FilterRef | null
+  /** Imported LUT slot (applied before `filter`); null = none. */
+  lut?: FilterRef | null
+  /** LUT slot + filter before the adjustments (CO-025). */
+  filterFirst?: boolean
   effects: Effect[]
   text?: TextProps
   /** Text only: fraction (0..1) of characters visible (typewriter animation). 1 = all. */
@@ -146,10 +185,20 @@ export interface VisualLayer {
   wordAnim?: WordAnimState
   /** Text only: canvas width (px) the text was laid out against (wrapWidth is a fraction of it). */
   textCanvasWidth?: number
+  /** Text only: running per-character / per-word In or Out animation (core/text/charAnim.ts). */
+  textCharAnim?: TextCharAnim
   shape?: ShapeProps
   transition?: TransitionStyle
   /** Clip-local time in seconds (drives animated effects). */
   time: number
+  /**
+   * Compound clips: the nested sequence resolved at this frame (its layers'
+   * clip ids are prefixed `<compoundId>/` so they are unique per instance).
+   * The compositor draws it to a canvas-sized picture used as this layer's source.
+   */
+  nested?: ResolvedFrame
+  /** Layers from inside a compound clip: the clip they come from (its id is not a key of `project.clips`). */
+  srcClip?: VisualClip
   /**
    * How fast clip-local time advances per timeline second (1 normally). Below 1
    * while a transition eases the clip in or out (see `transitionClock`); the
@@ -173,11 +222,89 @@ export interface ResolveOptions {
    * Defaults to a rough estimate, adequate for tests.
    */
   measureText?: (text: TextProps, canvasHeight: number, canvasWidth: number) => { width: number; height: number }
+  /** Internal: sequences being resolved around this one (compound clips; cycle / depth guard). */
+  sequenceChain?: readonly Id[]
+}
+
+/** Hard stop for nesting while resolving (corrupt files); editing allows less (core/timeline/compound.ts). */
+const MAX_RESOLVE_DEPTH = 16
+
+/**
+ * The project as a timeline view of nested sequence `id` (compound clips): its
+ * own tracks / clips / transitions / markers, same media and settings.
+ * `unityMaster` sets master volume to 1 (the parent applies it once).
+ */
+export function nestedView(p: Project, id: Id, unityMaster = false): Project | null {
+  const s = sequenceContent(p, id)
+  if (!s) return null
+  if (s === p) return p
+  const settings = unityMaster ? { ...p.settings, masterVolume: 1 } : p.settings
+  return { ...p, settings, tracks: s.tracks, clips: s.clips, transitions: s.transitions, markers: s.markers ?? [], range: null, openSequences: undefined }
+}
+
+/** Sequence time (µs) a compound clip shows at clip-local time `local`. */
+export function compoundTimeAt(clip: Pick<CompoundClip, 'sourceIn' | 'speed'>, local: Micros): Micros {
+  return Math.max(0, Math.round(clip.sourceIn + local * clip.speed))
+}
+
+/** Every layer of a frame, including the layers inside compound clips (depth first). */
+export function flattenLayers(frame: ResolvedFrame, out: VisualLayer[] = []): VisualLayer[] {
+  for (const l of frame.layers) {
+    out.push(l)
+    if (l.nested) flattenLayers(l.nested, out)
+    // Track matte sources (MK-020) are drawn too, just not on their own.
+    if (l.matteLayer) {
+      out.push(l.matteLayer)
+      if (l.matteLayer.nested) flattenLayers(l.matteLayer.nested, out)
+    }
+  }
+  return out
+}
+
+/**
+ * The stand-in layer a frame source is asked for to get a canvas background
+ * photo (VE-024): an image layer with only `mediaId` set (sources key images by media).
+ */
+export function backgroundImageLayer(mediaId: Id): VisualLayer {
+  return { type: 'image', mediaId, clipId: '', trackId: '' } as unknown as VisualLayer
+}
+
+/** The clip a layer comes from (layers inside compound clips carry it themselves). */
+export function layerClip(p: Project, layer: Pick<VisualLayer, 'clipId' | 'srcClip'>): Clip | undefined {
+  return layer.srcClip ?? p.clips[layer.clipId]
+}
+
+function prefixLayer(l: VisualLayer, view: Project, prefix: Id, rate: number): VisualLayer {
+  return {
+    ...l,
+    clipId: `${prefix}/${l.clipId}`,
+    srcClip: l.srcClip ?? (view.clips[l.clipId] as VisualClip | undefined),
+    timeRate: l.timeRate * rate,
+    nested: l.nested ? { ...l.nested, layers: l.nested.layers.map((x) => prefixLayer(x, view, prefix, rate)) } : undefined
+  }
+}
+
+/** The nested frame of a compound clip at clip-local time `local`, or null (missing / cycle / too deep). */
+function resolveCompound(p: Project, clip: CompoundClip, local: Micros, rate: number, opts: ResolveOptions): ResolvedFrame | null {
+  const chain = opts.sequenceChain ?? (p.openSequences ?? []).map((f) => f.sequenceId)
+  if (chain.length >= MAX_RESOLVE_DEPTH || chain.includes(clip.sequenceId)) return null
+  const view = nestedView(p, clip.sequenceId)
+  if (!view || view === p) return null
+  const f = resolveFrame(view, compoundTimeAt(clip, local), { ...opts, sequenceChain: [...chain, clip.sequenceId] })
+  const k = clip.speed * rate
+  return { ...f, layers: f.layers.map((l) => prefixLayer(l, view, clip.id, k)) }
 }
 
 // ---------------------------------------------------------------------------
 // Source time mapping
 // ---------------------------------------------------------------------------
+
+/** Time into an animated image's loop at clip-local time `local` (it loops for as long as the clip lasts). */
+export function animatedImageTime(local: Micros, loop: Micros): Micros {
+  if (!(loop > 0)) return 0
+  const t = Math.round(local) % Math.round(loop)
+  return t < 0 ? t + Math.round(loop) : t
+}
 
 /**
  * Source-media time shown/heard at timeline time `t` for a media clip.
@@ -225,7 +352,7 @@ export function fittedSize(fit: VisualClip['visual']['fit'], visW: number, visH:
   }
 }
 
-function intrinsicSize(p: Project, clip: VisualClip, opts: ResolveOptions): { w: number; h: number } {
+function intrinsicSize(p: Project, clip: VisualClip, opts: ResolveOptions, local: Micros = 0): { w: number; h: number } {
   const W = p.settings.width
   const H = p.settings.height
   if (clip.type === 'video' || clip.type === 'image') {
@@ -236,7 +363,7 @@ function intrinsicSize(p: Project, clip: VisualClip, opts: ResolveOptions): { w:
     return { w, h }
   }
   if (clip.type === 'text') {
-    const s = (opts.measureText ?? estimateTextSize)(clip.text, H, W)
+    const s = (opts.measureText ?? estimateTextSize)(textPropsAt(clip, local), H, W)
     return { w: s.width, h: s.height }
   }
   return { w: W, h: H }
@@ -245,6 +372,22 @@ function intrinsicSize(p: Project, clip: VisualClip, opts: ResolveOptions): { w:
 /** Evaluate a numeric property honoring keyframes (clip-local time). */
 function ev(clip: Clip, path: string, local: Micros): number {
   return evaluateProperty(clip, path, local) ?? 0
+}
+
+/** Extra masks (MK-017) with keyframed geometry evaluated at `local`. */
+function extraMasksAt(clip: VisualClip, local: Micros): { masks?: ExtraMask[] } {
+  const list = activeExtraMasks(clip.visual.masks)
+  if (!list.length) return {}
+  return {
+    masks: list.map((m) => {
+      const full = { ...maskWithDefaults(m), id: m.id, mode: m.mode }
+      for (const k of EXTRA_MASK_ANIMATED) {
+        const v = evaluateProperty(clip, `visual.masks.${m.id}.${k}`, local)
+        if (typeof v === 'number' && Number.isFinite(v)) full[k] = v
+      }
+      return full
+    })
+  }
 }
 
 /** The clip's color grade with keyframed HSL / wheel values evaluated, or null when neutral. */
@@ -261,7 +404,7 @@ function resolveColorGrade(clip: Clip, local: Micros): ColorGrade | null {
     a.lightness = ev(clip, `visual.color.hsl.${h.key}.lightness`, local)
   }
   for (const w of WHEELS) {
-    const o = g.wheels[w]
+    const o = (g.wheels[w] ??= { x: 0, y: 0, luma: 0 })
     o.x = ev(clip, `visual.color.wheels.${w}.x`, local)
     o.y = ev(clip, `visual.color.wheels.${w}.y`, local)
     o.luma = ev(clip, `visual.color.wheels.${w}.luma`, local)
@@ -278,6 +421,8 @@ interface AnimState {
   reveal: number
   /** Degrees (loop animations, shake). */
   rotation: number
+  /** Extra layer blur from In/Out/Combo presets (Adjust > Blur units); absent = 0. */
+  blur?: number
 }
 
 function presetAt(preset: AnimationPreset, p: number, entering: boolean): AnimState {
@@ -285,6 +430,8 @@ function presetAt(preset: AnimationPreset, p: number, entering: boolean): AnimSt
   const k = entering ? 1 - p : p // amount "away" from rest
   const q = 1 - k // amount "present"
   const base: AnimState = { opacity: 1, dx: 0, dy: 0, scale: 1, reveal: 1, rotation: 0 }
+  // Per-character presets move the glyphs, not the layer (see textCharAnimAt).
+  if (isCharPreset(preset)) return base
   switch (preset) {
     case 'fade':
       return { ...base, opacity: q }
@@ -306,9 +453,25 @@ function presetAt(preset: AnimationPreset, p: number, entering: boolean): AnimSt
       return { ...base, opacity: q, dy: entering ? 0.06 * k : -0.06 * k }
     case 'typewriter':
       return { ...base, reveal: q }
-    default:
-      return base
+    default: {
+      const m = inOutMotion(preset, k, entering)
+      return m ? { ...m, reveal: 1 } : base
+    }
   }
+}
+
+/** The per-character In / Out animation running at `local`, if any (linear progress; glyphs ease themselves). */
+export function textCharAnimAt(clip: VisualClip, local: Micros): TextCharAnim | undefined {
+  if (clip.type !== 'text') return undefined
+  const v = clip.visual
+  const a = v.animationIn
+  if (a && isCharPreset(a.preset) && a.duration > 0 && local < a.duration) return { preset: a.preset, progress: clamp(local / a.duration, 0, 1), entering: true }
+  const o = v.animationOut
+  if (o && isCharPreset(o.preset) && o.duration > 0) {
+    const outStart = clip.duration - o.duration
+    if (local >= outStart) return { preset: o.preset, progress: clamp((local - outStart) / o.duration, 0, 1), entering: false }
+  }
+  return undefined
 }
 
 function animationAt(clip: VisualClip, local: Micros): AnimState {
@@ -320,6 +483,7 @@ function animationAt(clip: VisualClip, local: Micros): AnimState {
     out.scale *= a.scale
     out.reveal = Math.min(out.reveal, a.reveal)
     out.rotation += a.rotation
+    if (a.blur) out.blur = (out.blur ?? 0) + a.blur
   }
   // Typewriter reveals at a constant rate; everything else eases.
   const ease = (preset: AnimationPreset, e: 'ease-in' | 'ease-out', x: number) => (preset === 'typewriter' ? clamp(x, 0, 1) : applyEasing(e, x))
@@ -336,6 +500,8 @@ function animationAt(clip: VisualClip, local: Micros): AnimState {
     out.scale *= 1 + 0.15 * p
     out.dx += 0.03 * p
     out.dy += 0.02 * p
+  } else if (v.animationLoop && isComboPreset(v.animationLoop.preset)) {
+    combine({ ...comboMotion(v.animationLoop.preset, clip.duration > 0 ? local / clip.duration : 0, usToSeconds(local)), reveal: 1 })
   } else if (v.animationLoop && v.animationLoop.preset !== 'none') {
     combine({ ...loopMotion(v.animationLoop.preset, usToSeconds(local), usToSeconds(v.animationLoop.duration)), reveal: 1 })
   }
@@ -399,6 +565,11 @@ export function transitionStyle(type: TransitionType, progress: number, role: 'f
   }
 }
 
+/** A transition's style at linear progress `progress`, with its easing (TR-017) and options (TR-016). */
+export function styleForTransition(tr: Pick<Transition, 'type' | 'params' | 'easing'>, progress: number, role: 'from' | 'to'): TransitionStyle {
+  return applyTransitionParams(transitionStyle(tr.type, transitionProgress(tr, progress), role), tr.type, tr.params)
+}
+
 export interface TransitionWindow {
   start: Micros
   end: Micros
@@ -416,40 +587,108 @@ export function transitionWindow(tr: Transition, p: Project): TransitionWindow |
 export interface ClipClock {
   local: Micros
   rate: number
+  /**
+   * Clip-local time of the media frame to show, when it differs from `local`:
+   * inside a transition the picture may play into the source footage beyond
+   * the cut (handles), i.e. below 0 or past the clip's duration. `local`
+   * stays within the clip (keyframes, effects, animations).
+   */
+  source?: Micros
+}
+
+/**
+ * Local µs advanced after `e` µs of a `D` µs window when only `A` µs of
+ * footage is available: 1x while it lasts, then ease to a stop exactly on the
+ * last available frame at the window's end (rate continuous). Returns the
+ * position and the rate.
+ */
+function handleEase(e: number, D: number, A: number): { pos: number; rate: number } {
+  if (A >= D) return { pos: e, rate: 1 }
+  if (A >= D / 2) {
+    // 1x for `s` µs, then decelerate linearly to 0 over the remaining T = D - s (covers T / 2).
+    const s = 2 * A - D
+    if (e <= s) return { pos: e, rate: 1 }
+    const T = Math.max(1, D - s)
+    const x = e - s
+    return { pos: s + x - (x * x) / (2 * T), rate: Math.max(0, 1 - x / T) }
+  }
+  // Less than half the window: start below 1x and ease to a stop (f(0)=0, f(D)=A, f'(D)=0).
+  const v = e / D
+  const k = 2 * Math.max(0, A)
+  return { pos: k * v - (A > 0 ? A * v * v : 0), rate: Math.max(0, (k - 2 * A * v) / D) }
 }
 
 /**
  * Clip-local time while a transition overlaps the clip's edge.
  *
- * A transition is centered on the cut, so the outgoing clip runs out of
- * footage halfway through and the incoming clip has no footage for the first
- * half. Holding the edge frame there made the picture freeze mid-transition
- * (very visible on spin and circle). Instead, across the whole window the
- * outgoing clip eases out (1x at the window start, slowing to a stop on its
- * last frame at the window end) and the incoming clip eases in (from its
- * first frame at rest to 1x at the window end). Playback speed is continuous
- * at both window edges and the footage never leaves the clip's own range.
+ * A transition is centered on the cut. Where the source has footage beyond
+ * the cut ("handles": `handle` timeline µs of unused media after the
+ * outgoing clip / before the incoming clip, see `videoHandle`), the picture
+ * plays on at 1x into it, exactly like the audio crossfade
+ * (`applyTransitionCrossfades`), so picture and sound stay in sync through
+ * the transition (TR-014, AU-006). Without (enough) handle footage, holding
+ * the edge frame would freeze the picture mid-transition (very visible on
+ * spin and circle), so the clip plays at 1x as long as its footage allows and
+ * then eases to a stop on its last available frame at the window's far end
+ * (incoming: mirrored, starting from rest). Playback speed is continuous and
+ * the footage never leaves the source's available range.
  *
  * `role` is the clip's side of the transition; `w` its window.
  */
-export function transitionClock(clip: Pick<VisualClip, 'start' | 'duration'>, t: Micros, role: 'from' | 'to', w: TransitionWindow): ClipClock {
+export function transitionClock(clip: Pick<VisualClip, 'start' | 'duration'>, t: Micros, role: 'from' | 'to', w: TransitionWindow, handle: Micros = 0): ClipClock {
   const D = Math.max(1, w.end - w.start)
-  const u = clamp((t - w.start) / D, 0, 1)
   const last = Math.max(0, clip.duration - 1)
-  // f(v): local µs advanced after a fraction v of the window, easing to a stop at v = 1.
-  // f(0) = 0, f(1) = avail, f'(0) = k (1x when there is enough footage), f'(1) >= 0.
-  const ease = (avail: number) => {
-    const k = Math.min(D, 2 * avail)
-    return { at: (v: number) => k * v + (avail - k) * v * v, slope: (v: number) => (k + 2 * (avail - k) * v) / D }
-  }
+  const h = Math.max(0, Number.isFinite(handle) ? handle : 0)
   if (role === 'from') {
     const l0 = clamp(w.start - clip.start, 0, last)
-    const f = ease(last - l0)
-    return { local: Math.round(clamp(l0 + f.at(u), 0, last)), rate: Math.max(0, f.slope(u)) }
+    const e = clamp(t - w.start, 0, D)
+    const r = handleEase(e, D, clip.duration - l0 + h)
+    const src = Math.round(clamp(l0 + r.pos, 0, last + h))
+    const local = Math.min(src, last)
+    return src === local ? { local, rate: r.rate } : { local, rate: r.rate, source: src }
   }
   const lEnd = clamp(w.end - clip.start, 0, last)
-  const f = ease(lEnd)
-  return { local: Math.round(clamp(lEnd - f.at(1 - u), 0, last)), rate: Math.max(0, f.slope(1 - u)) }
+  const e = clamp(w.end - t, 0, D)
+  const r = handleEase(e, D, lEnd + h)
+  const src = Math.round(clamp(lEnd - r.pos, -h, last))
+  const local = Math.max(src, 0)
+  return src === local ? { local, rate: r.rate } : { local, rate: r.rate, source: src }
+}
+
+/**
+ * Timeline µs of unused source footage a video clip's PICTURE can use beyond
+ * its cut in a transition (after it when `after`, else before it). 0 when the
+ * clip isn't plain forward footage (reverse, speed ramp, freeze frame, a
+ * derived render that only covers the clip) or isn't adjacent to the cut.
+ * Mirrors `sourceHandle` (audio), so both sides of a transition stay in sync.
+ */
+export function videoHandle(p: Project, clip: Clip, after: boolean, w?: TransitionWindow): Micros {
+  if (clip.type !== 'video') return 0
+  if (w && Math.abs((after ? clipEnd(clip) : clip.start) - w.cut) > XFADE_ADJACENT_TOLERANCE) return 0
+  if (clip.noiseReduction || clip.slowMo === 'flow' || clip.deflicker) return 0
+  const h = sourceHandle(p, clip, after)
+  return Number.isFinite(h) ? h : 0
+}
+
+function clockFor(p: Project, clip: VisualClip, t: Micros, role: 'from' | 'to', w: TransitionWindow): ClipClock {
+  return transitionClock(clip, t, role, w, videoHandle(p, clip, role === 'from', w))
+}
+
+/**
+ * Source time of a video clip's picture at clip-local time `src` (may lie in
+ * the handles, outside 0..duration; only for plain forward clips, see
+ * `videoHandle`).
+ */
+function sourceTimeAtLocal(clip: AudibleClip, src: Micros, media?: MediaAsset): Micros {
+  if (src >= 0 && src <= clip.duration) return sourceTimeAt(clip, clip.start + src, media)
+  const max = media ? Math.max(0, media.duration - 1) : Number.MAX_SAFE_INTEGER
+  return Math.round(clamp(clip.sourceIn + src * clip.speed, 0, max))
+}
+
+/** Source time a video clip's picture shows at timeline time `t`, counting transitions (and their handles). */
+export function videoSourceTimeAt(p: Project, clip: VideoClip, t: Micros): Micros {
+  const c = clockAt(clip, t, transitionAt(p, clip, t))
+  return sourceTimeAtLocal(clip, c.source ?? c.local, p.media[clip.mediaId])
 }
 
 /** The timeline time a clip first appears, counting a transition into it. */
@@ -476,13 +715,25 @@ function transitionAt(p: Project, clip: VisualClip, t: Micros): ActiveTransition
     if (!w || t < w.start || t >= w.end) continue
     const role = tr.fromClipId === clip.id ? 'from' : 'to'
     const progress = (t - w.start) / Math.max(1, w.end - w.start)
-    return { style: transitionStyle(tr.type, progress, role), clock: transitionClock(clip, t, role, w) }
+    return { style: styleForTransition(tr, progress, role), clock: clockFor(p, clip, t, role, w) }
   }
   return undefined
 }
 
 function clockAt(clip: VisualClip, t: Micros, active: ActiveTransition | undefined): ClipClock {
   return active ? active.clock : { local: clamp(t - clip.start, 0, Math.max(0, clip.duration - 1)), rate: 1 }
+}
+
+/**
+ * Zoom that lets a w:h picture (aspect `a` = w/h) rotated by `deg` still cover
+ * its unrotated box: max(|cos| + |sin|/a, |cos| + |sin|·a) (VE-012).
+ */
+export function straightenCover(deg: number, a: number): number {
+  const r = (deg * Math.PI) / 180
+  const c = Math.abs(Math.cos(r))
+  const s = Math.abs(Math.sin(r))
+  const ar = a > 0 && Number.isFinite(a) ? a : 1
+  return Math.max(c + s / ar, c + s * ar)
 }
 
 /** Layer crop and box at clip-local time `local` (canvas px). `src` = intrinsic size. */
@@ -514,6 +765,14 @@ function layerGeometry(p: Project, clip: VisualClip, local: Micros, transition: 
     flipH: v.transform.flipH,
     flipV: v.transform.flipV
   }
+  // Straighten (VE-012): extra rotation + the zoom that keeps the box covered.
+  const straighten = clamp(evaluateProperty(clip, 'visual.transform.straighten', local) ?? 0, -45, 45)
+  if (Math.abs(straighten) > 1e-6 && box.width && box.height) {
+    const k = straightenCover(straighten, Math.abs(box.width) / Math.abs(box.height))
+    box.width *= k
+    box.height *= k
+    box.rotation += straighten
+  }
   // Edge anchoring: transform.x names the left/right edge for aligned text.
   if (clip.type === 'text' && clip.text.anchor === 'align' && clip.text.align !== 'center') {
     const half = (Math.abs(box.width) / 2) * (clip.text.align === 'left' ? 1 : -1)
@@ -531,9 +790,11 @@ function buildLayer(p: Project, clip: VisualClip, t: Micros, z: number, opts: Re
   // Clip-local time; inside a transition window it eases instead of holding the edge frame.
   const local = active ? active.clock.local : clamp(t - clip.start, 0, Math.max(0, clip.duration - 1))
   const v = clip.visual
-  const src = intrinsicSize(p, clip, opts)
+  const src = intrinsicSize(p, clip, opts, local)
   const { crop, box, reveal } = layerGeometry(p, clip, local, transition, src)
-  const anim = { opacity: animationAt(clip, local).opacity, reveal }
+  const animState = animationAt(clip, local)
+  const anim = { opacity: animState.opacity, reveal, blur: animState.blur ?? 0 }
+  const adjMix = typeof v.adjustMix === 'number' && Number.isFinite(v.adjustMix) ? Math.min(1, Math.max(0, v.adjustMix)) : 1
   const layer: VisualLayer = {
     clipId: clip.id,
     trackId: clip.trackId,
@@ -549,6 +810,7 @@ function buildLayer(p: Project, clip: VisualClip, t: Micros, z: number, opts: Re
     border: v.border,
     shadow: v.shadow,
     backgroundColor: v.backgroundColor,
+    ...(v.photoFrame && isPhotoFrame(v.photoFrame) && (clip.type === 'image' || clip.type === 'video') ? { photoFrame: v.photoFrame } : {}),
     mask: {
       ...maskWithDefaults(v.mask),
       points: v.mask.shape === 'pen' ? pointsAt(clip, local) : (v.mask.points ?? []),
@@ -562,12 +824,35 @@ function buildLayer(p: Project, clip: VisualClip, t: Micros, z: number, opts: Re
       rotation: ev(clip, 'visual.mask.rotation', local),
       feather: ev(clip, 'visual.mask.feather', local)
     },
-    chromaKey: v.chromaKey,
+    ...extraMasksAt(clip, local),
+    chromaKey: v.chromaKey.enabled
+      ? {
+          ...v.chromaKey,
+          similarity: clamp(ev(clip, 'visual.chromaKey.similarity', local), 0, 1),
+          smoothness: clamp(ev(clip, 'visual.chromaKey.smoothness', local), 0, 1),
+          spill: clamp(ev(clip, 'visual.chromaKey.spill', local), 0, 1)
+        }
+      : v.chromaKey,
+    ...(v.lumaKey?.enabled
+      ? {
+          lumaKey: {
+            ...v.lumaKey,
+            threshold: clamp(ev(clip, 'visual.lumaKey.threshold', local), 0, 1),
+            softness: clamp(ev(clip, 'visual.lumaKey.softness', local), 0, 1)
+          }
+        }
+      : {}),
+    ...(v.trackMatte && clip.type !== 'adjustment' ? { trackMatte: { mode: v.trackMatte.mode === 'luma' ? 'luma' : 'alpha', invert: !!v.trackMatte.invert } as TrackMatte } : {}),
+    ...((clip.type === 'video' || clip.type === 'image') && v.matte && (Math.abs(v.matte.choke) >= 0.5 || v.matte.feather > 0.05)
+      ? { matte: { choke: clamp(Number(v.matte.choke) || 0, -40, 40), feather: clamp(Number(v.matte.feather) || 0, 0, 40) } }
+      : {}),
     adjustments: Object.fromEntries(
-      Object.keys(v.adjustments).map((k) => [k, ev(clip, `visual.adjustments.${k}`, local)])
+      Object.keys(v.adjustments).map((k) => [k, ev(clip, `visual.adjustments.${k}`, local) * adjMix + (k === 'blur' ? anim.blur : 0)])
     ) as unknown as ColorAdjustments,
     color: resolveColorGrade(clip, local),
-    filter: v.filter,
+    filter: v.filter && clip.keyframes['visual.filter.intensity']?.length ? { ...v.filter, intensity: clamp(ev(clip, 'visual.filter.intensity', local), 0, 1) } : v.filter,
+    lut: v.lut ?? null,
+    filterFirst: v.lookOrder === 'filter-first' || undefined,
     effects: v.effects
       .filter((e) => e.enabled)
       .map((e) => ({
@@ -583,32 +868,63 @@ function buildLayer(p: Project, clip: VisualClip, t: Micros, z: number, opts: Re
   if (clip.type === 'video') {
     const media = p.media[clip.mediaId]
     layer.mediaId = clip.mediaId
-    layer.sourceTime = sourceTimeAt(clip, clip.start + local, media)
+    // Inside a transition the picture may play into the footage beyond the cut (handles; TR-014).
+    const srcLocal = active?.clock.source
+    layer.sourceTime = srcLocal != null ? sourceTimeAtLocal(clip, srcLocal, media) : sourceTimeAt(clip, clip.start + local, media)
     const stab = stabilizeAt(clip.stabilization, layer.sourceTime, media?.fps)
     if (stab) layer.stabilize = stab
+    const derived = clipDerivedVideo(p, clip)
+    // Optical flow: the interpolated file already has a frame for every output frame (no blending).
+    const flowReady = !!derived?.flowFps
     if (!clip.freezeFrame && (shutter > 0 || (clip.slowMo ?? 'off') !== 'off')) {
-      const ahead = shutter > 0 ? sourceTimeAt(clip, clip.start + clockAt(clip, t + shutter, transitionAt(p, clip, t + shutter)).local, media) : null
+      const ahead = shutter > 0 ? videoSourceTimeAt(p, clip, t + shutter) : null
       const mix = frameMix({
         sourceTime: layer.sourceTime,
         sourceAhead: ahead,
         shutter,
         rate: Math.abs(instantSpeed(clip, local) * layer.timeRate),
-        slowMo: clip.slowMo === 'blend',
-        frameDur: 1e6 / (media?.fps && media.fps > 0 ? media.fps : 30),
+        slowMo: clip.slowMo === 'blend' || (clip.slowMo === 'flow' && !flowReady),
+        frameDur: flowReady ? 1e6 / derived!.flowFps! : 1e6 / (media?.fps && media.fps > 0 ? media.fps : 30),
         mediaMax: media ? Math.max(0, media.duration - 1) : Number.MAX_SAFE_INTEGER
       })
       if (mix) layer.frameMix = mix
     }
+    if (derived) {
+      // Decode the derived file: shift times onto its axis (clamped to its frames).
+      const last = Math.max(0, derived.endUs - derived.startUs - 1)
+      const shift = (x: number) => Math.round(clamp(x - derived.startUs, 0, last))
+      layer.sourceTime = shift(layer.sourceTime)
+      if (layer.frameMix) layer.frameMix = layer.frameMix.map((m) => ({ ...m, time: shift(m.time) }))
+      layer.variant = { path: derived.path, offset: derived.startUs, ...(derived.flowFps ? { fps: derived.flowFps } : {}) }
+    }
+    // MK-012: background removed -> decode the cutout render where it covers the source (it was made from the original).
+    const cut = activeCutout(v.cutout)
+    if (cut && !derived && layer.sourceTime >= cut.startUs && layer.sourceTime <= cut.endUs) {
+      const last = Math.max(0, cut.endUs - cut.startUs - 1)
+      const shift = (x: number) => Math.round(clamp(x - cut.startUs, 0, last))
+      layer.sourceTime = shift(layer.sourceTime)
+      if (layer.frameMix) layer.frameMix = layer.frameMix.map((m) => ({ ...m, time: shift(m.time) }))
+      layer.variant = { path: cut.path, offset: cut.startUs }
+    }
   } else if (clip.type === 'image') {
     layer.mediaId = clip.mediaId
+    const animated = p.media[clip.mediaId]?.animation
+    const cut = activeCutout(v.cutout)
+    if (cut) layer.variant = { path: cut.path, offset: 0 }
+    else if (animated && animated.frames > 1 && animated.duration > 0) layer.imageTime = animatedImageTime(local, animated.duration)
   } else if (clip.type === 'text') {
-    layer.text = clip.text
+    layer.text = textPropsAt(clip, local)
     layer.textReveal = anim.reveal
+    const ca = textCharAnimAt(clip, local)
+    if (ca) layer.textCharAnim = ca
     const wa = wordAnimState(clip.text, local, clip.duration)
     if (wa) layer.wordAnim = wa
     layer.textCanvasWidth = W
   } else if (clip.type === 'shape') {
     layer.shape = clip.shape
+  } else if (clip.type === 'compound') {
+    const nested = resolveCompound(p, clip, local, layer.timeRate, opts)
+    if (nested) layer.nested = nested
   }
   if (shutter > 0) {
     const blur = motionBlurSamples(box, (f) => {
@@ -622,7 +938,34 @@ function buildLayer(p: Project, clip: VisualClip, t: Micros, z: number, opts: Re
   return layer
 }
 
+/**
+ * Canvas background of a frame: the bottom-most picture's own canvas background
+ * (VisualProps.canvasBackground) if it has one, else the project's. 'none' = black.
+ */
+export function frameBackground(p: Project, layers: readonly VisualLayer[]): CanvasBackground {
+  const base = layers.find((l) => l.type === 'video' || l.type === 'image')
+  const own = base ? (p.clips[base.clipId] as VisualClip | undefined)?.visual?.canvasBackground : null
+  const checked = (bg: CanvasBackground): CanvasBackground => {
+    // A background photo that was removed or never loaded shows black; a malformed pattern too.
+    if (bg.type === 'image' && p.media[bg.mediaId]?.kind !== 'image') return { type: 'color', color: '#000000' }
+    if (bg.type === 'pattern' && !(/^#[0-9a-f]{6}$/i.test(bg.color) && /^#[0-9a-f]{6}$/i.test(bg.color2))) return { type: 'color', color: '#000000' }
+    return bg
+  }
+  if (!own) return checked(p.settings.background)
+  if (own.type === 'pattern' || own.type === 'image') return checked(own)
+  if (own.type === 'none') return { type: 'color', color: '#000000' }
+  if (own.type === 'transparent') return { type: 'transparent' }
+  if (own.type === 'blur') return { type: 'blur', amount: clamp(Number.isFinite(own.amount) ? own.amount : 0.5, 0.05, 1) }
+  return own.type === 'color' && /^#[0-9a-f]{6}$/i.test(own.color) ? own : checked(p.settings.background)
+}
+
 /** Everything visible at timeline time `t`, bottom-most layer first. */
+/** Index of the main track (bottom-most video track that is not an adjustment track), -1 if none. */
+function mainVideoTrackIndex(p: Project): number {
+  for (let i = p.tracks.length - 1; i >= 0; i--) if (p.tracks[i].kind === 'video' && !p.tracks[i].adjustment) return i
+  return -1
+}
+
 export function resolveFrame(p: Project, t: Micros, opts: ResolveOptions = {}): ResolvedFrame {
   const layers: VisualLayer[] = []
   // Index transitions by clip for this frame.
@@ -635,10 +978,23 @@ export function resolveFrame(p: Project, t: Micros, opts: ResolveOptions = {}): 
       const id = role === 'from' ? tr.fromClipId : tr.toClipId
       const c = p.clips[id]
       if (!c) continue
-      active.set(id, { style: transitionStyle(tr.type, progress, role), clock: transitionClock(c, t, role, w) })
+      active.set(id, { style: styleForTransition(tr, progress, role), clock: clockFor(p, c as VisualClip, t, role, w) })
     }
   }
   let z = 0
+  // Adjustment layers set to "main track only" (FX-004) are composited right
+  // above the main track (the bottom-most non-adjustment video track) instead
+  // of at their own track, so they grade the main footage and nothing above it.
+  const main = mainVideoTrackIndex(p)
+  const forMain: VisualClip[] = []
+  if (main >= 0) {
+    for (const c of Object.values(p.clips)) {
+      if (c.type !== 'adjustment' || c.applyTo !== 'main' || !c.enabled || !(c.start <= t && t < clipEnd(c))) continue
+      const track = p.tracks.find((x) => x.id === c.trackId)
+      if (track && !track.hidden) forMain.push(c)
+    }
+    forMain.sort((a, b) => a.start - b.start)
+  }
   // Bottom track first (tracks[] is top-first).
   for (let ti = p.tracks.length - 1; ti >= 0; ti--) {
     const track = p.tracks[ti]
@@ -646,6 +1002,7 @@ export function resolveFrame(p: Project, t: Micros, opts: ResolveOptions = {}): 
     const onTrack: { clip: VisualClip; tr?: ActiveTransition }[] = []
     for (const c of Object.values(p.clips)) {
       if (c.trackId !== track.id || !c.enabled || c.type === 'audio') continue
+      if (c.type === 'adjustment' && c.applyTo === 'main' && main >= 0) continue
       const tr = active.get(c.id)
       const inside = c.start <= t && t < clipEnd(c)
       if (inside || tr) onTrack.push({ clip: c, tr })
@@ -653,8 +1010,32 @@ export function resolveFrame(p: Project, t: Micros, opts: ResolveOptions = {}): 
     // "from" below "to" during a transition; otherwise by start time.
     onTrack.sort((a, b) => a.clip.start - b.clip.start)
     for (const { clip, tr } of onTrack) layers.push(buildLayer(p, clip, t, z++, opts, tr))
+    if (ti === main) for (const clip of forMain) layers.push(buildLayer(p, clip, t, z++, opts))
   }
-  return { time: t, width: p.settings.width, height: p.settings.height, background: p.settings.background, layers }
+  applyTrackMattes(layers)
+  return { time: t, width: p.settings.width, height: p.settings.height, background: frameBackground(p, layers), layers }
+}
+
+/**
+ * Track mattes (MK-020): a layer with `trackMatte` takes the next layer above
+ * it on another track (not an adjustment layer) as its matte. That layer is
+ * moved into `matteLayer` and no longer drawn on its own. Mutates `layers`.
+ */
+export function applyTrackMattes(layers: VisualLayer[]): void {
+  for (let i = 0; i < layers.length; i++) {
+    const L = layers[i]
+    if (!L.trackMatte || L.type === 'adjustment') continue
+    let j = i + 1
+    while (j < layers.length && (layers[j].trackId === L.trackId || layers[j].type === 'adjustment')) {
+      if (layers[j].type === 'adjustment') j = layers.length
+      else j++
+    }
+    if (j >= layers.length) continue
+    const m = layers[j]
+    // A matte layer is not itself matted.
+    L.matteLayer = { ...m, trackMatte: undefined, matteLayer: undefined }
+    layers.splice(j, 1)
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -693,18 +1074,58 @@ export interface AudioSegment {
   denoise: number | null
   /** Voice enhance amount 0..1 applied to the decoded source after denoise (null = off). */
   enhance: number | null
+  /** Neural (DeepFilterNet) noise reduction strength 0..1, instead of `denoise` (optional, null = off). */
+  neural?: number | null
+  /** Voice changer effect baked into the decoded source (AU-023), optional = none. */
+  voice?: VoiceEffect | null
+  /** Vocal isolation ('vocals') / removal ('music') baked into the decoded source (AU-020), optional = full mix. */
+  stem?: 'vocals' | 'music' | null
   clip: AudibleClip
+  /**
+   * The clip's own timeline start / duration. Differ from `start` / `duration`
+   * when a transition crossfade extends the segment into the clip's source
+   * handles (AU-006). Keyframes are evaluated against the clip; fades against
+   * the (extended) segment. Omitted = same as the segment.
+   */
+  clipStart?: Micros
+  clipDuration?: Micros
+  /** Equal-power ramps under video transitions (core/audio/envelope.ts `crossfadeGain`). */
+  xfadeIn?: CrossfadeSpan | null
+  xfadeOut?: CrossfadeSpan | null
+  /**
+   * Audio from inside a compound clip, flattened into this timeline: `clip` is
+   * the inner clip and start / duration / sourceIn / speed are already mapped
+   * to this timeline. Its gain is the inner segment's own gain (in sequence
+   * time) × the inner track's volume × the compound clip's envelope.
+   */
+  nest?: AudioNest
+}
+
+export interface AudioNest {
+  /** The segment as resolved inside the sequence (sequence time). */
+  inner: AudioSegment
+  /** Timeline → sequence time: seqT = sourceIn + (t - start) × speed. */
+  start: Micros
+  sourceIn: Micros
+  speed: number
+  /** The compound clip's own envelope (volume, keyframes, fades, ducking) in this timeline. */
+  outer: AudioSegment
 }
 
 /**
  * All audio that should be heard, with mute/solo/disabled applied. Video clips
  * contribute their embedded audio unless detached or the media has no audio.
  */
-export function resolveAudio(p: Project): AudioSegment[] {
+/** Clips faster than this are silent (preview and export). */
+export const MAX_AUDIBLE_SPEED = 10
+
+export function resolveAudio(p: Project, opts: { sequenceChain?: readonly Id[] } = {}): AudioSegment[] {
   const anySolo = p.tracks.some((t) => t.solo)
   const audible = (c: Clip): c is AudibleClip => {
     if (!c.enabled || (c.type !== 'audio' && c.type !== 'video')) return false
     if (c.type === 'video' && (c.audioDetached || c.freezeFrame || !p.media[c.mediaId]?.hasAudio)) return false
+    // Above this speed sound is only noise (and costs a lot of decoding): such clips play silent.
+    if (c.speed > MAX_AUDIBLE_SPEED) return false
     return !c.audio.muted
   }
   // Voice spans drive auto-ducking: clips on voice-over tracks, and clips
@@ -719,7 +1140,7 @@ export function resolveAudio(p: Project): AudioSegment[] {
       else voiceSpans.push([c.start, c.start + c.duration])
     }
   }
-  const duckEnv = createDuckEnvelope(voiceSpans, p.settings.ducking ?? DEFAULT_DUCKING)
+  const duckEnv = createDuckEnvelope(voiceSpans, sanitizeDucking(p.settings.ducking ?? DEFAULT_DUCKING))
   const out: AudioSegment[] = []
   for (const track of p.tracks) {
     if (track.muted || (anySolo && !track.solo)) continue
@@ -743,28 +1164,165 @@ export function resolveAudio(p: Project): AudioSegment[] {
         normalizeGain: normalize,
         fadeIn: c.audio.fadeIn,
         fadeOut: c.audio.fadeOut,
-        duck: c.audio.duckUnderVoice && !track.voiceover && !c.audio.speech ? duckEnv : null,
+        duck: c.audio.duckUnderVoice && !track.voiceover && !c.audio.speech ? clipDuckEnvelope(duckEnv, c.audio.duckDb) : null,
         eq: activeBands(c.audio.eq ?? []),
-        denoise: c.audio.denoise?.enabled ? clamp(c.audio.denoise.strength, 0, 1) : null,
+        denoise: c.audio.denoise?.enabled && !c.audio.denoise.ai ? clamp(c.audio.denoise.strength, 0, 1) : null,
+        ...(c.audio.denoise?.enabled && c.audio.denoise.ai ? { neural: clamp(c.audio.denoise.strength, 0, 1) } : {}),
         enhance: c.audio.voiceEnhance?.enabled ? clamp(c.audio.voiceEnhance.amount, 0, 1) : null,
-        clip: c
+        voice: normalizeVoiceEffect(c.audio.voiceEffect),
+        ...(c.audio.stem === 'vocals' || c.audio.stem === 'music' ? { stem: c.audio.stem } : {}),
+        clip: c,
+        clipStart: c.start,
+        clipDuration: c.duration
       })
+    }
+  }
+  applyTransitionCrossfades(p, out)
+  // Compound clips: their sequence's audio, mapped into this timeline under the clip's envelope.
+  const chain = opts.sequenceChain ?? (p.openSequences ?? []).map((f) => f.sequenceId)
+  for (const track of p.tracks) {
+    if (track.muted || (anySolo && !track.solo)) continue
+    for (const c of Object.values(p.clips)) {
+      if (c.trackId !== track.id || c.type !== 'compound' || !c.enabled || c.audio.muted || !(c.speed > 0) || c.speed > MAX_AUDIBLE_SPEED) continue
+      if (chain.length >= MAX_RESOLVE_DEPTH || chain.includes(c.sequenceId)) continue
+      const view = nestedView(p, c.sequenceId, true)
+      if (!view || view === p) continue
+      const outer: AudioSegment = {
+        clipId: c.id,
+        trackId: track.id,
+        mediaId: '',
+        start: c.start,
+        duration: c.duration,
+        sourceIn: c.sourceIn,
+        speed: c.speed,
+        reverse: false,
+        pitchSemitones: 0,
+        preservePitch: true,
+        staticGain: 1,
+        trackGain: 1,
+        masterGain: 1,
+        normalizeGain: 1,
+        fadeIn: c.audio.fadeIn,
+        fadeOut: c.audio.fadeOut,
+        duck: c.audio.duckUnderVoice && !track.voiceover ? clipDuckEnvelope(duckEnv, c.audio.duckDb) : null,
+        eq: [],
+        denoise: null,
+        enhance: null,
+        clip: c as unknown as AudibleClip
+      }
+      const a = c.sourceIn
+      const b = c.sourceIn + c.duration * c.speed
+      for (const s of resolveAudio(view, { sequenceChain: [...chain, c.sequenceId] })) {
+        const s0 = Math.max(s.start, a)
+        const s1 = Math.min(s.start + s.duration, b)
+        if (s1 <= s0) continue
+        const head = s0 - s.start
+        const tail = s.start + s.duration - s1
+        const sourceIn = s.reverse ? s.sourceIn + tail * s.speed : s.sourceIn + head * s.speed
+        const start = c.start + (s0 - a) / c.speed
+        out.push({
+          ...s,
+          clipId: `${c.id}/${s.clipId}`,
+          trackId: track.id,
+          start,
+          duration: (s1 - s0) / c.speed,
+          sourceIn,
+          speed: s.speed * c.speed,
+          staticGain: track.volume * p.settings.masterVolume * s.staticGain,
+          trackGain: track.volume,
+          masterGain: p.settings.masterVolume,
+          duck: null,
+          xfadeIn: null,
+          xfadeOut: null,
+          clipStart: c.start + ((s.clipStart ?? s.start) - a) / c.speed,
+          clipDuration: (s.clipDuration ?? s.duration) / c.speed,
+          nest: { inner: s, start: c.start, sourceIn: a, speed: c.speed, outer }
+        })
+      }
     }
   }
   return out.sort((a, b) => a.start - b.start)
 }
 
+/** Clips farther apart than this (µs) at a transition are not crossfaded. */
+const XFADE_ADJACENT_TOLERANCE = 1000
+
+/**
+ * Timeline µs of unused source after (`after`) or before a clip, usable to
+ * extend its audio. Clips without timed media (images, text...) aren't limited.
+ */
+function sourceHandle(p: Project, clip: Clip, after: boolean): Micros {
+  if (clip.type !== 'video' && clip.type !== 'audio') return Infinity
+  if (clip.reverse || clip.speed <= 0 || clip.speedCurve || (clip.type === 'video' && clip.freezeFrame)) return 0
+  if (!after) return Math.max(0, Math.floor(clip.sourceIn / clip.speed))
+  const total = p.media[clip.mediaId]?.duration ?? 0
+  return Math.max(0, Math.floor((total - (clip.sourceIn + clip.duration * clip.speed)) / clip.speed))
+}
+
+/**
+ * Audio crossfades under video transitions (AU-006). The pictures blend over
+ * the transition window centred on the cut; the sound should too. The
+ * outgoing clip is extended past the cut and the incoming one starts before
+ * it, using unused source media ("handles") on each side, limited to the
+ * window, and both ramp with equal-power curves over the shared span. With no
+ * handle on either side the clips fade out to / in from the cut instead.
+ */
+function applyTransitionCrossfades(p: Project, segs: AudioSegment[]): void {
+  const transitions = Object.values(p.transitions ?? {})
+  if (!transitions.length) return
+  const byClip = new Map(segs.map((s) => [s.clipId, s]))
+  for (const tr of transitions) {
+    const w = transitionWindow(tr, p)
+    const fromClip = p.clips[tr.fromClipId]
+    const toClip = p.clips[tr.toClipId]
+    if (!w || !fromClip || !toClip || w.end <= w.start) continue
+    if (Math.abs(clipEnd(fromClip) - w.cut) > XFADE_ADJACENT_TOLERANCE) continue
+    const a = byClip.get(tr.fromClipId)
+    const b = byClip.get(tr.toClipId)
+    if (!a && !b) continue
+    // Already extended by another transition on the same edge (shouldn't happen): leave it.
+    if ((a && a.xfadeOut) || (b && b.xfadeIn)) continue
+    // Spans come from both clips (audible or not), so muting one side doesn't move the other's ramp.
+    const R = Math.min(w.end - w.cut, sourceHandle(p, fromClip, true))
+    const L = Math.min(w.cut - w.start, sourceHandle(p, toClip, false))
+    if (L + R > 0) {
+      const span = { start: w.cut - L, end: w.cut + R }
+      if (a) {
+        a.duration += R
+        a.xfadeOut = span
+      }
+      if (b) {
+        b.start -= L
+        b.sourceIn = Math.max(0, b.sourceIn - Math.round(L * b.speed))
+        b.duration += L
+        b.xfadeIn = span
+      }
+    } else {
+      if (a) a.xfadeOut = { start: w.start, end: w.cut }
+      if (b) b.xfadeIn = { start: w.cut, end: w.end }
+    }
+  }
+}
+
 /**
  * Per-clip gain at timeline time `t`: volume (+ keyframes) × fades ×
- * normalization × auto-ducking. Excludes track and master gain.
+ * transition crossfades × normalization × auto-ducking. Excludes track and
+ * master gain.
  */
 export function clipGainAt(seg: AudioSegment, t: Micros): number {
   const local = t - seg.start
   if (local < 0 || local >= seg.duration) return 0
-  let g = (evaluateProperty(seg.clip, 'audio.volume', local) ?? 1) * seg.normalizeGain
-  if (seg.fadeIn > 0 && local < seg.fadeIn) g *= local / seg.fadeIn
-  const remaining = seg.duration - local
-  if (seg.fadeOut > 0 && remaining < seg.fadeOut) g *= remaining / seg.fadeOut
+  if (seg.nest) {
+    const n = seg.nest
+    const inner = n.inner
+    const tau = clamp(n.sourceIn + (t - n.start) * n.speed, inner.start, inner.start + inner.duration - 1)
+    return clipGainAt(inner, tau) * inner.trackGain * clipGainAt(n.outer, t)
+  }
+  const clipDur = seg.clipDuration ?? seg.duration
+  const clipLocal = clamp(t - (seg.clipStart ?? seg.start), 0, Math.max(0, clipDur - 1))
+  let g = (evaluateProperty(seg.clip, 'audio.volume', clipLocal) ?? 1) * seg.normalizeGain
+  g *= fadeGain(local, seg.duration, seg.fadeIn, seg.fadeOut)
+  if (seg.xfadeIn || seg.xfadeOut) g *= crossfadeGain(seg, t)
   if (seg.duck) g *= duckGain(seg.duck, t)
   return Math.max(0, g)
 }
@@ -772,4 +1330,9 @@ export function clipGainAt(seg: AudioSegment, t: Micros): number {
 /** Total linear gain of a segment at timeline time `t` (clip envelope × track × master). */
 export function gainAt(seg: AudioSegment, t: Micros): number {
   return clipGainAt(seg, t) * seg.trackGain * seg.masterGain
+}
+
+/** A clip's cutout when it is switched on and its file is known (MK-012). */
+function activeCutout(c: ClipCutout | null | undefined): (ClipCutout & { path: string }) | null {
+  return c && c.enabled && typeof c.path === 'string' && c.path ? (c as ClipCutout & { path: string }) : null
 }

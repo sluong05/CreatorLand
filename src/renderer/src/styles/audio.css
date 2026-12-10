@@ -126,7 +126,7 @@
 }
 .mixer__btn.is-on {
   color: var(--on-accent);
-  background: var(--accent);
+  background: var(--accent-fill);
   border-color: var(--accent);
 }
 .mixer__btn.is-mute {

@@ -26,14 +26,18 @@ import { IconButton } from '../../ui/IconButton'
 import { AnimatedField } from '../keyframes/AnimatedField'
 import { KeyframeButton } from '../keyframes/KeyframeButton'
 import { applyKf, clipLocal } from '../keyframes/keyframeState'
+import { ColorMatchPanel } from './ColorTools'
+import { ColorPresetsPanel } from './ColorPresets'
 import './color.css'
 
-type Tab = 'hsl' | 'curves' | 'wheels'
+type Tab = 'hsl' | 'curves' | 'wheels' | 'match' | 'presets'
 
 /** Make sure the clip has a color grade object (projects from before color tools have none). */
 function ensureColor(c: Clip): ColorGrade | null {
   if (!('visual' in c)) return null
   if (!c.visual.color) c.visual.color = createColorGrade()
+  // Grades made before the offset wheel (CO-009) get a neutral one.
+  c.visual.color.wheels.offset ??= { x: 0, y: 0, luma: 0 }
   return c.visual.color
 }
 
@@ -79,7 +83,9 @@ export function ColorSection({ clip }: { clip: VisualClip }) {
           [
             ['hsl', 'HSL'],
             ['curves', 'Curves'],
-            ['wheels', 'Wheels']
+            ['wheels', 'Wheels'],
+            ['match', 'Match'],
+            ['presets', 'Presets']
           ] as const
         ).map(([k, label]) => (
           <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'is-on' : ''} data-testid={`color-tab-${k}`} onClick={() => setTab(k)}>
@@ -90,6 +96,8 @@ export function ColorSection({ clip }: { clip: VisualClip }) {
       {tab === 'hsl' && <HslPanel clip={clip} />}
       {tab === 'curves' && <CurvesPanel clip={clip} />}
       {tab === 'wheels' && <WheelsPanel clip={clip} />}
+      {tab === 'match' && <ColorMatchPanel clip={clip} />}
+      {tab === 'presets' && <ColorPresetsPanel clip={clip} />}
     </div>
   )
 }
@@ -315,7 +323,7 @@ function CurvesPanel({ clip }: { clip: VisualClip }) {
 // Wheels
 // ---------------------------------------------------------------------------
 
-const WHEEL_LABELS: Record<WheelKey, string> = { lift: 'Shadows', gamma: 'Midtones', gain: 'Highlights' }
+const WHEEL_LABELS: Record<WheelKey, string> = { lift: 'Shadows', gamma: 'Midtones', gain: 'Highlights', offset: 'Offset' }
 const WHEEL_PX = 92
 
 let wheelGesture = 0

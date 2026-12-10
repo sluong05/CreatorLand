@@ -5,7 +5,7 @@
  * folders or the user chose them (dialog, recents, a project just saved).
  */
 import { BrowserWindow, dialog, ipcMain, shell, app } from 'electron'
-import { mkdir } from 'node:fs/promises'
+import { mkdir, stat } from 'node:fs/promises'
 import { dirname, join, normalize } from 'node:path'
 import { IPC, type ProjectListing, type Result } from '../../shared/ipc'
 import type { Project } from '../../core/model/types'
@@ -15,8 +15,10 @@ import { poster } from '../media/derived'
 import { AutosaveStore, RecentList } from '../persistence/autosave'
 import { PROJECT_EXT, duplicateProjectFile, isProjectPath, listProjects, packageProject, readProjectFile, renameProjectFile, resolveMedia, uniquePath, withNewIdentity, writeProjectFile, type LoadedProject } from '../persistence/projectFiles'
 import { projectsRoot, stateDir } from '../services/appPaths'
+import { coverFileFor, projectLocations, versionStore } from './projectTools'
 
-const projectsDir = () => join(projectsRoot(), 'Projects')
+/** Where projects are saved: Settings > General (main/persistence/locations.ts), default <root>/Projects. */
+const projectsDir = () => projectLocations().projectsDir()
 const templatesDir = () => join(projectsRoot(), 'Templates')
 let autosave: AutosaveStore
 let recents: RecentList
@@ -60,11 +62,20 @@ function requireProject(p: unknown): Project {
 async function afterLoad(l: LoadedProject): Promise<LoadedProject> {
   await registerPaths(Object.values(l.project.media).filter((m) => !m.missing).map((m) => m.path))
   known.add(l.path)
-  if (!inside(templatesDir(), l.path)) await recents.add(l.path)
+  if (!inside(templatesDir(), l.path)) await addRecent(l.path)
   return l
 }
 
-async function coverUrl(path?: string): Promise<string | undefined> {
+async function coverUrl(path?: string, projectId?: string, custom?: boolean): Promise<string | undefined> {
+  // A cover chosen in the editor (rendered by the renderer into <state>/Covers) wins.
+  if (custom && projectId) {
+    const file = coverFileFor(projectId)
+    const st = await stat(file).catch(() => null)
+    if (st) {
+      const [ok] = await registerPaths([file])
+      if (ok) return `${mediaUrl(ok)}?v=${Math.round(st.mtimeMs)}`
+    }
+  }
   if (!path) return undefined
   try {
     const [ok] = await registerPaths([path])
@@ -77,12 +88,44 @@ async function coverUrl(path?: string): Promise<string | undefined> {
 async function listing(dirs: string[], extra: string[]): Promise<ProjectListing[]> {
   const list = await listProjects(dirs, extra)
   for (const s of list) known.add(s.path)
-  return Promise.all(list.map(async (s) => ({ ...s, coverUrl: await coverUrl(s.coverMediaPath), inProjectsFolder: inside(projectsDir(), s.path) })))
+  return Promise.all(
+    list.map(async (s) => ({
+      ...s,
+      coverUrl: await coverUrl(s.coverMediaPath, s.id, s.hasCover),
+      fileSize: (await stat(s.path).catch(() => null))?.size,
+      inProjectsFolder: inside(projectsDir(), s.path)
+    }))
+  )
+}
+
+let recentsListener: ((paths: string[]) => void) | null = null
+/** File > Open Recent and the Dock's recent documents follow this list (wired in main/index.ts). */
+export function onRecentsChanged(fn: (paths: string[]) => void): void {
+  recentsListener = fn
+  if (recents) void recents.get().then(fn)
+}
+async function addRecent(p: string): Promise<void> {
+  await recents.add(p)
+  recentsListener?.(await recents.get())
+}
+async function replaceRecent(from: string, to: string | null): Promise<void> {
+  await recents.replace(from, to)
+  recentsListener?.(await recents.get())
+}
+/** File > Open Recent > Clear Menu. */
+export async function clearRecents(): Promise<void> {
+  for (const p of await recents.get()) await recents.replace(p, null)
+  recentsListener?.([])
+}
+/** Recent project files that still exist (menu). */
+export async function recentProjects(): Promise<string[]> {
+  return recents ? recents.get() : []
 }
 
 export function registerProjectIpc(): void {
   autosave = new AutosaveStore(stateDir('Autosave'))
   recents = new RecentList(join(stateDir('.'), 'recent-projects.json'))
+  void recents.get().then((l) => recentsListener?.(l))
 
   ipcMain.handle(IPC.projectList, wrap(async () => listing([projectsDir()], await recents.get())))
   ipcMain.handle(IPC.projectListTemplates, wrap(async () => listing([templatesDir()], [])))
@@ -114,8 +157,9 @@ export function registerProjectIpc(): void {
       const pr = requireProject(project)
       const dest = path ? requireProjectPath(path) : await uniquePath(projectsDir(), pr.name)
       await writeProjectFile(dest, pr)
+      await versionStore().record(pr, 'save').catch((err) => console.warn('[versions]', err))
       known.add(dest)
-      await recents.add(dest)
+      await addRecent(dest)
       await autosave.clear(pr.id)
       return dest
     })
@@ -132,7 +176,7 @@ export function registerProjectIpc(): void {
       const dest = normalize(r.filePath.toLowerCase().endsWith(`.${PROJECT_EXT}`) ? r.filePath : `${r.filePath}.${PROJECT_EXT}`)
       await writeProjectFile(dest, pr)
       known.add(dest)
-      await recents.add(dest)
+      await addRecent(dest)
       await autosave.clear(pr.id)
       return { ok: true, value: dest }
     } catch (err) {
@@ -146,7 +190,7 @@ export function registerProjectIpc(): void {
       const from = requireProjectPath(path)
       const to = await renameProjectFile(from, String(name ?? ''))
       known.add(to)
-      await recents.replace(from, to)
+      await replaceRecent(from, to)
       return to
     })
   )
@@ -164,13 +208,22 @@ export function registerProjectIpc(): void {
     wrap(async (path: unknown) => {
       const p = requireProjectPath(path)
       await shell.trashItem(p)
-      await recents.replace(p, null)
+      await replaceRecent(p, null)
       known.delete(p)
     })
   )
   ipcMain.handle(
     IPC.projectReveal,
     wrap(async (path: unknown) => shell.showItemInFolder(requireProjectPath(path)))
+  )
+
+  ipcMain.handle(
+    IPC.projectRevealFolder,
+    wrap(async () => {
+      await mkdir(projectsDir(), { recursive: true })
+      const err = await shell.openPath(projectsDir())
+      if (err) throw new Error(err)
+    })
   )
 
   ipcMain.handle(
@@ -210,7 +263,11 @@ export function registerProjectIpc(): void {
 
   ipcMain.handle(
     IPC.projectAutosave,
-    wrap(async (project: unknown, path: unknown) => autosave.write(requireProject(project), typeof path === 'string' && isProjectPath(path) ? normalize(path) : null))
+    wrap(async (project: unknown, path: unknown) => {
+      const pr = requireProject(project)
+      await autosave.write(pr, typeof path === 'string' && isProjectPath(path) ? normalize(path) : null)
+      await versionStore().record(pr, 'autosave').catch((err) => console.warn('[versions]', err))
+    })
   )
   ipcMain.handle(
     IPC.projectClearAutosave,

@@ -303,3 +303,43 @@
   padding-left: 16px;
   line-height: 1.5;
 }
+
+/* Split-screen layout templates (FX-012 / VE-038) */
+.fx-layouts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.fx-layouts__label {
+  color: var(--text-2);
+  font-size: 11px;
+  margin-right: 2px;
+}
+.fx-layouts__btn {
+  display: inline-flex;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--bg-2);
+  cursor: pointer;
+}
+.fx-layouts__btn rect {
+  fill: var(--text-3);
+}
+.fx-layouts__btn:hover {
+  border-color: var(--accent);
+}
+.fx-layouts__btn:hover rect {
+  fill: var(--accent);
+}
+/* CO-011: imported LUT card with inline rename. */
+.fx-lut {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.fx-lut__rename {
+  width: 100%;
+}

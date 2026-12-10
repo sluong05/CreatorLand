@@ -80,7 +80,7 @@ describe('CPU effect kernels', () => {
     const src = testImage(W, H)
     for (const d of EFFECTS) {
       // Body effects only draw where the layer is transparent; tested below on a cut-out shape.
-      if (d.transform || d.type === 'body-outline' || d.type === 'body-aura') continue
+      if (d.transform || d.type === 'body-outline' || d.type === 'body-aura' || d.type === 'body-offset' || d.type === 'body-dashed') continue
       const params: Record<string, number> = {}
       if (d.type === 'old-film' || d.type === 'glitch' || d.type === 'tv-static' || d.type === 'vhs') params.amount = 1
       const a = src.slice()
@@ -235,7 +235,7 @@ describe('transitions', () => {
   const ALL = TRANSITIONS.map((t) => t.type)
   it('lists every transition type once', () => {
     expect(new Set(ALL).size).toBe(ALL.length)
-    expect(ALL.length).toBe(45)
+    expect(ALL.length).toBe(58)
   })
   it('starts showing only the outgoing clip and ends showing only the incoming clip', () => {
     for (const type of ALL as TransitionType[]) {

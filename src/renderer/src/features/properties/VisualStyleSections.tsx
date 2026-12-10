@@ -17,14 +17,40 @@ import {
 import { getAnimatable, setAnimatable } from '@core/composition/canvasEdit'
 import { resolveFrame } from '@core/composition/resolve'
 import { boxBounds } from '@core/composition/geometry'
-import type { BlendMode, VisualClip } from '@core/model/types'
+import type { BlendMode, LumaKey, TrackMatte, VisualClip } from '@core/model/types'
 import { editorStore, useEditor } from '../../state/editor'
 import { NumberField } from '../../ui/NumberField'
 import { AnimatedField } from '../keyframes/AnimatedField'
 import { IconButton } from '../../ui/IconButton'
 import { useCropMode } from '../preview/CanvasOverlay'
+import { applyCropRatio, useCropRatio } from '../preview/cropRatio'
+import { CROP_RATIOS } from '@core/composition/quickActions'
 import { measureText } from '../preview/textLayout'
 import { MaskSection } from './MaskSection'
+import { Pipette } from 'lucide-react'
+import { autoKeyColor, useKeyPicker } from '../preview/KeyPicker'
+import { ColorInput } from '../../ui/ColorInput'
+import { GroupResetButton } from './GroupResetButton'
+import { PropSection } from './propTabs'
+import { CutoutSection } from '../ai/CutoutSection'
+
+/** Arms the preview eyedropper: the next click on the player picks the key colour from this clip. */
+function KeyPickButton({ clipId }: { clipId: string }) {
+  const armed = useKeyPicker((s) => s.clipId === clipId && s.mode === 'key')
+  const set = useKeyPicker((s) => s.set)
+  return (
+    <button
+      type="button"
+      className={`btn btn--small${armed ? ' is-on' : ''}`}
+      data-testid="chroma-pick"
+      aria-pressed={armed}
+      data-tooltip="Pick the colour to remove: click this, then click the background in the player (Esc cancels)"
+      onClick={() => set(armed ? null : clipId)}
+    >
+      <Pipette size={13} /> {armed ? 'Click the player…' : 'Pick'}
+    </button>
+  )
+}
 
 const BLEND_MODES: { id: BlendMode; label: string }[] = [
   { id: 'normal', label: 'Normal' },
@@ -39,7 +65,14 @@ const BLEND_MODES: { id: BlendMode; label: string }[] = [
   { id: 'soft-light', label: 'Soft light' },
   { id: 'difference', label: 'Difference' },
   { id: 'exclusion', label: 'Exclusion' },
-  { id: 'add', label: 'Add' }
+  { id: 'add', label: 'Add (linear dodge)' },
+  { id: 'linear-burn', label: 'Linear burn' },
+  { id: 'subtract', label: 'Subtract' },
+  { id: 'divide', label: 'Divide' },
+  { id: 'hue', label: 'Hue' },
+  { id: 'saturation', label: 'Saturation' },
+  { id: 'color', label: 'Color' },
+  { id: 'luminosity', label: 'Luminosity' }
 ]
 
 let seq = 0
@@ -58,6 +91,36 @@ function edit(id: string, label: string, key: string, fn: (c: VisualClip, local:
   )
 }
 
+/** Cutout edge refinement (MK-013): shrink/expand and feather the layer's transparency. */
+function MatteEdgeSection({ clip }: { clip: VisualClip }) {
+  const m = clip.visual.matte ?? { choke: 0, feather: 0 }
+  const set = (label: string, key: string, patch: Partial<{ choke: number; feather: number }>) =>
+    edit(clip.id, label, key, (c) => {
+      const next = { choke: 0, feather: 0, ...(c.visual.matte ?? {}), ...patch }
+      if (Math.abs(next.choke) < 0.5 && next.feather <= 0.05) delete c.visual.matte
+      else c.visual.matte = next
+    })
+  return (
+    <div className="prop-section" data-testid="matte-edge-section">
+      <div className="prop-section__title">Cutout edge</div>
+      <div className="prop-grid">
+        <NumberField
+          label="Shrink"
+          value={m.choke}
+          precision={0}
+          suffix=" px"
+          min={-20}
+          max={20}
+          step={1}
+          onChange={(val, k) => set('Cutout edge shrink', k, { choke: Math.round(Math.max(-20, Math.min(20, val))) })}
+        />
+        <NumberField label="Feather" value={m.feather} precision={1} suffix=" px" min={0} max={20} step={0.5} onChange={(val, k) => set('Cutout edge feather', k, { feather: Math.max(0, Math.min(20, val)) })} />
+      </div>
+      <p className="library-note">For cutouts and chroma key: Shrink removes a halo (negative values grow the edge), Feather softens it.</p>
+    </div>
+  )
+}
+
 function Check({ label, checked, onChange }: { label: string; checked: boolean; onChange(v: boolean): void }) {
   return (
     <label className="prop-check">
@@ -71,7 +134,7 @@ function Color({ label, value, onChange }: { label: string; value: string; onCha
   return (
     <label className="num-field">
       <span className="num-field__label">{label}</span>
-      <input type="color" value={/^#[0-9a-f]{6}$/i.test(value) ? value : '#000000'} aria-label={label} onChange={(e) => onChange(e.target.value)} />
+      <ColorInput value={/^#[0-9a-f]{6}$/i.test(value) ? value : '#000000'} aria-label={label} onChange={(v: string) => onChange(v)} />
     </label>
   )
 }
@@ -105,8 +168,12 @@ export function VisualStyleSections({ clip }: { clip: VisualClip }) {
   return (
     <>
       {!isAdjustment && (
+        <PropSection id="layer">
         <div className="prop-section">
-          <div className="prop-section__title">Layer</div>
+          <div className="prop-title-row">
+            <span className="prop-section__title">Layer</span>
+            <GroupResetButton clipId={clip.id} group="blend" />
+          </div>
           <div className="prop-row">
             <select
               value={v.blendMode}
@@ -120,6 +187,7 @@ export function VisualStyleSections({ clip }: { clip: VisualClip }) {
                 </option>
               ))}
             </select>
+            <TrackMatteSelect clip={clip} />
             <IconButton
               icon={<RotateCcw size={14} />}
               label="Reset position, size and rotation"
@@ -140,9 +208,11 @@ export function VisualStyleSections({ clip }: { clip: VisualClip }) {
             <IconButton icon={<AlignEndHorizontal size={14} />} label="Align bottom" onClick={() => align('y', 1)} />
           </div>
         </div>
+        </PropSection>
       )}
 
       {isMedia && (
+        <PropSection id="crop">
         <div className="prop-section">
           <div className="prop-section__title">Crop</div>
           <div className="prop-row">
@@ -166,18 +236,44 @@ export function VisualStyleSections({ clip }: { clip: VisualClip }) {
             >
               Reset crop
             </button>
+            <CropRatioSelect clipId={clip.id} />
           </div>
           <div className="prop-grid">
             {(['left', 'top', 'right', 'bottom'] as const).map((s) => (
               <AnimatedField key={s} clip={clip} path={`visual.crop.${s}`} label={s[0].toUpperCase() + s.slice(1)} undoLabel="Crop" displayScale={100} precision={1} suffix="%" min={0} max={0.98} />
             ))}
+            {/* Straighten (VE-012): rotate + zoom so no corner shows the background. */}
+            <div data-testid="straighten">
+              <AnimatedField
+                clip={clip}
+                path="visual.transform.straighten"
+                label="Straighten"
+                undoLabel="Straighten"
+                suffix="°"
+                precision={1}
+                min={-45}
+                max={45}
+                step={0.5}
+                onChange={(val, k) =>
+                  edit(clip.id, 'Straighten', k, (c, l) => {
+                    if (typeof c.visual.transform.straighten !== 'number') c.visual.transform.straighten = 0
+                    setAnimatable(c, 'visual.transform.straighten', Math.max(-45, Math.min(45, val)), l)
+                  })
+                }
+              />
+            </div>
           </div>
         </div>
+        </PropSection>
       )}
 
       {clip.type !== 'text' && !isAdjustment && (
+        <PropSection id="style">
         <div className="prop-section">
-          <div className="prop-section__title">Style</div>
+          <div className="prop-title-row">
+            <span className="prop-section__title">Style</span>
+            <GroupResetButton clipId={clip.id} group="style" />
+          </div>
           <div className="prop-grid">
             <NumberField label="Corners" value={v.cornerRadius} displayScale={100} suffix="%" min={0} max={0.5} onChange={(val, k) => edit(clip.id, 'Corner radius', k, (c) => void (c.visual.cornerRadius = val))} />
           </div>
@@ -209,24 +305,125 @@ export function VisualStyleSections({ clip }: { clip: VisualClip }) {
             </div>
           )}
         </div>
+        </PropSection>
       )}
 
-      {clip.type !== 'text' && <MaskSection clip={clip} />}
+      {clip.type !== 'text' && <PropSection id="mask"><MaskSection clip={clip} /></PropSection>}
 
       {isMedia && (
+        <PropSection id="chroma">
+        <CutoutSection clip={clip} />
         <div className="prop-section">
-          <div className="prop-section__title">Chroma key</div>
+          <div className="prop-title-row">
+            <span className="prop-section__title">Chroma key</span>
+            <GroupResetButton clipId={clip.id} group="chromaKey" />
+          </div>
           <Check label="Remove color (green screen)" checked={v.chromaKey.enabled} onChange={(on) => edit(clip.id, 'Chroma key', once('ck'), (c) => void (c.visual.chromaKey.enabled = on))} />
           {v.chromaKey.enabled && (
             <div className="prop-grid">
               <Color label="Key" value={v.chromaKey.color} onChange={(col) => edit(clip.id, 'Key color', `ckc-${clip.id}`, (c) => void (c.visual.chromaKey.color = col))} />
-              <NumberField label="Strength" value={v.chromaKey.similarity} displayScale={100} suffix="%" min={0} max={1} onChange={(val, k) => edit(clip.id, 'Chroma key', k, (c) => void (c.visual.chromaKey.similarity = val))} />
-              <NumberField label="Edges" value={v.chromaKey.smoothness} displayScale={100} suffix="%" min={0} max={1} onChange={(val, k) => edit(clip.id, 'Chroma key', k, (c) => void (c.visual.chromaKey.smoothness = val))} />
-              <NumberField label="Spill" value={v.chromaKey.spill} displayScale={100} suffix="%" min={0} max={1} onChange={(val, k) => edit(clip.id, 'Chroma key', k, (c) => void (c.visual.chromaKey.spill = val))} />
+              <KeyPickButton clipId={clip.id} />
+              <button
+                type="button"
+                className="btn btn--small"
+                data-testid="chroma-auto"
+                data-tooltip="Find the background colour automatically (the most saturated colour around the clip's edges)"
+                onClick={() => void autoKeyColor(clip.id)}
+              >
+                Auto
+              </button>
+              <AnimatedField clip={clip} path="visual.chromaKey.similarity" label="Strength" undoLabel="Chroma key" displayScale={100} suffix="%" min={0} max={1} />
+              <AnimatedField clip={clip} path="visual.chromaKey.smoothness" label="Edges" undoLabel="Chroma key" displayScale={100} suffix="%" min={0} max={1} />
+              <AnimatedField clip={clip} path="visual.chromaKey.spill" label="Spill" undoLabel="Chroma key" displayScale={100} suffix="%" min={0} max={1} />
             </div>
           )}
+          <LumaKeyFields clip={clip} />
+        </div>
+        </PropSection>
+      )}
+
+      {isMedia && <MatteEdgeSection clip={clip} />}
+    </>
+  )
+}
+
+const DEFAULT_LUMA_KEY: LumaKey = { enabled: true, threshold: 0.1, softness: 0.1, invert: false }
+
+/** Luma key (MK-021): remove dark (or bright) pixels; threshold and softness are keyframable. */
+function LumaKeyFields({ clip }: { clip: VisualClip }) {
+  const lk = clip.visual.lumaKey
+  const on = !!lk?.enabled
+  return (
+    <div data-testid="luma-key">
+      <Check
+        label="Remove dark areas (luma key)"
+        checked={on}
+        onChange={(val) =>
+          edit(clip.id, 'Luma key', once('lk'), (c) => {
+            c.visual.lumaKey = { ...DEFAULT_LUMA_KEY, ...(c.visual.lumaKey ?? {}), enabled: val }
+          })
+        }
+      />
+      {on && (
+        <div className="prop-grid">
+          <AnimatedField clip={clip} path="visual.lumaKey.threshold" label="Threshold" undoLabel="Luma key" displayScale={100} suffix="%" min={0} max={1} />
+          <AnimatedField clip={clip} path="visual.lumaKey.softness" label="Softness" undoLabel="Luma key" displayScale={100} suffix="%" min={0} max={1} />
+          <Check label="Remove bright areas instead" checked={!!lk?.invert} onChange={(val) => edit(clip.id, 'Luma key', once('lki'), (c) => void (c.visual.lumaKey && (c.visual.lumaKey.invert = val)))} />
         </div>
       )}
-    </>
+    </div>
+  )
+}
+
+/** Track matte (MK-020): use the layer on the track above as this layer's matte. */
+function TrackMatteSelect({ clip }: { clip: VisualClip }) {
+  const tm = clip.visual.trackMatte ?? null
+  const value = tm ? `${tm.mode}${tm.invert ? '-inv' : ''}` : 'none'
+  return (
+    <select
+      value={value}
+      aria-label="Track matte"
+      data-testid="track-matte"
+      data-tooltip="Show this layer only through the layer on the track above (that layer is then hidden)"
+      onChange={(e) =>
+        edit(clip.id, 'Track matte', once('tm'), (c) => {
+          const v = e.target.value
+          if (v === 'none') delete c.visual.trackMatte
+          else c.visual.trackMatte = { mode: v.startsWith('luma') ? 'luma' : 'alpha', invert: v.endsWith('-inv') } as TrackMatte
+        })
+      }
+    >
+      <option value="none">No track matte</option>
+      <option value="alpha">Alpha matte (layer above)</option>
+      <option value="alpha-inv">Inverted alpha matte</option>
+      <option value="luma">Luma matte (layer above)</option>
+      <option value="luma-inv">Inverted luma matte</option>
+    </select>
+  )
+}
+
+/** Crop ratio presets (VE-011): a centred crop at the ratio; crop-dragging then keeps it. */
+function CropRatioSelect({ clipId }: { clipId: string }) {
+  const locked = useCropRatio((s) => (s.clipId === clipId ? s.aspect : null))
+  return (
+    <select
+      aria-label="Crop ratio"
+      data-testid="crop-ratio"
+      data-tooltip="Crop to a ratio (dragging the crop handles then keeps it)"
+      value={locked === null ? 'free' : String(locked)}
+      onChange={(e) => {
+        const v = e.target.value
+        if (v === 'free') return useCropRatio.getState().set(null, null)
+        const preset = CROP_RATIOS.find((r) => String(r.aspect) === v)
+        if (preset) applyCropRatio([clipId], preset.aspect)
+      }}
+    >
+      <option value="free">Free</option>
+      {CROP_RATIOS.filter((r) => r.aspect !== null).map((r) => (
+        <option key={r.label} value={String(r.aspect)}>
+          {r.label}
+        </option>
+      ))}
+    </select>
   )
 }

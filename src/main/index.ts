@@ -6,17 +6,23 @@
  * FFmpeg). All editing logic lives in the renderer + src/core.
  */
 import { join } from 'node:path'
-import { app, BrowserWindow, nativeTheme } from 'electron'
+import { app, BrowserWindow, nativeTheme, screen } from 'electron'
+import { loadWindowState, MIN_WINDOW, trackWindowState } from './windowState'
 import { registerAllIpc } from './ipc/register'
 import { handleMediaProtocol, registerMediaSchemePrivileges } from './media/protocol'
-import { buildMenu } from './menu'
+import { buildMenu, registerMenuStateIpc, setRecentProjects } from './menu'
+import { clearRecents, onRecentsChanged } from './ipc/project'
 import { installSessionPolicies } from './security'
+import { installSpellcheck } from './spellcheck'
 import { bindElectronApp } from './services/appPaths'
-import { installOpenFileHandling, openFilesFromArgv, registerOpenFilesIpc } from './openFiles'
+import { applyLaunchSettings, registerAppSettingsIpc, startupThemeSource } from './appSettings'
+import { installOpenFileHandling, openFilesFromArgv, registerOpenFilesIpc, requestOpenFile } from './openFiles'
 
 app.setName('CreatorLand')
 bindElectronApp(app)
 registerMediaSchemePrivileges()
+// Hardware decoding is a Chromium switch: read the saved choice before the app is ready (PR-005).
+applyLaunchSettings()
 
 let mainWindow: BrowserWindow | null = null
 
@@ -25,14 +31,17 @@ let mainWindow: BrowserWindow | null = null
 const devIcon = app.isPackaged ? undefined : join(__dirname, '../../resources/icon.png')
 
 function createWindow(): void {
-  nativeTheme.themeSource = 'dark'
+  nativeTheme.themeSource = startupThemeSource()
+  // UI-023: last size / position, clamped to the displays connected now.
+  const saved = loadWindowState(screen.getAllDisplays().map((d) => d.workArea))
   mainWindow = new BrowserWindow({
-    width: 1600,
-    height: 980,
-    minWidth: 1100,
-    minHeight: 700,
+    width: saved.width,
+    height: saved.height,
+    ...(saved.x !== undefined && saved.y !== undefined ? { x: saved.x, y: saved.y } : {}),
+    minWidth: MIN_WINDOW.width,
+    minHeight: MIN_WINDOW.height,
     show: false,
-    backgroundColor: '#0b0b0f',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#0b0b0f' : '#f4f5f8',
     ...(devIcon ? { icon: devIcon } : {}),
     title: 'CreatorLand',
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
@@ -43,10 +52,16 @@ function createWindow(): void {
       nodeIntegration: false,
       sandbox: true,
       webSecurity: true,
-      spellcheck: false
+      spellcheck: true
     }
   })
-  mainWindow.once('ready-to-show', () => mainWindow?.show())
+  installSpellcheck(mainWindow)
+  mainWindow.once('ready-to-show', () => {
+    if (saved.maximized) mainWindow?.maximize()
+    mainWindow?.show()
+    if (saved.fullScreen) mainWindow?.setFullScreen(true)
+  })
+  trackWindowState(mainWindow)
   mainWindow.on('closed', () => (mainWindow = null))
 
   const devUrl = process.env['ELECTRON_RENDERER_URL']
@@ -77,7 +92,10 @@ if (!gotLock) {
     handleMediaProtocol()
     registerAllIpc()
     registerOpenFilesIpc()
+    registerAppSettingsIpc()
     buildMenu(() => mainWindow)
+    registerMenuStateIpc()
+    onRecentsChanged((paths) => setRecentProjects(paths, { open: (p) => requestOpenFile(p), clear: () => void clearRecents() }))
     if (devIcon && process.platform === 'darwin') app.dock?.setIcon(devIcon)
     createWindow()
     // Windows/Linux and `CreatorLand path/to/project.cland` from a terminal (macOS uses open-file).

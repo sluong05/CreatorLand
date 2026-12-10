@@ -10,6 +10,7 @@ import { join } from 'node:path'
 import { projectsRoot } from '../services/appPaths'
 import { spawnFfmpeg } from '../services/ffmpeg'
 import { timedAudioFilter } from '../media/audioTiming'
+import { orientationFilter } from '../../core/media/exif'
 
 export class CancelledError extends Error {
   constructor() {
@@ -81,10 +82,12 @@ export interface FrameSource {
  * Stream RGBA frames from a span of a video (or a single image) at a fixed
  * frame rate and size. Back-pressure: decoding pauses while the consumer works.
  */
-export function readFrames(path: string, opts: { startUs: number; durUs: number; width: number; height: number; fps?: number; image?: boolean; signal?: AbortSignal }): FrameSource {
+export function readFrames(path: string, opts: { startUs: number; durUs: number; width: number; height: number; fps?: number; image?: boolean; orientation?: number; signal?: AbortSignal }): FrameSource {
   const { width, height } = opts
-  const filters = [...(opts.fps ? [`fps=${opts.fps}`] : []), `scale=${width}:${height}:flags=bicubic`, 'format=rgba']
-  const args = ['-v', 'error', '-nostdin', ...(opts.image ? [] : seekArgs(opts.startUs, opts.durUs)), '-i', path, '-map', '0:v:0', '-an', '-vf', filters.join(','), ...(opts.image ? ['-frames:v', '1'] : []), '-f', 'rawvideo', '-pix_fmt', 'rgba', 'pipe:1']
+  // A still with an EXIF orientation (PH-026) is turned upright first, as the app shows it.
+  const turn = opts.image ? orientationFilter(opts.orientation) : ''
+  const filters = [...(turn ? [turn] : []), ...(opts.fps ? [`fps=${opts.fps}`] : []), `scale=${width}:${height}:flags=bicubic`, 'format=rgba']
+  const args = ['-v', 'error', '-nostdin', ...(opts.image ? [] : seekArgs(opts.startUs, opts.durUs)), ...(turn ? ['-noautorotate'] : []), '-i', path, '-map', '0:v:0', '-an', '-vf', filters.join(','), ...(opts.image ? ['-frames:v', '1'] : []), '-f', 'rawvideo', '-pix_fmt', 'rgba', 'pipe:1']
   const proc = spawnFfmpeg(args)
   const done = track(proc, opts.signal).then((r) => failIf(r, opts.signal))
   done.catch(() => undefined)
@@ -124,11 +127,21 @@ export interface FrameSink {
  * plays it with transparency, so preview and export composite it like any
  * clip), keeping the source span's audio; images become PNG.
  */
-export function writeFrames(outPath: string, opts: { width: number; height: number; fps: number; audioFrom?: { path: string; startUs: number; durUs: number }; image?: boolean; signal?: AbortSignal }): FrameSink {
+export function writeFrames(outPath: string, opts: { width: number; height: number; fps: number; audioFrom?: { path: string; startUs: number; durUs: number }; image?: boolean; signal?: AbortSignal; /** Opaque high-quality H.264 MP4 (BT.709) instead of VP9 with alpha (upscale, object removal). */ opaque?: boolean }): FrameSink {
   const input = ['-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${opts.width}x${opts.height}`, '-framerate', String(opts.fps), '-i', 'pipe:0']
   const args = opts.image
     ? ['-v', 'error', '-y', ...input, '-frames:v', '1', '-c:v', 'png', outPath]
-    : [
+    : opts.opaque
+      ? [
+          '-v', 'error', '-y', ...input,
+          ...(opts.audioFrom ? [...seekArgs(opts.audioFrom.startUs, opts.audioFrom.durUs), '-i', opts.audioFrom.path] : []),
+          '-map', '0:v:0', ...(opts.audioFrom ? ['-map', '1:a:0?'] : []),
+          '-vf', 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p',
+          '-c:v', 'libx264', '-preset', 'medium', '-crf', '14', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv',
+          ...(opts.audioFrom ? ['-c:a', 'aac', '-b:a', '256k'] : []),
+          '-movflags', '+faststart', '-f', 'mp4', outPath
+        ]
+      : [
         '-v', 'error', '-y', ...input,
         ...(opts.audioFrom ? [...seekArgs(opts.audioFrom.startUs, opts.audioFrom.durUs), '-i', opts.audioFrom.path] : []),
         '-map', '0:v:0', ...(opts.audioFrom ? ['-map', '1:a:0?'] : []),

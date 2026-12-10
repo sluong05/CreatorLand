@@ -35,6 +35,7 @@
   color: var(--text-1);
 }
 .ai-field select,
+.ai-field input[type="number"],
 .ai-textarea {
   background: var(--bg-1);
   color: var(--text-0);
@@ -203,4 +204,54 @@
   height: 100%;
   background: var(--accent);
   transition: width 0.2s;
+}
+
+/* Model manager details (AI-040) */
+.ai-badge--muted {
+  background: var(--bg-3);
+  color: var(--text-2);
+}
+.ai-model__path {
+  font-family: ui-monospace, monospace;
+  font-size: 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ai-model__actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 4px;
+}
+.ai-model__problem {
+  color: var(--danger);
+}
+/* AI-040: Download / install from a folder */
+.ai-model__get {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+/* Remove object brush (RemoveObjectDialog.tsx) */
+.remove-object-dialog__stage {
+  cursor: none;
+}
+.remove-object-dialog__paint {
+  fill: var(--accent);
+  opacity: 0.5;
+}
+.remove-object-dialog__stroke {
+  fill: none;
+  stroke: var(--accent);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.5;
+}
+.remove-object-dialog__cursor {
+  fill: none;
+  stroke: var(--text-0);
+  stroke-width: 1.5;
 }

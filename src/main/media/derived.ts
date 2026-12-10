@@ -14,6 +14,8 @@ import { cacheSubdir } from '../services/appPaths'
 import { binaryPaths, runTool, spawnFfmpeg } from '../services/ffmpeg'
 import { InFlight, cacheKey, exists, produceAtomically } from './cache'
 import { timedAudioFilter } from './audioTiming'
+import { imageOrientation } from './orientation'
+import { orientationFilter } from '../../core/media/exif'
 
 const inflight = new InFlight<unknown>()
 
@@ -79,12 +81,16 @@ export async function poster(path: string, opts: { decodePath?: string; height?:
   const height = Math.max(32, Math.min(1080, Math.round(opts.height ?? 270)))
   const src = opts.decodePath ?? path
   const ext = kind === 'image' ? 'png' : 'jpg'
-  const out = join(cacheSubdir('posters'), `${await keyOf(path)}-h${height}.${ext}`)
+  // Upright per EXIF (PH-026): FFmpeg decodes the stored orientation. Turned posters get their own name.
+  const orient = kind === 'image' ? await imageOrientation(src) : null
+  const turn = orientationFilter(orient)
+  const out = join(cacheSubdir('posters'), `${await keyOf(path)}-h${height}${turn ? `-o${orient}` : ''}.${ext}`)
   return inflight.run(`poster:${out}`, () =>
     produceAtomically(out, async (tmp) => {
       const scale = `scale=-2:'min(${height},ih)':flags=bicubic`
       if (kind === 'image') {
-        await runTool('ffmpeg', ['-v', 'error', '-y', '-i', src, '-frames:v', '1', '-vf', scale, tmp], { timeoutMs: 60_000 })
+        // Some FFmpeg builds turn JPEGs by EXIF themselves (and others don't, nor PNG/WebP): turn explicitly.
+        await runTool('ffmpeg', ['-v', 'error', '-y', ...(turn ? ['-noautorotate'] : []), '-i', src, '-frames:v', '1', '-vf', turn ? `${turn},${scale}` : scale, tmp], { timeoutMs: 60_000 })
         return
       }
       const d = await durationSec(src)

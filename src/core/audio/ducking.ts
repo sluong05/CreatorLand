@@ -48,6 +48,27 @@ export function createDuckEnvelope(voiceSpans: readonly [number, number][], sett
   return { regions, floor: dbToGain(Math.min(0, settings.amountDb)), attack: Math.max(0, settings.attack), release: Math.max(0, settings.release) }
 }
 
+/** Ducking range the UI offers (dB), and attack/release limits (µs). */
+export const DUCK_DB_MIN = -40
+export const DUCK_DB_MAX = -1
+export const DUCK_RAMP_MAX = 3_000_000
+
+/** The project envelope with a clip's own depth (`audio.duckDb`, AU-022) when it has one. */
+export function clipDuckEnvelope(env: DuckEnvelope | null, duckDb: number | undefined): DuckEnvelope | null {
+  if (!env || duckDb === undefined || !Number.isFinite(duckDb)) return env
+  return { ...env, floor: dbToGain(Math.max(DUCK_DB_MIN, Math.min(0, duckDb))) }
+}
+
+/** Sanitized ducking settings (finite, depth within range, ramps 0..3 s). */
+export function sanitizeDucking(d: Partial<DuckingSettings> | undefined): DuckingSettings {
+  const num = (v: unknown, def: number) => (typeof v === 'number' && Number.isFinite(v) ? v : def)
+  return {
+    amountDb: Math.max(DUCK_DB_MIN, Math.min(0, num(d?.amountDb, DEFAULT_DUCKING.amountDb))),
+    attack: Math.round(Math.max(0, Math.min(DUCK_RAMP_MAX, num(d?.attack, DEFAULT_DUCKING.attack)))),
+    release: Math.round(Math.max(0, Math.min(DUCK_RAMP_MAX, num(d?.release, DEFAULT_DUCKING.release))))
+  }
+}
+
 /** Ducking depth at time t: 0 = not ducked, 1 = fully ducked. Smooth (cosine) ramps. */
 export function duckDepth(env: DuckEnvelope, t: number): number {
   let d = 0

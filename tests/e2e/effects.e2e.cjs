@@ -1,6 +1,6 @@
 /**
  * End-to-end test of the content library in the built app: every effect,
- * built-in filter samples, an imported .cube LUT, all 45 transitions (15 of them shader blends),
+ * built-in filter samples, an imported .cube LUT, all 58 transitions (28 of them shader blends),
  * stickers (built-in + imported pack), synthesized sounds and a PNG export.
  *
  * Every look is rendered through BOTH pixel paths (WebGL2 effect chain and
@@ -95,7 +95,7 @@ const S = (s) => Math.round(s * 1e6)
   const worst = { mean: 0, p99: 0 }
   const sceneMedia = (await state()).clips.find((c) => c.id === imageId).mediaId
   const cutoutMedia = await P(() => Object.values(window.__clPreview.editor.getState().project.media).find((m) => m.name.startsWith('cutout')).id)
-  const BODY = ['body-outline', 'body-aura', 'silhouette']
+  const BODY = ['body-outline', 'body-aura', 'silhouette', 'body-offset', 'body-dashed']
   for (const type of effectTypes) {
     await editClip(imageId, (c) => { c.visual.effects = [] })
     // Body effects need transparency: run them on the cut-out picture.
@@ -114,7 +114,7 @@ const S = (s) => Math.round(s * 1e6)
       assert.ok((await diff('fx', 'base')).mean > 1, `${type} moves the layer`)
       continue
     }
-    const r = await check(type, S(0.5), BODY.includes(type) ? 'base-cutout' : 'base', { minChange: type === 'film-grain' ? 0.5 : 0.8 })
+    const r = await check(type, S(0.5), BODY.includes(type) ? 'base-cutout' : 'base', { minChange: type === 'film-grain' || type === 'oil-paint' ? 0.5 : type === 'body-dashed' ? 0.4 : 0.8 })
     if (BODY.includes(type)) await P(([id, m]) => window.__clPreview.editor.getState().apply('test', (p) => { p.clips[id].mediaId = m }), [imageId, sceneMedia])
     worst.mean = Math.max(worst.mean, r.par.mean)
     worst.p99 = Math.max(worst.p99, r.par.p99)
@@ -150,7 +150,7 @@ const S = (s) => Math.round(s * 1e6)
   await win.waitForSelector('[data-testid="lut-Invert"]')
   await win.click('[data-testid="lut-Invert"]')
   const f = (await state()).clips.find((x) => x.id === imageId).visual.filter
-  assert.equal(f.presetId, 'user:Imported/Invert.cube')
+  assert.match(f.presetId, /^user:#[0-9a-f-]{36}$/, 'imported LUT referenced by its stable id (CO-011)')
   await editClip(imageId, (c) => { c.visual.filter.intensity = 1 })
   await check('imported LUT', S(0.5), 'base', { minChange: 30 })
   const px = await P(([t]) => window.__clPreview.pixelAt(t, 320, 180), [S(0.5)])
@@ -161,7 +161,7 @@ const S = (s) => Math.round(s * 1e6)
   assert.deepEqual(px.slice(0, 3).map((v, i) => Math.abs(v - pb[i]) <= 3), [true, true, true])
   log('filters and imported .cube LUT ok')
 
-  // ---- 3. Transitions: put the bars clip right after the photo, try all 45 at the cut.
+  // ---- 3. Transitions: put the bars clip right after the photo, try all 58 at the cut.
   const imgEnd = (await state()).clips.find((x) => x.id === imageId)
   const cut = imgEnd.start + imgEnd.duration
   await setPlayhead(cut)
@@ -172,12 +172,12 @@ const S = (s) => Math.round(s * 1e6)
   assert.equal(vid.start, cut, 'back to back')
   await win.click('.library__tab:has-text("Transitions")')
   const trTypes = await win.$$eval('[data-testid^="transition-"]', (els) => els.map((e) => e.dataset.testid.slice(11)))
-  assert.equal(trTypes.length, 45)
+  assert.equal(trTypes.length, 58)
   await P(() => window.__clPreview.editor.getState().select([]))
   await setPlayhead(cut + 200000)
   const tMid = cut + 100000 // 0.8 s transition centered on the cut → 62.5% through
   await snap('cut-none', tMid, 'auto')
-  const shaderTypes = new Set(['film-burn', 'light-leak', 'light-flash', 'ink', 'burn-away', 'luma-fade', 'wind', 'liquid', 'ripple', 'swirl', 'morph', 'zoom-punch', 'chromatic-split', 'block-glitch', 'mosaic'])
+  const shaderTypes = new Set(['film-burn', 'light-leak', 'light-flash', 'ink', 'burn-away', 'luma-fade', 'wind', 'liquid', 'ripple', 'swirl', 'morph', 'zoom-punch', 'chromatic-split', 'block-glitch', 'mosaic', 'zoom-blur-in', 'zoom-blur-out', 'pull-in', 'spin-blur', 'heart-reveal', 'star-reveal', 'diamond-reveal', 'split-open', 'split-panels', 'cube', 'flip', 'door', 'page-curl'])
   const worstShader = { mean: 0, p99: 0 }
   for (const type of trTypes) {
     await win.click(`[data-testid="transition-${type}"]`)

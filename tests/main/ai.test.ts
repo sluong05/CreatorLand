@@ -70,6 +70,21 @@ function fakeEngines(blocks: number[] = []): Engines {
         }
       }
     },
+    async objectMatting() {
+      return this.matting()
+    },
+    async enhancer() {
+      throw new Error('not used')
+    },
+    async separator() {
+      throw new Error('not used')
+    },
+    async translator() {
+      return { translate: async (texts: string[]) => texts.map((t) => t.toUpperCase()) }
+    },
+    async kokoro() {
+      return { speak: async (text: string) => new Float32Array(2400 * text.length).fill(0.1) }
+    },
     async download(_id, onProgress) {
       onProgress(0.5, 'Downloading model.onnx')
     }
@@ -83,13 +98,37 @@ function ctx(engines: Engines, progress: [number, string?][] = []): TaskContext 
 describe('model catalog', () => {
   it('lists optional models, none installed until downloaded; delete removes them', async () => {
     const before = await listModels()
-    expect(before.map((m) => m.id)).toEqual(['whisper-tiny', 'whisper-base', 'whisper-small', 'modnet'])
+    expect(before.map((m) => m.id).slice(0, 6)).toEqual(['whisper-tiny', 'whisper-base', 'whisper-small', 'modnet', 'isnet-general', 'u2netp'])
+    expect(before.map((m) => m.id)).toContain('deepfilternet3')
     expect(before.every((m) => !m.installed && m.sizeMb > 0 && m.license)).toBe(true)
     const r = await runTask({ kind: 'download', modelId: 'whisper-tiny' }, ctx(fakeEngines()))
     expect(r).toEqual({ kind: 'download', modelId: 'whisper-tiny' })
     expect(await isInstalled('whisper-tiny')).toBe(true)
     await deleteModel('whisper-tiny')
     expect(await isInstalled('whisper-tiny')).toBe(false)
+  })
+
+  it('translates caption texts in batches with an installed translation model (AI-003)', async () => {
+    await runTask({ kind: 'download', modelId: 'opus-mt-en-es' }, ctx(fakeEngines()))
+    const texts = Array.from({ length: 19 }, (_, i) => `line ${i}\nnext`)
+    const steps: number[] = []
+    const r = await runTask({ kind: 'translate', modelId: 'opus-mt-en-es', texts }, { ...ctx(fakeEngines()), progress: (f: number) => steps.push(f) })
+    expect(r).toEqual({ kind: 'translate', texts: texts.map((t) => t.replace('\n', ' ').toUpperCase()) })
+    expect(steps.length).toBeGreaterThanOrEqual(3)
+    await deleteModel('opus-mt-en-es')
+  })
+
+  it('neural text to speech writes a 24 kHz WAV once the voice model is installed (AI-015)', async () => {
+    await expect(runTask({ kind: 'tts', text: 'Hi there', voice: 'kokoro:af_heart' }, ctx(fakeEngines()))).rejects.toThrow(/not downloaded/)
+    await runTask({ kind: 'download', modelId: 'kokoro-82m' }, ctx(fakeEngines()))
+    const r = await runTask({ kind: 'tts', text: 'Hi there', voice: 'kokoro:af_heart', rate: 1.2 }, ctx(fakeEngines()))
+    expect(r.kind).toBe('tts')
+    const path = (r as { path: string }).path
+    expect(existsSync(path)).toBe(true)
+    const p = await probeMedia(path)
+    expect(p.hasAudio).toBe(true)
+    await expect(runTask({ kind: 'tts', text: 'x', voice: 'kokoro:nobody' }, ctx(fakeEngines()))).rejects.toThrow('Unknown voice')
+    await deleteModel('kokoro-82m')
   })
 
   it('refuses to run a job whose model is not downloaded', async () => {
@@ -189,6 +228,23 @@ describe('person cutout (fake matte, real decode/encode)', () => {
     expect(again.path).toBe(r.path)
   }, 60_000)
 
+  it('MK-012 clip cutout: source size (2560 px stays 2560, above 4096 capped), no audio, validated flag', async () => {
+    const big = join(dir, 'big.mp4')
+    execFileSync(binaryPaths().ffmpeg!, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=2560x1440:r=10:d=0.5', '-f', 'lavfi', '-i', 'sine=d=0.5', '-shortest', '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-preset', 'ultrafast', big])
+    await registerPaths([big])
+    expect(validateSpec({ kind: 'cutout', span: { path: big, start: 0, duration: 5e5 }, sourceSize: true })).toMatchObject({ sourceSize: true })
+    expect(validateSpec({ kind: 'cutout', span: { path: big, start: 0, duration: 5e5 }, sourceSize: 'x' })).not.toHaveProperty('sourceSize')
+    const r = (await runTask({ kind: 'cutout', span: { path: big, start: 0, duration: 5e5 }, sourceSize: true }, ctx(fakeEngines()))) as { path: string; width: number; height: number }
+    expect([r.width, r.height]).toEqual([2560, 1440])
+    const pr = await probeMedia(r.path)
+    expect([pr.width, pr.height]).toEqual([2560, 1440])
+    expect(pr.hasAudio).toBe(false)
+    // The older body-effect copy stays capped at 1920.
+    const old = (await runTask({ kind: 'cutout', span: { path: big, start: 0, duration: 5e5 } }, ctx(fakeEngines()))) as { width: number }
+    expect(old.width).toBe(1920)
+    expect(workingSize(7680, 4320, 4096)).toEqual({ width: 4096, height: 2304 })
+  }, 120_000)
+
   it('cuts out a photo to a transparent PNG', async () => {
     const r = (await runTask({ kind: 'cutout', span: { path: boxImage, start: 0, duration: 0 }, image: true }, ctx(fakeEngines()))) as { path: string }
     expect(r.path.endsWith('.png')).toBe(true)
@@ -213,6 +269,16 @@ describe('auto reframe tracking', () => {
     const moving = r.samples.filter((s) => s.weight > 0.05)
     expect(moving.length).toBeGreaterThan(4)
     expect(moving[moving.length - 1].x).toBeGreaterThan(moving[0].x + 0.2)
+  }, 30_000)
+
+  it('without the person model, follows the subject found by an installed object model (AI-009)', async () => {
+    await deleteModel('modnet')
+    await markInstalled('u2netp')
+    const r = (await runTask({ kind: 'reframe', span: { path: boxVideo, start: 0, duration: 2e6 }, samplesPerSecond: 5 }, ctx(fakeEngines()))) as Extract<AiJobResult, { kind: 'reframe' }>
+    expect(r.method).toBe('object')
+    expect(r.samples[0].x).toBeCloseTo((5 + 15) / 160, 1)
+    expect(r.samples[r.samples.length - 1].x).toBeGreaterThan(0.6)
+    await deleteModel('u2netp')
   }, 30_000)
 
   it('uses the person matte when the model is installed', async () => {

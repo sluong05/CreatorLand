@@ -68,8 +68,11 @@ const S = (s) => Math.round(s * 1e6)
   const title = texts.find((c) => c.text.fontFamily === 'Anton')
   // Template clips are grouped (a click selects the group); select just the title.
   await P((id) => window.__clPreview.editor.setState({ selection: { clipIds: [id], trackId: null } }), title.id)
-  await win.waitForFunction(() => document.querySelectorAll('[data-testid="font-family"] optgroup[label="Installed fonts"] option').length > 0, null, { timeout: 15000 })
-  const groups = await win.$$eval('[data-testid="font-family"] optgroup', (els) => els.map((g) => [g.label, [...g.querySelectorAll('option')].map((o) => o.value)]))
+  // The font picker lists the bundled fonts by group, then the installed ones.
+  await win.click('[data-testid="font-family"]')
+  await win.waitForFunction(() => JSON.parse(document.querySelector('.font-picker__list')?.dataset.sections || '[]').some(([l, f]) => l === 'Installed fonts' && f.length > 0), null, { timeout: 15000 })
+  const groups = await win.$eval('.font-picker__list', (el) => JSON.parse(el.dataset.sections))
+  await win.keyboard.press('Escape')
   const bold = groups.find(([l]) => l === 'CreatorLand: Bold & condensed')
   assert.ok(bold && bold[1].includes('Anton') && bold[1].includes('Bebas Neue'), JSON.stringify(groups.map((g) => g[0])))
   assert.ok(groups.some(([l]) => l === 'Installed fonts'), 'installed fonts listed after the bundled ones')

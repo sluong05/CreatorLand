@@ -75,3 +75,47 @@ function pruneDanglingTransitions(p: Project): void {
     if (!a || !b || a.start + a.duration !== b.start) delete p.transitions[id]
   }
 }
+
+/**
+ * Play clips backwards (or forwards again). Video clips take their separated
+ * audio along when that audio still lines up with them (same start, length,
+ * source range and speed), so picture and sound stay in sync. Freeze frames
+ * and clips without speed are skipped. Returns how many clips changed.
+ */
+export function setClipsReverse(p: Project, ids: readonly Id[], reverse: boolean): number {
+  const targets = new Set<Id>()
+  for (const id of ids) {
+    const c = p.clips[id]
+    if (!c || !isMediaClip(c) || (c.type === 'video' && c.freezeFrame)) continue
+    targets.add(c.id)
+    if (c.type !== 'video') continue
+    for (const a of Object.values(p.clips)) {
+      if (a.type !== 'audio' || a.linkedClipId !== c.id) continue
+      if (a.start === c.start && a.duration === c.duration && a.sourceIn === c.sourceIn && Math.abs(a.speed - c.speed) < 1e-9 && a.reverse === c.reverse) targets.add(a.id)
+    }
+  }
+  if (!targets.size) throw new Error('Select a video or audio clip to reverse')
+  let n = 0
+  for (const id of targets) {
+    const c = p.clips[id] as MediaClip
+    if (getTrack(p, c.trackId)?.locked) throw new Error('Track is locked')
+    if (c.reverse === reverse) continue
+    c.reverse = reverse
+    n++
+  }
+  return n
+}
+
+/** Constant speed range offered in the Speed panel. */
+export const MIN_CLIP_SPEED = 0.1
+export const MAX_CLIP_SPEED = 100
+
+/**
+ * Constant speed that makes a clip last `durationUs` on the timeline while
+ * showing the same source span (clamped to the speed range). NaN-safe.
+ */
+export function speedForDuration(clip: Pick<MediaClip, 'duration' | 'speed'>, durationUs: number): number {
+  const span = clip.duration * clip.speed
+  if (!(durationUs > 0) || !(span > 0)) return Math.min(MAX_CLIP_SPEED, Math.max(MIN_CLIP_SPEED, clip.speed || 1))
+  return Math.min(MAX_CLIP_SPEED, Math.max(MIN_CLIP_SPEED, span / durationUs))
+}

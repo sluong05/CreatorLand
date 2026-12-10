@@ -29,6 +29,11 @@ export interface VideoItem {
    * blur blends them; see `historyFrame`).
    */
   history?: boolean
+  /**
+   * The element plays a reversed copy of the media (main/media/reverse.ts):
+   * `desired` is still a source time and is mapped to (duration − desired).
+   */
+  reversed?: boolean
 }
 
 /** A presented frame copied for blending. */
@@ -182,7 +187,9 @@ export class VideoPool {
       if (!e.keepHistory && e.history.length) e.history = []
       if (e.error || e.el.readyState < 1) continue // wait for metadata
       const dur = Number.isFinite(e.el.duration) ? e.el.duration : Infinity
-      const desired = Math.min(it.desired, Math.max(0, dur - it.frameDur / 2))
+      // Reversed copy: the source frame starting at p shows during reversed [dur − p − frameDur, dur − p).
+      const want = it.reversed && Number.isFinite(dur) ? dur - it.desired - it.frameDur / 2 : it.desired
+      const desired = Math.min(Math.max(0, want), Math.max(0, dur - it.frameDur / 2))
       // While playing, compare the presented frame (extrapolated to now) rather than currentTime.
       let current = e.el.currentTime
       const pr = e.presented
@@ -279,6 +286,19 @@ export class VideoPool {
     } catch {
       return null
     }
+  }
+
+  /** The element has a drawable frame and isn't seeking (PF-006 cached playback). */
+  hasFrame(key: string): boolean {
+    const e = this.entries.get(key)
+    return !!e && !e.error && e.el.readyState >= 2 && e.el.videoWidth > 0 && !e.el.seeking && e.seekTarget == null
+  }
+
+  /** Paused: the element shows the frame containing source time `time` (s) of a file with frames `frameDur` long. */
+  settledAt(key: string, time: number, frameDur: number): boolean {
+    const e = this.entries.get(key)
+    if (!e || !this.hasFrame(key) || !e.el.paused) return false
+    return Math.floor(e.el.currentTime / frameDur + 1e-3) === Math.floor(time / frameDur + 1e-3)
   }
 
   /** Drawable frame for a clip, or null (not loaded / error). */

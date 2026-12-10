@@ -13,7 +13,8 @@
  *    stalls or a jump of the playhead).
  */
 import type { ResolvedFrame } from '../composition/resolve'
-import { sourceTimeAt, visibleStart } from '../composition/resolve'
+import { flattenLayers, layerClip, sourceTimeAt, videoSourceTimeAt, visibleStart } from '../composition/resolve'
+import { clipDerivedVideo } from '../media/derivedVideo'
 import { isVisualTrackKind } from '../model/queries'
 import { instantSpeed } from '../speed/speedCurve'
 import type { Micros } from '../model/time'
@@ -62,6 +63,9 @@ export function seekTargetFor(desired: number): number {
   return Math.max(0, desired + SEEK_EPSILON)
 }
 
+/** Faster clips (up to 100×) are shown by seeking: a decoder can't play that fast. */
+export const MAX_PLAY_RATE = 16
+
 /** Chromium supports playbackRate in [1/16, 16]. */
 export function clampRate(r: number): number {
   return Math.min(16, Math.max(0.0625, r))
@@ -101,6 +105,8 @@ export interface VideoRequest {
   canPlay: boolean
   /** True for clips that start soon and are only being pre-rolled. */
   upcoming: boolean
+  /** Derived file to decode instead of the media (`VisualLayer.variant`); `sourceTime` is in its time. */
+  variant?: { path: string; offset: Micros; fps?: number }
 }
 
 /**
@@ -110,15 +116,17 @@ export interface VideoRequest {
 export function videoRequests(project: Project, frame: ResolvedFrame, t: Micros, lookahead: Micros = 0): VideoRequest[] {
   const out: VideoRequest[] = []
   const seen = new Set<string>()
-  for (const l of frame.layers) {
+  // Layers inside compound clips too (their ids are unique per compound instance).
+  for (const l of flattenLayers(frame)) {
     if (l.type !== 'video' || !l.mediaId || l.sourceTime == null) continue
-    const c = project.clips[l.clipId]
+    const c = layerClip(project, l)
     if (!c || c.type !== 'video') continue
-    seen.add(c.id)
+    seen.add(l.clipId)
     // Ramped clips and clips easing through a transition: the decoder follows the
     // instantaneous rate; drift correction absorbs the rest.
     const local = Math.round(l.time * 1e6)
-    out.push({ clipId: c.id, mediaId: c.mediaId, sourceTime: l.sourceTime, speed: instantSpeed(c, local) * l.timeRate, canPlay: !c.reverse && !c.freezeFrame, upcoming: false })
+    const speed = instantSpeed(c, local) * l.timeRate
+    out.push({ clipId: l.clipId, mediaId: c.mediaId, sourceTime: l.sourceTime, speed, canPlay: !c.reverse && !c.freezeFrame && speed <= MAX_PLAY_RATE, upcoming: false, ...(l.variant ? { variant: l.variant } : {}) })
   }
   if (lookahead > 0) {
     const visible = new Set(project.tracks.filter((tr) => isVisualTrackKind(tr.kind) && !tr.hidden).map((tr) => tr.id))
@@ -127,12 +135,16 @@ export function videoRequests(project: Project, frame: ResolvedFrame, t: Micros,
       // A transition into the clip shows it before its start.
       const shown = visibleStart(project, c)
       if (shown > t && shown <= t + lookahead) {
+        const dv = clipDerivedVideo(project, c)
+        // Where the picture starts: before the clip's source in point when a transition plays into its handle (TR-014).
+        const st0 = shown < c.start ? videoSourceTimeAt(project, c, shown) : sourceTimeAt(c, c.start, project.media[c.mediaId])
         out.push({
           clipId: c.id,
           mediaId: c.mediaId,
-          sourceTime: sourceTimeAt(c, c.start, project.media[c.mediaId]),
+          ...(dv ? { variant: { path: dv.path, offset: dv.startUs, ...(dv.flowFps ? { fps: dv.flowFps } : {}) } } : {}),
+          sourceTime: dv ? Math.max(0, Math.min(dv.endUs - dv.startUs - 1, st0 - dv.startUs)) : st0,
           speed: instantSpeed(c, 0),
-          canPlay: !c.reverse && !c.freezeFrame,
+          canPlay: !c.reverse && !c.freezeFrame && instantSpeed(c, 0) <= MAX_PLAY_RATE,
           upcoming: true
         })
       }

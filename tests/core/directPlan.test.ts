@@ -115,7 +115,7 @@ describe('planDirect', () => {
       ['video', 36, 24]
     ])
     expect(renderedFrames(r.plan)).toBe(12)
-    // The incoming clip picks up where the transition's eased clock leaves it.
+    // The incoming clip picks up where the transition's clock leaves it.
     const after = r.plan.segments[2] as DirectVideoSegment
     expect(after.mediaId).toBe('med_v')
     expect(after.sourceTimeUs).toBe(resolveFrame(p, frameOffsetUs(36, 30)).layers[0].sourceTime)

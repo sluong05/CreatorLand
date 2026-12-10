@@ -13,8 +13,9 @@ import { isRangeFree, isVisualTrackKind, trackIndex } from '../model/queries'
 import { secondsToUs, type Micros } from '../model/time'
 import type { ClipAnimation, Id, Project, ShapeClip, ShapeKind, ShapeProps, TextClip, TextProps, Transform } from '../model/types'
 import { TimelineError, addClip, addTrack, groupClips } from '../timeline/operations'
+import { EXTRA_TEMPLATES } from './templatesExtra'
 
-export type TemplateCategory = 'title' | 'lower-third' | 'scoreboard' | 'subtitle' | 'custom'
+export type TemplateCategory = 'title' | 'lower-third' | 'scoreboard' | 'subtitle' | 'custom' | 'callout' | 'end-card'
 
 export interface TemplateItem {
   /** Layer row within the template, 0 = top-most. */
@@ -31,6 +32,8 @@ export interface GraphicTemplate {
   category: TemplateCategory
   builtIn?: boolean
   createdAt?: string
+  /** Position among the user's templates (TP-005 reorder). */
+  order?: number
   items: TemplateItem[]
 }
 
@@ -151,6 +154,7 @@ export function parseTemplate(raw: unknown): GraphicTemplate | null {
     name: raw.name.slice(0, 120),
     category: 'custom',
     createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : undefined,
+    ...(typeof raw.order === 'number' && Number.isFinite(raw.order) ? { order: Math.max(0, Math.round(raw.order)) } : {}),
     items
   }
 }
@@ -432,6 +436,8 @@ export const TENNIS_TEMPLATES: GraphicTemplate[] = [
 ]
 
 BUILT_IN_TEMPLATES.push(...TENNIS_TEMPLATES)
+// TP-001: more original built-ins (titles, lower thirds, call-outs, end cards).
+BUILT_IN_TEMPLATES.push(...EXTRA_TEMPLATES)
 
 /** All templates for the library: built-ins first, then the user's own. */
 export function allTemplates(user: readonly GraphicTemplate[]): GraphicTemplate[] {

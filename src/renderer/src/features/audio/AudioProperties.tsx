@@ -4,6 +4,7 @@
  * voice cleanup, voice-over / speech-driven auto-ducking, loudness
  * normalization, noise reduction, voice enhance and a 5-band EQ.
  */
+import { DEFAULT_DUCKING } from '@core/audio/ducking'
 import '../../styles/audio.css'
 import { Loader2, Sparkles, Unlink, Undo2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
@@ -15,7 +16,8 @@ import { restoreAudio, separateAudio } from '@core/audio/operations'
 import { cleanUpSpeech } from '@core/audio/cleanup'
 import { clipSpeechSpans, needsSpeech, speechSeconds } from '@core/audio/speech'
 import { evaluateProperty } from '@core/model/keyframes'
-import type { AudibleClip, Id, Project } from '@core/model/types'
+import type { AudibleClip, AudioChannelMode, Id, Project } from '@core/model/types'
+import { CHANNEL_MODES, clipPanAt } from '@core/audio/envelope'
 import { editorStore, useEditor } from '../../state/editor'
 import { toast } from '../../state/ui'
 import { NumberField } from '../../ui/NumberField'
@@ -27,6 +29,13 @@ import { clipNeedsLoudness, measureClip } from './normalize'
 import { pcmStore } from './pcmStore'
 import { detectMediaSpeech } from './speechDetect'
 import { segmentProcessing } from './audioEngine'
+import { ApplyToAllButton } from '../attributes/ApplyToAllButton'
+import { PresetPicker } from '../properties/PresetPicker'
+import { GroupResetButton } from '../properties/GroupResetButton'
+import { AudioSectionReset } from './AudioSectionReset'
+import { PropSection } from '../properties/propTabs'
+import { AudioFxSection, VoiceChangerSection } from './AudioEffectsSections'
+import { refreshStatus, useAi } from '../ai/aiActions'
 
 const MIN_DB = -60
 const MAX_DB = Math.ceil(MAX_CLIP_DB) // +34 dB ≈ 50x, for very quiet recordings
@@ -61,6 +70,8 @@ export function AudioProperties({ clip, project }: { clip: AudibleClip; project:
   const { local } = clipLocal(clip, playhead)
   const volume = evaluateProperty(clip, 'audio.volume', Math.min(local, Math.max(0, clip.duration - 1))) ?? clip.audio.volume
   const sliderKey = useRef(once())
+  const panKey = useRef(once())
+  const pan = clipPanAt(clip, local)
   const track = project.tracks.find((t) => t.id === clip.trackId)
   const media = project.media[clip.mediaId]
   const hasOwnAudio = clip.type === 'audio' || (!!media?.hasAudio && !clip.audioDetached && !clip.freezeFrame)
@@ -80,14 +91,23 @@ export function AudioProperties({ clip, project }: { clip: AudibleClip; project:
         .finally(() => setAnalyzing(false))
     }, 400)
     return () => clearTimeout(t)
-  }, [stale, clip.id, clip.sourceIn, clip.duration, clip.speed, a.denoise.enabled, a.denoise.strength, a.voiceEnhance?.enabled, a.voiceEnhance?.amount, a.normalizeLufs, hasOwnAudio])
+  }, [stale, clip.id, clip.sourceIn, clip.duration, clip.speed, a.denoise.enabled, a.denoise.strength, a.denoise.ai, a.voiceEnhance?.enabled, a.voiceEnhance?.amount, a.normalizeLufs, hasOwnAudio])
 
   // Noise reduction / voice enhance render a processed copy of the audio once; show progress until it's ready.
   const [denoising, setDenoising] = useState(false)
   const dn = a.denoise.enabled ? Math.round(a.denoise.strength * 100) / 100 : null
   const ve = a.voiceEnhance?.enabled ? Math.round(a.voiceEnhance.amount * 100) / 100 : null
+  const aiDn = !!a.denoise.ai
+  const aiStatus = useAi((s) => s.status)
+  const dfnInstalled = !!aiStatus?.models.find((m) => m.id === 'deepfilternet3')?.installed
+  // AU-020: vocal isolation / removal (Spleeter).
+  const stem = a.stem === 'vocals' || a.stem === 'music' ? a.stem : null
+  const stemInstalled = !!aiStatus?.models.find((m) => m.id === 'spleeter-2stems')?.installed
   useEffect(() => {
-    const proc = segmentProcessing({ denoise: dn, enhance: ve })
+    if ((aiDn || stem) && !aiStatus) void refreshStatus()
+  }, [aiDn, stem, aiStatus])
+  useEffect(() => {
+    const proc = segmentProcessing({ denoise: aiDn ? null : dn, enhance: ve, neural: aiDn ? dn : null, stem })
     if (!proc || !media || media.missing) return
     const path = exportAudioPath(media)
     if (pcmStore.infoNow(path, proc) !== undefined) return
@@ -97,7 +117,7 @@ export function AudioProperties({ clip, project }: { clip: AudibleClip; project:
     return () => {
       live = false
     }
-  }, [dn, ve, media])
+  }, [dn, ve, aiDn, stem, stemInstalled, media])
 
   // Speech clips need their speech found once per file (drives ducking).
   const speechMissing = needsSpeech(media, clip) && hasOwnAudio
@@ -116,6 +136,7 @@ export function AudioProperties({ clip, project }: { clip: AudibleClip; project:
 
   if (clip.type === 'video' && !hasOwnAudio) {
     return (
+      <PropSection id="audio">
       <div className="prop-section audio-props">
         <div className="prop-section__title">Audio</div>
         {clip.audioDetached && media?.hasAudio ? (
@@ -129,6 +150,7 @@ export function AudioProperties({ clip, project }: { clip: AudibleClip; project:
           <p className="library-note">This clip has no audio.</p>
         )}
       </div>
+      </PropSection>
     )
   }
 
@@ -137,8 +159,14 @@ export function AudioProperties({ clip, project }: { clip: AudibleClip; project:
 
   return (
     <>
+      <PropSection id="audio">
       <div className="prop-section audio-props" data-testid="audio-props">
-        <div className="prop-section__title">Audio</div>
+        <div className="prop-title-row">
+          <span className="prop-section__title">Audio</span>
+          <PresetPicker clipId={clip.id} kind="audio" />
+          <GroupResetButton clipId={clip.id} group="audio" />
+          <ApplyToAllButton clipId={clip.id} group="audio" />
+        </div>
         <div className="kf-field">
           <NumberField
             label="Volume"
@@ -187,7 +215,59 @@ export function AudioProperties({ clip, project }: { clip: AudibleClip; project:
           </button>
         )}
       </div>
+      </PropSection>
 
+      <PropSection id="audio">
+      <div className="prop-section audio-props" data-testid="audio-pan">
+        <div className="prop-title-row">
+          <span className="prop-section__title">Pan and channels</span>
+          <AudioSectionReset clipId={clip.id} section="pan" />
+        </div>
+        <div className="kf-field">
+          <NumberField
+            label="Pan"
+            value={Math.round(pan * 100)}
+            precision={0}
+            step={5}
+            min={-100}
+            max={100}
+            suffix={pan < -0.005 ? 'L' : pan > 0.005 ? 'R' : ''}
+            onChange={(v, k) => setAnimatedValue(clip.id, 'Pan', 'audio.pan', Math.max(-1, Math.min(1, Math.round(v) / 100)), k)}
+          />
+          <KeyframeButton clip={clip} paths={['audio.pan']} label="Pan" nav={false} />
+        </div>
+        <input
+          type="range"
+          className="audio-props__slider"
+          aria-label="Pan"
+          data-testid="pan-slider"
+          min={-100}
+          max={100}
+          step={1}
+          value={Math.round(pan * 100)}
+          onPointerDown={() => (panKey.current = once())}
+          onDoubleClick={() => setAnimatedValue(clip.id, 'Pan', 'audio.pan', 0, once())}
+          onChange={(e) => setAnimatedValue(clip.id, 'Pan', 'audio.pan', Number(e.target.value) / 100, panKey.current)}
+        />
+        <label className="audio-props__row">
+          <span>Channels</span>
+          <select
+            value={a.channels ?? 'stereo'}
+            aria-label="Channels"
+            data-testid="channel-mode"
+            onChange={(e) => update(clip.id, 'Audio channels', once(), (c) => void (c.audio.channels = e.target.value as AudioChannelMode))}
+          >
+            {CHANNEL_MODES.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      </PropSection>
+
+      <PropSection id="audioVoice">
       <div className="prop-section audio-props" data-testid="audio-cleanup">
         <div className="prop-section__title">Clean up</div>
         <button
@@ -206,7 +286,9 @@ export function AudioProperties({ clip, project }: { clip: AudibleClip; project:
         </button>
         <span className="library-note">Noise removal, voice enhance, loudness and auto-ducking in one click. Fine-tune each one below.</span>
       </div>
+      </PropSection>
 
+      <PropSection id="audioVoice">
       <div className="prop-section audio-props">
         <div className="prop-section__title">Voice-over and ducking</div>
         <label className="prop-check" data-tooltip="Clips with ducking on dip while someone talks in this clip">
@@ -261,10 +343,45 @@ export function AudioProperties({ clip, project }: { clip: AudibleClip; project:
           />
           Lower automatically while someone talks
         </label>
+        {a.duckUnderVoice && !track?.voiceover && !a.speech && (
+          <label className="prop-check" data-testid="duck-clip-amount">
+            <input
+              type="checkbox"
+              checked={a.duckDb !== undefined}
+              onChange={(e) =>
+                update(clip.id, e.target.checked ? 'Own ducking depth' : 'Project ducking depth', once(), (c) => {
+                  if (e.target.checked) c.audio.duckDb = project.settings.ducking?.amountDb ?? DEFAULT_DUCKING.amountDb
+                  else delete c.audio.duckDb
+                })
+              }
+            />
+            Own depth
+            {a.duckDb !== undefined && (
+              <>
+                <input
+                  type="range"
+                  min={-40}
+                  max={-1}
+                  step={1}
+                  value={a.duckDb}
+                  aria-label="Clip ducking depth"
+                  data-testid="duck-clip-db"
+                  onChange={(e) => update(clip.id, 'Clip ducking depth', `duckdb-${clip.id}`, (c) => void (c.audio.duckDb = Number(e.target.value)))}
+                />
+                <span className="mono">{a.duckDb} dB</span>
+              </>
+            )}
+          </label>
+        )}
       </div>
+      </PropSection>
 
+      <PropSection id="audioVoice">
       <div className="prop-section audio-props">
-        <div className="prop-section__title">Enhance</div>
+        <div className="prop-title-row">
+          <span className="prop-section__title">Enhance</span>
+          <AudioSectionReset clipId={clip.id} section="enhance" />
+        </div>
         <label className="prop-check">
           <input
             type="checkbox"
@@ -325,6 +442,22 @@ export function AudioProperties({ clip, project }: { clip: AudibleClip; project:
             <span className="mono">{Math.round(a.denoise.strength * 100)}%</span>
           </label>
         )}
+        {a.denoise.enabled && (
+          <label className="prop-check" data-tooltip="Neural speech enhancement (DeepFilterNet 3, runs on this Mac). Removes background noise from voices much better than the standard filter.">
+            <input
+              type="checkbox"
+              data-testid="denoise-ai"
+              checked={aiDn}
+              onChange={(e) => update(clip.id, e.target.checked ? 'AI noise removal' : 'Standard noise reduction', once(), (c) => void (c.audio.denoise.ai = e.target.checked || undefined))}
+            />
+            AI noise removal
+          </label>
+        )}
+        {a.denoise.enabled && aiDn && aiStatus && !dfnInstalled && (
+          <span className="library-note" data-testid="denoise-ai-missing">
+            Download “Voice: DeepFilterNet 3” in the AI panel. Standard noise reduction is used until then.
+          </span>
+        )}
         <label className="prop-check" data-tooltip="Cuts rumble and mud, adds clarity and evens out quiet and loud words">
           <input
             type="checkbox"
@@ -357,11 +490,38 @@ export function AudioProperties({ clip, project }: { clip: AudibleClip; project:
             <span className="mono">{Math.round(a.voiceEnhance.amount * 100)}%</span>
           </label>
         )}
+        <label className="audio-props__row" data-tooltip="Splits voice from music with the Spleeter model (runs on this Mac). The original file is kept; switch back any time.">
+          <span>Voice / music</span>
+          <select
+            data-testid="audio-stem"
+            value={stem ?? ''}
+            aria-label="Voice and music separation"
+            onChange={(e) => {
+              const v = e.target.value === 'vocals' || e.target.value === 'music' ? e.target.value : null
+              update(clip.id, v === 'vocals' ? 'Isolate voice' : v === 'music' ? 'Remove vocals' : 'Keep voice and music', once(), (c) => void (c.audio.stem = v))
+            }}
+          >
+            <option value="">Voice and music</option>
+            <option value="vocals">Isolate voice</option>
+            <option value="music">Remove vocals</option>
+          </select>
+        </label>
+        {stem && aiStatus && !stemInstalled && (
+          <span className="library-note" data-testid="audio-stem-missing">
+            Download “Voice: Spleeter vocal isolation” in the AI panel. The full mix plays until then.
+          </span>
+        )}
       </div>
+      </PropSection>
+
+      <PropSection id="audioVoice">,
+      {hasOwnAudio && <VoiceChangerSection clip={clip} />}
+      {hasOwnAudio && <AudioFxSection clip={clip} />}
 
       <div className="prop-section audio-props">
         <div className="prop-section__title prop-row">
           Equalizer
+          <AudioSectionReset clipId={clip.id} section="eq" />
           <select
             value={a.eqPreset && EQ_PRESETS[a.eqPreset] ? a.eqPreset : a.eq.length ? 'custom' : 'flat'}
             aria-label="EQ preset"
@@ -414,6 +574,7 @@ export function AudioProperties({ clip, project }: { clip: AudibleClip; project:
           ))}
         </div>
       </div>
+      </PropSection>
     </>
   )
 }

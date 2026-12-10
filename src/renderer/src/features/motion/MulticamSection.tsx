@@ -9,6 +9,7 @@ import type { Id, MulticamGroup, Project, VideoClip } from '@core/model/types'
 import { editorStore, useEditor } from '../../state/editor'
 import { toast } from '../../state/ui'
 import { api } from '../../platform/api'
+import { startMediaJob } from '../library/mediaJobs'
 import { isEditableTarget } from '../../platform/shortcuts'
 
 /** Sync the selected video clips' media by audio and build a multicam edit. */
@@ -40,6 +41,11 @@ export async function createMulticamFromSelection(): Promise<boolean> {
   if (!res.ok) {
     toast(res.error, 'error')
     return false
+  }
+  // PF-017: angles play side by side and cut anywhere: give them intra-frame proxies (instant seeks).
+  for (const id of mediaIds) {
+    const m = editorStore.getState().project.media[id]
+    if (m && !m.missing && !m.proxyPath?.includes('-intra')) void startMediaJob('proxy', m, { intra: true })
   }
   toast(weak ? `Multi-camera clip created. ${weak} angle(s) didn't match clearly by audio; check their sync.` : 'Multi-camera clip created and synced by audio', 'info')
   return true

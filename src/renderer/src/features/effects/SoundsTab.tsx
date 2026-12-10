@@ -8,7 +8,10 @@ import { matchesQuery, sfxSearchText, type SfxCatalog } from '@shared/sfx'
 import { api } from '../../platform/api'
 import { editorStore } from '../../state/editor'
 import { toast } from '../../state/ui'
-import { CategoryChips, SearchBox, useCategory } from './LibraryGrid'
+import { CategoryChips, ChipEmpty, FavoriteStar, SearchBox, isLibraryChip, useCategory, useChipItems } from './LibraryGrid'
+import { openContextMenu } from '../../ui/ContextMenu'
+import { libraryMenu } from './libraryMenu'
+import { markUsed } from '../../state/userLibrary'
 import { PackManager, usePacks } from './packs'
 import { SOUND_DRAG_TYPE, encodeSoundRef, mediaForPath, soundFilePath, soundRefName, type SoundRef } from './soundDrag'
 
@@ -167,6 +170,18 @@ function Row({ e, hover }: { e: Entry; hover: boolean }) {
         clear()
         if (hover && playingKey === e.key) stopPreview()
       }}
+      onContextMenu={(ev) =>
+        openContextMenu(
+          ev,
+          libraryMenu({
+            kind: 'sound',
+            id: e.key,
+            name: e.name,
+            addToTimeline: { run: () => void addSoundRef(e.ref, e.name).then((id) => id && markUsed('sound', e.key)) },
+            preview: { label: playing ? 'Stop preview' : 'Play preview', run: () => (playing ? stopPreview() : void startPreview(e.key, e.ref)) }
+          })
+        )
+      }
     >
       <button
         type="button"
@@ -178,7 +193,8 @@ function Row({ e, hover }: { e: Entry; hover: boolean }) {
       </button>
       <span className="fx-sound__name">{e.name}</span>
       <span className="fx-sound__meta">{e.meta}</span>
-      <button type="button" className="fx-sound__add" aria-label={`Add ${e.name}`} onClick={() => void addSoundRef(e.ref, e.name)} data-testid={`add-sound-${e.key}`}>
+      <FavoriteStar kind="sound" id={e.key} name={e.name} />
+      <button type="button" className="fx-sound__add" aria-label={`Add ${e.name}`} onClick={() => void addSoundRef(e.ref, e.name).then((id) => id && markUsed('sound', e.key))} data-testid={`add-sound-${e.key}`}>
         <Plus size={14} />
       </button>
     </div>
@@ -231,7 +247,7 @@ export function SoundsTab() {
     return out
   }, [catalog, categories])
 
-  const items = useMemo(() => entries.filter((e) => (cat === 'all' || e.cat === cat) && (!q.trim() || matchesQuery(e.text, q))), [entries, cat, q])
+  const items = useChipItems(entries, cat, 'sound', (e) => e.key, (e) => cat === 'all' || e.cat === cat, (e) => !q.trim() || matchesQuery(e.text, q))
 
   const total = entries.length
   const sources = catalog ? Object.values(catalog.sources) : []
@@ -240,7 +256,8 @@ export function SoundsTab() {
   return (
     <div className="fx-tab">
       <SearchBox value={q} onChange={setQ} placeholder={`Search ${total.toLocaleString()} sounds`} />
-      <CategoryChips items={categories} value={cat} onChange={setCat} />
+      <CategoryChips items={categories} value={cat} onChange={setCat} library="sound" />
+      {isLibraryChip(cat) && <ChipEmpty chip={cat} count={items.length} />}
       <div className="fx-sounds__bar">
         <span className="fx-hint" data-testid="sound-count">
           {items.length.toLocaleString()} {items.length === 1 ? 'sound' : 'sounds'}

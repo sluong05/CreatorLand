@@ -14,6 +14,15 @@ function setup(): { p: Project; clip: VideoClip; cutId: string } {
   return { p, clip, cutId: cut.id }
 }
 
+function baseWith(): Project {
+  const { p, clip } = setup()
+  const c = p.clips[clip.id]
+  delete p.clips[clip.id]
+  c.id = 'c'
+  p.clips.c = c
+  return p
+}
+
 describe('body effects', () => {
   it('puts a muted cutout copy with the effect right above the clip, grouped', () => {
     for (const fx of ['outline', 'aura'] as const) {
@@ -80,11 +89,41 @@ describe('body effects', () => {
     expect(validateProject(p)).toEqual([])
   })
 
+  it('Clone ×3: three grouped full-colour cutout copies beside the player, trailing it (FX-017)', () => {
+    const { p, clip, cutId } = setup()
+    const ids = applyBodyEffect(p, clip.id, cutId, 'clone')
+    expect(ids).toHaveLength(4) // player copy + 3 clones
+    const clones = ids.slice(1).map((id) => p.clips[id] as VideoClip)
+    expect(clones.every((c) => c.mediaId === cutId && c.groupId === p.clips[clip.id].groupId && c.visual.effects.length === 0)).toBe(true)
+    expect(clones.map((c) => Math.sign(c.visual.transform.x - 0.5))).toEqual([1, -1, 1])
+    expect(clones[2].visual.transform.x).toBeGreaterThan(clones[0].visual.transform.x)
+    for (let i = 1; i < 3; i++) expect(clones[i].start).toBeGreaterThan(clones[i - 1].start)
+    expect(clones.every((c) => c.start + c.duration === clip.start + clip.duration)).toBe(true)
+    expect(clones[0].visual.opacity).toBeLessThan(1)
+    expect(validateProject(p)).toEqual([])
+    // Clones are drawn under the player copy.
+    const layers = resolveFrame(p, S(4)).layers.map((l) => l.clipId)
+    expect(layers.indexOf(ids[0])).toBeGreaterThan(layers.indexOf(ids[1]))
+    expect(applyBodyEffect(baseWith(), 'c', 'med_cut', 'clone', { clones: 9 }).length).toBe(6)
+  })
+
+  it('Flame body: a wavering fire-coloured aura layer between the player and the original', () => {
+    const { p, clip, cutId } = setup()
+    const [player, flame] = applyBodyEffect(p, clip.id, cutId, 'flame')
+    const f = p.clips[flame] as VideoClip
+    expect(f.visual.effects.map((e) => e.type)).toEqual(['body-aura', 'wave'])
+    expect(f.visual.effects[0].params.hue).toBe(22)
+    const idx = (id: string) => p.tracks.findIndex((t) => t.id === p.clips[id].trackId)
+    expect(idx(player)).toBeLessThan(idx(flame))
+    expect(idx(flame)).toBeLessThan(idx(clip.id))
+    expect((p.clips[player] as VideoClip).visual.effects).toEqual([])
+  })
+
   it('refuses clips it cannot handle', () => {
     const { p, clip, cutId } = setup()
     expect(() => applyBodyEffect(p, clip.id, 'nope', 'outline')).toThrow()
     p.tracks.find((t) => t.id === clip.trackId)!.locked = true
     expect(() => applyBodyEffect(p, clip.id, cutId, 'outline')).toThrow(/locked/)
-    expect(BODY_EFFECTS.map((b) => b.id)).toEqual(['outline', 'aura', 'spotlight', 'background-blur', 'trail'])
+    expect(BODY_EFFECTS.map((b) => b.id)).toEqual(['outline', 'aura', 'spotlight', 'background-blur', 'trail', 'clone', 'flame'])
   })
 })

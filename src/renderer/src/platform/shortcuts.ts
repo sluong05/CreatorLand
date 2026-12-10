@@ -41,6 +41,103 @@ export type CommandId =
   | 'toggleSnapping'
   | 'deselect'
   | 'shortcutsDialog'
+  | 'deleteLeft'
+  | 'deleteRight'
+  | 'markIn'
+  | 'markOut'
+  | 'clearRange'
+  | 'playRange'
+  | 'toggleMagnet'
+  | 'toggleLinkage'
+  | 'shuttleReverse'
+  | 'shuttleStop'
+  | 'shuttleForward'
+  | 'renameClip'
+  | 'separateAudio'
+  | 'copyAttributes'
+  | 'pasteAttributes'
+  | 'applyTransitionToAll'
+  | 'removeSilences'
+  | 'splitScenes'
+  | 'autoAdjust'
+  | 'reverseClip'
+  | 'toggleLibraryPanel'
+  | 'togglePropertiesPanel'
+  | 'toggleTimelinePanel'
+  | 'resetLayout'
+  | 'goToTime'
+  | 'toggleSafeZones'
+  | 'toggleSkimming'
+  | 'toolSelect'
+  | 'toolBlade'
+  | 'selectLeft'
+  | 'selectRight'
+  | 'splitAll'
+  | 'nudgeLeft'
+  | 'nudgeRight'
+  | 'nudgeLeftMore'
+  | 'nudgeRightMore'
+  | 'group'
+  | 'ungroup'
+  | 'toggleEnabled'
+  | 'toggleLink'
+  | 'toggleDropMode'
+  | 'toggleKeyframe'
+  | 'prevKeyframe'
+  | 'nextKeyframe'
+  | 'fullscreenPreview'
+  | 'addBeat'
+  | 'toggleAudioScrub'
+  | 'recordVoiceover'
+  | 'toggleScopes'
+  | 'toggleCompare'
+  | 'editCover'
+  | 'projectVersions'
+  | 'importFolder'
+  | 'uiZoomIn'
+  | 'uiZoomOut'
+  | 'uiZoomReset'
+  | 'createCompound'
+  | 'breakApartCompound'
+  | 'openCompound'
+  | 'closeCompound'
+  | 'bringForward'
+  | 'bringToFront'
+  | 'sendBackward'
+  | 'sendToBack'
+  | 'toggleMainTrack'
+  | 'resetAllProperties'
+  | 'volumeUp'
+  | 'volumeDown'
+  | 'volumeUpMore'
+  | 'volumeDownMore'
+  | 'showSpeed'
+  | 'showCurveSpeed'
+  | 'addMarkerNextColor'
+  | 'previewZoomIn'
+  | 'previewZoomOut'
+  | 'previewZoomFit'
+  | 'toggleRulers'
+  | 'toggleGuides'
+  | 'focusNextPanel'
+  | 'focusPrevPanel'
+  | 'historyPanel'
+  | 'snapshotFrame'
+  | 'toggleFpsMeter'
+  | 'gettingStarted'
+  | 'slideshow'
+  | 'autoCut'
+  | 'crossfadeAudio'
+  | 'syncAudioToVideo'
+  | 'recordScreen'
+  | 'recordCamera'
+  | 'addColorMatte'
+  | 'renderPreview'
+  | 'cancelRender'
+  | 'toggleLoop'
+  | 'upscaleClip'
+  | 'removeObject'
+  | 'photo3d'
 
 export type ShortcutMap = Record<CommandId, string[]>
 
@@ -70,15 +167,113 @@ export const DEFAULT_SHORTCUTS: ShortcutMap = {
   import: ['Mod+I'],
   prevEdit: ['ArrowUp'],
   nextEdit: ['ArrowDown'],
-  prevMarker: ['Shift+ArrowUp'],
-  nextMarker: ['Shift+ArrowDown'],
+  prevMarker: ['Shift+ArrowUp', 'Alt+Shift+M'],
+  nextMarker: ['Shift+ArrowDown', 'Shift+M'],
   secondBack: ['Shift+ArrowLeft'],
   secondForward: ['Shift+ArrowRight'],
   zoomToFit: ['Shift+Z'],
   toggleRipple: ['Mod+Shift+R'],
   toggleSnapping: ['N'],
-  deselect: ['Escape'],
-  shortcutsDialog: ['Mod+/']
+  deselect: ['Escape', 'Mod+Shift+A'],
+  shortcutsDialog: ['Mod+/'],
+  deleteLeft: ['Q'],
+  deleteRight: ['W'],
+  markIn: ['I'],
+  markOut: ['O'],
+  clearRange: ['Alt+X'],
+  playRange: ['Shift+Space'],
+  toggleMagnet: ['P'],
+  toggleLinkage: ['`', 'Shift+~'],
+  shuttleReverse: ['J'],
+  shuttleStop: ['K'],
+  shuttleForward: ['L'],
+  renameClip: ['F2'],
+  separateAudio: ['Alt+Shift+S'],
+  copyAttributes: ['Mod+Alt+C'],
+  pasteAttributes: ['Mod+Alt+V'],
+  applyTransitionToAll: [],
+  removeSilences: ['Mod+Alt+S'],
+  splitScenes: ['Mod+Alt+D'],
+  autoAdjust: [],
+  reverseClip: ['Alt+Shift+R'],
+  toggleLibraryPanel: ['Mod+1'],
+  togglePropertiesPanel: ['Mod+2'],
+  toggleTimelinePanel: ['Mod+3'],
+  resetLayout: [],
+  goToTime: ['Mod+J'],
+  toggleSafeZones: [],
+  toggleSkimming: ['S'],
+  toolSelect: ['A'],
+  toolBlade: ['B'],
+  selectLeft: ['['],
+  selectRight: [']'],
+  splitAll: ['Mod+Shift+B'],
+  nudgeLeft: ['Alt+ArrowLeft'],
+  nudgeRight: ['Alt+ArrowRight'],
+  nudgeLeftMore: ['Alt+Shift+ArrowLeft'],
+  nudgeRightMore: ['Alt+Shift+ArrowRight'],
+  group: ['Mod+G'],
+  ungroup: ['Mod+Shift+G'],
+  toggleEnabled: ['V'],
+  toggleLink: ['Mod+L'],
+  toggleDropMode: [],
+  toggleKeyframe: ['Alt+K'],
+  prevKeyframe: ['Alt+['],
+  nextKeyframe: ['Alt+]'],
+  // ⌘⇧F is Freeze frame (app menu) and ⌃⌘F is the window's own full screen, so the preview gets ⌘⌥F.
+  fullscreenPreview: ['Mod+Alt+F'],
+  addBeat: ['Shift+B'],
+  toggleAudioScrub: ['Shift+S'],
+  recordVoiceover: ['R'],
+  toggleScopes: ['Alt+Shift+W'],
+  toggleCompare: ['Alt+B'],
+  editCover: [],
+  projectVersions: [],
+  importFolder: ['Mod+Shift+I'],
+  uiZoomIn: ['Mod+Alt+='],
+  uiZoomOut: ['Mod+Alt+-'],
+  uiZoomReset: ['Mod+Alt+0'],
+  createCompound: ['Alt+G'],
+  breakApartCompound: ['Alt+Shift+G'],
+  openCompound: [],
+  closeCompound: [],
+  bringForward: ['Mod+]'],
+  bringToFront: ['Mod+Alt+]'],
+  sendBackward: ['Mod+['],
+  sendToBack: ['Mod+Alt+['],
+  toggleMainTrack: [],
+  resetAllProperties: [],
+  volumeUp: ['Mod+Alt+.'],
+  volumeDown: ['Mod+Alt+,'],
+  volumeUpMore: ['Mod+Alt+Shift+.'],
+  volumeDownMore: ['Mod+Alt+Shift+,'],
+  showSpeed: ['Mod+R'],
+  showCurveSpeed: ['Alt+Shift+B'],
+  addMarkerNextColor: ['Alt+M'],
+  previewZoomIn: ['Alt+Shift+='],
+  previewZoomOut: ['Alt+Shift+-'],
+  previewZoomFit: ['Alt+Shift+Z'],
+  toggleRulers: ['Mod+Alt+Shift+R'],
+  toggleGuides: ['Mod+;'],
+  focusNextPanel: ['F6'],
+  focusPrevPanel: ['Shift+F6'],
+  historyPanel: ['Mod+Alt+Z'],
+  snapshotFrame: [],
+  toggleFpsMeter: [],
+  gettingStarted: [],
+  slideshow: [],
+  autoCut: [],
+  crossfadeAudio: ['Alt+Shift+X'],
+  syncAudioToVideo: [],
+  recordScreen: [],
+  recordCamera: [],
+  addColorMatte: [],
+  renderPreview: ['Mod+Alt+R'],
+  cancelRender: [],
+  toggleLoop: ['Mod+Shift+L'],
+  upscaleClip: [],
+  removeObject: [],
+  photo3d: []
 }
 
 /** Native-menu items that are not editor commands (shown by name). */
@@ -105,11 +300,13 @@ export const MENU_RESERVED: Readonly<Record<string, CommandId | MenuOnlyItem>> =
   'mod+a': 'selectAll',
   'mod+s': 'save',
   'mod+e': 'export',
-  'mod+i': 'import'
+  'mod+i': 'import',
+  'mod+alt+c': 'copyAttributes',
+  'mod+alt+v': 'pasteAttributes'
 }
 
 /** Commands that still fire while a text field is focused. */
-const GLOBAL_COMMANDS: ReadonlySet<CommandId> = new Set(['save', 'export'])
+const GLOBAL_COMMANDS: ReadonlySet<CommandId> = new Set(['save', 'export', 'focusNextPanel', 'focusPrevPanel'])
 
 const STORAGE_KEY = 'creatorland.shortcuts.v1'
 
@@ -211,6 +408,20 @@ export function normalizeCombo(combo: string): string {
     .join('+')
 }
 
+const ALT_PUNCTUATION: Record<string, string> = {
+  BracketLeft: '[',
+  BracketRight: ']',
+  Semicolon: ';',
+  Quote: "'",
+  Comma: ',',
+  Period: '.',
+  Slash: '/',
+  Backslash: '\\',
+  Minus: '-',
+  Equal: '=',
+  Backquote: '`'
+}
+
 /** Canonical combo string for a KeyboardEvent, e.g. "mod+shift+z". */
 export function eventCombo(e: Pick<KeyboardEvent, 'key' | 'code' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey'>, mac = isMac): string {
   const mod = mac ? e.metaKey : e.ctrlKey
@@ -218,6 +429,8 @@ export function eventCombo(e: Pick<KeyboardEvent, 'key' | 'code' | 'metaKey' | '
   if (e.code === 'Space' || key === ' ') key = 'space'
   else if (key.length === 1) key = key.toLowerCase()
   if (e.code?.startsWith('Key') && e.code.length === 4) key = e.code.slice(3).toLowerCase()
+  // ⌥ turns punctuation into other characters on macOS (⌥[ types “): use the physical key.
+  else if (e.altKey && e.code && ALT_PUNCTUATION[e.code]) key = ALT_PUNCTUATION[e.code]
   if (key === '+') key = '='
   return [mod ? 'mod' : '', e.altKey ? 'alt' : '', e.shiftKey ? 'shift' : '', key.toLowerCase()].filter(Boolean).join('+')
 }

@@ -30,8 +30,11 @@ const FILTER_NAMES: Record<ExportFormat, string> = {
   webm: 'WebM video',
   mp3: 'MP3 audio',
   wav: 'WAV audio',
+  m4a: 'M4A audio',
+  flac: 'FLAC audio',
   png: 'PNG image',
-  jpg: 'JPEG image'
+  jpg: 'JPEG image',
+  gif: 'Animated GIF'
 }
 
 const err = (e: unknown) => (e instanceof Error ? e.message : String(e))
@@ -68,6 +71,13 @@ export function registerExportIpc(): void {
       return { ok: false, error: err(e) }
     }
   })
+  ipcMain.handle(IPC.exportStartBatch, async (_e, project: unknown, settings: unknown, items: unknown): Promise<Result<unknown>> => {
+    try {
+      return { ok: true, value: await m.enqueueBatch(project, settings, items) }
+    } catch (e) {
+      return { ok: false, error: err(e) }
+    }
+  })
   ipcMain.handle(IPC.exportCancel, (_e, id: unknown) => (typeof id === 'string' ? m.cancel(id) : false))
   ipcMain.handle(IPC.exportList, () => m.list())
   ipcMain.handle(IPC.exportClearHistory, () => m.clearHistory())
@@ -91,7 +101,9 @@ export function registerExportIpc(): void {
   ipcMain.handle(IPC.exportWorkerOverlay, (e, id: unknown, index: unknown, png: unknown) => m.workerOverlay(e.sender, id, index, png))
   ipcMain.handle(IPC.exportWorkerDirect, (e, id: unknown, spec: unknown) => m.workerDirect(e.sender, id, spec))
   ipcMain.handle(IPC.exportWorkerHlgProbe, (e, id: unknown, mediaId: unknown) => m.workerHlgProbe(e.sender, id, mediaId))
-  ipcMain.handle(IPC.exportWorkerRenderBegin, (e, id: unknown, index: unknown, frames: unknown, total: unknown, size: unknown) => m.workerRenderBegin(e.sender, id, index, frames, total, size))
+  ipcMain.handle(IPC.exportWorkerRenderBegin, (e, id: unknown, index: unknown, frames: unknown, total: unknown, size: unknown, key: unknown) => m.workerRenderBegin(e.sender, id, index, frames, total, size, key))
+  ipcMain.handle(IPC.exportWorkerRenderReuse, (e, id: unknown, index: unknown, frames: unknown, total: unknown, size: unknown, key: unknown) => m.workerRenderReuse(e.sender, id, index, frames, total, size, key))
+  ipcMain.handle(IPC.exportWorkerFrameSegment, (e, id: unknown, key: unknown, frames: unknown, store: unknown) => m.workerFrameSegment(e.sender, id, key, frames, store))
   ipcMain.handle(IPC.exportWorkerRenderFrame, (e, id: unknown, data: unknown) => m.workerRenderFrame(e.sender, id, data))
   ipcMain.handle(IPC.exportWorkerRenderEnd, (e, id: unknown) => m.workerRenderEnd(e.sender, id))
   ipcMain.handle(IPC.exportWorkerEncodedBegin, (e, id: unknown, info: unknown) => m.workerEncodedBegin(e.sender, id, info))

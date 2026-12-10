@@ -11,15 +11,16 @@
  * the same `renderFrame` compositor, which is what guarantees preview/export
  * parity. See docs/ARCHITECTURE.md §5.
  */
-import { resolveFrame, type ResolvedFrame, type VisualLayer } from '@core/composition/resolve'
-import { videoRequests } from '@core/playback/videoSync'
+import { flattenLayers, layerClip, resolveFrame, type ResolvedFrame, type VisualLayer } from '@core/composition/resolve'
+import { MAX_PLAY_RATE, videoRequests } from '@core/playback/videoSync'
 import { stabilizeAt } from '@core/stabilize/stabilize'
 import { usToSeconds, type Micros } from '@core/model/time'
 import type { Project } from '@core/model/types'
 import { measureText } from '../textLayout'
 import { getSharedProcessor, renderFrame, type FrameSources, type LayerSource } from './compositor'
 import { exportPath, imageSourceFor, loadImage, mediaUrlFor, previewPath } from './mediaSource'
-import { VideoPool } from './videoPool'
+import { animatedFrames, animatedMimeFor, frameIndexAt } from './animatedImage'
+import { VideoPool, type VideoItem } from './videoPool'
 import { SequentialVideoSource } from './sequentialVideo'
 import { ensureLuts } from '../../effects/lutStore'
 import { blendFrames, Scratch, type MixImage } from './temporalDraw'
@@ -36,6 +37,15 @@ export interface FrameRendererOptions {
    * clips whose files can't be decoded this way still use seeks.
    */
   sequentialVideo?: boolean
+  /**
+   * Preview only (PF-006): rendered files of timeline segments
+   * (features/renderCache/renderCacheStore.ts `previewRenderCache`). Only
+   * returns a file for the exact project object its content key was made for.
+   */
+  renderCache?: {
+    at(project: Project, t: Micros): { key: string; path: string; start: Micros; end: Micros; fps: number } | null
+    after(project: Project, t: Micros): { cached: { key: string; path: string; start: Micros; end: Micros; fps: number } | null; start: Micros } | null
+  }
 }
 
 interface SeqEntry {
@@ -60,6 +70,11 @@ function mixKey(clipId: string, i: number): string {
   return i === 0 ? clipId : `${clipId}~mix${i}`
 }
 
+/** Pool key of the element playing a clip's reversed preview copy. */
+function revKey(clipId: string): string {
+  return `${clipId}~rev`
+}
+
 /** Sequential decoders not used for this many rendered frames are closed. */
 const SEQ_IDLE_FRAMES = 30
 
@@ -72,7 +87,9 @@ export class FrameRenderer {
   private seq = new Map<string, SeqEntry>()
   private seqTick = 0
   /** How many video frames came from sequential decoding vs. exact seeks (for tests/diagnostics). */
-  readonly stats = { sequential: 0, seeked: 0, blendedLive: 0 }
+  readonly stats = { sequential: 0, seeked: 0, blendedLive: 0, cacheFrames: 0 }
+  /** Last frame drawn from the render cache (PF-006; tests / diagnostics). */
+  lastCached: { key: string; mediaTime: number } | null = null
   /** Why files could not be decoded sequentially (deduplicated, for export notes). */
   readonly seqProblems: string[] = []
   /** True when the last `prepare` used an exact <video> seek for any layer. */
@@ -83,6 +100,8 @@ export class FrameRenderer {
   /** Frames grabbed from playing elements for this draw (stabilized layers), by clip. */
   private liveFrames = new Map<string, VideoFrame>()
   private scratch = new Scratch()
+  /** Reversed clips drawn from their reversed copy in the current live frame. */
+  private revLive = new Set<string>()
 
   constructor(opts: FrameRendererOptions) {
     this.opts = opts
@@ -97,9 +116,11 @@ export class FrameRenderer {
     return resolveFrame(project, t, { measureText })
   }
 
-  private urlFor(project: Project, mediaId: string): string | null {
+  private urlFor(project: Project, mediaId: string, variant?: { path: string } | null): string | null {
     const m = project.media[mediaId]
     if (!m) return null
+    // Derived render (noise reduction / optical flow): same file for preview and export.
+    if (variant) return mediaUrlFor(variant.path)
     return mediaUrlFor(this.opts.purpose === 'export' ? exportPath(m) : previewPath(m, !!this.opts.useProxies))
   }
 
@@ -107,9 +128,16 @@ export class FrameRenderer {
     return {
       get: (layer: VisualLayer): LayerSource | null => {
         if (!layer.mediaId) return null
-        const url = this.urlFor(project, layer.mediaId)
+        const url = this.urlFor(project, layer.mediaId, layer.variant)
         if (!url) return null
         if (layer.type === 'image') {
+          const anim = layer.imageTime != null ? this.animatedFor(project, layer.mediaId, url) : null
+          if (anim?.value) {
+            const a = anim.value
+            const bmp = a.bitmaps[frameIndexAt(a.starts, a.duration, layer.imageTime!)]
+            if (bmp) return { image: bmp, width: bmp.width, height: bmp.height, isStatic: true }
+          }
+          // Still image, or the animation is still decoding (its first frame meanwhile).
           const img = imageSourceFor(url, () => this.opts.onInvalidate?.())
           return img ? { ...img, isStatic: true } : null
         }
@@ -124,7 +152,9 @@ export class FrameRenderer {
           if (se?.keptFrame) return { image: se.keptFrame, width: se.keptFrame.width, height: se.keptFrame.height, isStatic: false }
           const sf = se?.frame
           if (sf) return { image: sf, width: sf.displayWidth, height: sf.displayHeight, isStatic: false }
-          const f = this.pool.frame(layer.clipId)
+          // Reversed copy while it plays; until it has a frame, the original element's last frame.
+          const rf = this.revLive.has(layer.clipId) ? this.pool.frame(revKey(layer.clipId)) : null
+          const f = rf ?? this.pool.frame(layer.clipId)
           return f ? { ...f, isStatic: false } : null
         }
         return null
@@ -132,13 +162,21 @@ export class FrameRenderer {
     }
   }
 
+  /** Decoded frames of an animated image layer (GIF / WebP), or null when the file isn't one. */
+  private animatedFor(project: Project, mediaId: string, url: string): ReturnType<typeof animatedFrames> | null {
+    const m = project.media[mediaId]
+    const mime = m ? animatedMimeFor(m.path) : null
+    return mime ? animatedFrames(url, mime, () => this.opts.onInvalidate?.()) : null
+  }
+
   /** Blend of a layer's frameMix, from whichever frames are available. */
   private mixedSource(layer: VisualLayer, project: Project): LayerSource | null {
     const mix = layer.frameMix!
     // Stabilized: line every blended frame up with the one the layer's correction is for.
-    const clip = layer.stabilize ? project.clips[layer.clipId] : undefined
+    const clip = layer.stabilize ? layerClip(project, layer) : undefined
     const fps = layer.mediaId ? project.media[layer.mediaId]?.fps : undefined
-    const main = clip?.type === 'video' && layer.sourceTime != null ? stabilizeAt(clip.stabilization, layer.sourceTime, fps) : null
+    const off = layer.variant?.offset ?? 0
+    const main = clip?.type === 'video' && layer.sourceTime != null ? stabilizeAt(clip.stabilization, layer.sourceTime + off, fps) : null
     const images: MixImage[] = []
     let w = 0
     let h = 0
@@ -154,7 +192,7 @@ export class FrameRenderer {
         w = img.width
         h = img.height
       }
-      const own = main && clip?.type === 'video' ? stabilizeAt(clip.stabilization, m.time, fps) : null
+      const own = main && clip?.type === 'video' ? stabilizeAt(clip.stabilization, m.time + off, fps) : null
       images.push({ image: img.image, weight: m.weight, offset: own && main ? { x: own.x - main.x, y: own.y - main.y } : undefined })
     })
     if (images.length < 2 && this.mixMode === 'history') return null
@@ -162,6 +200,15 @@ export class FrameRenderer {
     const canvas = blendFrames(this.scratch, layer.clipId, w, h, images)
     if (!canvas) return null
     return { image: canvas as unknown as LayerSource['image'], width: w, height: h, isStatic: false }
+  }
+
+  /** URL of the reversed preview copy to play for a reversed clip, or null (not reversed / not ready / export). */
+  private reversedUrl(project: Project, clipId: string, mediaId: string, speed: number): string | null {
+    if (this.opts.purpose !== 'preview') return null
+    const c = project.clips[clipId]
+    if (c?.type !== 'video' || !c.reverse || c.freezeFrame || speed > MAX_PLAY_RATE) return null
+    const m = project.media[mediaId]
+    return m?.reversedPath && !m.missing ? mediaUrlFor(m.reversedPath) : null
   }
 
   private frameDur(project: Project, mediaId: string): number {
@@ -184,17 +231,32 @@ export class FrameRenderer {
   ): ResolvedFrame {
     const resolved = this.resolve(project, t)
     const frame = adjust ? adjust(resolved) : resolved
+    // PF-006: a rendered file of this segment (same content key) plays instead of live compositing.
+    const cache = this.opts.purpose === 'preview' && frame === resolved ? this.cacheItems(project, t, playing) : null
+    if (cache?.ready) {
+      this.pool.sync([...cache.items, ...cache.prerollLive(project)], playing)
+      this.drawCached(c, cache.key)
+      return frame
+    }
     const reqs = videoRequests(project, frame, t, playing ? PREROLL : 0)
-    const mixes = new Map(frame.layers.filter((l) => l.frameMix).map((l) => [l.clipId, l.frameMix!]))
+    const mixes = new Map(flattenLayers(frame).filter((l) => l.frameMix).map((l) => [l.clipId, l.frameMix!]))
+    this.revLive.clear()
     this.mixMode = playing ? 'history' : 'exact'
     this.scratch.prune()
     this.pool.sync(
-      reqs.flatMap((r) => {
-        const url = this.urlFor(project, r.mediaId)
+      [...(cache?.items ?? []), ...reqs.flatMap((r) => {
+        const url = this.urlFor(project, r.mediaId, r.variant)
         if (!url) return []
-        const frameDur = this.frameDur(project, r.mediaId)
+        const frameDur = r.variant?.fps ? 1 / r.variant.fps : this.frameDur(project, r.mediaId)
         const item = { key: r.clipId, url, desired: usToSeconds(r.sourceTime), speed: r.speed, canPlay: r.canPlay && !r.upcoming, frameDur }
         const mix = mixes.get(r.clipId)
+        // Reversed clip with a reversed copy ready: while playing, play that copy forwards (smooth)
+        // instead of seeking the original backwards frame by frame. Paused frames stay exact seeks.
+        const rev = playing && !mix && !r.variant ? this.reversedUrl(project, r.clipId, r.mediaId, r.speed) : null
+        if (rev) {
+          if (!r.upcoming) this.revLive.add(r.clipId)
+          return [{ ...item, key: revKey(r.clipId), url: rev, canPlay: !r.upcoming, reversed: true }]
+        }
         if (!mix) return [item]
         if (playing && item.canPlay) {
           // Play slightly ahead of the newest frame needed and blend the frames the element just showed.
@@ -202,7 +264,7 @@ export class FrameRenderer {
         }
         // Paused / scrubbing / reversed: one element per blended frame, each seeked exactly.
         return mix.map((m, i) => ({ ...item, key: mixKey(r.clipId, i), desired: usToSeconds(m.time), canPlay: false }))
-      }),
+      })],
       playing
     )
     // While playing, the element can be a frame (or more, on a busy machine) off the resolved source
@@ -219,7 +281,7 @@ export class FrameRenderer {
           if (!vf || clip?.type !== 'video') return l
           grabbed.push(vf)
           this.liveFrames.set(l.clipId, vf)
-          const st = stabilizeAt(clip.stabilization, vf.timestamp, project.media[clip.mediaId]?.fps)
+          const st = stabilizeAt(clip.stabilization, vf.timestamp + (l.variant?.offset ?? 0), project.media[clip.mediaId]?.fps)
           return st ? { ...l, stabilize: st } : l
         })
       }
@@ -233,6 +295,51 @@ export class FrameRenderer {
     return frame
   }
 
+  /**
+   * PF-006: pool items for the cached render under `t` (and the next cached one
+   * when close), whether its element already shows the right frame, and the
+   * live clips to pre-roll when the cached stretch ends soon.
+   */
+  private cacheItems(project: Project, t: Micros, playing: boolean): { key: string; ready: boolean; items: VideoItem[]; prerollLive: (p: Project) => VideoItem[] } | null {
+    const rc = this.opts.renderCache
+    const hit = rc?.at(project, t)
+    if (!rc || !hit) return null
+    const frameDur = 1 / hit.fps
+    const key = `rc:${hit.key}`
+    const desired = Math.max(0, (t - hit.start) / 1e6)
+    const items: VideoItem[] = [{ key, url: mediaUrlFor(hit.path), desired, speed: 1, canPlay: true, frameDur }]
+    const next = playing && hit.end - t <= PREROLL ? rc.after(project, t) : null
+    if (next?.cached) items.push({ key: `rc:${next.cached.key}`, url: mediaUrlFor(next.cached.path), desired: 0, speed: 1, canPlay: false, frameDur })
+    // Pre-roll whatever plays live after the cached stretch, so the switch back is seamless.
+    const prerollLive = (p: Project): VideoItem[] => {
+      if (!next || next.cached) return []
+      const f = this.resolve(p, next.start)
+      return videoRequests(p, f, next.start, 0).flatMap((r) => {
+        const url = this.urlFor(p, r.mediaId, r.variant)
+        if (!url) return []
+        const fd = r.variant?.fps ? 1 / r.variant.fps : this.frameDur(p, r.mediaId)
+        return [{ key: r.clipId, url, desired: usToSeconds(r.sourceTime), speed: r.speed, canPlay: false, frameDur: fd }]
+      })
+    }
+    // Playing: the element just has to have a frame (sync keeps it on time; during a catch-up
+    // seek it briefly holds the previous one, like any clip). Paused: exactly the right frame.
+    const ready = playing ? this.pool.frame(key) != null : this.pool.settledAt(key, desired, frameDur)
+    return { key, ready, items, prerollLive }
+  }
+
+  private drawCached(c: CanvasRenderingContext2D, key: string): void {
+    const f = this.pool.frame(key)
+    if (!f) return
+    c.save()
+    c.setTransform(1, 0, 0, 1, 0, 0)
+    c.imageSmoothingEnabled = true
+    c.imageSmoothingQuality = 'high'
+    c.drawImage(f.image, 0, 0, c.canvas.width, c.canvas.height)
+    c.restore()
+    this.stats.cacheFrames++
+    this.lastCached = { key: key.slice(3), mediaTime: f.image.currentTime }
+  }
+
   /** Wait until every source needed for time `t` holds the exact frame. */
   async prepare(project: Project, t: Micros): Promise<ResolvedFrame> {
     this.preparedProject = project
@@ -241,12 +348,23 @@ export class FrameRenderer {
     const frame = this.resolve(project, t)
     const jobs: Promise<unknown>[] = [ensureLuts(project)]
     this.lastPrepareSeeked = false
-    for (const l of frame.layers) {
+    // A canvas background photo (VE-024).
+    if (frame.background.type === 'image') {
+      const url = this.urlFor(project, frame.background.mediaId)
+      if (url) jobs.push(loadImage(url).ready)
+    }
+    // Layers inside compound clips need their sources too.
+    for (const l of flattenLayers(frame)) {
       if (!l.mediaId) continue
-      const url = this.urlFor(project, l.mediaId)
+      const url = this.urlFor(project, l.mediaId, l.variant)
       if (!url) continue
-      if (l.type === 'image') jobs.push(loadImage(url).ready)
-      else if (l.type === 'video' && l.frameMix) {
+      if (l.type === 'image') {
+        jobs.push(loadImage(url).ready)
+        if (l.imageTime != null) {
+          const anim = this.animatedFor(project, l.mediaId, url)
+          if (anim) jobs.push(anim.ready)
+        }
+      } else if (l.type === 'video' && l.frameMix) {
         const mix = l.frameMix
         if (this.opts.sequentialVideo) jobs.push(this.prepareSequentialMix(l.clipId, url, mix.map((m) => usToSeconds(m.time))))
         else {
@@ -404,14 +522,16 @@ export class FrameRenderer {
       if (l.type !== 'image' || !l.mediaId) continue
       const url = this.urlFor(project, l.mediaId)
       if (url) jobs.push(loadImage(url).ready)
+      const anim = url && l.imageTime != null ? this.animatedFor(project, l.mediaId, url) : null
+      if (anim) jobs.push(anim.ready)
     }
     await Promise.all(jobs)
     renderFrame(c, { ...frame, layers }, { scale, sources: this.sources(project), processor: getSharedProcessor(), placeholders: false, transparent })
   }
 
   /** Draw a frame returned by `prepare` (sources must still hold it). */
-  draw(c: CanvasRenderingContext2D, frame: ResolvedFrame, scale = 1, processor: 'auto' | 'cpu' = 'auto'): void {
-    renderFrame(c, frame, { scale, sources: this.sources(this.preparedProject!), processor: getSharedProcessor(processor), placeholders: false })
+  draw(c: CanvasRenderingContext2D, frame: ResolvedFrame, scale = 1, processor: 'auto' | 'cpu' = 'auto', transparent = false): void {
+    renderFrame(c, frame, { scale, sources: this.sources(this.preparedProject!), processor: getSharedProcessor(processor), placeholders: false, transparent })
   }
 
   /** Video decode errors for a clip (e.g. unsupported codec), for UI hints. */
@@ -434,12 +554,14 @@ export class FrameRenderer {
  *   for (const t of frameTimes) { const px = await r.renderAt(project, t); ... }
  *   r.dispose()
  */
-export function createExportRenderer(project: Project, scale = 1, opts: { sequentialVideo?: boolean } = {}) {
+export function createExportRenderer(project: Project, scale = 1, opts: { sequentialVideo?: boolean; alpha?: boolean } = {}) {
   const sequentialVideo = opts.sequentialVideo ?? true
+  // Transparent exports (PNG / ProRes 4444 / VP9 alpha): canvases keep alpha and the background is not drawn.
+  const alpha = !!opts.alpha
   const width = Math.round(project.settings.width * scale)
   const height = Math.round(project.settings.height * scale)
   const canvas = Object.assign(document.createElement('canvas'), { width, height })
-  const ctx = canvas.getContext('2d', { willReadFrequently: true, alpha: false })!
+  const ctx = canvas.getContext('2d', { willReadFrequently: true, alpha })!
   // Frames whose video all came from the sequential decoder are drawn on an
   // OffscreenCanvas: draw + pixel readback of a VideoFrame is several times
   // faster there (measured 11 ms vs 69 ms at 1080p). Frames that still use
@@ -456,10 +578,10 @@ export function createExportRenderer(project: Project, scale = 1, opts: { sequen
       const frame = await renderer.prepare(p, t)
       let c: CanvasRenderingContext2D = ctx
       if (sequentialVideo && !renderer.lastPrepareSeeked && typeof OffscreenCanvas !== 'undefined') {
-        off ??= new OffscreenCanvas(width, height).getContext('2d', { willReadFrequently: true, alpha: false })
+        off ??= new OffscreenCanvas(width, height).getContext('2d', { willReadFrequently: true, alpha })
         if (off) c = off as unknown as CanvasRenderingContext2D
       }
-      renderer.draw(c, frame, scale)
+      renderer.draw(c, frame, scale, 'auto', alpha)
       return c.getImageData(0, 0, width, height)
     },
     /**

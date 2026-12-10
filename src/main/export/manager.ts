@@ -20,14 +20,17 @@
  * stored as a short lossless file) and spliced in by the same FFmpeg graph. Originals are never written: an
  * output path that is an imported media file is refused.
  */
+import { applyLoudnessTarget } from './loudness'
 import type { ChildProcess } from 'node:child_process'
 import { once } from 'node:events'
-import { closeSync, existsSync, mkdirSync, openSync, readdirSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync, writeSync } from 'node:fs'
+import { closeSync, copyFileSync, existsSync, linkSync, readFileSync, mkdirSync, openSync, readdirSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync, writeSync } from 'node:fs'
 import { basename, dirname, extname, join, normalize } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { app, BrowserWindow, powerSaveBlocker, type WebContents } from 'electron'
 import {
   buildPlan,
+  companionAudioPath,
+  ffmetadataText,
   formatKind,
   normalizeSettings,
   validateExportSettings,
@@ -45,11 +48,16 @@ import { lutProbePicture } from '../../core/export/hlgProbe'
 import { exportCapabilities } from './encoders'
 import { EtaEstimator } from './eta'
 import { addToHistory, loadHistory, saveHistory } from './history'
+import { notifyExportFinished, showExportProgress } from './notify'
+import { isCoverPath } from '../ipc/projectTools'
+import { isCacheKey } from '../../core/render/renderCache'
+import { findRendered, pruneRenderCache, renderCachePath, renderCacheTempPath } from '../render/store'
+import { storedFramesArgs, storedFramesReadArgs } from '../render/args'
 
 interface ProjectLike {
   name?: string
   settings: { width: number; height: number }
-  media?: Record<string, { path?: string; convertedPath?: string; proxyPath?: string }>
+  media?: Record<string, { path?: string; convertedPath?: string; proxyPath?: string; reversedPath?: string; derived?: { path?: string }[] }>
 }
 
 const HW_FAILED_NOTE = 'The hardware encoder failed, so this export was finished with the software encoder (slower).'
@@ -70,6 +78,8 @@ interface Runtime {
   audioPath: string | null
   audioFd: number | null
   audioFramesWritten: number
+  /** The loudness target was applied to the audio file (once per job, even if the encode restarts). */
+  loudnessDone?: boolean
   cancelled: boolean
   eta: EtaEstimator
   lastEmit: number
@@ -79,7 +89,7 @@ interface Runtime {
   overlayDir: string | null
   overlayFiles: string[]
   /** Direct render: windows the worker rendered (transitions, PiP, ...), in timeline order. */
-  renderParts: { path: string; frames: number; written: number; width: number; height: number; done: boolean }[]
+  renderParts: { path: string; frames: number; written: number; width: number; height: number; done: boolean; key?: string; reused?: boolean }[]
   renderProc: ChildProcess | null
   renderExit: Promise<{ code: number | null; signal: string | null }> | null
   /** Rendered frames planned for the whole job / written so far (progress). */
@@ -93,6 +103,13 @@ interface Runtime {
   hardwareRun: boolean
   /** Notes added by the current FFmpeg run (dropped if it is retried). */
   runNotes: string[]
+  /** Frame-by-frame export: size of the frames the worker sends (workerBegin). */
+  frameSize: { width: number; height: number } | null
+  /** EX-029: heavy segment being kept for later exports while its frames go to the encoder. */
+  frameStore: { proc: ChildProcess; tmp: string; key: string; remaining: number; exit: Promise<number | null> } | null
+  /** EX-029: frames / segments of this job fed from the render cache. */
+  framesReused: number
+  segmentsReused: number
 }
 
 /** Paths a user picked in the export save dialog (only these may be written). */
@@ -146,7 +163,7 @@ function safeUnlink(p: string): void {
 export function wouldOverwriteMedia(out: string, project: ProjectLike): boolean {
   const n = normalize(out)
   for (const m of Object.values(project.media ?? {})) {
-    for (const p of [m.path, m.convertedPath, m.proxyPath]) if (p && normalize(p) === n) return true
+    for (const p of [m.path, m.convertedPath, m.proxyPath, m.reversedPath, ...(m.derived ?? []).map((d) => d.path)]) if (p && normalize(p) === n) return true
   }
   return isAllowed(n) && existsSync(n) && !chosenOutputs.has(n)
 }
@@ -206,7 +223,22 @@ export class ExportManager {
     if (wouldOverwriteMedia(out, project)) throw new Error('Refusing to overwrite an imported media file. Choose another name.')
     if ([this.running, ...this.queue].some((r) => r && normalize(r.job.outputPath) === out)) throw new Error('Another queued export writes to the same file')
     settings.outputPath = out
+    // Chapters (EX-025): main writes the ffmetadata file itself; a path from the renderer is never used.
+    delete settings.metadataFile
+    if (settings.chapters?.length) {
+      const meta = join(cacheSubdir('export'), `${randomUUID()}.ffmeta`)
+      writeFileSync(meta, ffmetadataText(undefined, settings.chapters, settings.range.end - settings.range.start))
+      settings.metadataFile = meta
+    }
+    // Covers come only from main's own cover folder (rendered by the editor, projectTools:writeCover).
+    if (settings.coverImagePath && !isCoverPath(settings.coverImagePath)) throw new Error('Cover image not found. Open the cover again and retry.')
 
+    // TX-053: the soft subtitle text goes to a file FFmpeg reads as a second input.
+    if (settings.softSubtitles) {
+      settings.subtitlePath = join(cacheSubdir('export'), `${randomUUID()}.srt`)
+      writeFileSync(settings.subtitlePath, settings.softSubtitles, 'utf8')
+      delete settings.softSubtitles // the job (and its history entry) keeps only the file path
+    }
     const plan = buildPlan(settings, project.settings.width, project.settings.height)
     const caps = await exportCapabilities()
     const sequence = formatKind(settings.format) === 'image' && settings.frameMode === 'sequence'
@@ -255,6 +287,10 @@ export class ExportManager {
       restart: false,
       hardwareRun: false,
       runNotes: [],
+      frameSize: null,
+      frameStore: null,
+      framesReused: 0,
+      segmentsReused: 0,
       cancelled: false,
       eta: new EtaEstimator(),
       lastEmit: 0,
@@ -263,7 +299,49 @@ export class ExportManager {
     this.queue.push(rt)
     this.emit(rt, true)
     this.pump()
+    // EX-011: the same range's mix as a separate audio file next to the video, queued right after it.
+    if (settings.companionAudio) {
+      const fmt = settings.companionAudio
+      try {
+        await this.enqueue(
+          project,
+          { ...settings, format: fmt, outputPath: companionAudioPath(out, fmt), companionAudio: null, chapters: undefined, metadataFile: undefined, coverImagePath: undefined, coverSidecar: false, includeAudio: true },
+          { allowUnchosenOutput: true }
+        )
+      } catch (e) {
+        job.notes = [...(job.notes ?? []), `The separate audio file was not queued: ${e instanceof Error ? e.message : String(e)}`]
+        this.emit(rt, true)
+      }
+    }
     return job
+  }
+
+  /**
+   * EX-031: one job per range (selected clips or marker ranges), each written
+   * next to the chosen file as `<name> - <label>.<ext>`. The chosen path must
+   * come from the save dialog; the derived names are allowed from it.
+   */
+  async enqueueBatch(projectIn: unknown, settingsIn: unknown, itemsIn: unknown): Promise<ExportJob[]> {
+    const settings = settingsIn as ExportSettings
+    const out = normalize(String(settings?.outputPath ?? ''))
+    if (!chosenOutputs.has(out)) throw new Error('Choose the output file in the save dialog')
+    if (!Array.isArray(itemsIn) || itemsIn.length === 0) throw new Error('Nothing to export')
+    if (itemsIn.length > 200) throw new Error('At most 200 files can be exported in one batch')
+    const ext = extname(out)
+    const base = out.slice(0, out.length - ext.length)
+    const jobs: ExportJob[] = []
+    const used = new Set<string>()
+    for (const [i, raw] of itemsIn.entries()) {
+      const it = raw as { start?: unknown; end?: unknown; label?: unknown }
+      const start = Number(it?.start)
+      const end = Number(it?.end)
+      if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start || start < 0) throw new Error(`Item ${i + 1} has an empty range`)
+      let label = String(it?.label ?? '').replace(/[\\/:*?"<>|\0\r\n]/g, '_').trim().slice(0, 80) || String(i + 1)
+      while (used.has(label.toLowerCase())) label = `${label} (${i + 1})`
+      used.add(label.toLowerCase())
+      jobs.push(await this.enqueue(projectIn, { ...settings, range: { start, end }, chapters: undefined, outputPath: `${base} - ${label}${ext}` }, { allowUnchosenOutput: true }))
+    }
+    return jobs
   }
 
   cancel(jobId: string): boolean {
@@ -388,7 +466,7 @@ export class ExportManager {
   async workerBegin(sender: WebContents, jobId: unknown, size: unknown): Promise<boolean> {
     const rt = this.workerJob(sender, jobId)
     if (!rt) return false
-    this.closeAudio(rt)
+    await this.finishAudio(rt)
     let renderWidth: number | undefined
     let renderHeight: number | undefined
     if (rt.plan.hasVideo) {
@@ -403,6 +481,9 @@ export class ExportManager {
       rt.restart = false
       this.resetRun(rt, rt.runNotes)
     }
+    this.dropFrameStore(rt)
+    rt.framesReused = rt.segmentsReused = 0
+    rt.frameSize = renderWidth && renderHeight ? { width: renderWidth, height: renderHeight } : null
     const { plan, hardware, args } = await this.encodePlan(rt, { renderWidth, renderHeight, audioRawPath: rt.audioPath ?? undefined })
     rt.job.videoEncoder = plan.videoEncoder
     rt.job.audioEncoder = plan.audioEncoder
@@ -457,7 +538,7 @@ export class ExportManager {
     if (!info || (info.codec !== 'h264' && info.codec !== 'hevc') || !c || !code(c.primaries) || !code(c.transfer) || !code(c.matrix)) throw new Error('Invalid encoded video')
     if (info.width !== rt.job.settings.width || info.height !== rt.job.settings.height) throw new Error('Invalid frame size')
     if (rt.job.settings.format !== 'mp4' && rt.job.settings.format !== 'mov') throw new Error('Encoded video needs MP4 or MOV')
-    this.closeAudio(rt)
+    await this.finishAudio(rt)
     const encoded: EncodedVideo = { codec: info.codec, hardware: !!info.hardware, color: { primaries: c.primaries, transfer: c.transfer, matrix: c.matrix, fullRange: !!c.fullRange } }
     const plan = buildEncodeArgs(rt.job.settings, await exportCapabilities(), { renderWidth: rt.job.settings.width, renderHeight: rt.job.settings.height, audioRawPath: rt.audioPath ?? undefined, encoded }, rt.target)
     rt.job.videoEncoder = plan.videoEncoder
@@ -528,6 +609,17 @@ export class ExportManager {
     return !rt.cancelled
   }
 
+  /** Close the temp audio file, then bring it to the loudness target if one is set (AU-057). */
+  private async finishAudio(rt: Runtime): Promise<void> {
+    this.closeAudio(rt)
+    const target = rt.job.settings.loudnessTarget
+    if (target == null || !rt.audioPath || rt.loudnessDone) return
+    rt.loudnessDone = true
+    const r = await applyLoudnessTarget(rt.audioPath, target)
+    const note = r.before == null ? 'Loudness target skipped: the mix is silent' : `Loudness ${r.before.toFixed(1)} → ${r.after?.toFixed(1) ?? '?'} LUFS (peak ${r.truePeakDb.toFixed(1)} dBTP)`
+    if (rt.job.notes.length < 12) rt.job.notes.push(note)
+  }
+
   /** Finish the temp audio file (pad with silence if the worker sent fewer samples than planned). */
   private closeAudio(rt: Runtime): void {
     if (rt.audioFd != null) {
@@ -577,23 +669,17 @@ export class ExportManager {
    * Direct render: start storing rendered window `index` (`frames` RGBA frames of
    * `size`; `total` = rendered frames in the whole export, for progress).
    */
-  workerRenderBegin(sender: WebContents, jobId: unknown, index: unknown, frames: unknown, total: unknown, size: unknown): boolean {
+  workerRenderBegin(sender: WebContents, jobId: unknown, index: unknown, frames: unknown, total: unknown, size: unknown, key?: unknown): boolean {
     const rt = this.workerJob(sender, jobId)
     if (!rt) return false
-    if (index !== rt.renderParts.length || rt.renderProc) throw new Error('Invalid rendered window')
-    if (!Number.isInteger(frames) || (frames as number) < 1 || (frames as number) > rt.plan.frames) throw new Error('Invalid rendered window frames')
-    if (!Number.isInteger(total) || (total as number) < (frames as number) || (total as number) > rt.plan.frames) throw new Error('Invalid rendered window total')
-    const s = size as { width?: unknown; height?: unknown }
-    const width = Number(s?.width)
-    const height = Number(s?.height)
-    if (!Number.isInteger(width) || !Number.isInteger(height) || width < 2 || height < 2 || width > rt.job.settings.width || height > rt.job.settings.height) throw new Error('Invalid frame size')
+    const { width, height } = this.checkRenderWindow(rt, index, frames, total, size)
     if (!rt.overlayDir) {
       rt.overlayDir = join(cacheSubdir('export'), `${rt.job.id}-overlays`)
       mkdirSync(rt.overlayDir, { recursive: true })
     }
     const path = join(rt.overlayDir, `win_${String(index).padStart(4, '0')}.mkv`)
     rt.renderTotal = total as number
-    rt.renderParts.push({ path, frames: frames as number, written: 0, width, height, done: false })
+    rt.renderParts.push({ path, frames: frames as number, written: 0, width, height, done: false, ...(isCacheKey(key) ? { key } : {}) })
     const proc = spawnFfmpeg(renderPartArgs(width, height, rt.plan.fps, path))
     rt.renderProc = proc
     rt.stderr = ''
@@ -609,6 +695,40 @@ export class ExportManager {
       proc.on('close', (code, signal) => resolve({ code, signal }))
     })
     return true
+  }
+
+  /** Validates a rendered window's position, frame counts and size (renderBegin / renderReuse). */
+  private checkRenderWindow(rt: Runtime, index: unknown, frames: unknown, total: unknown, size: unknown): { width: number; height: number } {
+    if (index !== rt.renderParts.length || rt.renderProc) throw new Error('Invalid rendered window')
+    if (!Number.isInteger(frames) || (frames as number) < 1 || (frames as number) > rt.plan.frames) throw new Error('Invalid rendered window frames')
+    if (!Number.isInteger(total) || (total as number) < (frames as number) || (total as number) > rt.plan.frames) throw new Error('Invalid rendered window total')
+    const s = size as { width?: unknown; height?: unknown }
+    const width = Number(s?.width)
+    const height = Number(s?.height)
+    if (!Number.isInteger(width) || !Number.isInteger(height) || width < 2 || height < 2 || width > rt.job.settings.width || height > rt.job.settings.height) throw new Error('Invalid frame size')
+    return { width, height }
+  }
+
+  /**
+   * EX-029: reuse a window an earlier export rendered with the same content key
+   * (core/render/renderCache.ts: every resolved layer, clip, media file, size and
+   * frame rate). The stored file is the same lossless FFV1 the worker would make
+   * again, so the export is bit-identical. 'miss' = render it.
+   */
+  workerRenderReuse(sender: WebContents, jobId: unknown, index: unknown, frames: unknown, total: unknown, size: unknown, key: unknown): 'reused' | 'miss' | false {
+    const rt = this.workerJob(sender, jobId)
+    if (!rt) return false
+    const { width, height } = this.checkRenderWindow(rt, index, frames, total, size)
+    if (!isCacheKey(key)) return 'miss'
+    const found = findRendered('export', key)
+    if (!found) return 'miss'
+    rt.renderTotal = total as number
+    rt.renderParts.push({ path: found, frames: frames as number, written: frames as number, width, height, done: true, key, reused: true })
+    rt.renderWritten += frames as number
+    const base = rt.plan.hasAudio ? 0.05 : 0
+    rt.job.progress = base + (rt.renderWritten / Math.max(1, rt.renderTotal)) * (this.renderShareEnd(rt) - base)
+    this.emit(rt)
+    return 'reused'
   }
 
   /** Direct render: one RGBA frame of the current window. False = cancelled. */
@@ -646,7 +766,27 @@ export class ExportManager {
       return { fallback: `could not store rendered frames: ${why.slice(0, 200)}` }
     }
     part.done = true
+    if (part.key) this.keepRenderedWindow(rt, part.path, part.key)
     return 'ok'
+  }
+
+  /** EX-029: keep a freshly rendered window in the render cache (hard link, else copy) for later exports. */
+  private keepRenderedWindow(rt: Runtime, path: string, key: string): void {
+    try {
+      const final = renderCachePath('export', key)
+      if (existsSync(final)) return
+      const tmp = renderCacheTempPath('export', key)
+      rmSync(tmp, { force: true })
+      try {
+        linkSync(path, tmp)
+      } catch {
+        copyFileSync(path, tmp)
+      }
+      renameSync(tmp, final)
+      pruneRenderCache('export', new Set(rt.renderParts.map((p) => p.path).concat(final)))
+    } catch (err) {
+      console.warn('[export] could not keep the rendered window:', err instanceof Error ? err.message : String(err))
+    }
   }
 
   /** The job's scratch folder (overlays, rendered windows, LUTs), removed with the job. */
@@ -812,7 +952,7 @@ export class ExportManager {
       if (!existsSync(file)) writeFileSync(file, hlgLutCube(lut.size, lut.data))
       hlgLuts[mediaId] = { file, smoothChroma: lut.smoothChroma === true }
     }
-    this.closeAudio(rt)
+    await this.finishAudio(rt)
     let graph: ReturnType<typeof buildDirectGraph>
     try {
       graph = buildDirectGraph(
@@ -915,10 +1055,17 @@ export class ExportManager {
     }
     if (!stdin || stdin.destroyed) throw new Error(this.ffmpegError(rt, null))
     if (!(data instanceof Uint8Array)) throw new Error('Invalid frame')
+    const store = rt.frameStore
+    // Listen for the store's 'drain' right away: it can fire while we wait for the encoder.
+    const storeDrained = store && !this.storeFrame(store, data) ? Promise.race([once(store.proc.stdin!, 'drain'), store.exit]) : null
     if (!stdin.write(data)) {
       await Promise.race([once(stdin, 'drain'), rt.ffmpegExit])
       await Promise.resolve() // let the exit handler decide between retry and failure first
       if (rt.restart) return 'restart'
+    }
+    if (store && rt.frameStore === store) {
+      if (storeDrained) await storeDrained
+      if (--store.remaining === 0) await this.finishFrameStore(rt, store)
     }
     rt.job.framesDone += 1
     const now = Date.now()
@@ -929,6 +1076,134 @@ export class ExportManager {
     rt.job.etaSec = rt.eta.eta(rt.plan.frames)
     this.emit(rt)
     return !rt.cancelled
+  }
+
+  /**
+   * EX-029, frame-by-frame export: the next `frames` frames form a heavy segment with content
+   * key `key`. If an earlier export kept it, decode its lossless RGBA straight into the encoder
+   * ('reused'); else 'miss', and with `store` tee the frames the worker sends into a new file.
+   */
+  async workerFrameSegment(sender: WebContents, jobId: unknown, key: unknown, frames: unknown, store: unknown): Promise<'reused' | 'miss' | 'restart' | false> {
+    const rt = this.workerJob(sender, jobId)
+    if (!rt) return false
+    if (rt.restart) return 'restart'
+    if (!Number.isInteger(frames) || (frames as number) < 1 || (frames as number) > rt.plan.frames) throw new Error('Invalid segment frames')
+    const n = frames as number
+    const size = rt.frameSize
+    const stdin = rt.ffmpeg?.stdin
+    if (!size || !stdin || stdin.destroyed || !isCacheKey(key)) return 'miss'
+    // A segment still being kept was cut short (should not happen): drop it.
+    this.dropFrameStore(rt)
+    const found = findRendered('export', key)
+    if (found) {
+      const fed = await this.feedStoredFrames(rt, found, n * size.width * size.height * 4)
+      if (fed === 'restart' || fed === false) return fed
+      if (fed === 'ok') {
+        rt.framesReused += n
+        rt.segmentsReused += 1
+        rt.job.framesDone += n
+        const now = Date.now()
+        rt.eta.update(rt.job.framesDone, now)
+        const base = rt.plan.hasAudio ? 0.05 : 0
+        rt.job.progress = base + (rt.job.framesDone / Math.max(1, rt.plan.frames)) * (0.99 - base)
+        rt.job.renderFps = rt.eta.rate()
+        rt.job.etaSec = rt.eta.eta(rt.plan.frames)
+        this.emit(rt)
+        return rt.cancelled ? false : 'reused'
+      }
+      // Unreadable file (nothing was sent): forget it and render the segment.
+      safeUnlink(found)
+    }
+    if (store === true) this.startFrameStore(rt, key, n, size)
+    return 'miss'
+  }
+
+  /**
+   * Stream a stored segment's RGBA frames into the encoder (with back-pressure; a 2 s
+   * segment can be hundreds of MB). Files are only renamed into place after FFmpeg wrote
+   * them completely, so a short or failed decode means a damaged disk: the file is removed
+   * and the export fails rather than writing a wrong picture ('bad' if nothing was sent).
+   */
+  private async feedStoredFrames(rt: Runtime, file: string, bytes: number): Promise<'ok' | 'bad' | 'restart' | false> {
+    const stdin = rt.ffmpeg?.stdin
+    if (!stdin || stdin.destroyed) throw new Error(this.ffmpegError(rt, null))
+    const dec = spawnFfmpeg(storedFramesReadArgs(file))
+    let got = 0
+    let over = false
+    dec.stderr?.resume()
+    const out = dec.stdout!
+    out.on('data', (d: Buffer) => {
+      if (over) return
+      if (got + d.length > bytes) {
+        over = true
+        dec.kill('SIGKILL')
+        return
+      }
+      got += d.length
+      if (!stdin.write(d)) {
+        out.pause()
+        void Promise.race([once(stdin, 'drain'), rt.ffmpegExit]).then(() => out.resume())
+      }
+    })
+    const code = await new Promise<number | null>((resolve) => {
+      dec.on('error', () => resolve(-1))
+      dec.on('close', (c) => resolve(c))
+    })
+    await Promise.resolve()
+    if (rt.restart) return 'restart'
+    if (rt.cancelled) return false
+    if (code === 0 && !over && got === bytes) return 'ok'
+    console.warn(`[export] stored segment unusable (exit ${code}, ${got} of ${bytes} bytes): ${file}`)
+    if (got === 0) return 'bad'
+    safeUnlink(file)
+    throw new Error('A stored render of this timeline was damaged and has been removed. Export again.')
+  }
+
+  private startFrameStore(rt: Runtime, key: string, frames: number, size: { width: number; height: number }): void {
+    try {
+      const tmp = renderCacheTempPath('export', key)
+      rmSync(tmp, { force: true })
+      const proc = spawnFfmpeg(storedFramesArgs(size.width, size.height, rt.plan.fps, tmp))
+      proc.stdin?.on('error', () => undefined)
+      proc.stderr?.resume()
+      const exit = new Promise<number | null>((resolve) => {
+        proc.on('error', () => resolve(-1))
+        proc.on('close', (c) => resolve(c))
+      })
+      rt.frameStore = { proc, tmp, key, remaining: frames, exit }
+    } catch (err) {
+      console.warn('[export] could not keep segment:', err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  /** Write one frame to the store; false = its pipe is full (wait for drain). */
+  private storeFrame(store: NonNullable<Runtime['frameStore']>, data: Uint8Array): boolean {
+    const st = store.proc.stdin
+    if (!st || st.destroyed) return true
+    return st.write(data)
+  }
+
+  private async finishFrameStore(rt: Runtime, store: NonNullable<Runtime['frameStore']>): Promise<void> {
+    rt.frameStore = null
+    store.proc.stdin?.end()
+    const code = await store.exit
+    try {
+      if (code !== 0) throw new Error(`FFmpeg exit ${code}`)
+      renameSync(store.tmp, renderCachePath('export', store.key))
+      pruneRenderCache('export', new Set([renderCachePath('export', store.key)]))
+    } catch (err) {
+      safeUnlink(store.tmp)
+      console.warn('[export] could not keep segment:', err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  /** Abandon a segment being kept (cancel, failure, restart). */
+  private dropFrameStore(rt: Runtime): void {
+    const store = rt.frameStore
+    if (!store) return
+    rt.frameStore = null
+    store.proc.kill('SIGKILL')
+    void store.exit.then(() => safeUnlink(store.tmp))
   }
 
   async workerFinish(sender: WebContents, jobId: unknown): Promise<void | 'restart'> {
@@ -949,6 +1224,7 @@ export class ExportManager {
       return 'restart'
     }
     if (res.code !== 0) return this.fail(rt, this.ffmpegError(rt, res.code))
+    if (rt.framesReused) rt.job.notes.push(`${rt.framesReused} of ${rt.plan.frames} frames (${rt.segmentsReused} effect section${rt.segmentsReused === 1 ? '' : 's'}) reused from the render cache.`)
     this.completeOutput(rt)
   }
 
@@ -958,6 +1234,18 @@ export class ExportManager {
     if (!files.length || !files.every((f) => existsSync(f))) return this.fail(rt, 'FFmpeg finished but wrote no output')
     rt.job.outputFiles = files
     rt.job.fileSize = files.reduce((n, f) => n + statSync(f).size, 0)
+    const cover = rt.job.settings.coverImagePath
+    if (cover && rt.job.settings.coverSidecar) {
+      // "<name>-cover.jpg" next to the video (never over an existing file of another export).
+      const ext = extname(rt.job.outputPath)
+      const side = `${rt.job.outputPath.slice(0, rt.job.outputPath.length - ext.length)}-cover.jpg`
+      try {
+        writeFileSync(side, readFileSync(cover))
+        rt.job.outputFiles = [...files, side]
+      } catch (e) {
+        rt.job.notes.push(`Cover image not saved: ${e instanceof Error ? e.message : String(e)}`)
+      }
+    }
     rt.job.progress = 1
     rt.job.framesDone = rt.plan.frames
     this.cleanupRuntime(rt)
@@ -1002,6 +1290,7 @@ export class ExportManager {
   }
 
   private cleanupRuntime(rt: Runtime): void {
+    this.dropFrameStore(rt)
     if (rt.audioFd != null) {
       try {
         closeSync(rt.audioFd)
@@ -1011,6 +1300,7 @@ export class ExportManager {
       rt.audioFd = null
     }
     if (rt.audioPath) safeUnlink(rt.audioPath)
+    if (rt.job.settings.subtitlePath) safeUnlink(rt.job.settings.subtitlePath)
     if (rt.overlayDir) {
       try {
         rmSync(rt.overlayDir, { recursive: true, force: true })
@@ -1031,6 +1321,7 @@ export class ExportManager {
     this.history = addToHistory(this.history, { ...rt.job })
     saveHistory(this.history)
     this.emit(rt, true)
+    if (state !== 'cancelled') notifyExportFinished(rt.job)
     if (this.running === rt) {
       this.running = null
       this.pump()
@@ -1043,6 +1334,9 @@ export class ExportManager {
     if (!force && now - rt.lastEmit < 100) return
     rt.lastEmit = now
     const workers = new Set([this.running?.workerId].filter((x): x is number => x != null))
+    // Dock / taskbar progress follows the running job.
+    const active = this.running && this.running.job.state !== 'done' && this.running.job.state !== 'failed' && this.running.job.state !== 'cancelled'
+    showExportProgress(active ? this.running!.job.progress : null, this.queue.length, workers)
     for (const w of BrowserWindow.getAllWindows()) {
       if (w.isDestroyed() || workers.has(w.webContents.id)) continue
       w.webContents.send(IPC.exportUpdate, { ...rt.job })

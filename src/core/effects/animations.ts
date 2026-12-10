@@ -95,3 +95,114 @@ export function effectMotion(effects: Effect[], tSec: number): Motion {
   }
   return m ?? NO_MOTION
 }
+
+// ---------------------------------------------------------------------------
+// In / Out presets and whole-clip combos (VE-040, TR-018, TR-019, TR-020)
+// ---------------------------------------------------------------------------
+
+/** Motion of an animation state; `blur` is in Adjust > Blur units (1 = 2% of canvas height). */
+export interface AnimMotion extends Motion {
+  blur: number
+}
+
+const REST: AnimMotion = { ...NO_MOTION, blur: 0 }
+
+/** In/Out presets offered for photos, videos and shapes, in menu order. */
+export const IN_OUT_PRESETS: { id: AnimationPreset; label: string }[] = [
+  { id: 'none', label: 'None' },
+  { id: 'fade', label: 'Fade' },
+  { id: 'slide-left', label: 'Slide left' },
+  { id: 'slide-right', label: 'Slide right' },
+  { id: 'slide-up', label: 'Slide up' },
+  { id: 'slide-down', label: 'Slide down' },
+  { id: 'zoom-in', label: 'Zoom in' },
+  { id: 'zoom-out', label: 'Zoom out' },
+  { id: 'pop', label: 'Pop' },
+  { id: 'rise', label: 'Rise' },
+  { id: 'drop', label: 'Drop' },
+  { id: 'turn', label: 'Turn' },
+  { id: 'spin-zoom', label: 'Spin zoom' },
+  { id: 'sway', label: 'Sway' },
+  { id: 'hop', label: 'Bounce' },
+  { id: 'blur', label: 'Blur' },
+  { id: 'shake', label: 'Shake' }
+]
+
+/** Combos: one motion over the whole clip (they replace In / Out). */
+export const COMBO_PRESETS: { id: AnimationPreset; label: string }[] = [
+  { id: 'combo-zoom-wave', label: 'Zoom in and out' },
+  { id: 'combo-sway', label: 'Sway left and right' },
+  { id: 'combo-tumble', label: 'Tumble in, tumble out' },
+  { id: 'combo-shake', label: 'Handheld shake' },
+  { id: 'combo-drift', label: 'Drift and settle' },
+  { id: 'combo-pop', label: 'Pop in, shrink out' }
+]
+
+export function isComboPreset(p: AnimationPreset | undefined | null): boolean {
+  return !!p && p.startsWith('combo-')
+}
+
+/**
+ * The In/Out presets added with TR-018: `k` is how far from rest the layer is
+ * (1 = fully away, 0 = at rest, already eased), `entering` picks the direction.
+ * Every preset is exactly at rest at k = 0, and invisible or offset at k = 1.
+ * Returns null for presets this function does not own.
+ */
+export function inOutMotion(preset: AnimationPreset, k: number, entering: boolean): AnimMotion | null {
+  const q = 1 - k
+  const dir = entering ? 1 : -1
+  switch (preset) {
+    case 'turn':
+      return { ...REST, opacity: q, rotation: -dir * 90 * k, scale: 1 - 0.3 * k }
+    case 'spin-zoom':
+      return { ...REST, opacity: Math.min(1, q * 1.5), rotation: -dir * 360 * k, scale: 1 - 0.8 * k }
+    case 'sway':
+      // Damped swing that settles at rest.
+      return { ...REST, opacity: Math.min(1, q * 3), rotation: 28 * k * Math.cos(3 * Math.PI * q) }
+    case 'hop':
+      // Falls in from above and bounces (out: hops up and away).
+      return { ...REST, opacity: Math.min(1, q * 4), dy: -0.3 * k * Math.abs(Math.cos(1.5 * Math.PI * q)) }
+    case 'blur':
+      return { ...REST, opacity: q, blur: 4 * k, scale: 1 + 0.06 * k }
+    case 'shake':
+      return { ...REST, opacity: Math.min(1, q * 3), dx: 0.05 * k * Math.sin(q * Math.PI * 9), rotation: 6 * k * Math.sin(q * Math.PI * 7) }
+    case 'drop':
+      return { ...REST, opacity: q, dy: dir * -0.12 * k }
+    default:
+      return null
+  }
+}
+
+const smooth = (x: number) => {
+  const t = Math.min(1, Math.max(0, x))
+  return t * t * (3 - 2 * t)
+}
+
+/** Combo motion at clip progress `u` (0..1) and clip-local time `tSec`. */
+export function comboMotion(preset: AnimationPreset, u: number, tSec: number): AnimMotion {
+  const x = Math.min(1, Math.max(0, u))
+  switch (preset) {
+    case 'combo-zoom-wave':
+      return { ...REST, scale: 1 + 0.2 * Math.sin(Math.PI * x) }
+    case 'combo-sway':
+      return { ...REST, rotation: 8 * Math.sin(TAU * 2 * x) * Math.sin(Math.PI * x) }
+    case 'combo-tumble': {
+      const a = 1 - smooth(x / 0.25) // arriving
+      const b = smooth((x - 0.75) / 0.25) // leaving
+      return { ...REST, rotation: -60 * a + 60 * b, dy: -0.15 * a + 0.15 * b, scale: 1 - 0.3 * (a + b), opacity: 1 - Math.max(a, b) }
+    }
+    case 'combo-shake': {
+      const w = TAU * 3 * tSec
+      return { ...REST, dx: 0.006 * (Math.sin(w) + 0.5 * Math.sin(w * 2.3 + 1)), dy: 0.006 * (Math.sin(w * 1.4 + 0.4) + 0.5 * Math.sin(w * 2.9 + 2)), rotation: 0.8 * Math.sin(w * 0.8), scale: 1.04 }
+    }
+    case 'combo-drift':
+      return { ...REST, scale: 1.18 - 0.18 * smooth(x), dx: -0.03 * (1 - smooth(x)) }
+    case 'combo-pop': {
+      const a = 1 - smooth(x / 0.15)
+      const b = smooth((x - 0.85) / 0.15)
+      return { ...REST, scale: 1 - 0.6 * a - 0.9 * b + 0.12 * Math.sin(Math.PI * Math.min(1, x / 0.2)) * (x < 0.2 ? 1 : 0), opacity: 1 - Math.max(a, b) }
+    }
+    default:
+      return REST
+  }
+}

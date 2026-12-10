@@ -12,7 +12,11 @@ import { editorStore } from '../../state/editor'
 import { toast, useUi } from '../../state/ui'
 import { IconButton } from '../../ui/IconButton'
 import { lutError } from './lutStore'
+import { usePacks, userLutName } from './packs'
 import { AnimatedField } from '../keyframes/AnimatedField'
+import { ApplyToAllButton } from '../attributes/ApplyToAllButton'
+import { PresetPicker } from '../properties/PresetPicker'
+import { GroupResetButton } from '../properties/GroupResetButton'
 
 let gesture = 0
 
@@ -41,7 +45,7 @@ function Slider({ label, value, min, max, step, display, onChange }: { label: st
 }
 
 function filterName(id: string): string {
-  if (isUserLut(id)) return id.split('/').pop()!.replace(/\.cube$/i, '')
+  if (isUserLut(id)) return userLutName(id)
   return filterPreset(id)?.name ?? id
 }
 
@@ -49,24 +53,24 @@ export function EffectsProperties({ clip }: { clip: VisualClip }) {
   const v = clip.visual
   const setTab = useUi((s) => s.setLibraryTab)
   const loop = v.animationLoop?.preset ?? 'none'
+  usePacks('luts') // names of imported LUTs (stable ids, CO-011)
   return (
     <div className="prop-section" data-testid="effects-properties">
-      <div className="prop-section__title">Filter</div>
+      <div className="prop-title-row">
+        <span className="prop-section__title">Filter</span>
+        <GroupResetButton clipId={clip.id} group="filter" />
+        <ApplyToAllButton clipId={clip.id} group="filter" />
+      </div>
       {v.filter ? (
         <div className="fx-prop">
           <div className="fx-prop__head">
             <span>{filterName(v.filter.presetId)}</span>
             <IconButton icon={<X size={13} />} label="Remove filter" onClick={() => run('Remove filter', (p) => setFilter(p, clip.id, null))} />
           </div>
-          <Slider
-            label="Intensity"
-            value={v.filter.intensity}
-            min={0}
-            max={1}
-            step={0.01}
-            display={(x) => `${Math.round(x * 100)}%`}
-            onChange={(x, k) => run('Filter intensity', (p) => setFilter(p, clip.id, v.filter!.presetId, x), k)}
-          />
+          {/* Keyframable intensity (KF-005): the diamond animates visual.filter.intensity. */}
+          <div data-testid="filter-intensity">
+            <AnimatedField clip={clip} path="visual.filter.intensity" label="Intensity" undoLabel="Filter intensity" displayScale={100} precision={0} suffix="%" min={0} max={1} />
+          </div>
           {isUserLut(v.filter.presetId) && lutError(v.filter.presetId) && <p className="fx-hint">LUT unavailable: {lutError(v.filter.presetId)}</p>}
         </div>
       ) : (
@@ -75,7 +79,12 @@ export function EffectsProperties({ clip }: { clip: VisualClip }) {
         </button>
       )}
 
-      <div className="prop-section__title">Effects</div>
+      <div className="prop-title-row">
+        <span className="prop-section__title">Effects</span>
+        <PresetPicker clipId={clip.id} kind="effects" />
+        <GroupResetButton clipId={clip.id} group="effects" />
+        <ApplyToAllButton clipId={clip.id} group="effects" />
+      </div>
       {!v.effects.length && (
         <button type="button" className="btn btn--small" onClick={() => setTab('effects')}>
           Add an effect…

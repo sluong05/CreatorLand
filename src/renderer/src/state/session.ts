@@ -10,6 +10,7 @@
  * dirty and cleared on every successful save, so a crash loses at most a few
  * seconds of work.
  */
+import { rootView } from '@core/timeline/compound'
 import { create } from 'zustand'
 import { ASPECT_PRESETS, createProject } from '@core/model/factories'
 import { isDirty } from '@core/store/editorStore'
@@ -19,6 +20,9 @@ import { editorStore } from './editor'
 import { toast } from './ui'
 import { api, isDesktop } from '../platform/api'
 import { isVideoPlayable, startMediaJob } from '../features/library/mediaJobs'
+import { autosaveFileMs, prefs } from '../features/settings/appPrefs'
+import { syncProjectCover } from '../features/cover/renderCover'
+import { animatedMimeFor, probeAnimation } from '../features/preview/render/animatedImage'
 
 export const RECOVERY_MS = 5_000
 export const AUTOSAVE_FILE_MS = 30_000
@@ -97,7 +101,8 @@ export function saveProject(opts: { quiet?: boolean } = {}): Promise<boolean> {
   const run = async (): Promise<boolean> => {
     const st = editorStore.getState()
     const revision = st.revision
-    const project = st.project
+    // Saved at the root timeline (any open compound clip closed); the editor stays where it is.
+    const project = rootView(st.project)
     useSession.setState({ saving: true })
     try {
       const r = await api.project.save(project, st.projectPath)
@@ -108,6 +113,8 @@ export function saveProject(opts: { quiet?: boolean } = {}): Promise<boolean> {
       // Only mark clean if nothing changed while the file was being written.
       if (editorStore.getState().revision === revision) editorStore.getState().markSaved(r.value)
       else editorStore.setState({ projectPath: r.value })
+      // Keep the dashboard card's cover in step with the saved project (frame covers follow edits).
+      if (project.cover) void syncProjectCover(project).catch(() => undefined)
       if (!opts.quiet) toast('Saved', 'success')
       return true
     } finally {
@@ -120,7 +127,7 @@ export function saveProject(opts: { quiet?: boolean } = {}): Promise<boolean> {
 }
 
 export async function saveProjectAs(): Promise<void> {
-  const r = await api.project.saveAs(editorStore.getState().project)
+  const r = await api.project.saveAs(rootView(editorStore.getState().project))
   if (!r.ok) toast(`Could not save: ${r.error}`, 'error')
   else if (r.value) {
     editorStore.getState().markSaved(r.value)
@@ -129,7 +136,7 @@ export async function saveProjectAs(): Promise<void> {
 }
 
 export async function saveAsTemplate(name?: string): Promise<void> {
-  const project = editorStore.getState().project
+  const project = rootView(editorStore.getState().project)
   const r = await api.project.saveTemplate(project, name ?? project.name)
   if (r.ok) toast(`Saved template “${name ?? project.name}”`, 'success')
   else toast(r.error, 'error')
@@ -140,7 +147,7 @@ export async function packageProject(project: Project = editorStore.getState().p
     if (p.file) toast(`Packaging… ${p.totalBytes ? Math.round((p.copiedBytes / p.totalBytes) * 100) : 0}% (${p.file})`)
   })
   try {
-    const r = await api.project.package(project)
+    const r = await api.project.package(rootView(project))
     if (!r.ok) toast(`Packaging failed: ${r.error}`, 'error')
     else if (r.value) {
       const skipped = r.value.skipped.length ? `, ${r.value.skipped.length} missing file${r.value.skipped.length > 1 ? 's' : ''} skipped` : ''
@@ -174,6 +181,8 @@ export async function leaveCurrent(): Promise<boolean> {
   if (choice === 'cancel') return false
   if (choice === 'save') return saveProject({ quiet: true })
   await api.project.clearAutosave(st.project.id)
+  // Discarded: don't ask again (e.g. opening a project from the dashboard right after).
+  useSession.setState({ hasProject: false })
   return true
 }
 
@@ -188,6 +197,11 @@ export function loadOpened(o: OpenedProject, opts: { dirty?: boolean } = {}): vo
   useSession.setState({ view: 'editor', hasProject: true })
   if (o.missing) toast(`${o.missing} media file${o.missing > 1 ? 's are' : ' is'} missing. Relink from the Media panel.`, 'error')
   if (o.relinked) toast(`Found ${o.relinked} moved media file${o.relinked > 1 ? 's' : ''} next to the project`, 'info')
+  // Animated GIF / WebP from projects saved before animation support: measure them now.
+  for (const m of Object.values(o.project.media)) {
+    const mime = m.kind === 'image' && !m.missing && !m.animation ? animatedMimeFor(m.path) : null
+    if (mime) void probeAnimation(api.media.urlFor(m.path), mime).then((a) => a && editorStore.getState().patchMedia(m.id, { animation: a }))
+  }
   // Regenerate conversions that were lost (e.g. cache cleared, project from another Mac).
   for (const m of Object.values(o.project.media)) {
     if (m.missing || m.convertedPath || !m.conversionNote) continue
@@ -199,9 +213,20 @@ export function loadOpened(o: OpenedProject, opts: { dirty?: boolean } = {}): vo
   }
 }
 
-export async function newProject(preset: Exclude<AspectPreset, 'custom'> = '16:9'): Promise<void> {
+/**
+ * New project. `preset` 'auto' = match the first clip added (size + frame rate);
+ * omitted = the default from Settings > General (PR-008). The frame rate comes
+ * from Settings too ('match' = the first video's rate).
+ */
+export async function newProject(preset?: Exclude<AspectPreset, 'custom'> | 'auto'): Promise<void> {
   if (!(await leaveCurrent())) return
-  const project = createProject('Untitled Project', { aspectPreset: preset, ...ASPECT_PRESETS[preset] })
+  const pr = prefs()
+  const choice = preset ?? pr.newProjectAspect
+  const aspect: Exclude<AspectPreset, 'custom'> = choice === 'auto' ? '16:9' : choice
+  const fps = pr.newProjectFps === 'match' ? 30 : pr.newProjectFps
+  const project = createProject('Untitled Project', { aspectPreset: aspect, ...ASPECT_PRESETS[aspect], fps })
+  if (choice === 'auto') project.settings.matchFirstClip = 'format'
+  else if (pr.newProjectFps === 'match') project.settings.matchFirstClip = 'fps'
   project.name = await uniqueUntitledName()
   editorStore.getState().loadProject(project, null)
   useSession.setState({ view: 'editor', hasProject: true })
@@ -256,8 +281,8 @@ export function startSessionServices(): void {
   setInterval(() => {
     const st = editorStore.getState()
     if (!useSession.getState().hasProject || !needsSave()) return
-    void api.project.autosave(st.project, st.projectPath)
-    if (useSession.getState().autosaveEnabled && Date.now() - lastFileSave > AUTOSAVE_FILE_MS && !useSession.getState().saving) {
+    void api.project.autosave(rootView(st.project), st.projectPath)
+    if (useSession.getState().autosaveEnabled && Date.now() - lastFileSave > autosaveFileMs() && !useSession.getState().saving) {
       lastFileSave = Date.now()
       void saveProject({ quiet: true })
     }

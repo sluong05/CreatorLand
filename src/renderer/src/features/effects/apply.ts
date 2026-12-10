@@ -6,6 +6,9 @@ import type { EffectType, Id, Project, TransitionType } from '@core/model/types'
 import { editorStore } from '../../state/editor'
 import { toast } from '../../state/ui'
 import { clearHoverPreview, targetClipIds } from './hoverPreview'
+import { markUsed } from '../../state/userLibrary'
+import { addSegmentAt } from './assetDrag'
+import { applyLayout } from '@core/timeline/layouts'
 
 /** Selected clips that can take effects (not audio). */
 export function selectedVisualClipIds(): string[] {
@@ -41,19 +44,34 @@ export function setFilterRecipe(p: Project, ids: Id[], presetId: string | null, 
 }
 
 export function addEffectToSelection(type: EffectType): void {
+  // Nothing selected and no clip under the playhead: add the effect as its own segment (FX-004).
+  if (!targetClipIds().length) {
+    clearHoverPreview()
+    addSegmentAt(editorStore.getState().playhead, { kind: 'effect', type })
+    return
+  }
   const ids = needSelection('an effect')
   if (!ids) return
   const name = effectDef(type)?.name ?? type
   const r = editorStore.getState().apply(`Add ${name}`, (p) => addEffectRecipe(p, ids, type))
   if (!r.ok) toast(r.error, 'error')
-  else toast(`${name} added`, 'success')
+  else {
+    markUsed('effect', type)
+    toast(`${name} added`, 'success')
+  }
 }
 
 export function setFilterOnSelection(presetId: string | null, name: string, intensity = 0.8): void {
+  if (presetId && !targetClipIds().length) {
+    clearHoverPreview()
+    addSegmentAt(editorStore.getState().playhead, { kind: 'filter', presetId, name, intensity })
+    return
+  }
   const ids = needSelection('a filter')
   if (!ids) return
   const r = editorStore.getState().apply(presetId ? `Filter: ${name}` : 'Remove filter', (p) => setFilterRecipe(p, ids, presetId, intensity))
   if (!r.ok) toast(r.error, 'error')
+  else markUsed('filter', presetId)
 }
 
 export function applyTransitionHere(type: TransitionType, duration: number): void {
@@ -61,5 +79,21 @@ export function applyTransitionHere(type: TransitionType, duration: number): voi
   const sel = st.selection.clipIds.find((id) => st.project.clips[id] && st.project.clips[id].type !== 'audio') ?? null
   const r = st.apply(`Transition: ${transitionName(type)}`, (p) => applyTransitionNear(p, st.playhead, type, duration, sel))
   if (!r.ok) toast(r.error, 'error')
-  else toast(`${transitionName(type)} added at the cut`, 'success')
+  else {
+    markUsed('transition', type)
+    toast(`${transitionName(type)} added at the cut`, 'success')
+  }
+}
+
+/** FX-012 / VE-038: arrange the selected video / photo clips into a split-screen layout. */
+export function applyLayoutToSelection(layoutId: string, name: string): void {
+  clearHoverPreview()
+  const st = editorStore.getState()
+  const ids = st.selection.clipIds.filter((id) => {
+    const c = st.project.clips[id]
+    return c && (c.type === 'video' || c.type === 'image')
+  })
+  const r = st.apply(`Split screen: ${name}`, (p) => void applyLayout(p, ids, layoutId), { linkage: false })
+  if (!r.ok) toast(r.error, 'error')
+  else toast(`Split screen: ${name}`, 'success')
 }

@@ -190,7 +190,7 @@
   padding: 3px 8px;
 }
 .stabilize-levels button.is-on {
-  background: var(--accent);
+  background: var(--accent-fill);
   color: var(--on-accent);
 }
 .stabilize-progress {
@@ -223,4 +223,45 @@
 }
 .followcam-dialog__options input[type='range'] {
   width: 150px;
+}
+.speed-curve__playhead {
+  stroke: var(--playhead);
+  stroke-width: 1;
+  pointer-events: none;
+}
+
+/* AutoCut dialog (AI-020) */
+.auto-cut {
+  width: 460px;
+  max-width: 92vw;
+}
+.auto-cut__body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 16px;
+}
+.auto-cut__styles {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.auto-cut__style {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  text-align: left;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg-2, #222);
+  color: var(--text-1, inherit);
+  cursor: pointer;
+}
+.auto-cut__style span {
+  font-size: 11px;
+  color: var(--text-2, #aaa);
+}
+.auto-cut__style.is-on {
+  border-color: var(--accent, #2fd3c5);
 }

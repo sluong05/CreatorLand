@@ -1,13 +1,25 @@
+import { useCardMotion } from '../../ui/useCardMotion'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { transitionStyle } from '@core/composition/resolve'
 import { TRANSITIONS, TRANSITION_CATEGORIES, type TransitionCategory } from '@core/effects/transitions'
 import { blendTransitionCpu, isShaderTransition, premultiply } from '@core/effects/shaderTransitions'
 import type { TransitionType } from '@core/model/types'
-import { useEditor } from '../../state/editor'
+import { editorStore, useEditor } from '../../state/editor'
+import { cutNear } from '@core/effects/operations'
+import { setTransition } from '@core/timeline/operations'
+import { clampTransitionDuration } from '@core/timeline/transitions'
+import { clearHoverPreview, setHoverPreview } from './hoverPreview'
 import { shapeRevealPath } from '../preview/render/compositor'
 import { applyTransitionHere } from './apply'
-import { CategoryChips, useCategory } from './LibraryGrid'
+import { CategoryChips, ChipEmpty, FavoriteStar, SearchBox, useCategory, useChipItems } from './LibraryGrid'
+import { libraryMenu } from './libraryMenu'
+import { markUsed } from '../../state/userLibrary'
 import { useTransitionFrames } from './liveThumbs'
+import { assetDragProps } from './assetDrag'
+import { openContextMenu } from '../../ui/ContextMenu'
+import { applyToAllCuts, libraryTargetTrack } from '../timeline/transitionActions'
+import { toast } from '../../state/ui'
+import { usePrefs } from '../settings/appPrefs'
 
 const TW = 112
 const TH = 63
@@ -117,9 +129,35 @@ function drawPreview(g: CanvasRenderingContext2D, type: TransitionType, p: numbe
   })
 }
 
-function TransitionCard({ type, name, onPick, active, tiles }: { type: TransitionType; name: string; onPick(): void; active: boolean; tiles: Tiles | null }) {
+/**
+ * Hovering a card previews the transition in the player (TR-012): a derived
+ * project with the transition at the cut near the playhead (or the selected
+ * clip's cut), looped over the transition window. No undo step, never saved.
+ */
+function previewTransitionInPlayer(type: TransitionType, duration: number): void {
+  const st = editorStore.getState()
+  if (st.playing) return
+  const sel = st.selection.clipIds.find((id) => st.project.clips[id] && st.project.clips[id].type !== 'audio') ?? null
+  const cut = cutNear(st.project, st.playhead, sel)
+  if (!cut) return
+  const d = clampTransitionDuration(st.project, cut.fromClipId, cut.toClipId, duration)
+  if (!(d > 0)) return
+  setHoverPreview({
+    key: `tr:${type}`,
+    clipIds: [],
+    animate: false,
+    recipe: (p) => void setTransition(p, cut.fromClipId, cut.toClipId, type, d),
+    loop: { start: Math.max(0, cut.time - Math.floor(d / 2)), duration: Math.ceil(d / 2) + Math.min(cut.time, Math.floor(d / 2)) }
+  })
+}
+
+function TransitionCard({ type, name, onPick, onAll, duration, active, tiles }: { type: TransitionType; name: string; onPick(): void; onAll(): void; duration: number; active: boolean; tiles: Tiles | null }) {
   const ref = useRef<HTMLCanvasElement>(null)
-  const [hover, setHover] = useState(false)
+  const [hovered, setHover] = useState(false)
+  const motion = useCardMotion(hovered)
+  const hover = motion.animate
+  const drag = assetDragProps(() => ({ kind: 'transition', type, duration }))
+  useEffect(() => () => clearHoverPreview(`tr:${type}`), [type])
   useEffect(() => {
     const g = ref.current?.getContext('2d')
     if (!g) return
@@ -141,14 +179,44 @@ function TransitionCard({ type, name, onPick, active, tiles }: { type: Transitio
     <button
       type="button"
       className={`fx-card${active ? ' is-active' : ''}`}
-      onClick={onPick}
-      onMouseEnter={() => setHover(true)}
-      onMouseLeave={() => setHover(false)}
+      onClick={() => {
+        clearHoverPreview(`tr:${type}`)
+        motion.onPointerDown()
+        onPick()
+      }}
+      onMouseEnter={() => {
+        setHover(true)
+        previewTransitionInPlayer(type, duration)
+      }}
+      onMouseLeave={() => {
+        setHover(false)
+        clearHoverPreview(`tr:${type}`)
+      }}
+      onDragStart={(e) => {
+        clearHoverPreview(`tr:${type}`)
+        drag.onDragStart(e)
+      }}
       data-testid={`transition-${type}`}
-      title={name}
+      title={`${name}: click to add at the cut, or drag onto a cut`}
+      draggable
+      onDragEnd={drag.onDragEnd}
+      onContextMenu={(e) =>
+        openContextMenu(
+          e,
+          libraryMenu({
+            kind: 'transition',
+            id: type,
+            name,
+            apply: { label: 'Add at the cut near the playhead', run: onPick },
+            applyToAll: { label: 'Apply to all cuts', run: onAll },
+            preview: { label: 'Preview', run: () => setHover(true) }
+          })
+        )
+      }
     >
       <span className="fx-card__thumb">
         <canvas ref={ref} width={TW} height={TH} />
+        <FavoriteStar kind="transition" id={type} name={name} />
       </span>
       <span className="fx-card__name">{name}</span>
     </button>
@@ -157,7 +225,7 @@ function TransitionCard({ type, name, onPick, active, tiles }: { type: Transitio
 
 export function TransitionsTab() {
   const [cat, setCat] = useCategory<TransitionCategory>()
-  const [dur, setDur] = useState(0.8)
+  const [dur, setDur] = useState(() => Math.round(usePrefs.getState().transitionDurationUs / 1e5) / 10)
   const frames = useTransitionFrames()
   const tiles = useMemo<Tiles | null>(() => (frames ? [frames.a, frames.b] : null), [frames])
   const used = useEditor((s) => {
@@ -165,18 +233,38 @@ export function TransitionsTab() {
     if (!id) return null
     return Object.values(s.project.transitions).find((t) => t.fromClipId === id || t.toClipId === id)?.type ?? null
   })
+  // UI-007: search by name (or category), like the other library tabs.
+  const [q, setQ] = useState('')
+  const needle = q.trim().toLowerCase()
+  const items = useChipItems(TRANSITIONS, cat, 'transition', (t) => t.type, (t) => cat === 'all' || t.category === cat, (t) => !needle || t.name.toLowerCase().includes(needle) || t.category.toLowerCase().includes(needle))
   return (
     <div className="fx-tab">
-      <CategoryChips items={TRANSITION_CATEGORIES} value={cat} onChange={setCat} />
+      <SearchBox value={q} onChange={setQ} placeholder="Search transitions" />
+      <CategoryChips items={TRANSITION_CATEGORIES} value={cat} onChange={setCat} library="transition" />
+      <ChipEmpty chip={cat} count={items.length} />
+      {needle && !items.length && <p className="fx-hint" data-testid="transitions-no-match">No transition matches “{q.trim()}”.</p>}
       <label className="fx-duration">
         Duration
         <input type="range" min={0.2} max={3} step={0.1} value={dur} onChange={(e) => setDur(Number(e.target.value))} aria-label="Transition duration" />
         <span>{dur.toFixed(1)}s</span>
       </label>
-      <p className="fx-hint">Put two clips back to back, move the playhead near the cut (or select one of the clips), then click a transition. Hover to preview it between your two clips.</p>
+      <p className="fx-hint">Drag a transition onto a cut, or put the playhead near a cut (or select one of the clips) and click it. Right-click for Apply to all cuts. Hover to preview it between your two clips.</p>
       <div className="fx-grid">
-        {TRANSITIONS.filter((t) => cat === 'all' || t.category === cat).map((t) => (
-          <TransitionCard key={t.type} type={t.type} name={t.name} active={used === t.type} tiles={tiles} onPick={() => applyTransitionHere(t.type, Math.round(dur * 1e6))} />
+        {items.map((t) => (
+          <TransitionCard
+            key={t.type}
+            type={t.type}
+            name={t.name}
+            active={used === t.type}
+            tiles={tiles}
+            duration={Math.round(dur * 1e6)}
+            onPick={() => applyTransitionHere(t.type, Math.round(dur * 1e6))}
+            onAll={() => {
+              const track = libraryTargetTrack()
+              if (!track) return toast('Add clips to a video track first', 'error')
+              if (applyToAllCuts(track, t.type, Math.round(dur * 1e6))) markUsed('transition', t.type)
+            }}
+          />
         ))}
       </div>
     </div>

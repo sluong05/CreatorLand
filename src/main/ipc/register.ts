@@ -2,11 +2,12 @@
  * Registers all ipcMain handlers. Each module owns a `register*Ipc()` function;
  * add new modules (persistence, export, ...) here.
  */
-import { app, BrowserWindow, dialog, ipcMain } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain } from 'electron'
 import { IPC, type AppInfo, type MediaProbe, type NativeEditCommand, type Result } from '../../shared/ipc'
 import { ALL_MEDIA_EXTENSIONS, MEDIA_EXTENSIONS } from '../../shared/mediaFormats'
 import { isAllowed, registerPaths } from '../media/pathPolicy'
 import { probeMedia } from '../media/probe'
+import { encodeImageSequence } from '../media/imageSequence'
 import { binaryPaths, ffmpegVersion } from '../services/ffmpeg'
 import { registerTextIpc } from '../text/ipc'
 import { registerMediaLibraryIpc } from './media'
@@ -17,6 +18,12 @@ import { registerExportIpc } from './export'
 import { registerAiIpc } from '../ai/ipc'
 import { registerLibraryIpc } from '../library/ipc'
 import { registerEditTemplateIpc } from '../templates/ipc'
+import { registerSmartCutIpc } from '../media/smartCutIpc'
+import { registerColorIpc } from '../color/ipc'
+import { registerUserLibraryIpc } from '../library/userLibraryIpc'
+import { registerProjectToolsIpc } from './projectTools'
+import { registerRecordIpc } from './record'
+import { registerRenderCacheIpc } from '../render/ipc'
 
 const NATIVE_EDIT: readonly NativeEditCommand[] = ['undo', 'redo', 'cut', 'copy', 'paste', 'selectAll', 'delete']
 
@@ -35,6 +42,12 @@ export function registerAppIpc(): void {
       ffmpegVersion: await ffmpegVersion(),
       userDataPath: app.getPath('userData')
     }
+  })
+
+  ipcMain.handle(IPC.appCopyText, (_e, text: unknown) => {
+    if (typeof text !== 'string' || text.length > 1_000_000) return false
+    clipboard.writeText(text)
+    return true
   })
 
   ipcMain.handle(IPC.appNativeEdit, (e, cmd: unknown) => {
@@ -83,6 +96,17 @@ export function registerMediaIpc(): void {
 
   ipcMain.handle(IPC.mediaRegister, (_e, paths: unknown) => registerPaths(paths))
 
+  ipcMain.handle(IPC.mediaEncodeSequence, async (_e, paths: unknown, fps: unknown): Promise<Result<string>> => {
+    if (!Array.isArray(paths) || !paths.length || paths.length > 100_000 || !paths.every((p) => typeof p === 'string' && isAllowed(p))) return { ok: false, error: 'Files have not been imported' }
+    try {
+      const out = await encodeImageSequence(paths as string[], Number(fps))
+      const [registered] = await registerPaths([out])
+      return registered ? { ok: true, value: registered } : { ok: false, error: 'Could not open the encoded video' }
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    }
+  })
+
   ipcMain.handle(IPC.mediaProbe, async (_e, path: unknown): Promise<Result<MediaProbe>> => {
     if (typeof path !== 'string' || !isAllowed(path)) return { ok: false, error: 'File has not been imported' }
     try {
@@ -105,4 +129,10 @@ export function registerAllIpc(): void {
   registerAiIpc()
   registerLibraryIpc()
   registerEditTemplateIpc()
+  registerSmartCutIpc()
+  registerColorIpc()
+  registerUserLibraryIpc()
+  registerProjectToolsIpc()
+  registerRecordIpc()
+  registerRenderCacheIpc()
 }

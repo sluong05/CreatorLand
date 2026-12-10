@@ -1,0 +1,164 @@
+/* Settings dialog (features/settings/SettingsDialog.tsx). */
+.modal.settings {
+  width: min(860px, calc(100vw - 32px));
+  height: min(620px, calc(100vh - 64px));
+}
+.settings__layout {
+  display: grid;
+  grid-template-columns: 190px 1fr;
+  min-height: 0;
+  flex: 1;
+}
+.settings__nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 8px;
+  border-right: 1px solid var(--line);
+}
+.settings__nav button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-1);
+  text-align: left;
+  cursor: pointer;
+}
+.settings__nav button:hover {
+  background: var(--bg-3);
+}
+.settings__nav button.is-active {
+  background: var(--accent-soft);
+  color: var(--text-0);
+}
+.settings__page {
+  overflow: auto;
+  padding: 4px 18px 18px;
+  min-height: 0;
+}
+.settings__page h3 {
+  margin: 14px 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.settings__page h4 {
+  margin: 18px 0 6px;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-2);
+}
+.settings-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 16px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+.settings-row__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.settings-row__label {
+  color: var(--text-0);
+}
+.settings-row__hint {
+  color: var(--text-2);
+  font-size: 11px;
+  font-style: normal;
+}
+.settings-row__control {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: flex-end;
+}
+.settings-seconds {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.settings-seconds input {
+  width: 72px;
+}
+.settings-seconds em {
+  color: var(--text-2);
+  font-style: normal;
+}
+.settings-path {
+  max-width: 300px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-1);
+  font-size: 11px;
+}
+.settings-empty {
+  color: var(--text-2);
+  line-height: 1.5;
+}
+.settings-list,
+.settings-cache {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.settings-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+}
+.settings-cache li {
+  display: grid;
+  grid-template-columns: 1fr 90px auto;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+.settings-cache__size {
+  text-align: right;
+  color: var(--text-1);
+}
+.settings-cache__total,
+.settings-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 14px;
+}
+.settings-actions {
+  justify-content: flex-start;
+}
+/* Shortcut editor inside the settings page */
+.shortcuts__bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 12px 0 4px;
+}
+.shortcuts__bar .shortcuts__filter {
+  flex: 1;
+}
+.shortcuts__error {
+  margin: 8px 0 0;
+}
+.shortcuts__note {
+  margin: 14px 0 0;
+  color: var(--text-3);
+  font-size: 11px;
+}
+.settings-step {
+  width: 64px;
+}

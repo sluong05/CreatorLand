@@ -78,7 +78,9 @@ export function replaceClipMedia(p: Project, clipId: Id, mediaId: Id): ReplaceRe
       audio: wasVideo?.audio ?? createAudioProps(),
       audioDetached: !media.hasAudio,
       freezeFrame: wasVideo?.freezeFrame ?? false,
-      ...(wasVideo?.slowMo ? { slowMo: wasVideo.slowMo } : {})
+      ...(wasVideo?.slowMo ? { slowMo: wasVideo.slowMo } : {}),
+      ...(wasVideo?.noiseReduction ? { noiseReduction: wasVideo.noiseReduction } : {}),
+      ...(wasVideo?.deflicker ? { deflicker: wasVideo.deflicker } : {})
     } satisfies VideoClip
   }
   if (!next.trackingLink) delete next.trackingLink
@@ -99,4 +101,27 @@ export function replaceClipMedia(p: Project, clipId: Id, mediaId: Id): ReplaceRe
   return shortenedBy > 0
     ? { shortenedBy, warning: `“${media.name}” is ${usToSeconds(shortenedBy).toFixed(1)} s shorter than its slot, so the clip was shortened` }
     : { shortenedBy }
+}
+
+/**
+ * The main-track clip a media drop at time `t` on track `trackId` would
+ * replace (TL-047: drop with ⌥ held onto a main-track clip = Replace), or null.
+ * Only video / photo clips on an unlocked main track (bottom-most video track).
+ */
+export function replaceDropTarget(p: Project, trackId: Id | null | undefined, t: Micros): VideoClip | ImageClip | null {
+  if (!trackId) return null
+  let main: Id | null = null
+  for (let i = p.tracks.length - 1; i >= 0; i--) {
+    const tr = p.tracks[i]
+    if (tr.kind === 'video' && !tr.adjustment) {
+      if (!tr.locked) main = tr.id
+      break
+    }
+  }
+  if (!main || trackId !== main) return null
+  for (const c of Object.values(p.clips)) {
+    if (c.trackId !== main || (c.type !== 'video' && c.type !== 'image')) continue
+    if (c.start <= t && t < c.start + c.duration) return c
+  }
+  return null
 }

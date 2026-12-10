@@ -113,6 +113,51 @@ changing meaning requires bumping `PROJECT_SCHEMA_VERSION` and a step in `migrat
   Commands (`app/commands.ts`) are the single place shortcuts, the native menu and buttons
   call into; add new commands there.
 
+### 4.0 Main track, linkage, range and playhead edits (`core/timeline/magnet.ts`, `range.ts`, `playheadEdits.ts`)
+
+- **Post-pass:** `editorStore.apply` runs `afterEditLinkage(prev, draft, { linkage })` after every
+  recipe (like `syncTrackingAfterEdit`). With `settings.mainMagnet` it packs the main track
+  (`mainTrack()`) from 0; with `settings.linkage` (absent = on) every main-track clip, and every
+  video with separated audio, that the edit moved drags its attached clips by the same delta.
+  Attachments are computed on `prev`: clips on tracks above Main that START inside the main clip,
+  plus `AudioClip.linkedClipId`. A follower that would overlap goes to a free/new track.
+  Drag gestures carry companions themselves (`linkedCompanions`) and pass `{ linkage: false }` so
+  a mergeKey'd drag doesn't pick up overlays it passes over.
+- Magnet drags of Main clips apply nothing until the drop: `reorderMainTrack` (insertion by
+  midpoint, `mainInsertSlot` for the marker) or a move/insert onto another track.
+- `Project.range` (`TimelineRange {in,out}`, `range.ts`) is the single In/Out source: ruler shading,
+  export dialog default ("In/Out range"), Play range (`playback.stopAt`).
+- `trimTargets` / `trimToPlayhead` implement Q/W; `gapAt` + `closeGap` implement gap selection
+  (gap selection itself is renderer UI state in `features/timeline/timelineUi.ts`).
+- Shuttle: `EditorState.playRate`; `features/preview/playback.ts` runs non-1× rates on a scaled
+  performance clock with audio muted and the preview drawn with exact seeks (`playback.shuttling`).
+- Context menus are section registries (`ui/menuRegistry.ts`): `clipMenu`, `laneMenu`, `rulerMenu`
+  (`features/timeline/menus.ts`) and `canvasMenu` (`features/preview/canvasMenu.ts`). Add entries
+  with `clipMenu.register(id, ctx => items, order)`.
+
+### 4.0b Timeline tools and edit modes (stream 2C: `core/timeline/editTools.ts`, `features/timeline/editModes.ts`)
+
+- Core ops (all mutate a draft, one undo step each): `clipsBeside` ([ / ]), `nudgeClips` (frame
+  nudge, lands on the frame grid), `splitAllAt`, `bladeAt`, `linkAction`/`linkAudio`/`unlinkAudio`
+  (`AudioClip.linkedClipId`; only a video's own separated sound can be re-linked),
+  `clearTrackRange` + `overwriteClips` (overwrite: clips cut at the range edges keep their ids),
+  `moveToNewTrackAbove` (overlay drop on a taken spot), `dropMediaOnTrack` (library media insert /
+  overwrite on Main). Quick actions live in `core/composition/quickActions.ts` (mirror, rotate by
+  90° keeping animated rotation's shape, crop to an aspect via `cropForAspect`); `cropDrag` takes an
+  optional `aspect` (`lockCropAspect`). Keyframe copy/paste: `core/timeline/keyframeClipboard.ts`.
+- Editor-only modes (`useEditModes`, not in the project): `tool` ('select' | 'blade'), `skimming`
+  and `dropMode` ('insert' | 'overwrite'; Shift flips it on a drop), the latter two in localStorage.
+  `hoverT` is the frame under the timeline pointer; `PreviewPanel` draws `skimTime() ?? clock`
+  while paused (`__clPreview.shownTime()` reports the drawn time for tests). The crop ratio lock is
+  `features/preview/cropRatio.ts`.
+- Commands: `app/editCommands.ts` (`EDIT_COMMANDS`, routed from `runCommand`). Keymap presets:
+  `platform/keymapPresets.ts` (presets only add to/override defaults; app-menu combos always stay
+  with their menu command). Freeze frame keeps ⌘⇧F (app menu) and the window's own full screen owns
+  ⌃⌘F, so Fullscreen preview defaults to ⌘⌥F (Esc leaves it).
+- Keyboard: clips are focusable (`role=button`, one tab stop) and `features/timeline/timelineKeyboard.ts`
+  handles arrows/Return on a focused clip; mouse clicks never focus clips. Context menus
+  (`ui/ContextMenu.tsx`) take ↑/↓/Home/End/→/←/Return/Esc.
+
 ### 4.1 Keyframes (`core/model/keyframes.ts`, `core/timeline/keyframeOps.ts`, `core/animation/*`)
 
 - Data: `clip.keyframes[path] = Keyframe[]` (`{ id, time, value, easing }`), sorted, times clip-local µs in
@@ -138,6 +183,77 @@ changing meaning requires bumping `PROJECT_SCHEMA_VERSION` and a step in `migrat
 - Presets: `visual.animationIn/Out/Loop` are procedural (resolver, follow trims); `applyKeyframePreset`
   (`core/animation/presets.ts`: fade, slide, zoom, pan, Ken Burns variants) writes ordinary editable keys
   relative to the layer's current value.
+
+### 4.2 Attribute groups (`core/timeline/attributes.ts`, `features/attributes`)
+- ONE definition of which clip fields form each copyable group (`ATTRIBUTE_GROUPS`): transform
+  (fit/transform/crop), blend (opacity/blend mode), style (corners/border/shadow/background fill),
+  adjust (`visual.adjustments` + `visual.color`), filter, effects (+ motion blur), animation
+  (in/out/loop presets), mask, chroma key, speed (`speed`/`speedCurve`), audio (whole `AudioProps`)
+  and text style (`TextProps` minus `content`/`words`). Each group lists field paths (whole
+  sub-objects are copied, so fields added inside them later travel automatically) and keyframe
+  path prefixes. `clipAttributeGroups(clip)` says which groups a clip carries (blur regions: blend
+  and mask only; freeze frames: no speed).
+- `extractGroup`/`extractAttributes` snapshot values + clip-local keyframes (JSON-safe);
+  `applyGroupToClip` writes a group (target's keys of that group replaced, new key ids, keys past
+  the target's end clamped with `sliceKeyframes`, effect ids remapped with their keyframes, in/out
+  preset lengths fitted, tracking/follow-cam detached when the transform is pasted);
+  `pasteAttributes(p, ids, snapshot, groups)` does many clips (speed first via
+  `setClipSpeed`/`setSpeedCurve`, skipped with a reason when it does not fit; locked tracks
+  skipped); `applyGroupToAll(p, sourceId, group)` targets clips of the same kind on the same track.
+- Multi-clip editing helpers: `commonValue` (value or `MIXED`), `sharedGroups`, `editClips`,
+  `setAnimatableOnClips` (keyframe at the playhead on animated clips, static value otherwise).
+- UI: commands `copyAttributes` (⌘⌥C) / `pasteAttributes` (⌘⌥V, Edit menu + clip context menu)
+  open `PasteAttributesDialog` (last ticked groups remembered in localStorage);
+  `ApplyToAllButton` in the Adjust, Filter, Effects, Animation, Audio and Text sections;
+  `MultiClipProperties` replaces the multi-selection placeholder in the Properties panel.
+
+### 4.3 Compound clips / nested sequences (`core/timeline/compound.ts`, TL-019)
+
+- **Model.** `CompoundClip` (`type: 'compound'`) references `project.sequences[sequenceId]`, a
+  `Sequence` with its own `tracks` / `clips` / `transitions` / `markers` (same shape as the
+  project timeline; canvas = project canvas; time 0 = sequence start). Like a media clip it has
+  `sourceIn` / `speed` (`reverse` always false), so trim, split (both halves keep the same
+  `sequenceId`, different `sourceIn`), move and `setClipSpeed` are the ordinary operations
+  (`isTimedClip`; trims are capped at the sequence's end). It carries full `visual` and `audio`
+  props. Both fields are optional: old projects need no migration; `migrateProject` fills
+  per-clip defaults inside sequences too.
+- **Create / break apart.** `createCompound(p, ids)` moves the clips (ids kept) into a new
+  sequence with copies of their tracks (same ids), offset so the earliest starts at 0, and puts
+  one compound on the lowest selected visual track at the earliest start (a new track above it
+  if something else is in the way). `breakApartCompound` copies the visible window back (fresh
+  ids, cropped to the trim, retimed by the compound speed) onto the compound's track for the
+  lowest inner visual track, else the same-id track, else new tracks; transitions and links are
+  remapped; unreferenced sequences are pruned. Compound visual/audio props are not baked in.
+- **Editing inside.** `openCompound` swaps the sequence into the top-level
+  `tracks`/`clips`/`transitions`/`markers` and pushes the parent's onto `project.openSequences`;
+  `closeCompound` writes it back. Every existing operation, the timeline, preview and undo work
+  unchanged; open / close are undo steps themselves (the store skips the magnet / linkage
+  post-pass for them, and the main-track magnet is off inside a compound). `rootView(p)` closes
+  every level (pure, structurally shared): saves, autosave, templates, packaging and exports use
+  it, and `migrateProject` returns it, so `openSequences` is never persisted. UI: double-click a
+  compound clip, breadcrumb above the tracks (`CompoundBreadcrumb`), Properties → Compound
+  contents (rename, edit, break apart, speed, volume, fades, mute).
+- **Rendering.** `resolveFrame` builds a `type: 'compound'` layer (intrinsic size = canvas) whose
+  `nested` is the sequence resolved at `sourceIn + local × speed` (`nestedView`). Nested layer
+  ids are prefixed `<compoundId>/` (unique per instance, used as decoder keys), carry their clip
+  in `srcClip` (`layerClip()`), and multiply `timeRate` by the compound speed. The compositor
+  renders each compound's nested frame (transparent, canvas size × output scale) before drawing
+  any layer of the frame, then uses it as the layer's source, so crop / adjust / colour / LUT /
+  filter / effects / mask / transform / opacity / blend / animation apply as for video.
+  `flattenLayers()` lets `videoRequests` and `FrameRenderer.prepare` sync / seek the inner
+  videos. The direct export planner treats a compound frame as a `render` segment.
+- **Audio.** `resolveAudio` flattens each audible compound's sequence (resolved with master 1)
+  into the parent: segments are cropped to the visible window, mapped to parent time
+  (start, sourceIn, speed × compound speed), routed to the compound's track bus with ids
+  `<compoundId>/<innerId>`; `seg.nest` keeps the inner segment and the compound's own envelope,
+  and `clipGainAt` = inner gain (sequence time) × inner track volume × compound volume /
+  keyframes / fades / ducking. Limits: no transition crossfade at a compound's own cuts; inner
+  speed-curve segments cropped by a trim keep their whole-clip curve shape.
+- **Limits.** `MAX_COMPOUND_DEPTH` = 8 (create / paste / template apply refuse deeper);
+  `assertCanPlaceSequence` refuses cycles (a sequence containing an open one); the resolver
+  stops at depth 16 or a repeated sequence for corrupt files. Copy stores the needed sequences
+  with the clipboard (`clipboardSequences`) so paste works across projects; templates save
+  `project.sequences` (+ inner media) and give applied sequences fresh ids.
 
 ## 5. Preview / export parity (the most important rule)
 
@@ -236,6 +352,30 @@ piece source (audioPlan piece, PCM buffer [+ stretch/pitch: speed thread])
     `MAX_CLIP_GAIN`); the clipper keeps big boosts from clipping harshly.
 ```
 
+- Clip envelope helpers (`core/audio/envelope.ts`) are shared by the mix and the timeline:
+  linear fades, the volume line's dB↔height mapping (0 dB at 75 %, -48 dB..+12 dB), channel
+  select (`audio.channels`: a 2×2 matrix applied to the piece's samples before the gain) and pan
+  (`audio.pan`, keyframable; a StereoPannerNode per piece, `mixGraph.piecePan`, only when panned;
+  `panStereo` is its TS twin for tests). Timeline: `features/timeline/ClipAudioEnvelope.tsx`
+  (volume line, fade handles, ramps); `WaveformCanvas` scales each column by `clipEnvelopeGain`.
+- Transition crossfades (AU-006): `resolveAudio` extends the two clips of each video transition
+  into their unused source ("handles", limited to the transition window; not for reversed /
+  speed-curve / frozen clips) and sets equal-power ramps (`AudioSegment.xfadeIn/xfadeOut`). With
+  no handle on either side they fade out to / in from the cut. `clipStart/clipDuration` keep
+  keyframes on clip time; fades follow the extended segment. Overlapping clips on one audio
+  track are still not allowed (tracks stay non-overlapping); crossfade audio by putting clips on
+  two tracks with fades.
+- Transition handles for video (TR-014): `transitionClock` takes the clip's handle
+  (`videoHandle`, the same `sourceHandle` the audio uses; 0 for reverse / speed-curve / freeze /
+  derived-render clips or clips not touching the cut). The picture plays at 1x into the handle,
+  so a transition's picture and its audio crossfade show/hear the same source time. With a
+  partial or no handle it plays 1x while footage lasts, then eases to a stop on the last
+  available frame. `ClipClock.source` (clip-local, may be < 0 or > duration) drives
+  `VisualLayer.sourceTime`; `local` stays in the clip for keyframes. `videoSourceTimeAt` serves
+  preview pre-roll and motion blur. Direct export renders the window from the same frames.
+- Loop playback (UI-019): `previewSettings.loop` (persisted); `Playback.tick` asks
+  `core/playback/loop.ts playbackBoundary` where to stop or restart (In/Out range if set, else
+  the timeline) and re-anchors the clock there.
 - `MixGraph` builds this for both the live `AudioEngine` and `mixAudioOffline`. Track and master
   volume live on bus nodes, so `AudioEngine.update` only moves faders (no rescheduling) when an
   edit changes nothing but track/master volume (`sameMixStructure`).
@@ -273,6 +413,36 @@ piece source (audioPlan piece, PCM buffer [+ stretch/pitch: speed thread])
   `audio:saveRecording` converts to 48 kHz WAV in `<projects root>/Recordings`, the file is
   imported and placed at the start playhead on a voice-over track (`findOrCreateVoiceoverTrack`).
   `audio:micAccess` asks macOS for microphone permission (Info.plist has the usage string).
+
+#### 5.3.1 Batch 2D audio tools
+- Beats: `core/beats/beatOps.ts` `mediaBeats` merges detected beats with hand edits
+  (`MediaAsset.beatEdits {added, removed}`, source µs, so split/trimmed clips of one file share
+  them). `clipBeats` (snapping, markers, cut-to-beat) and the clip marks (`ClipBeats.tsx`) use it.
+  Command `addBeat` (B) adds at the playhead; a click on a mark of the selected clip removes it.
+- Fit music (`core/beats/fitMusic.ts`): `planFit` picks downbeat pairs to remove (shorten, keeps the
+  natural ending) or repeat (extend); the clip becomes back-to-back parts of the same file joined by
+  `cross-dissolve` transitions on the audio track (resolved to equal-power audio crossfades, AU-006);
+  the end is trimmed with a fade-out. `setTransition` still refuses audio clips (UI); fit inserts them directly.
+- Voice changer: `AudioProps.voiceEffect {preset, pitch, timbre, intensity}` →
+  `AudioSegment.voice` → `PcmProcessing.voice` → main bakes `core/audio/voiceEffects.ts`
+  `voiceChain` into a cached processed PCM variant (same length, pad/trim). Pitch/formant use
+  `rubberband` when the FFmpeg build has it (`hasFilter`), else asetrate+atempo and a tone tilt.
+  Pitch-shifting presets move onsets by up to ~15 ms (WSOLA); filters/echo presets are 0-latency.
+- Live effects: `AudioProps.fx` (filter, echo, reverb, distortion, `mix`) built per clip by
+  `mixGraph.buildFx` after the EQ; `audio.fx.filter.cutoff` / `audio.fx.mix` keyframes are sampled
+  every 10 ms into `setValueCurveAtTime` from a `MixClock` (live: engine anchor; offline: render
+  start). Reverb IRs are seeded noise (identical in preview and export). The offline mix pre-rolls
+  by the longest effect tail (`fxTailUs`) so chunked exports stay seamless.
+- Scrubbing: `AudioEngine.scrubGrain` plays a 70 ms grain of the mix through a throw-away
+  `MixGraph` into the master tap (meters see it); `playback.scrub` keeps one grain in flight.
+- Track height: `Track.height` (px, 28–240, absent = default per kind, `core/model/trackHeight.ts`).
+- Export: `ExportSettings.loudnessTarget` (LUFS) → main `export/loudness.ts` measures the raw mix,
+  applies gain + a 4×-oversampled limiter (-1 dBTP), re-checks once. Formats `m4a` (AAC, ipod
+  muxer) and `flac` added.
+- Extract audio: `audio:extract` writes `Generated/Audio/<name> (audio <hash>).flac` from the
+  decoded PCM (so it lines up like the mix); "Add audio only" puts an AudioClip on the video media.
+- Recording: `inputLatencyUs` (track `latency` or context base latency) + the user's Sync offset
+  (`features/audio/audioPrefs.ts`) shifts the take earlier (`core/audio/recording.ts`).
 
 ### 5.2 Export pipeline (`src/main/export`, `features/export`)
 
@@ -410,6 +580,36 @@ Hardware encoders for export: `h264_videotoolbox`/`hevc_videotoolbox` (Apple Sil
   `offset`. `insertTemplate` places rows on text tracks above whatever is visible then, in order,
   and groups the clips; `templateFromClips` saves a selection; built-ins in `BUILT_IN_TEMPLATES`.
 
+### 5b-2. Text looks, per-letter animation and caption tools (batch 2, stream 2a)
+
+- **Looks** (`core/text/textLook.ts`): optional `TextProps.gradient`, `extraStrokes`, `glow`,
+  `bubble`, `emphasisColor`. `drawText.ts` paints every text path (straight lines, curved glyphs,
+  animated words, per-letter animation, one-word captions) through one painter (`paintText`): glow
+  passes (fill + spread stroke with a zero-offset shadow, blur scaled to device px), outline rings
+  outermost first (`strokePasses`), then the fill (colour or a block-space linear gradient). Bubbles
+  are drawn behind the box from the measured block (`bubbleBody`), so they grow with the text.
+  `TEXT_STYLE_PRESETS` are style-only (`STYLE_KEYS`; `applyTextStyle` never touches content, words,
+  wrap, anchor or curve). Saved styles: `main/text/styleStore.ts` → `userData/text-styles.json`
+  (`textStyles:*` IPC), `kind: 'caption'` entries also carry a `wordStyle`.
+- **Per-letter In/Out** (`core/text/charAnim.ts`): `AnimationPreset`s `chars-*`, `typewriter-cursor`,
+  `scramble`, `words-slide` move glyphs, not the layer (`presetAt` returns rest). The resolver puts
+  `textCharAnim {preset, progress, entering}` on the layer; the drawer lays out glyphs and asks
+  `glyphLook` (pure, deterministic scramble) for each, so preview and export frames match.
+- **Text keyframes** (`core/text/textKeyframes.ts`): `text.fontSize|letterSpacing|lineHeight|stroke.width|
+  background.opacity` and colours `text.color|text.stroke.color`. Colour paths are listed in
+  `COLOR_KEYFRAME_PATHS` (`core/model/keyframes.ts`): `getPath`/`setPath` read/write them as packed
+  0xRRGGBB and `evaluateProperty` interpolates per channel. The resolver hands the drawer
+  `textPropsAt(clip, local)` and measures that, so animated size/spacing also resize the box.
+- **Canvas editing**: double-click a text layer → `InlineTextEditor` (a transparent textarea in a
+  `foreignObject` that follows the layer box; one merge key per session). Text side handles write
+  `text.wrapWidth` (gesture `wrap` in `CanvasOverlay`).
+- **Captions** (`core/text/captionTools.ts`, `subtitleFormats.ts`): `clearCaptionsInRange` (replace on
+  regenerate), `setCueTiming` (list time fields, clamped by neighbours), `Track.linkCaptionPositions`
+  (default on for subtitle tracks; a canvas move on one cue calls `propagateCaptionMove`), platform
+  `SAFE_AREAS`, keyword highlight (`CaptionWord.emphasis`, `pickKeywords` heuristic; `retimeWords`
+  keeps marks), VTT/ASS/LRC/TXT parsers, SRT/VTT/TXT serializers, export-dialog sidecar
+  (`subtitles:writeSidecar`, top visible caption track, re-based to the export range).
+
 ## 5c. Offline AI tools (`src/main/ai`, `src/core/ai`, `features/ai`)
 
 Auto captions, text to speech, voice changer, background removal (people) and auto reframe.
@@ -468,6 +668,152 @@ All run on the Mac; no cloud APIs.
 - IPC (`shared/ai.ts`): `ai:status|voices|deleteModel|startJob|cancelJob|listJobs|revealModels`,
   main→renderer `ai:job` progress events. `validate.ts` checks every request (imported paths only,
   known models/presets/languages).
+
+### 5c.1 Speech-driven editing and scene detection (Smart cut tab)
+
+- **One cut primitive:** `core/timeline/rippleCut.ts` `rippleRemoveSpans(p, spans, trackIds)` removes timeline
+  spans from the listed tracks and closes the gaps (last span first). Media clips are split at the span edges and
+  the middle piece deleted (source ranges stay exact under speed/reverse/curves); text/shape/image clips are
+  shortened instead, and captions drop exactly the words whose middle is inside the span (content + word timing
+  follow). Separated audio pieces are re-linked to the video piece they overlap. `cutTracksFor(p, clipId)` = the
+  clip's track + its linked audio / video + grouped clips + subtitle tracks (option: every unlocked track).
+- **Remove pauses** (`core/audio/silence.ts`): main returns speech-band levels per 20 ms (`smartCut:levels`, same
+  `SpeechMeter` as ducking); quiet source stretches → timeline via `clipSourceSpans` (core/audio/speech.ts) →
+  minimum length → padding next to speech. Threshold automatic (same rule as speech detection, digital silence
+  counts as floor) or manual dB.
+- **Transcript** (`core/ai/transcript.ts`): the words of the captions over the selected clip (`TextProps.words`,
+  timeline = clip start + word time, already mapped through speed/reverse by `cuesForClip`). Deleting words =
+  `rippleRemoveSpans` of each run of chosen words. `findFillers` marks hesitation words, optional verbal tics and
+  1–3 word repeats.
+- **Scenes** (`core/ai/scenes.ts`, `main/media/scenes.ts`): FFmpeg `select='gte(scene,0)'` + `metadata=print` on a
+  160 px copy of the clip's source span; scores ≥ 0.02 cached as JSON per file + span; cancellable
+  (`smartCut:cancelScenes`), progress events. `sceneCutTimes` (threshold, one cut per 0.4 s) → `clipTimeForSource`
+  → `splitClipAtTimes` (also splits linked audio).
+- **Caption tools** (`core/text/captionEdit.ts`): `replaceInText` (via `setTextContent`, so word times stay),
+  `splitCaptionAtWord`, `mergeCaptions`, `resplitCaptionTrack` (regroups stored word times with `wordsToCues`;
+  `CueOptions.maxWords`, presets `CAPTION_LENGTHS`).
+- IPC: `shared/smartCut.ts` (`window.creatorland.smartCut`). UI: `features/smartcut` (tab "Smart cut"),
+  `features/text/CaptionTools.tsx` (subtitle list). Commands `removeSilences` (Mod+Alt+S) and `splitScenes`
+  (Mod+Alt+D), also in the Edit menu (no menu accelerator, so the shortcut stays rebindable). e2e `tests/e2e/speech.e2e.cjs`.
+### 5c.2 Neural audio, translation, natural voices (stream 3G)
+
+- **AI noise removal** (`core/audio/deepFilter.ts`, `main/ai/deepFilterEngine.ts`, `main/ai/enhanceTask.ts`): DeepFilterNet 3's
+  three ONNX networks (model `deepfilternet3`, a pinned .tar.gz from GitHub unpacked by `main/ai/tarGz.ts`). The DSP is TS
+  (960-pt mixed-radix STFT, Vorbis window, 32 ERB features + 96 unit-normed bins, ERB gains + 5-tap deep filter, network
+  outputs read 2 frames ahead, 20 s blocks with 2 s warm-up and 100 ms cross-fades). `audio.denoise.ai` → `AudioSegment.neural`
+  → `PcmProcessing.neural` (`.nnNN` cache key) → `audioPcm.ts` calls the `NeuralEnhancer` registered by ai/ipc.ts (an `enhance`
+  AI job, main-only) before the FFmpeg chain. Model missing / pass failed → afftdn at the same strength. The renderer drops
+  `|nn` PCM chunks when a download finishes.
+- **Translation** (`core/ai/translate.ts`, job `translate`): `opus-mt-<from>-<to>` transformers.js models; `addTranslatedTrack`
+  copies each cue to a new subtitle track (same times): bilingual (smaller, under the line, or the original lifted) or replace
+  (original track hidden).
+- **Kokoro voices** (`main/ai/kokoro.ts`, `core/ai/g2p.ts`): `kokoro-82m` = int8 ONNX + voice pack + misaki US lexicons (pinned
+  GitHub downloads). Dictionary G2P, no eSpeak. Voices `kokoro:<id>` run as heavy jobs in the worker; 24 kHz WAV in Generated/Speech.
+- **Object-model fallback**: reframe (`method: 'object'`) and body-effect cutouts use ISNet / U²-Net when MODNet is missing.
+  Body effects `clone` and `flame`.
+
+### 5c.3 Speech models from GitHub, vocal isolation (stream 4c)
+
+- **Whisper without huggingface.co** (`main/ai/sherpaWhisper.ts`): `whisper-tiny|base|small` download the sherpa-onnx
+  Whisper export (MIT weights, Apache-2.0 export) as pinned `.tar.bz2` GitHub release assets; `main/ai/bzip2.ts` +
+  `tarGz.ts` `extractTarBz2` stream-unpack the encoder (fp32), decoder (int8) and token list, check each against its pinned
+  SHA-256 (`ModelFile.members`) and delete the archive. onnxruntime-node runs them directly (no sherpa runtime):
+  `whisperMel.ts` (80-bin log-mel), greedy decoding with the decoder's self-attention cache (`tokens`, caches, `offset`),
+  ≤ 28 s windows cut in pauses, a re-seek when the decoder stops early, the no-speech guard, a loop guard.
+- **Word timestamps**: the published decoder has no attention output, so `onnxProto.ts` (a minimal protobuf walker) adds the
+  cross-attention Softmax outputs of the upper half of the layers as graph outputs in memory (files stay untouched).
+  `whisperAlign.ts`: timing.py's z-score + median filter + DTW over the rows that predict each token, words from byte
+  tokens (punctuation merged), then `refineWithEnergy` snaps word edges to a 10 ms energy envelope (stranded words move
+  onto the nearest sound). `verbatim` (captions job, "Keep filler words") prepends a filler-style prompt (`sot_prev`,
+  `whisperTokenizer.ts` BPE) so hesitations are written out (AI-006). Older transformers.js installs (marker repo
+  `onnx-community/...`) still load through transformers.js and show "outdated".
+- **Vocal isolation / removal** (AU-020, `core/audio/spleeter.ts`, `main/ai/separateTask.ts`): model `spleeter-2stems`
+  (Deezer, MIT; sherpa-onnx ONNX). `audio.stem: 'vocals' | 'music'` → `AudioSegment.stem` → `PcmProcessing.stem`
+  (`.stv`/`.stm` cache key, `|st` in the renderer) → `audioPcm.ts` calls the `StemSeparator` registered by ai/ipc.ts (a
+  `separate` AI job, main-only) before neural/FFmpeg processing: 48 k → 44.1 k, 30 s excerpts with 1 s cross-faded
+  overlaps, STFT 4096/1024 Hann, both networks on 512-frame blocks, Wiener-style masks (bins above 11 kHz get the mean
+  mask of the top quarter), inverse STFT, back to 48 k at the exact source length. Model missing → the full mix plays.
+  Preview and export read the same processed PCM.
+### 5c.3 Image AI: upscale, object removal, 3D photo (stream 4D)
+
+- **Models** (all optional downloads from GitHub, SHA-256 pinned, in `models.ts`): `realesr-general-x4v3` (official
+  Real-ESRGAN `.pth`, BSD-3), `lama-inpaint` (OpenCV Zoo LaMa ONNX, Apache-2.0, media.githubusercontent.com pinned to a
+  commit), `depth-anything-v2-small` (fabio-sim ONNX export, Apache-2.0). Purposes `upscale` / `inpaint` / `depth`.
+- **Real-ESRGAN without PyTorch**: `torchWeights.ts` reads the checkpoint zip with a data-only unpickler (no code runs;
+  only `OrderedDict` and `_rebuild_tensor_v2` are understood), `upscaler.ts` `compactNetOnnx` builds SRVGGNetCompact
+  (conv/PReLU chain, DepthToSpace CRD, + nearest ×4 of the input) and `onnxWriter.ts` serialises the ONNX protobuf; the
+  session is created from the bytes in memory. `upscaleRgba` runs overlapping tiles (border discarded), alpha bilinear;
+  `areaResize` to the target (2× = ×4 then area average; caps `UPSCALE_MAX_VIDEO` 3840, `UPSCALE_MAX_PHOTO` 6144).
+- **Object removal** (`inpaint.ts`): strokes (`InpaintStroke`, normalized, `core/ai/inpaintMask.ts` sanitize/rasterize)
+  → widened mask → crop ≈2.2× the hole (≥ 256 px) → 512² LaMa → scaled back and blended only inside the feathered mask
+  (outside pixels bit-exact). Video: the same plan every frame, `steadyFill` blends small frame-to-frame changes.
+- **3D photo** (`parallax.ts`): Depth Anything (518², ImageNet norm, min–max, 3×3 smoothed) → per frame backward warp
+  (fixed-point inverse of p = c + (q − c)·s(d) + t(d), overscan 1.06), camera presets push-in / sweep / orbit.
+- **Jobs** `upscale` / `inpaint` / `photo3d` (heavy, AI worker; `transformFrames` in `tasks.ts`): photo → PNG; video →
+  H.264 MP4 (`writeFrames({opaque})`, BT.709, AAC of the span) or VP9+alpha for `.webm` sources. Files in
+  `Generated/{Upscaled,Object removed,3D photos}` named by input hash (reruns reuse them). Renderer (`aiActions.ts`):
+  the clip's media is swapped in one undo step (`sourceIn` 0); 3D photo uses `replaceClipMedia` (image → video clip).
+  UI: AI tab sections Enhance quality / Remove object (`RemoveObjectDialog.tsx`) / 3D photo; commands `upscaleClip`,
+  `removeObject`, `photo3d` (no default shortcuts). Stand-ins in `fakeEngines.ts` (nearest ×4, diffusion fill, luma depth).
+
+## 5g. Video / canvas tools (stream 1G)
+
+- **Reverse** (`core/speed/speedOps.ts` `setClipsReverse`, command `reverseClip`): flips `clip.reverse` on
+  video/audio clips (separated audio that still lines up goes along). Live preview: media job `reverse`
+  (`main/media/reverse.ts`) writes a reversed copy of the video stream to `<cache>/reversed/<key>.mp4`
+  (cut into 2 s key-frame-aligned chunks, each reversed with FFmpeg's `reverse`, joined last-first) and
+  stores it as `MediaAsset.reversedPath` (derived data, `patchMedia`, dropped on open when missing).
+  `FrameRenderer.drawLive` plays that copy forwards while playing (pool key `<clip>~rev`, `VideoItem.reversed`
+  maps source time s to `duration − s`); paused frames and export keep exact frames from the original.
+  `features/library/mediaJobs.ts` `ensureReversedPreviews` starts the job when a clip is reversed or a project opens.
+- **Speed** 0.1–100× (`MIN/MAX_CLIP_SPEED`), `speedForDuration` for the Duration field; `resolveAudio` drops
+  clips faster than `MAX_AUDIBLE_SPEED` (10×); `videoRequests` seeks instead of playing above `MAX_PLAY_RATE` (16×).
+- **Canvas size** (`core/composition/canvasSize.ts`): `ASPECT_MENU`, `applyAspect` ('original' = first main-track
+  picture, rotation applied), `setCanvasSize` (even, 16–8192; preset follows the size).
+- **Per-clip canvas background**: optional `visual.canvasBackground` (`ClipCanvasBackground`: colour / blur /
+  `{type:'none'}` = black; absent = project). `resolve.ts` `frameBackground` picks the bottom-most picture's,
+  so preview, export and the direct-export plan all see it in `ResolvedFrame.background`. Ops in
+  `core/composition/canvasBackground.ts` (`setClipCanvasBackground`, `applyCanvasBackgroundToAll`).
+- **Chroma-key eyedropper** (`features/preview/KeyPicker.tsx`, `core/composition/keyPick.ts`): renders the clip
+  alone without key / adjustments / effects / mask (`keySampleProject`) with the export renderer at the
+  playhead and averages 5×5 px at the click.
+- **Mask handles** (`core/mask/maskGizmo.ts` maths in layer px; `features/mask/MaskOverlay.tsx` `MaskGizmo`,
+  mode store `maskEditMode.ts`): writes through `setAnimatable` (keys at the playhead when animated), one
+  mergeKey per drag. CanvasOverlay hides the layer handles while the mask is being adjusted.
+- **Blend modes** hue / saturation / color / luminosity map to Canvas 2D composite ops (same for GPU and CPU
+  processors, which only differ in the per-layer pixel pass).
+- **Animations** (`core/effects/animations.ts`): `inOutMotion` (Turn, Spin zoom, Sway, Bounce = `hop`, Blur,
+  Shake, Drop) and `comboMotion` (`combo-*` presets stored in `animationLoop`, evaluated over the whole clip).
+  An animation may add layer blur (`AnimState.blur`, added to `adjustments.blur` in the resolved layer).
+
+## 5h. Derived video renders, object cutout, cutout edges (stream 2H)
+
+- **Derived renders** (`core/media/derivedVideo.ts`, `main/media/derivedVideo.ts`, media job `'derived'`):
+  cached FFmpeg renders of a clip's source span that preview AND export decode instead of the original.
+  `VideoClip.noiseReduction` ('low'/'medium' hqdn3d, 'high' nlmeans) and `slowMo: 'flow'` (minterpolate
+  `mi_mode=mci` at `flowFpsFor` = project fps ÷ slowest speed, ≤ 240) make a `DerivedRequest` (spec + span;
+  denoise-only spans widened to whole seconds). Finished files are listed in `MediaAsset.derived`
+  (`{path, startUs, endUs, denoise?, flowFps?}`, `patchMedia`, no undo, dropped on open when missing,
+  Settings › Storage category `derived`); `findDerived` uses any file with the same spec covering the span.
+  The file's time 0 is source time `startUs`: FFmpeg seeks to one frame before the span start and ffprobe
+  finds the first kept frame (`firstFrameAtOrAfter`), recorded in `<file>.mp4.json`.
+  `resolve.ts` sets `VisualLayer.variant = {path, offset, fps}` and shifts `sourceTime`/`frameMix` onto the
+  file's axis; with an optical-flow file there is no blend. `FrameRenderer` / `videoRequests` (incl. pre-roll)
+  decode `variant.path`; the direct (FFmpeg) export plan returns a reason so those frames go through the app
+  renderer. `features/library/mediaJobs.ts` `ensureDerivedVideos` (debounced in PreviewPanel) starts missing
+  renders and cancels ones no clip needs; `awaitDerivedVideos` runs before an export from the dialog.
+  UI: Smooth motion › method (Frame blending / Optical flow), Reduce noise section, `DerivedRenderStatus`.
+- **Any-object cutout**: model catalog entries with `files` (direct HTTPS downloads, `fileDownload.ts`:
+  `.partial` + Range resume, size + SHA-256 check before install) and `input` (size/mean/std). The AI worker
+  runs them with onnxruntime-node directly (`engine.ts` `objectMatting`, pre/post in `objectMatte.ts`,
+  rembg's normalisation); `cutout` jobs take `subject: 'object'` (ISNet if installed, else U²-Net small) and
+  `smoothing` (weight of the previous matte in `stabilizeMatte`). `onnxruntime-node` is external in the
+  main build (unpacked by electron-builder). Install markers record per-file SHA-256 (`verifyModel`,
+  IPC `ai:verifyModel`); `AiModelInfo.path/source` feed the model list.
+- **Cutout edge** (`VisualProps.matte {choke, feather}` canvas px → `VisualLayer.matte` → `layerLook`
+  prepends effect `'matte-refine'`, multi-pass in `core/effects/matte.ts`): separable min/max of alpha
+  (dilation carries the most opaque neighbour's colour), Gaussian feather, mix. Same passes on GPU and CPU;
+  not dithered.
 
 ## 5d. Speed curves, motion tracking, beat sync, multi-camera
 
@@ -584,6 +930,20 @@ Everything is bundled or generated locally; nothing is downloaded.
 - **Transitions**: `core/effects/transitions.ts` maps the 30 style types to `TransitionStyle`
   (offset, scale, rotation, blur, rect reveal, `shape` reveal circle/clock/diagonal/blinds,
   tint, effects); the compositor clips shapes with `shapeRevealPath`.
+- **Transitions on the timeline** (`core/timeline/transitions.ts`): `removeTransition`,
+  `updateTransition` (type/duration, clamped by `maxTransitionDuration` = the shorter clip),
+  `applyTransitionToAll(p, trackId, …)`, `nearestCut`. `Selection.transitionId` (optional,
+  exclusive with `clipIds`; `selectTransition`, pruned like clips). UI: `TransitionBadges.tsx`
+  (badge per transition in its lane: click selects, edge drag = duration with a mergeKey,
+  context menu), `features/timeline/transitionActions.ts` (remove / apply to all, used by the
+  Delete command and the `applyTransitionToAll` command), `features/effects/TransitionProperties.tsx`.
+- **Library drag and drop** (`features/effects/assetDrag.ts`, `core/timeline/assetDrop.ts`):
+  cards set an `ASSET_DRAG_TYPE` payload (`AssetRef`: transition, effect, filter, sticker,
+  sticker file, text, text template) and keep it in `activeAssetDrag()` for dragover (drag data
+  is unreadable there). `TimelinePanel` maps the pointer to a time + track, `assetDropTarget`
+  picks a cut (transition), the clip under the pointer (effect/filter) or a spot (sticker/text:
+  `stickerTrackForDrop` / `textTrackForDrop` prefer the dropped-on track), shows a highlight, and
+  `dropAsset` applies it as one undo step.
 - **Shader transitions** (15: film burn, light leak/flash, ink, burn away, luma fade, wind,
   liquid, ripple, swirl, morph, zoom punch, chromatic split, block glitch, mosaic) blend BOTH
   clips per pixel. `core/effects/shaderTransitions.ts` holds each kernel twice (GLSL body of
@@ -652,6 +1012,50 @@ Everything is bundled or generated locally; nothing is downloaded.
   into alpha after `applyLookCpu`). Masking first let blur/pixelate pull in transparent pixels and
   fade the masked area back to the picture underneath.
 
+### 5e.1 Colour tools (batch 1F)
+- **Adjust pixel maths** lives in `core/effects/adjust.ts` (`adjustPixel`): the CPU twin of the
+  "Colour adjustments" block of the LayerProcessor shader, used by the CPU fallback and by the
+  solvers below. Vibrance / whites / blacks are optional `ColorAdjustments` fields (filled with 0 by
+  `fillOptionalDefaults`).
+- **Auto adjust / Colour match** (`core/effects/colorAnalysis.ts`, `features/color/colorTools.ts`):
+  the clip is rendered ALONE through `createExportRenderer` (same decode + pixel pass as preview and
+  export) at 192 px wide, with its colour steps neutral ('source') or applied ('look', for a match
+  reference). Nelder–Mead solves ordinary Adjust values against the real CPU model (adjustments, then
+  the clip's grade / LUT / filter via `postModel`): Auto targets mean luma 0.45, 0.5/99.5 %
+  percentiles toward 0.03/0.97 and equal channel means of near-neutral pixels; Match targets the
+  reference's Lab mean/std. Results are written in one undo step; the strength slider re-writes with
+  the same mergeKey.
+- **My presets** (`core/effects/colorPresets.ts`, `main/color/presetStore.ts`, IPC `colorPresets:*`):
+  `userData/color-presets.json`, validated on read and write; apply replaces adjustments, grade,
+  LUT and filter (and their keyframes) in one step.
+- **LUT slot** `VisualProps.lut` (`FilterRef`, `user:<pack>/<file>.cube|.3dl`): resolved as
+  `VisualLayer.lut`, carried in `Look.preLut` and applied before the filter LUT on both paths
+  (`lookLuts`). The effect chain keeps a small texture cache per LUT. `.3dl` and 1D `.cube` are parsed
+  by `core/effects/lut.ts` (`parseLutFile`); 1D tables are expanded to 33³.
+
+### 5e.2 Effects and colour batch 2E
+- **Effect / filter segments** are ordinary adjustment clips (`core/timeline/adjustment.ts`
+  `addEffectSegment`). `AdjustmentClip.applyTo: 'below' | 'main'`: `resolve.ts` moves a 'main'
+  segment's layer to just above the main (bottom-most non-adjustment video) track.
+- **Look stages**: `Look.pre` (multipass steps that must run before the LUTs, e.g. Clarity's local
+  contrast) → Adjust (with `brilliance`) → LUTs → effects. `VisualProps.lookOrder = 'filter-first'`
+  sets `Look.lutsFirst`: the LUTs move into the base pass ahead of Adjust (GPU: `u_bl0/u_bl1` 3D
+  samplers; CPU: `baseLuts`). `adjustMix` scales every Adjust value in the resolver.
+- **White balance** (`core/effects/whiteBalance.ts`) solves Temperature/Tint in closed form from the
+  colour the eyedropper (`KeyPicker` mode 'wb') sampled.
+- **Frame / light / particle effects** are single-pass kernels in `kernels.ts`; particles hash a
+  3×3 cell neighbourhood from (cell, time), so every frame is a pure function of t (preview = export).
+- **3D and shape transitions** reuse the shader-transition header helpers `planeHit` (ray / rotated
+  plane, perspective CAM) and `shapeReveal`; gaps are opaque black.
+- **Scopes / compare** (`core/effects/scopes.ts`, `features/preview/ScopesPanel.tsx`,
+  `core/composition/compare.ts`): scopes read the live player canvas at 256 px every 100 ms; compare
+  draws a second live frame of `withoutColour(project)` into an offscreen canvas and blits the left
+  part. Neither touches the project or history.
+- **Transition hover** sets a hover preview with a `loop` window; `hoverLoopTime` overrides the
+  render time while paused.
+- **Split-screen layouts** (`core/timeline/layouts.ts`) crop each clip to its panel's aspect and
+  scale it with `fittedSize`, one clip per video track, all starting together.
+
 ## 5f. Edit templates (`core/templates/editTemplates.ts`, `core/timeline/replaceMedia.ts`, `main/templates`, `features/templates`)
 
 - An `EditTemplate` is a **mini Project** (`template.project`: only the saved tracks top-first, clips shifted to
@@ -677,6 +1081,43 @@ Everything is bundled or generated locally; nothing is downloaded.
 - UI: library tab **Templates** (`TemplatesTab`: save section with placeholder ticks, template cards),
   `ApplyTemplateDialog` (slot rows: pick from library, drag from Media/Finder, "Add clips…" fills empty slots in
   order; placement select), `ReplaceClipDialog` (clip context menu "Replace clip…"). e2e `tests/e2e/templates.e2e.cjs`.
+
+## 5g. Export formats & project tools (stream 2f)
+- GIF / alpha / cover: `shared/export.ts` (`gif` format, `alpha`, `supportsAlpha`, `supportsCover`), `main/export/ffmpegArgs.ts`
+  (palettegen/paletteuse; ProRes 4444 `yuva444p10le`; VP9 `yuva420p` + `alpha_mode=1`; PNG `rgba`; MP4 `attached_pic`,
+  MOV/WebM get a `-cover.jpg` sidecar). Alpha/GIF/stills always take the frame path; the export canvas is created with
+  `alpha` only for alpha exports. Canvas background `{ type: 'transparent' }` = checkerboard in the preview, black in
+  opaque exports, alpha in alpha exports.
+- Cover: `Project.cover` (`core/cover/cover.ts`), drawn by `features/cover/renderCover.ts` with the export renderer, stored by
+  main as `State/Covers/<id>.jpg` (only covers main wrote are accepted as `coverImagePath`).
+- Versions: `main/persistence/versions.ts` (`State/Versions/<projectId>/<ms>.json.gz`, recorded on save/autosave, at most one
+  per interval, identical content skipped); restore = new identity, unsaved copy.
+- Projects folder: `main/persistence/locations.ts` (`State/locations.json`). Notifications + Dock progress: `main/export/notify.ts`.
+- Renderer: `match first clip` post-pass in `editorStore.apply`; source In/Out on `MediaAsset.sourceRange` (`core/media/sourceRange.ts`);
+  folder import `core/media/folderImport.ts` + `api.projectTools.openMediaFolder/expandFolders`; adaptive preview
+  `features/preview/adaptiveQuality.ts`. IPC namespace `api.projectTools` (`shared/projectTools.ts`). e2e `tests/e2e/2f-export.e2e.cjs`.
+
+## 5i. Batch 3E: recording, crossfades, export extras
+
+- **Audio crossfades on audio tracks** (`core/audio/crossfade.ts`): a `cross-dissolve` transition between two
+  touching audio clips on an audio track; `resolveAudio` already turns transitions into equal-power ramps with
+  source handles (§5.3), so preview and export match. `setTransition` still refuses audio (picture styles);
+  TransitionProperties shows "Audio crossfade" without a style picker.
+- **Sync audio to video** (`core/audio/syncClips.ts`, `features/audio/audioClipActions.ts`): `analysis:syncAngles`
+  offsets, then the audio clip is moved (head trimmed if before 0, other audio track if busy). `findOffset` masks
+  correlation lags outside the overlap (the FFT correlation is circular; similar lengths aliased).
+- **Ducking**: `settings.ducking.attack/release` in the Mixer, `audio.duckDb` per clip (`clipDuckEnvelope`).
+- **Recording** (`main/media/capture.ts`, `features/library/RecordVideoDialog.tsx`): getDisplayMedia (source picked
+  from `record:sources`, answered by `setDisplayMediaRequestHandler`) or getUserMedia camera + mic → MediaRecorder
+  chunks streamed to main (`record:begin/chunk/finish`) → FFmpeg MP4 (H.264 BT.709, CFR 30, AAC with
+  `aresample=async`) in Recordings → import → `placeTake` (new top track). Voice-over: `recordPlan`/`takePlacement`
+  (auto-stop at project end, punch-in over In–Out with pre-roll).
+- **Export**: `av1` codec (`AV1_ENCODERS`, offered via `videoCodecsFor` only if the build has one); chapters
+  (`ExportSettings.chapters`, main writes an ffmetadata file into the export cache, `-map_chapters`) and `title`;
+  `companionAudio` (manager queues a second audio job next to the video); `export:startBatch` (one job per range,
+  `<name> - <label>.<ext>`); `estimateSizeBytes` (bits-per-pixel table). `app:copyText` for the chapter list.
+- **Intra proxies** (PF-017): proxy jobs with `intra` (`-g 1 -bf 0`, `<key>-intra.mp4`); pref `proxyIntra`,
+  always for multicam angles.
 
 ## 6. IPC contract (`src/shared/ipc.ts`)
 
@@ -760,9 +1201,38 @@ Planned additions per work stream (names are suggestions; keep them in this file
   are rendered; never render all clips or all ruler ticks.
 - Shortcuts: `platform/shortcuts.ts` (data-driven, customizable, ignored while typing). The live map
   is `getShortcuts()/setShortcuts()`; `MENU_RESERVED` combos belong to the native menu and can't be
-  rebound. Editor: `features/settings/ShortcutsDialog.tsx` (opened by Settings / ⌘, / ⌘/).
+  rebound. Editor: `features/settings/ShortcutsDialog.tsx` (`ShortcutsEditor`, the Shortcuts page of Settings; ⌘/ opens it directly).
   On macOS the native menu owns Cmd+Z/C/V/X/D/B/A/S/E/I and forwards `menu:command`; when a text
   field has focus those go to the field instead (`app:nativeEdit`).
+
+### 7.1 Settings, preferences and the app cache (`features/settings`, `main/media/cacheAdmin.ts`)
+
+- `features/settings/SettingsDialog.tsx` (⌘, / toolbar gear / `menu:command settings`) has pages
+  General, Editing, Playback & proxies, Export, Shortcuts, Storage & cache, AI models. Open it with
+  `openSettings(page)` or the `SETTINGS_DIALOG_EVENT` / `SHORTCUTS_DIALOG_EVENT` window events.
+- Preferences: `features/settings/appPrefs.ts` (zustand store, localStorage `creatorland.prefs.v1`,
+  validated by `prefsModel.ts` `sanitizePrefs`). Prefs that had a home before keep it and Settings edits
+  them in place: auto-save on/off (`state/session.ts`), freeze length (`timeline/freezePref.ts`),
+  preview quality (`preview/previewSettings.ts`), proxies on/off (`state/ui.ts`). Where each new pref
+  takes effect: photo length → `core/model/factories.ts` `setDefaultImageDuration`; auto-save interval →
+  `session.ts` (`autosaveFileMs`); transition length → Transitions tab initial value; snapping/ripple
+  defaults → editor store at startup (`applyPrefsAtStartup`); automatic proxies → `importMedia.ts`
+  (`autoProxyReason`); default export preset → `ExportDialog`.
+- Export presets: `shared/exportPresets.ts` (pure: built-ins, `applyExportPreset`, user preset
+  validation); user presets in `features/export/presetStore.ts` (localStorage `creatorland.exportPresets.v1`).
+- Cache: `main/media/cacheAdmin.ts` lists categories (thumbnails+posters, waveforms, decoded audio,
+  analysis, proxies, converted media, export scratch) as subfolders of `cacheDir()`; IPC `cache:stats` /
+  `cache:clear` (refuses a category while a media job / export writes there). Built-in library
+  sounds/stickers in the cache are never cleared (projects reference them). After clearing, the
+  renderer (`features/settings/cacheActions.ts`) drops its in-memory thumbnail/waveform/poster caches
+  (`invalidateAllClipVisuals`, `invalidatePosters`) and re-queues proxies/conversions the project uses.
+- Animated GIF/WebP: `MediaAsset.animation = { frames, duration }` (measured on import with WebCodecs
+  `ImageDecoder`, `preview/render/animatedImage.ts`); the resolver sets `VisualLayer.imageTime` (clip
+  time modulo the loop) and `FrameRenderer` draws the matching decoded frame, so preview, frame-by-frame
+  export and direct-export overlays (the overlay key includes `imageTime`) all animate.
+- Legacy containers (AVI, MPEG-PS/TS, MTS/M2TS, 3GP, MXF, FLV, WMV, VOB, OGV): accepted by
+  `shared/mediaFormats.ts`; `shared/mediaSupport.ts` `conversionReason` sends them through the convert
+  job (video copied into MP4 when H.264/HEVC/AV1/VP9, else H.264 with yadif deinterlace of interlaced frames).
 
 ## 8. Testing
 
@@ -793,3 +1263,73 @@ Planned additions per work stream (names are suggestions; keep them in this file
   macOS delivers Finder/Dock opens via `open-file`, often before the window exists, so
   `openFiles.ts` queues them (and argv paths), adds them to the project-path allowlist, and the
   renderer pulls them with `app.takeOpenFiles()` on start and on `app:openFilesPending`.
+
+## 5h. User library: favourites, recents, presets, brand kit (stream 2B)
+
+- **Store**: `core/library/userLibrary.ts` (pure model + sanitizers) saved as `<userData>/user-library.json` by
+  `main/library/userLibraryStore.ts` (atomic tmp+rename). IPC `userLibrary:get/set/pickLogos`
+  (`main/library/userLibraryIpc.ts`; logo paths are registered with the media allow-list on read).
+  Renderer store `state/userLibrary.ts` (`useUserLibrary`, debounced writes, `markUsed`, `toggleFavoriteItem`).
+  Holds favourites + recents per library kind, user presets (`effects`, `animation`, `audio`; captured/applied
+  with the attribute groups of `core/timeline/attributes.ts`), brand colours/fonts/logos, recent colours and the
+  default text style. Never part of the project file.
+- **Group reset** `core/timeline/groupDefaults.ts` (`resetGroup` through `editorStore.apply`).
+- **Properties tabs**: `features/properties/propTabModel.ts` maps each section to a tab per clip kind; default
+  tab "All" shows every section (so existing selectors keep working); choice kept in localStorage.
+- **Panels**: `state/ui.ts` layout gains `hideLibrary/hideProperties/hideTimeline` (+ `resetLayout`).
+- **Safe zones** `core/composition/safeZones.ts`, drawn by `CanvasOverlay`; **timecode entry** `ui/TimecodeField.tsx`
+  using `parseTimecode` (`core/model/time.ts`); **hover preview** (`hoverPreview.ts`) gains a looping window
+  used by animation cards and text templates.
+
+### Batch 3C: compositing, photo tools (later items)
+- **Tracking rotation (KF-020)**: `RegionTracker` (core/tracking/tracker.ts) estimates in-plane angle by sampling the frame
+  patch at trial angles (template kept in the target's own orientation; re-matches position in the target frame once
+  turned). `TrackSample.rot` (deg); `TrackingLink.followRotation/refRotation/baseRotation` write rotation keys and turn the offset.
+- **Canvas background pattern / photo (VE-024)**: `CanvasBackground` += `pattern` / `image`; `paintPattern`
+  (core/composition/canvasBackground.ts) and a cover-fit photo drawn by `renderFrame`; `FrameRenderer.prepare` loads the
+  photo; background photos count as used media; direct export renders those frames in-app.
+- **Deflicker (VE-030)**: `VideoClip.deflicker` adds `deflicker` to the derived-video spec (FFmpeg `deflicker`, before denoise).
+- **EXIF orientation (PH-026)**: core/media/exif.ts parses the tag; probe sets `rotation`/`orientation` for stills; posters
+  and AI frame reads turn stills with explicit transpose filters (`-noautorotate`).
+- **Image sequences / Live Photos (PH-023)**: core/media/imageSequence.ts detects numbered runs; import asks, then
+  main/media/imageSequence.ts encodes one video (WebM VP9 alpha when the stills have alpha) under Generated/Sequences.
+  `MediaAsset.livePhotoMotion` = sibling .MOV; "Play the movie" replaces the photo clip's media (replaceClipMedia).
+- **Slideshow (PH-022)**: core/timeline/slideshow.ts + `slideshow` command / SlideshowDialog.
+- **Photo frames (PH-018)**: `VisualProps.photoFrame` drawn behind the picture in the layer transform (core/composition/photoFrame.ts).
+## 5i. Render cache (stream 3f: PF-006, KB-047, EX-029, PF-018)
+
+- **Keys** (`core/render/renderCache.ts`): the timeline is cut into 2 s segments on the export frame
+  grid (`cacheFrameTime` = shared/export `frameOffsetUs`). A segment's key is SHA-256 (128 bits) of
+  `segmentKeyInput`: every frame's resolved layers (ids dropped), a table of the clips (minus id, name,
+  group, sound) and media files (path, size, mtime, conversion) they use, canvas / render size, fps,
+  purpose and app build. Content-addressed: an edit changes the key, undo finds the old file again;
+  nothing is invalidated explicitly. `segmentDeps` (project fields that can affect pictures + clips
+  within 5 s and their media, by reference) lets the editor skip re-resolving untouched segments.
+  `frameCost` ≥ `HEAVY_COST` marks a segment heavy (effects, motion blur, frame blending, masks, ...).
+- **Editor** (`features/renderCache/renderCacheStore.ts`): re-keys changed segments after each edit
+  in 10 ms idle slices, asks main which keys have files, publishes segment states for `RenderBar`
+  (strip under the ruler: rendered / heavy-not-rendered hatched / rendering). `previewRenderCache.at`
+  returns a file only for the exact project object the keys were made for, so edits fall back to live
+  compositing at once. `FrameRenderer.drawLive` plays the segment's file through the `<video>` pool
+  (pre-rolls the next cached segment, or the live clips after the cached stretch); paused it waits for
+  the exact frame (`VideoPool.settledAt`) and draws live meanwhile.
+- **Rendering** (`main/render/renderCache.ts`, `features/renderCache/renderCacheWorker.ts`): one job at
+  a time in a hidden window (`#render-cache=<id>`) drawing with `createExportRenderer`; main pipes RGBA
+  to FFmpeg (`main/render/args.ts`: BT.709, H.264 CRF 14, GOP fps/2, no B-frames) into
+  `<cache>/render/preview/<key>.mp4`. Commands: `renderPreview` (⌥⌘R: In/Out range, else selected
+  clips, else every heavy section), `cancelRender`; clip menu "Render preview of selection" /
+  "Pre-process" (compound, KB-047); ruler menu. Settings › Storage category `render`.
+- **Export reuse** (EX-029): the direct export's app-rendered windows (`renderWindows`) are keyed the
+  same way (purpose `export`, output size, app + FFmpeg build, GPU/CPU processor, decode path);
+  `export:workerRenderReuse` hands back a stored FFV1 window (`<cache>/render/export/<key>.mkv`, hard
+  link of the job's own file) instead of rendering it again, so the result is bit-identical.
+  Frame-by-frame exports (effects, compounds, ...; CPU path) key every heavy 2 s segment the same way
+  (purpose `export`, version + `|rgba`); `export:workerFrameSegment` either streams a stored segment's
+  lossless RGBA (FFV1 BGRA, `main/render/args.ts storedFramesArgs`) straight into the encoder or tees
+  the frames the worker sends into a new one. Identical input bytes → bit-identical output. Not used
+  by the GPU (WebCodecs) export path.
+- **Caps** (`main/render/store.ts`): each folder is LRU-pruned to 4 GB (`CREATORLAND_RENDER_CACHE_MB`
+  overrides); files in use by the running job are kept. Renderer memory caps (PF-018): decoded stills
+  512 MB (`mediaSource.ts`), animated GIF/WebP frames 384 MB (`animatedImage.ts`), both LRU, never
+  dropping anything used in the last 5 s.
+

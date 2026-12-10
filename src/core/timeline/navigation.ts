@@ -1,5 +1,6 @@
 /** Timeline navigation helpers: edit points, markers, marquee hit-testing. Pure functions. */
 import { clipEnd } from '../model/queries'
+import { clipMarkerTimes } from './clipMarkers'
 import type { Micros } from '../model/time'
 import type { Id, Project } from '../model/types'
 
@@ -25,8 +26,9 @@ export function prevPoint(points: readonly Micros[], t: Micros): Micros | null {
   return null
 }
 
+/** Project markers and clip markers (TL-034), sorted, de-duplicated. */
 export function markerTimes(p: Project): Micros[] {
-  return p.markers.map((m) => m.time).sort((a, b) => a - b)
+  return [...new Set([...p.markers.map((m) => m.time), ...clipMarkerTimes(p)])].sort((a, b) => a - b)
 }
 
 /**
