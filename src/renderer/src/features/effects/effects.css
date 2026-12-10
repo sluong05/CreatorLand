@@ -333,3 +333,13 @@
 .fx-layouts__btn:hover rect {
   fill: var(--accent);
 }
+/* CO-011: imported LUT card with inline rename. */
+.fx-lut {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.fx-lut__rename {
+  width: 100%;
+}

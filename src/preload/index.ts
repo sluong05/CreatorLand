@@ -149,6 +149,8 @@ const api: CreatorLandApi = {
     listPacks: (kind) => ipcRenderer.invoke(IPC.libraryListPacks, kind),
     importPack: (kind) => ipcRenderer.invoke(IPC.libraryImportPack, kind),
     removePack: (kind, name) => ipcRenderer.invoke(IPC.libraryRemovePack, kind, name),
+    removePackFile: (kind, pack, file) => ipcRenderer.invoke(IPC.libraryRemovePackFile, kind, pack, file),
+    renamePackFile: (kind, pack, file, name) => ipcRenderer.invoke(IPC.libraryRenamePackFile, kind, pack, file, name),
     readLut: (id) => ipcRenderer.invoke(IPC.libraryReadLut, id)
   },
   menu: {

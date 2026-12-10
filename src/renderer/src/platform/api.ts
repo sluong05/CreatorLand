@@ -166,6 +166,8 @@ const browserStub: CreatorLandApi = {
     listPacks: async () => [],
     importPack: async () => null,
     removePack: async () => false,
+    removePackFile: async () => false,
+    renamePackFile: async () => ({ ok: false, error: 'This feature needs the desktop app' }),
     readLut: async () => ({ ok: false, error: 'This feature needs the desktop app' })
   }
 }

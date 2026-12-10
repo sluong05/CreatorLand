@@ -143,6 +143,8 @@ export const IPC = {
   libraryListPacks: 'library:listPacks',
   libraryImportPack: 'library:importPack',
   libraryRemovePack: 'library:removePack',
+  libraryRemovePackFile: 'library:removePackFile',
+  libraryRenamePackFile: 'library:renamePackFile',
   libraryReadLut: 'library:readLut',
   /** main -> renderer: application menu command */
   menuCommand: 'menu:command'
@@ -643,6 +645,10 @@ export interface CreatorLandApi {
     /** Let the user pick a folder (or files) and copy them in as a pack. Null when cancelled. */
     importPack(kind: LibraryPackKind): Promise<Result<PackInfo> | null>
     removePack(kind: LibraryPackKind, name: string): Promise<boolean>
+    /** Delete one file of a pack (CO-011). */
+    removePackFile(kind: LibraryPackKind, pack: string, file: string): Promise<boolean>
+    /** Rename one file of a pack, keeping its extension; returns the new file name (CO-011). */
+    renamePackFile(kind: LibraryPackKind, pack: string, file: string, name: string): Promise<Result<string>>
     /** Text of an imported .cube LUT, by FilterRef id `user:<pack>/<file>`. */
     readLut(id: string): Promise<Result<string>>
   }
