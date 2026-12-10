@@ -169,6 +169,10 @@ export function TemplatesTab() {
   const loaded = useEditTemplates((s) => s.loaded)
   const load = useEditTemplates((s) => s.load)
   useEffect(() => void load(true), [load])
+  // UI-007: search saved templates by name or kind.
+  const [q, setQ] = useState('')
+  const needle = q.trim().toLowerCase()
+  const shown = needle ? templates.filter((t) => t.name.toLowerCase().includes(needle) || t.kind.toLowerCase().includes(needle)) : templates
   return (
     <div className="fx-tab tpl-tab" data-testid="templates-tab">
       <SaveSection />
@@ -179,8 +183,10 @@ export function TemplatesTab() {
         </button>
       </header>
       {loaded && !templates.length && <p className="fx-hint">No templates yet. Finish an intro, outro or a whole edit, select it (or nothing for everything) and save it above. Then click it here to reuse it with new clips.</p>}
+      {templates.length > 0 && <input className="fx-search" type="search" value={q} placeholder="Search my templates" aria-label="Search my templates" data-testid="tpl-search" onChange={(e) => setQ(e.target.value)} />}
+      {needle && !shown.length && <p className="fx-hint">No template matches “{q.trim()}”.</p>}
       <div className="tpl-grid">
-        {templates.map((t) => (
+        {shown.map((t) => (
           <TemplateCard key={t.id} tpl={t} />
         ))}
       </div>
