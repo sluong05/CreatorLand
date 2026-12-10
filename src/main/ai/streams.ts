@@ -127,11 +127,21 @@ export interface FrameSink {
  * plays it with transparency, so preview and export composite it like any
  * clip), keeping the source span's audio; images become PNG.
  */
-export function writeFrames(outPath: string, opts: { width: number; height: number; fps: number; audioFrom?: { path: string; startUs: number; durUs: number }; image?: boolean; signal?: AbortSignal }): FrameSink {
+export function writeFrames(outPath: string, opts: { width: number; height: number; fps: number; audioFrom?: { path: string; startUs: number; durUs: number }; image?: boolean; signal?: AbortSignal; /** Opaque high-quality H.264 MP4 (BT.709) instead of VP9 with alpha (upscale, object removal). */ opaque?: boolean }): FrameSink {
   const input = ['-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${opts.width}x${opts.height}`, '-framerate', String(opts.fps), '-i', 'pipe:0']
   const args = opts.image
     ? ['-v', 'error', '-y', ...input, '-frames:v', '1', '-c:v', 'png', outPath]
-    : [
+    : opts.opaque
+      ? [
+          '-v', 'error', '-y', ...input,
+          ...(opts.audioFrom ? [...seekArgs(opts.audioFrom.startUs, opts.audioFrom.durUs), '-i', opts.audioFrom.path] : []),
+          '-map', '0:v:0', ...(opts.audioFrom ? ['-map', '1:a:0?'] : []),
+          '-vf', 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p',
+          '-c:v', 'libx264', '-preset', 'medium', '-crf', '14', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv',
+          ...(opts.audioFrom ? ['-c:a', 'aac', '-b:a', '256k'] : []),
+          '-movflags', '+faststart', '-f', 'mp4', outPath
+        ]
+      : [
         '-v', 'error', '-y', ...input,
         ...(opts.audioFrom ? [...seekArgs(opts.audioFrom.startUs, opts.audioFrom.durUs), '-i', opts.audioFrom.path] : []),
         '-map', '0:v:0', ...(opts.audioFrom ? ['-map', '1:a:0?'] : []),

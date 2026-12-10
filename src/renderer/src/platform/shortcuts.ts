@@ -135,6 +135,9 @@ export type CommandId =
   | 'renderPreview'
   | 'cancelRender'
   | 'toggleLoop'
+  | 'upscaleClip'
+  | 'removeObject'
+  | 'photo3d'
 
 export type ShortcutMap = Record<CommandId, string[]>
 
@@ -267,7 +270,10 @@ export const DEFAULT_SHORTCUTS: ShortcutMap = {
   addColorMatte: [],
   renderPreview: ['Mod+Alt+R'],
   cancelRender: [],
-  toggleLoop: ['Mod+Shift+L']
+  toggleLoop: ['Mod+Shift+L'],
+  upscaleClip: [],
+  removeObject: [],
+  photo3d: []
 }
 
 /** Native-menu items that are not editor commands (shown by name). */

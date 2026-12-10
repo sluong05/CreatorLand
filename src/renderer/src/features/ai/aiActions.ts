@@ -17,9 +17,10 @@ import { BODY_EFFECTS, applyBodyEffect, type BodyEffectId, type BodyEffectOption
 import { ASPECT_PRESETS, createAudioClip, createAudioProps } from '@core/model/factories'
 import { exportSourcePath } from '@core/model/mediaPaths'
 import { addClip, findOrCreateTrackFor } from '@core/timeline/operations'
-import type { AspectPreset, AudioClip, Clip, ClipCutout, Id, MediaAsset, MediaClip, Project } from '@core/model/types'
+import type { AspectPreset, AudioClip, Clip, ClipCutout, Id, ImageClip, MediaAsset, MediaClip, Project } from '@core/model/types'
 import { cutoutSpanFor } from '@core/ai/cutout'
-import type { AiJob, AiJobResult, AiJobSpec, AiModelId, AiStatus, CutoutSubject, ModelVerifyResult, SourceSpan, TtsVoice, VoicePresetId } from '@shared/ai'
+import { replaceClipMedia } from '@core/timeline/replaceMedia'
+import type { AiJob, AiJobResult, AiJobSpec, AiModelId, AiStatus, CutoutSubject, InpaintStroke, ModelVerifyResult, Photo3dMotion, SourceSpan, TtsVoice, UpscaleFactor, VoicePresetId } from '@shared/ai'
 import { editorStore } from '../../state/editor'
 import { toast } from '../../state/ui'
 import { api } from '../../platform/api'
@@ -539,4 +540,106 @@ export async function autoReframe(aspect: Exclude<AspectPreset, 'custom'>, smoot
     }
   }
   if (done) toast(`Reframed ${done} clip${done > 1 ? 's' : ''} for ${aspect}`, 'success')
+}
+
+// ---------------------------------------------------------------------------
+// Upscale (Real-ESRGAN) and object removal (LaMa): new media swapped in, one undo step
+// ---------------------------------------------------------------------------
+
+function pictureTargets(): VisualMediaClip[] {
+  return selectedClips().filter((c): c is VisualMediaClip => (c.type === 'video' || c.type === 'image') && mediaOf(c)?.hasVideo !== false && !mediaOf(c)?.missing)
+}
+
+type VisualMediaClip = Extract<Clip, { type: 'video' | 'image' }>
+
+/** Job span of a picture clip: the whole photo, or the video's used source range. */
+function pictureSpan(clip: VisualMediaClip, asset: MediaAsset): { span: SourceSpan; image: boolean } {
+  const image = clip.type === 'image'
+  return { image, span: image ? { path: exportSourcePath(asset), start: 0, duration: 0 } : spanOf(clip as MediaClip, asset) }
+}
+
+/** Swap a clip's media for a generated file (new picture of the same span) as one undoable edit. */
+async function swapInResult(clip: VisualMediaClip, asset: MediaAsset, path: string, label: string, suffix: string): Promise<boolean> {
+  const out = await mediaForPath(path)
+  if (!out) return false
+  const res = editorStore.getState().apply(label, (p) => {
+    const c = p.clips[clip.id]
+    if (!c || (c.type !== 'video' && c.type !== 'image') || c.mediaId !== asset.id) throw new Error(`The clip changed while it was being processed (${label}). Try again.`)
+    c.mediaId = out.id
+    if (c.type === 'video') c.sourceIn = 0
+    c.name = `${c.name.replace(/ \((upscaled \d×|object removed)\)$/, '')} (${suffix})`
+  })
+  if (!res.ok) toast(res.error, 'error')
+  return res.ok
+}
+
+/** PH-013 / VE-031 / AI-023: upscale the selected photos and videos 2× or 4× (capped at 4K for video). */
+export async function upscaleSelection(factor: UpscaleFactor): Promise<void> {
+  const targets = pictureTargets()
+  if (!targets.length) {
+    toast('Select a video or photo clip to upscale', 'error')
+    return
+  }
+  if (!useAi.getState().status?.models.some((m) => m.id === 'realesr-general-x4v3' && m.installed)) {
+    toast('Download the Real-ESRGAN upscaler in the AI panel first', 'error')
+    return
+  }
+  for (const clip of targets) {
+    const asset = mediaOf(clip)!
+    const { span, image } = pictureSpan(clip, asset)
+    const r = await runJob({ kind: 'upscale', span, image, factor }, `Upscale ${factor}×: ${asset.name}`)
+    if (!r || r.kind !== 'upscale') return
+    if (await swapInResult(clip, asset, r.path, `Upscale ${factor}×`, `upscaled ${factor}×`)) toast(`${asset.name} upscaled ${factor}×. Undo puts the original back.`, 'success')
+  }
+}
+
+/** PH-011 / AI-030: fill in the brushed area of a photo, or of every frame of a video clip. */
+export async function removeObject(clipId: Id, strokes: InpaintStroke[]): Promise<boolean> {
+  const clip = project().clips[clipId]
+  if (!clip || (clip.type !== 'video' && clip.type !== 'image')) {
+    toast('Select a video or photo clip', 'error')
+    return false
+  }
+  if (!strokes.length) {
+    toast('Paint over what you want to remove first', 'error')
+    return false
+  }
+  const asset = mediaOf(clip)
+  if (!asset) return false
+  const { span, image } = pictureSpan(clip, asset)
+  const r = await runJob({ kind: 'inpaint', span, image, strokes }, `Remove object: ${asset.name}`)
+  if (!r || r.kind !== 'inpaint') return false
+  const ok = await swapInResult(clip, asset, r.path, 'Remove object', 'object removed')
+  if (ok) toast('Object removed. Undo puts the original back.', 'success')
+  return ok
+}
+
+/** PH-024: turn the selected photo clips into "3D photo" videos (depth parallax), same place and length (≤ 20 s). */
+export async function photo3dSelection(motion: Photo3dMotion, amount = 1): Promise<void> {
+  const targets = selectedClips().filter((c): c is ImageClip => c.type === 'image' && !mediaOf(c)?.missing)
+  if (!targets.length) {
+    toast('Select a photo clip to turn into a 3D photo', 'error')
+    return
+  }
+  if (!useAi.getState().status?.models.some((m) => m.id === 'depth-anything-v2-small' && m.installed)) {
+    toast('Download the Depth Anything model in the AI panel first', 'error')
+    return
+  }
+  for (const clip of targets) {
+    const asset = mediaOf(clip)!
+    const seconds = Math.min(20, Math.max(1, Math.round((clip.duration / 1e6) * 30) / 30))
+    const r = await runJob({ kind: 'photo3d', span: { path: exportSourcePath(asset), start: 0, duration: 0 }, seconds, motion, amount }, `3D photo: ${asset.name}`)
+    if (!r || r.kind !== 'photo3d') return
+    const out = await mediaForPath(r.path)
+    if (!out) return
+    const res = editorStore.getState().apply('3D photo', (p) => {
+      const c = p.clips[clip.id]
+      if (!c || c.type !== 'image' || c.mediaId !== asset.id) throw new Error('The clip changed while the 3D photo was being made. Try again.')
+      const rr = replaceClipMedia(p, c.id, out.id)
+      p.clips[c.id].name = `${asset.name} (3D)`
+      return rr
+    })
+    if (res.ok) toast(res.value.warning ?? 'Photo turned into a 3D video. Undo puts the photo back.', res.value.warning ? 'info' : 'success')
+    else toast(res.error, 'error')
+  }
 }

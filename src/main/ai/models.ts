@@ -256,6 +256,62 @@ export const MODEL_SPECS: readonly ModelSpec[] = [
       }
     ]
   },
+  {
+    id: 'realesr-general-x4v3',
+    purpose: 'upscale',
+    label: 'Enhance: Real-ESRGAN upscaler',
+    description: 'Upscales photos and videos 2× or 4× with sharper, cleaner detail than plain resizing ("Enhance quality"). Slow on video: roughly a second or more per frame.',
+    sizeMb: 4.9,
+    license: 'BSD-3-Clause (Real-ESRGAN, xinntao)',
+    repo: 'xinntao/Real-ESRGAN',
+    dtype: 'fp32',
+    files: [
+      {
+        // The official PyTorch weights; the app builds the ONNX graph itself (main/ai/upscaler.ts).
+        name: 'realesr-general-x4v3.pth',
+        url: 'https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesr-general-x4v3.pth',
+        sha256: '8dc7edb9ac80ccdc30c3a5dca6616509367f05fbc184ad95b731f05bece96292',
+        bytes: 4885111
+      }
+    ]
+  },
+  {
+    id: 'lama-inpaint',
+    purpose: 'inpaint',
+    label: 'Remove object: LaMa inpainting',
+    description: 'Paint over an unwanted object, logo or person and it is filled in from its surroundings. Works on photos and on a fixed area of a video.',
+    sizeMb: 88,
+    license: 'Apache-2.0 (LaMa, Samsung AI; ONNX export from OpenCV Zoo)',
+    repo: 'advimman/lama',
+    dtype: 'fp32',
+    files: [
+      {
+        name: 'inpainting_lama_2025jan.onnx',
+        // OpenCV Zoo (Apache-2.0), pinned to a commit so the checksum stays valid.
+        url: 'https://media.githubusercontent.com/media/opencv/opencv_zoo/48b10fa505aeb51fbd127fc60a5c660040e823b7/models/inpainting_lama/inpainting_lama_2025jan.onnx',
+        sha256: '7df918ac3921d3daf0aae1d219776cf0dc4e4935f035af81841b40adcf74fdf2',
+        bytes: 92591623
+      }
+    ]
+  },
+  {
+    id: 'depth-anything-v2-small',
+    purpose: 'depth',
+    label: '3D photo: Depth Anything V2 Small',
+    description: 'Estimates depth in a photo so "3D photo" can turn it into a short video where the foreground and background move differently.',
+    sizeMb: 95,
+    license: 'Apache-2.0 (Depth Anything V2 Small; ONNX export by fabio-sim, Apache-2.0)',
+    repo: 'DepthAnything/Depth-Anything-V2',
+    dtype: 'fp32',
+    files: [
+      {
+        name: 'depth_anything_v2_vits.onnx',
+        url: 'https://github.com/fabio-sim/Depth-Anything-ONNX/releases/download/v2.0.0/depth_anything_v2_vits.onnx',
+        sha256: 'd2b11a11c1d4a12b47608fa65a17ee9a4c605b55ee1730c8e3b526304f2562be',
+        bytes: 99373606
+      }
+    ]
+  },
   ...TRANSLATION_PAIRS.map(
     (pair): ModelSpec => ({
       id: `opus-mt-${pair.from}-${pair.to}` as AiModelId,
