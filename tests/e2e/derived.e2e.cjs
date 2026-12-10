@@ -11,7 +11,14 @@
  *  2. Reduce noise (VE-029 / FX-023 / AI-024): a grainy flat clip; Medium cuts
  *     the grain on the flat patch by ≥ 40% in preview and export; Off restores
  *     the original pixels.
- *  3. (more steps are appended by later features of the stream)
+ *  3. Any-object background removal (AI-010 / PH-009 / MK-012 / FX-028): a
+ *     product shot (no person) cut out from the AI tab with Subject "Any
+ *     object" using the REAL U²-Net small model when its file is available
+ *     (CREATORLAND_TEST_OBJECT_MODELS or /home/claude/dl-models; else the
+ *     stand-in engine): IoU ≥ 0.9 against the true shape.
+ *  4. Cutout edge (MK-013): Shrink 4 px from the properties panel narrows the
+ *     cutout by ~8 px; GPU render = CPU render.
+ *  5. Model manager (AI-040): disk path, source, Optional badge, Verify files.
  *
  * Usage: npm run build && XDG_CONFIG_HOME=$(mktemp -d) xvfb-run -a node tests/e2e/derived.e2e.cjs
  */
@@ -34,13 +41,27 @@ const x264 = ['-c:v', 'libx264', '-crf', '4', '-g', '10', ...TAGS]
 run(['-f', 'lavfi', '-i', `color=c=black:s=${W}x${H}:r=10:d=3[bg];color=c=white:s=16x16:r=10:d=3[b];[bg][b]overlay=x='4+mod(120*t\\,130)':y=16,format=yuv420p`, ...x264, F('ball.mp4')])
 // 25 fps, 2 s: flat grey with strong grain.
 run(['-f', 'lavfi', '-i', `color=c=gray:s=${W}x${H}:r=25:d=2`, '-vf', 'noise=alls=10:allf=t,format=yuv420p', '-c:v', 'libx264', '-crf', '2', ...TAGS, F('grain.mp4')])
+// Product shot: a blue box (90×110 at 100,40) on a light grey table, 320×180.
+const PW = 320
+const PH = 180
+run(['-f', 'lavfi', '-i', `color=c=0xE6E6E6:s=${PW}x${PH}[bg];color=c=0x2850C0:s=90x110[b];[bg][b]overlay=x=100:y=40`, '-frames:v', '1', F('product.png')])
+// The real general-object model, installed like a finished download (checksums in the marker).
+const REAL = process.env.CREATORLAND_TEST_OBJECT_MODELS || '/home/claude/dl-models'
+const haveReal = fs.existsSync(path.join(REAL, 'u2netp.onnx'))
+if (haveReal) {
+  fs.mkdirSync(F('models/files/u2netp'), { recursive: true })
+  fs.copyFileSync(path.join(REAL, 'u2netp.onnx'), F('models/files/u2netp/u2netp.onnx'))
+  fs.mkdirSync(F('models/.installed'), { recursive: true })
+  const sha = require('crypto').createHash('sha256').update(fs.readFileSync(F('models/files/u2netp/u2netp.onnx'))).digest('hex')
+  fs.writeFileSync(F('models/.installed/u2netp.json'), JSON.stringify({ id: 'u2netp', repo: 'xuebinqin/U-2-Net', installedAt: new Date().toISOString(), files: { 'u2netp.onnx': sha } }))
+}
 
 ;(async () => {
   const cfg = fs.mkdtempSync(path.join(os.tmpdir(), 'creatorland-derived-cfg-'))
   const app = await _electron.launch({
     executablePath: require('electron'),
     args: ['--no-sandbox', '--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--ignore-gpu-blocklist', `--user-data-dir=${path.join(cfg, 'ud')}`, '.'],
-    env: { ...process.env, XDG_CONFIG_HOME: cfg, CREATORLAND_CACHE: F('cache'), CREATORLAND_HOME: F('home'), CREATORLAND_MODELS: F('models'), CREATORLAND_AI_FAKE_ENGINES: '1' }
+    env: { ...process.env, XDG_CONFIG_HOME: cfg, CREATORLAND_CACHE: F('cache'), CREATORLAND_HOME: F('home'), CREATORLAND_MODELS: F('models'), ...(haveReal ? {} : { CREATORLAND_AI_FAKE_ENGINES: '1' }) }
   })
   const win = await app.firstWindow()
   const errors = []
@@ -54,12 +75,12 @@ run(['-f', 'lavfi', '-i', `color=c=gray:s=${W}x${H}:r=25:d=2`, '-vf', 'noise=all
   const P = (fn, arg) => win.evaluate(fn, arg)
   await app.evaluate(({ dialog }, files) => {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: files })
-  }, [F('ball.mp4'), F('grain.mp4')])
+  }, [F('ball.mp4'), F('grain.mp4'), F('product.png')])
   await win.click('text=Import')
-  await win.waitForSelector('.media-card >> nth=1')
+  await win.waitForSelector('.media-card >> nth=2')
   await win.waitForFunction(() => {
     const m = Object.values(window.__clPreview.editor.getState().project.media)
-    return m.length === 2 && m.every((x) => x.duration > 0)
+    return m.length === 3 && m.every((x) => x.duration > 0 || x.kind === 'image')
   }, null, { timeout: 30000 })
   await P(([w, h]) => window.__clPreview.editor.getState().apply('size', (p) => {
     p.settings.width = w
@@ -269,7 +290,94 @@ run(['-f', 'lavfi', '-i', `color=c=gray:s=${W}x${H}:r=25:d=2`, '-vf', 'noise=all
   const restored = flatStd(await renderGray(t1))
   assert.ok(Math.abs(restored - before) < 0.01, 'off restores the original')
 
-  // STEP-HOOK: later features append here.
+  // ---------------------------------------------------------------- 3. any-object cutout
+  log(haveReal ? 'object cutout with the real U2-Net small model' : 'object cutout with the stand-in engine (real model file not found)')
+  await edit((p, [w, h]) => {
+    for (const id of Object.keys(p.clips)) delete p.clips[id]
+    for (const t of p.tracks) t.clipIds = []
+    p.settings.width = w
+    p.settings.height = h
+  }, [PW, PH])
+  await P(() => window.__clPreview.editor.getState().setPlayhead(0))
+  await win.dblclick('.media-card:has-text("product.png")')
+  const prodId = await P(() => Object.keys(window.__clPreview.editor.getState().project.clips)[0])
+  const prodMedia = (await state()).clips[prodId].mediaId
+  await win.click(`.clip[data-clip-id="${prodId}"]`)
+  await win.click('.library__tab:has-text("AI")')
+  await win.waitForSelector('[data-testid="ai-cutout-subject"]')
+  await win.selectOption('[data-testid="ai-cutout-subject"]', 'object')
+  assert.ok(!(await win.isDisabled('[data-testid="ai-remove-bg"]')), 'object cutout enabled with an object model installed')
+  await win.click('[data-testid="ai-remove-bg"]')
+  await win.waitForFunction(([id, old]) => window.__clPreview.editor.getState().project.clips[id].mediaId !== old, [prodId, prodMedia], { timeout: 120000 })
+  const cutMedia = (await state()).media[(await state()).clips[prodId].mediaId]
+  assert.ok(cutMedia.path.endsWith('.png') && cutMedia.path.includes(path.join('Generated', 'Cutouts')), cutMedia.path)
+  const grayP = async (t) => {
+    const r = await P(([t]) => window.__clExport.renderFrame(t, 1), [t])
+    const rgba = Buffer.from(r.rgba, 'base64')
+    return { rgba, kept: (x, y) => rgba[(y * PW + x) * 4 + 2] > 60 }
+  }
+  const box = { x0: 100, y0: 40, x1: 190, y1: 150 }
+  const iouBox = (kept) => {
+    let inter = 0
+    let uni = 0
+    for (let y = 0; y < PH; y++)
+      for (let x = 0; x < PW; x++) {
+        const a = kept(x, y)
+        const b = x >= box.x0 && x < box.x1 && y >= box.y0 && y < box.y1
+        if (a && b) inter++
+        if (a || b) uni++
+      }
+    return inter / uni
+  }
+  const cut = await grayP(500_000)
+  const score = iouBox(cut.kept)
+  log(`object cutout IoU vs the true box: ${score.toFixed(3)}`)
+  assert.ok(score >= 0.9, 'clean alpha around the product')
+  assert.ok(!cut.kept(20, 20) && !cut.kept(300, 170), 'table removed (project background shows)')
+
+  // ---------------------------------------------------------------- 4. cutout edge
+  await win.click(`.clip[data-clip-id="${prodId}"]`)
+  await win.waitForSelector('[data-testid="matte-edge-section"]', { timeout: 10000 })
+  const widthAt = (kept, y) => {
+    let n = 0
+    for (let x = 0; x < PW; x++) if (kept(x, y)) n++
+    return n
+  }
+  const before4 = widthAt(cut.kept, 95)
+  const shrinkInput = win.locator('[data-testid="matte-edge-section"] input').first()
+  await shrinkInput.fill('4')
+  await shrinkInput.press('Enter')
+  await win.waitForFunction((id) => window.__clPreview.editor.getState().project.clips[id].visual.matte?.choke === 4, prodId, { timeout: 5000 })
+  const choked = await grayP(500_000)
+  const after4 = widthAt(choked.kept, 95)
+  log(`cutout width ${before4} -> ${after4} px with Shrink 4 px`)
+  assert.ok(before4 - after4 >= 7 && before4 - after4 <= 9, 'shrinks ~4 px per side')
+  const feather = win.locator('[data-testid="matte-edge-section"] input').nth(1)
+  await feather.fill('2')
+  await feather.press('Enter')
+  await win.waitForFunction((id) => window.__clPreview.editor.getState().project.clips[id].visual.matte?.feather === 2, prodId, { timeout: 5000 })
+  const kinds = [await P(() => window.__clPreview.snapshot('mgpu', 500_000, 'auto')), await P(() => window.__clPreview.snapshot('mcpu', 500_000, 'cpu'))]
+  const diff = await P(() => window.__clPreview.diffSnapshots('mgpu', 'mcpu'))
+  log(`edge refinement ${kinds.join(' vs ')}: mean ${diff.mean.toFixed(3)} p99 ${diff.p99} max ${diff.max}`)
+  assert.ok(diff.p99 <= 2 && diff.max <= 6, 'GPU = CPU')
+  await P(() => document.activeElement?.blur())
+  await P(() => window.__clPreview.editor.getState().undo())
+  await P(() => window.__clPreview.editor.getState().undo())
+  assert.equal((await state()).clips[prodId].visual.matte?.choke ?? 0, 0, 'undo restores the edge')
+
+  // ---------------------------------------------------------------- 5. model manager
+  await win.click('.library__tab:has-text("AI")')
+  await win.waitForSelector('[data-testid="ai-model-isnet-general"]')
+  const isnetRow = await win.textContent('[data-testid="ai-model-isnet-general"]')
+  assert.ok(/Optional/.test(isnetRow) && /Apache-2\.0/.test(isnetRow) && /github\.com/.test(isnetRow) && /about 171 MB/.test(isnetRow), isnetRow)
+  if (haveReal) {
+    const pathText = await win.textContent('[data-testid="ai-model-path-u2netp"]')
+    assert.ok(pathText.includes(path.join('files', 'u2netp')), pathText)
+    await win.click('[data-testid="ai-model-verify-u2netp"]')
+    await win.waitForSelector('[data-testid="ai-model-check-u2netp"][data-intact="true"]', { timeout: 20000 })
+    log('model verify: intact')
+  }
+
 
   assert.deepEqual(errors.filter((e) => !/Autofill|DevTools|favicon/.test(e)), [], 'no page errors')
   console.log('DERIVED E2E PASSED')
