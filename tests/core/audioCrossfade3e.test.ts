@@ -183,3 +183,29 @@ describe('punch-in recording and auto-stop (AU-034)', () => {
     expect(takePlacement(S(3), 0, S(1), { in: S(5), out: S(8) })).toBeNull()
   })
 })
+
+describe('beat modes (AU-038)', () => {
+  it('double ≈ 2× normal, half ≈ ½, sensitivity drops weak beats but keeps bars', async () => {
+    const { addBeatMarkers, applyBeatMode, clipBeats } = await import('@core/beats/beatOps')
+    const { beatStrengths, detectBeats } = await import('@core/audio/beats')
+    const p = baseProject()
+    const beats = Array.from({ length: 40 }, (_, i) => S(0.5) * i + S(0.25))
+    p.media.med_a.beats = { bpm: 120, beats, downbeats: beats.map((_, i) => i).filter((i) => i % 4 === 0), strengths: beats.map((_, i) => (i % 2 ? 0.3 : 1)), version: 2 }
+    const a = addClip(p, createClipForMedia(p.media.med_a, { trackId: audioTrack(p), start: 0 })) as AudioClip
+    const normal = clipBeats(p, a)
+    expect(normal).toHaveLength(40)
+    expect(applyBeatMode(normal, { density: 'double' }).length).toBe(79)
+    expect(applyBeatMode(normal, { density: 'half' }).length).toBe(20)
+    expect(applyBeatMode(normal, { density: 'half' }).filter((b) => b.downbeat)).toHaveLength(10)
+    expect(applyBeatMode(normal, { sensitivity: 0.5 }).length).toBe(20)
+    expect(applyBeatMode(normal, { sensitivity: 0 }).length).toBe(20) // strong beats (1) stay
+    expect(addBeatMarkers(p, a.id, { density: 'double' })).toBe(79)
+    expect(beatStrengths([1, 2, 10, 4])).toEqual([0.1, 0.2, 1, 0.4])
+    // Real detection returns one strength per beat.
+    const sr = 22050
+    const sig = new Float32Array(sr * 6)
+    for (let k = 0; k < 12; k++) for (let j = 0; j < 400; j++) sig[Math.floor(k * 0.5 * sr) + j] = Math.sin(j * 0.3) * (k % 2 ? 0.2 : 1)
+    const r = detectBeats(sig, sr)
+    expect(r.strengths?.length).toBe(r.beats.length)
+  })
+})

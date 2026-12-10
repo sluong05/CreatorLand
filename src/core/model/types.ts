@@ -287,6 +287,8 @@ export interface BeatAnalysis {
   beats: Micros[]
   /** Every n-th beat that starts a bar (downbeat), indexes into `beats`. */
   downbeats: number[]
+  /** Onset strength of each beat 0..1 (analysis v2+; absent on older results). AU-038 sensitivity. */
+  strengths?: number[]
   /** Analysis algorithm version, so old results can be recomputed. */
   version: number
 }
