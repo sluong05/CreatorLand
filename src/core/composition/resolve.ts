@@ -28,6 +28,7 @@ import { estimateMeasure, layoutText } from '../text/layout'
 import { comboMotion, effectMotion, inOutMotion, isComboPreset, loopMotion } from '../effects/animations'
 import { extendedTransitionStyle } from '../effects/transitions'
 import { isPhotoFrame } from './photoFrame'
+import { applyTransitionParams, transitionProgress } from '../effects/transitionParams'
 import { COLOR_ANIMATABLE_PATHS, createColorGrade, gradeIsNeutral, HSL_HUES, WHEELS } from '../effects/colorGrade'
 import type { PhotoFrame } from '../model/types'
 import type {
@@ -563,6 +564,11 @@ export function transitionStyle(type: TransitionType, progress: number, role: 'f
   }
 }
 
+/** A transition's style at linear progress `progress`, with its easing (TR-017) and options (TR-016). */
+export function styleForTransition(tr: Pick<Transition, 'type' | 'params' | 'easing'>, progress: number, role: 'from' | 'to'): TransitionStyle {
+  return applyTransitionParams(transitionStyle(tr.type, transitionProgress(tr, progress), role), tr.type, tr.params)
+}
+
 export interface TransitionWindow {
   start: Micros
   end: Micros
@@ -640,7 +646,7 @@ function transitionAt(p: Project, clip: VisualClip, t: Micros): ActiveTransition
     if (!w || t < w.start || t >= w.end) continue
     const role = tr.fromClipId === clip.id ? 'from' : 'to'
     const progress = (t - w.start) / Math.max(1, w.end - w.start)
-    return { style: transitionStyle(tr.type, progress, role), clock: transitionClock(clip, t, role, w) }
+    return { style: styleForTransition(tr, progress, role), clock: transitionClock(clip, t, role, w) }
   }
   return undefined
 }
@@ -890,7 +896,7 @@ export function resolveFrame(p: Project, t: Micros, opts: ResolveOptions = {}): 
       const id = role === 'from' ? tr.fromClipId : tr.toClipId
       const c = p.clips[id]
       if (!c) continue
-      active.set(id, { style: transitionStyle(tr.type, progress, role), clock: transitionClock(c, t, role, w) })
+      active.set(id, { style: styleForTransition(tr, progress, role), clock: transitionClock(c, t, role, w) })
     }
   }
   let z = 0

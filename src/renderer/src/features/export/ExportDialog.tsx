@@ -53,6 +53,8 @@ import { missingDerived } from '@core/media/derivedVideo'
 import './export.css'
 import { CAPTION_EXPORT_FORMATS, cuesInRange, serializeCaptions, type CaptionExportFormat } from '@core/text/subtitleFormats'
 import { normalizeCues, subtitleCuesFromTrack, subtitleTracks } from '@core/text/subtitles'
+import { CAPTION_EXPORT_MODES, softSubtitleExport, type CaptionExportMode } from '@core/text/softSubtitles'
+import { supportsSoftSubtitles } from '@shared/export'
 
 /** TX-052: write the project's captions next to the exported video (same name, .srt/.vtt/.txt). */
 async function writeCaptionSidecar(p: Project, videoPath: string, format: CaptionExportFormat, range: { start: number; end: number }): Promise<void> {
@@ -163,6 +165,7 @@ function ExportDialogBody() {
   const [fileName, setFileName] = useState(project.name || 'Untitled')
   const [busy, setBusy] = useState(false)
   const [captionsOut, setCaptionsOut] = useState<CaptionExportFormat | null>(null)
+  const [captionMode, setCaptionMode] = useState<CaptionExportMode>('burned')
   const hasCaptions = subtitleTracks(project).some((t) => subtitleCuesFromTrack(project, t.id).length > 0)
   /** Cover (project.cover): embed in MP4 / save next to the video. */
   const [embedCover, setEmbedCover] = useState(true)
@@ -258,11 +261,19 @@ function ExportDialogBody() {
         setPreparing(null)
         if (!ok) return toast('A noise reduction or smooth slow-mo render failed or was cancelled, so the export did not start', 'error')
       }
-      const snapshot = rootView(editorStore.getState().project)
+      let snapshot = rootView(editorStore.getState().project)
+      // TX-053: captions as a subtitle stream (and not burned in, for "soft only").
+      let softSubtitles: string | undefined
+      if (kind === 'video' && captionMode !== 'burned' && supportsSoftSubtitles(final.format)) {
+        const soft = softSubtitleExport(snapshot, range, captionMode)
+        snapshot = soft.project
+        softSubtitles = soft.srt ?? undefined
+        if (!soft.srt) toast('No captions in the exported range, so the video has no subtitle track', 'info')
+      }
       let coverImagePath: string | undefined
       const wantCover = !!snapshot.cover && ((embedCover && supportsCover(final.format)) || (coverSidecar && supportsCoverSidecar(final.format)))
       if (wantCover) coverImagePath = (await syncProjectCover(snapshot).catch(() => null)) ?? undefined
-      const r = await api.export.start(snapshot, { ...final, outputPath: out, coverImagePath, coverSidecar: wantCover && coverSidecar })
+      const r = await api.export.start(snapshot, { ...final, outputPath: out, coverImagePath, coverSidecar: wantCover && coverSidecar, ...(softSubtitles ? { softSubtitles } : {}) })
       if (!r.ok) return toast(r.error, 'error')
       if (captionsOut && kind === 'video') void writeCaptionSidecar(snapshot, out, captionsOut, range)
       savePrefs(final, fpsChoice)
@@ -585,6 +596,16 @@ function ExportDialogBody() {
             {kind === 'video' && hasCaptions && (
               <section className="export-section">
                 <h4>Captions</h4>
+                <label className="export-row">
+                  <span>Captions in the video</span>
+                  <select value={captionMode} onChange={(e) => setCaptionMode(e.target.value as CaptionExportMode)} disabled={!supportsSoftSubtitles(final.format)} data-testid="export-caption-mode">
+                    {CAPTION_EXPORT_MODES.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
                 <label className="export-row export-row--check">
                   <span>Also save a captions file (top caption track)</span>
                   <input type="checkbox" checked={!!captionsOut} onChange={(e) => setCaptionsOut(e.target.checked ? 'srt' : null)} data-testid="export-captions" />

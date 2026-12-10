@@ -9,11 +9,13 @@
  * layer's own content (fill, stroke, background box, shadow, reveal).
  */
 import type { VisualLayer } from '@core/composition/resolve'
-import { revealLines, type ArcGlyph, type TextBlockLayout } from '@core/text/layout'
+import { displayText, revealLines, type ArcGlyph, type TextBlockLayout } from '@core/text/layout'
+import { runSegments, runStyleAt, styledProps, textRuns } from '@core/text/runs'
+import { extrudeSteps, paintTextureTile, shadeColor, textureTileSize } from '@core/text/wordArt'
 import { contentWords, wordLook, type WordAnimState, type WordLook } from '@core/text/words'
 import { bubbleBody, bubbleTail, burstPoints, glowPasses, gradientLine, gradientStops, strokePasses, DEFAULT_EMPHASIS_COLOR } from '@core/text/textLook'
 import { cursorState, glyphLook, type TextCharAnim } from '@core/text/charAnim'
-import type { Shadow } from '@core/model/types'
+import type { Shadow, TextRun, TextRunStyle } from '@core/model/types'
 import { fontString, layoutTextCanvas } from '../preview/textLayout'
 
 /** CSS color with extra alpha (supports #rgb, #rrggbb, #rrggbbaa; other formats pass through). */
@@ -48,8 +50,33 @@ function clearShadow(c: CanvasRenderingContext2D): void {
 
 type TextP = NonNullable<VisualLayer['text']>
 
+/** Set the context font for a style run (null = the clip's own style). */
+function setRunFont(c: CanvasRenderingContext2D, t: TextP, px: number, style: TextRunStyle | null): void {
+  const k = style?.scale ?? 1
+  c.font = fontString(styledProps(t, style), px * k)
+  c.letterSpacing = `${t.letterSpacing * px * k}px`
+}
+
+/** Center y of layout line `i`, from the top of the block. */
+function lineCenter(layout: TextBlockLayout, i: number): number {
+  return layout.lines[i]?.y ?? layout.lineHeightPx * (i + 0.5)
+}
+
+/** Width of [a, b) of the displayed text with style runs (restores the clip's font). */
+function rangeWidth(c: CanvasRenderingContext2D, t: TextP, px: number, runs: readonly TextRun[], text: string, a: number, b: number): number {
+  if (b <= a) return 0
+  if (!runs.length) return c.measureText(text.slice(a, b)).width
+  let w = 0
+  for (const seg of runSegments(runs, a, b)) {
+    setRunFont(c, t, px, seg.style)
+    w += c.measureText(text.slice(seg.start, seg.end)).width
+  }
+  setRunFont(c, t, px, null)
+  return w
+}
+
 /** Pass of the shared painter: soft glow, outline rings, then the fill. */
-type PassMode = 'glow' | 'stroke' | 'fill'
+type PassMode = 'glow' | 'extrude' | 'stroke' | 'fill'
 
 /**
  * Draw one item's text in the current pass. `color` overrides the fill (word
@@ -57,6 +84,23 @@ type PassMode = 'glow' | 'stroke' | 'fill'
  * stays fixed to the text block while items are translated.
  */
 type DrawFn = (text: string, x: number, y: number, opts?: { color?: string | null; at?: readonly [number, number] }) => void
+
+const tileCache = new Map<string, HTMLCanvasElement | OffscreenCanvas>()
+
+/** The repeating tile of a texture fill at font size `px` (cached). */
+function textureTile(tex: NonNullable<TextP['texture']>, px: number): HTMLCanvasElement | OffscreenCanvas | null {
+  const size = textureTileSize(tex, px)
+  const key = `${tex.kind}|${tex.colorA}|${tex.colorB}|${size}`
+  const hit = tileCache.get(key)
+  if (hit) return hit
+  const cv: HTMLCanvasElement | OffscreenCanvas = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(size, size) : Object.assign(document.createElement('canvas'), { width: size, height: size })
+  const g = cv.getContext('2d') as CanvasRenderingContext2D | null
+  if (!g) return null
+  paintTextureTile(g, tex, size)
+  if (tileCache.size > 64) tileCache.clear()
+  tileCache.set(key, cv)
+  return cv
+}
 
 /** Device px per user-space px (shadow blur and filters ignore the transform). */
 function deviceScale(c: CanvasRenderingContext2D): number {
@@ -72,7 +116,16 @@ function deviceScale(c: CanvasRenderingContext2D): number {
  */
 function paintText(c: CanvasRenderingContext2D, t: TextP, px: number, H: number, block: { w: number; h: number }, run: (draw: DrawFn, mode: PassMode) => void): void {
   const ds = deviceScale(c)
-  const baseFill = (at?: readonly [number, number]): string | CanvasGradient => {
+  const tile = t.texture ? textureTile(t.texture, px) : null
+  const baseFill = (at?: readonly [number, number]): string | CanvasGradient | CanvasPattern => {
+    if (tile) {
+      const pat = c.createPattern(tile, 'repeat')
+      if (pat) {
+        // Anchored to the block's top-left so the texture doesn't swim as items move.
+        pat.setTransform(new DOMMatrix().translate(-block.w / 2 - (at?.[0] ?? 0), -block.h / 2 - (at?.[1] ?? 0)))
+        return pat
+      }
+    }
     if (!t.gradient || t.gradient.colors.length < 2) return t.color
     const [x0, y0, x1, y1] = gradientLine(t.gradient.angle, block.w, block.h)
     const ox = at?.[0] ?? 0
@@ -99,10 +152,29 @@ function paintText(c: CanvasRenderingContext2D, t: TextP, px: number, H: number,
       c.restore()
     }
   }
-  // 2. Outlines, outermost first; the shadow follows the outermost outline.
+  // 1b. Extrusion (word art): copies of the glyphs (with their outline) stepped back, far to near.
+  const steps = extrudeSteps(t.extrude, px)
+  if (steps.length && t.extrude) {
+    const outer = strokes.length ? strokes[0].width * px : 0
+    c.save()
+    applyShadow(c, t.shadow, H)
+    steps.forEach((st, i) => {
+      if (i === 1) clearShadow(c) // only the farthest copy casts the shadow
+      const col = shadeColor(t.extrude!.color, st.shade)
+      c.fillStyle = col
+      c.strokeStyle = col
+      c.lineWidth = outer
+      run((text, x, y) => {
+        c.fillText(text, x + st.dx, y + st.dy)
+        if (outer > 0) c.strokeText(text, x + st.dx, y + st.dy)
+      }, 'extrude')
+    })
+    c.restore()
+  }
+  // 2. Outlines, outermost first; the shadow follows the outermost outline (unless extruded).
   strokes.forEach((s, i) => {
     c.save()
-    if (i === 0) applyShadow(c, t.shadow, H)
+    if (i === 0 && !steps.length) applyShadow(c, t.shadow, H)
     else clearShadow(c)
     c.lineWidth = s.width * px
     c.strokeStyle = s.color
@@ -111,7 +183,7 @@ function paintText(c: CanvasRenderingContext2D, t: TextP, px: number, H: number,
   })
   // 3. Fill (gets the shadow only when there is no outline).
   c.save()
-  if (!strokes.length) applyShadow(c, t.shadow, H)
+  if (!strokes.length && !steps.length) applyShadow(c, t.shadow, H)
   else clearShadow(c)
   run((text, x, y, o) => {
     c.fillStyle = o?.color ?? baseFill(o?.at)
@@ -229,7 +301,7 @@ export function drawTextLayer(c: CanvasRenderingContext2D, L: VisualLayer, H: nu
   const t = L.text
   if (!t) return
   const layout = layoutTextCanvas(t, L.textCanvasWidth ?? (H * 16) / 9, H)
-  const { px, lineHeightPx } = layout
+  const { px } = layout
   const nw = Math.max(1, L.sourceWidth || layout.width)
   const nh = Math.max(1, L.sourceHeight || layout.height)
   c.save()
@@ -261,7 +333,7 @@ export function drawTextLayer(c: CanvasRenderingContext2D, L: VisualLayer, H: nu
   c.miterLimit = 2
   const emphasis = emphasisWords(t)
   if (layout.glyphs) {
-    drawArcGlyphs(c, t, layout.glyphs, px, H, L.textReveal ?? 1, { w: nw, h: nh }, wordAnim, emphasis)
+    drawArcGlyphs(c, t, layout.glyphs, px, H, L.textReveal ?? 1, { w: nw, h: nh }, wordAnim, emphasis, !!layout.vertical)
     c.restore()
     return
   }
@@ -277,7 +349,13 @@ export function drawTextLayer(c: CanvasRenderingContext2D, L: VisualLayer, H: nu
   }
   const ax = t.align === 'left' ? -nw / 2 : t.align === 'right' ? nw / 2 : 0
   const lines = revealLines(layout, L.textReveal ?? 1)
-  const lineY = (i: number) => -nh / 2 + lineHeightPx * (i + 0.5)
+  const lineY = (i: number) => -nh / 2 + lineCenter(layout, i)
+  const runs = textRuns(t)
+  if (runs.length) {
+    drawRunLines(c, t, layout, lines, runs, nw, nh, H)
+    c.restore()
+    return
+  }
   paintText(c, t, px, H, { w: nw, h: nh }, (draw, mode) => {
     lines.forEach((line, i) => {
       if (!line) return
@@ -292,6 +370,41 @@ export function drawTextLayer(c: CanvasRenderingContext2D, L: VisualLayer, H: nu
   c.restore()
 }
 
+/** Straight text with style runs: every line drawn piece by piece in its run's font and colour. */
+function drawRunLines(c: CanvasRenderingContext2D, t: TextP, layout: TextBlockLayout, shown: string[], runs: readonly TextRun[], nw: number, nh: number, H: number): void {
+  const { px } = layout
+  const text = displayText(t)
+  c.textAlign = 'left'
+  const lines = layout.lines.map((line, i) => {
+    const l0 = line.start ?? 0
+    const vis = shown[i]?.length ?? 0
+    const x0 = t.align === 'left' ? -nw / 2 : t.align === 'right' ? nw / 2 - line.width : -line.width / 2
+    let x = x0
+    const pieces = runSegments(runs, l0, l0 + line.text.length).map((seg) => {
+      const w = rangeWidth(c, t, px, runs, text, seg.start, seg.end)
+      const piece = { text: text.slice(seg.start, Math.min(seg.end, l0 + vis)), x, w, style: seg.style }
+      x += w
+      return piece
+    })
+    return { y: -nh / 2 + lineCenter(layout, i), pieces }
+  })
+  paintText(c, t, px, H, { w: nw, h: nh }, (draw, mode) => {
+    for (const line of lines) {
+      for (const p of line.pieces) {
+        if (!p.text) continue
+        setRunFont(c, t, px, p.style)
+        draw(p.text, p.x, line.y, { color: p.style?.color ?? null })
+        if (mode === 'fill' && (p.style?.underline ?? t.underline)) {
+          const k = p.style?.scale ?? 1
+          const w = c.measureText(p.text).width
+          c.fillRect(p.x, line.y + px * k * 0.42, w, Math.max(1, px * k * 0.06))
+        }
+      }
+    }
+    setRunFont(c, t, px, null)
+  })
+}
+
 interface PlacedGlyph {
   ch: string
   /** Left edge of the glyph's advance, its advance width, and the line's centre y (block space). */
@@ -299,26 +412,31 @@ interface PlacedGlyph {
   adv: number
   y: number
   word: number
+  /** Style run of the glyph (null = the clip's style). */
+  style: TextRunStyle | null
 }
 
 /** Straight layout split into glyphs (whitespace skipped), with their word index. */
 function placeGlyphs(c: CanvasRenderingContext2D, t: TextP, layout: TextBlockLayout, nw: number, nh: number): { glyphs: PlacedGlyph[]; words: number } {
   const out: PlacedGlyph[] = []
+  const runs = textRuns(t)
+  const text = displayText(t)
   let word = -1
   layout.lines.forEach((line, li) => {
     const x0 = t.align === 'left' ? -nw / 2 : t.align === 'right' ? nw / 2 - line.width : -line.width / 2
-    const y = -nh / 2 + layout.lineHeightPx * (li + 0.5)
+    const y = -nh / 2 + lineCenter(layout, li)
+    const l0 = line.start ?? 0
     const chars = [...line.text]
-    let prefix = ''
+    let off = 0
     let prevW = 0
     let prevSpace = true
     for (const ch of chars) {
-      prefix += ch
-      const w = c.measureText(prefix).width
+      off += ch.length
+      const w = runs.length ? rangeWidth(c, t, layout.px, runs, text, l0, l0 + off) : c.measureText(line.text.slice(0, off)).width
       const space = ch.trim() === ''
       if (!space && prevSpace) word++
       prevSpace = space
-      if (!space) out.push({ ch, x: x0 + prevW, adv: w - prevW, y, word: Math.max(0, word) })
+      if (!space) out.push({ ch, x: x0 + prevW, adv: w - prevW, y, word: Math.max(0, word), style: runs.length ? runStyleAt(runs, l0 + off - ch.length) : null })
       prevW = w
     }
   })
@@ -337,7 +455,7 @@ function drawCharAnimated(c: CanvasRenderingContext2D, t: TextP, layout: TextBlo
     glyphs.forEach((g, i) => {
       const look = looks[i]
       if (!look.visible || look.alpha <= 0 || look.scale <= 0) return
-      const cx = g.x + (g.adv - ls) / 2
+      const cx = g.x + (g.adv - ls * (g.style?.scale ?? 1)) / 2
       const cy = g.y
       c.save()
       c.translate(cx + look.dx * px, cy + look.dy * px)
@@ -345,8 +463,10 @@ function drawCharAnimated(c: CanvasRenderingContext2D, t: TextP, layout: TextBlo
       if (look.scale !== 1) c.scale(look.scale, look.scale)
       if (look.alpha < 1) c.globalAlpha *= look.alpha
       if (look.blur > 0) c.filter = `blur(${(look.blur * px * ds).toFixed(2)}px)`
-      draw(look.char ?? g.ch, ls / 2, 0, { at: [cx, cy] })
-      if (mode === 'fill' && t.underline) c.fillRect(-g.adv / 2, px * 0.42, g.adv, Math.max(1, px * 0.06))
+      if (g.style) setRunFont(c, t, px, g.style)
+      const gls = ls * (g.style?.scale ?? 1)
+      draw(look.char ?? g.ch, gls / 2, 0, { at: [cx, cy], color: g.style?.color ?? null })
+      if (mode === 'fill' && (g.style?.underline ?? t.underline)) c.fillRect(-g.adv / 2, px * 0.42, g.adv, Math.max(1, px * 0.06))
       c.restore()
     })
   })
@@ -365,7 +485,7 @@ function drawCharAnimated(c: CanvasRenderingContext2D, t: TextP, layout: TextBlo
 }
 
 /** Curved text: each character placed and rotated on its arc (same passes as straight text). */
-function drawArcGlyphs(c: CanvasRenderingContext2D, t: TextP, glyphs: ArcGlyph[], px: number, H: number, reveal: number, block: { w: number; h: number }, wordAnim?: WordAnimState, emphasis?: Set<number> | null): void {
+function drawArcGlyphs(c: CanvasRenderingContext2D, t: TextP, glyphs: ArcGlyph[], px: number, H: number, reveal: number, block: { w: number; h: number }, wordAnim?: WordAnimState, emphasis?: Set<number> | null, vertical = false): void {
   const shown = wordAnim ? glyphs.length : reveal >= 1 ? glyphs.length : Math.floor(Math.max(0, reveal) * glyphs.length)
   // Animated captions on a curve: each glyph takes its word's colour / visibility (no per-word scaling).
   const looks = new Map<ArcGlyph, WordLook>()
@@ -382,6 +502,7 @@ function drawArcGlyphs(c: CanvasRenderingContext2D, t: TextP, glyphs: ArcGlyph[]
     }
   }
   const visible = glyphs.slice(0, shown).filter((g) => g.ch.trim() !== '' && (looks.get(g)?.visible ?? true))
+  const runs = textRuns(t)
   c.letterSpacing = '0px' // advances already include letter spacing
   c.textAlign = 'center'
   paintText(c, t, px, H, block, (draw, mode) => {
@@ -390,8 +511,13 @@ function drawArcGlyphs(c: CanvasRenderingContext2D, t: TextP, glyphs: ArcGlyph[]
       c.translate(g.x, g.y)
       c.rotate(g.rotation)
       const look = looks.get(g)
-      draw(g.ch, 0, 0, { color: look?.color && look.colorFrac >= 0.5 ? look.color : null, at: [g.x, g.y] })
-      if (mode === 'fill' && t.underline) {
+      const style = runs.length && g.index !== undefined ? runStyleAt(runs, g.index) : null
+      if (style) {
+        setRunFont(c, t, px, style)
+        c.letterSpacing = '0px'
+      }
+      draw(g.ch, 0, 0, { color: look?.color && look.colorFrac >= 0.5 ? look.color : (style?.color ?? null), at: [g.x, g.y] })
+      if (mode === 'fill' && (style?.underline ?? t.underline) && !vertical) {
         const w = c.measureText(g.ch).width
         c.fillRect(-w / 2 - 0.5, px * 0.42, w + 1, Math.max(1, px * 0.06))
       }
@@ -416,24 +542,32 @@ interface PlacedWord {
   w: number
   y: number
   look: WordLook
+  style: TextRunStyle | null
 }
 
 /** Every word of the (straight) layout with its position, in content order. */
 function placeWords(c: CanvasRenderingContext2D, t: TextP, layout: TextBlockLayout, nw: number, nh: number, state: WordAnimState | undefined, emphasis?: Set<number> | null): PlacedWord[] {
   const out: PlacedWord[] = []
+  const runs = textRuns(t)
+  const text = displayText(t)
   let index = 0
   layout.lines.forEach((line, li) => {
     const x0 = t.align === 'left' ? -nw / 2 : t.align === 'right' ? nw / 2 - line.width : -line.width / 2
-    const y = -nh / 2 + layout.lineHeightPx * (li + 0.5)
+    const y = -nh / 2 + lineCenter(layout, li)
+    const l0 = line.start ?? 0
     const re = /\S+/g
     let m: RegExpExecArray | null
     while ((m = re.exec(line.text))) {
       // Prefix widths, so each word sits exactly where the whole line would draw it.
-      const left = m.index ? c.measureText(line.text.slice(0, m.index)).width : 0
-      const w = c.measureText(line.text.slice(0, m.index + m[0].length)).width - left
+      const measure = (n: number) => (runs.length ? rangeWidth(c, t, layout.px, runs, text, l0, l0 + n) : c.measureText(line.text.slice(0, n)).width)
+      const left = m.index ? measure(m.index) : 0
+      const w = measure(m.index + m[0].length) - left
       const i = index++
       const base = state && t.wordStyle ? wordLook(t.wordStyle, i, state) : PLAIN_LOOK
-      out.push({ text: m[0], x: x0 + left, w, y, look: withEmphasis(base, i, t, emphasis) })
+      const style = runs.length ? runStyleAt(runs, l0 + m.index) : null
+      // A run's colour is the word's resting colour (animations and keywords still win).
+      const look = withEmphasis(base, i, t, emphasis)
+      out.push({ text: m[0], x: x0 + left, w, y, look: style?.color && !look.color ? { ...look, color: style.color, colorFrac: 1 } : look, style })
     }
   })
   // A grown word pushes the rest of its line apart (centred on it) instead of covering its neighbours.
@@ -462,6 +596,7 @@ function drawAnimatedWords(c: CanvasRenderingContext2D, t: TextP, layout: TextBl
   const each = (words: PlacedWord[], draw: (w: PlacedWord) => void) => {
     for (const w of words) {
       c.save()
+      if (w.style) setRunFont(c, t, px, w.style)
       c.translate(w.x + w.w / 2, w.y + w.look.dy * px)
       if (w.look.scale !== 1) c.scale(w.look.scale, w.look.scale)
       if (w.look.alpha < 1) c.globalAlpha *= w.look.alpha

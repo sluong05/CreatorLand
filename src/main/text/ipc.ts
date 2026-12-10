@@ -4,6 +4,8 @@ import { readFile, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, isAbsolute, join } from 'node:path'
 import { IPC, type Result, type SubtitleFile } from '../../shared/ipc'
 import { listFontFamilies } from './fonts'
+import { importUserFont, listUserFonts, readUserFont } from './userFonts'
+import { libraryRoot } from '../library/library'
 import { TemplateStore } from './templateStore'
 import { TextStyleStore } from './styleStore'
 
@@ -42,12 +44,42 @@ const fail = (err: unknown): { ok: false; error: string } => ({ ok: false, error
 export function registerTextIpc(): void {
   const store = TemplateStore.inDir(app.getPath('userData'))
 
+  const userFontDir = () => join(libraryRoot(), 'Fonts')
   ipcMain.handle(IPC.textListFonts, async () => {
+    let installed: string[] = []
     try {
-      return await listFontFamilies()
+      installed = await listFontFamilies()
     } catch {
-      return []
+      installed = []
     }
+    const user = (await listUserFonts(userFontDir()).catch(() => [])).map((f) => f.family)
+    if (!user.length) return installed
+    return [...new Set([...installed, ...user])].sort((a, b) => a.localeCompare(b))
+  })
+  ipcMain.handle(IPC.textUserFonts, () => listUserFonts(userFontDir()).catch(() => []))
+  ipcMain.handle(IPC.textReadUserFont, async (_e, file: unknown) => {
+    try {
+      return { ok: true, value: await readUserFont(userFontDir(), file as string) }
+    } catch (err) {
+      return fail(err)
+    }
+  })
+  ipcMain.handle(IPC.textImportFont, async (e) => {
+    const win = BrowserWindow.fromWebContents(e.sender)
+    const opts: Electron.OpenDialogOptions = { title: 'Import Fonts', properties: ['openFile', 'multiSelections'], filters: [{ name: 'Fonts', extensions: ['ttf', 'otf'] }] }
+    const r = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts)
+    if (r.canceled || !r.filePaths.length) return { ok: true, value: null }
+    const out = []
+    const errors: string[] = []
+    for (const p of r.filePaths.slice(0, 200)) {
+      try {
+        out.push(...(await importUserFont(userFontDir(), p)))
+      } catch (err) {
+        errors.push(err instanceof Error ? err.message : String(err))
+      }
+    }
+    if (!out.length) return { ok: false, error: errors[0] ?? 'No fonts imported' }
+    return { ok: true, value: out }
   })
 
   ipcMain.handle(IPC.textTemplatesList, () => store.list())

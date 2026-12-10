@@ -11,6 +11,7 @@ import type { AudibleClip, Project } from '@core/model/types'
 import { editorStore } from '../../state/editor'
 import { toast } from '../../state/ui'
 import { api } from '../../platform/api'
+import { AUTO_CUT_DIALOG_EVENT } from '../../app/commands'
 
 export async function detectBeatsFor(mediaId: string): Promise<boolean> {
   const asset = editorStore.getState().project.media[mediaId]
@@ -149,6 +150,15 @@ export function BeatSection({ clip, project }: { clip: AudibleClip; project: Pro
               </select>
               <button type="button" className="btn btn--small" onClick={cut}>
                 Cut to beat
+              </button>
+              <button
+                type="button"
+                className="btn btn--small"
+                data-testid="auto-cut-open"
+                data-tooltip="AutoCut: cut clips to this music with a style (transitions and zoom kicks)"
+                onClick={() => window.dispatchEvent(new CustomEvent(AUTO_CUT_DIALOG_EVENT, { detail: { musicId: clip.id } }))}
+              >
+                AutoCut…
               </button>
             </div>
           )}

@@ -231,6 +231,12 @@ export function buildEncodeArgs(s: ExportSettings, caps: ExportCapabilities, inp
     args.push('-f', 'f32le', '-ar', String(MIX_SAMPLE_RATE), '-ac', '2', '-i', inputs.audioRawPath)
     audioIn = inputIndex++
   }
+  // TX-053: soft subtitles (an SRT file written by main) as their own stream.
+  let subIn = -1
+  if (s.subtitlePath && videoIn >= 0 && (s.format === 'mp4' || s.format === 'mov' || s.format === 'webm')) {
+    args.push('-f', 'srt', '-i', s.subtitlePath)
+    subIn = inputIndex++
+  }
 
   if (videoIn >= 0 && inputs.encoded) {
     videoEncoder = `webcodecs_${inputs.encoded.codec}${inputs.encoded.hardware ? '_hw' : ''}`
@@ -301,6 +307,10 @@ export function buildEncodeArgs(s: ExportSettings, caps: ExportCapabilities, inp
     args.push('-map', `${audioIn}:a`, ...audioCodecArgs(s, audioEncoder))
   }
 
+  if (subIn >= 0) {
+    args.push('-map', `${subIn}:s`, '-c:s', s.format === 'webm' ? 'webvtt' : 'mov_text', '-disposition:s:0', 'default')
+    if (s.softSubtitlesLanguage) args.push('-metadata:s:s:0', `language=${s.softSubtitlesLanguage}`)
+  }
   if (s.format === 'mp4' || s.format === 'mov' || s.format === 'm4a') args.push('-movflags', '+faststart')
   if (s.format === 'mp4') args.push('-f', 'mp4')
   else if (s.format === 'mov') args.push('-f', 'mov')
@@ -332,6 +342,7 @@ export function summarize(s: ExportSettings, videoEncoder?: string, audioEncoder
     else parts.push('no audio')
     if (s.alpha) parts.push('alpha')
     if (s.coverImagePath) parts.push('cover')
+    if (s.subtitlePath || s.softSubtitles) parts.push('subtitles')
   } else if (s.format === 'png' || s.format === 'jpg') {
     parts.push(`${s.width}×${s.height}`, s.frameMode === 'single' ? 'single frame' : 'image sequence')
     if (s.alpha) parts.push('transparent')

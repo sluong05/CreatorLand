@@ -11,6 +11,8 @@ export const TEMPLATE_CATEGORIES: { id: TemplateCategory | 'all'; label: string 
   { id: 'lower-third', label: 'Lower thirds' },
   { id: 'scoreboard', label: 'Scoreboards' },
   { id: 'subtitle', label: 'Subtitles' },
+  { id: 'callout', label: 'Call-outs' },
+  { id: 'end-card', label: 'End cards' },
   { id: 'custom', label: 'Mine' }
 ]
 

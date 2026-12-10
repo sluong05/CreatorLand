@@ -6,7 +6,7 @@
 import { applyTransitionToAll, removeTransition } from '@core/timeline/transitions'
 import { mainTrack } from '@core/timeline/rippleInsert'
 import { transitionName } from '@core/effects/transitions'
-import type { Id, TransitionType } from '@core/model/types'
+import type { Id, Transition, TransitionType } from '@core/model/types'
 import type { Micros } from '@core/model/time'
 import { editorStore } from '../../state/editor'
 import { toast } from '../../state/ui'
@@ -30,9 +30,19 @@ export function removeSelectedTransition(): void {
 }
 
 /** Put `type` on every cut of `trackId` as one undo step. */
-export function applyToAllCuts(trackId: Id, type: TransitionType, duration: Micros): boolean {
+export function applyToAllCuts(trackId: Id, type: TransitionType, duration: Micros, options?: Pick<Transition, 'params' | 'easing'>): boolean {
   const st = editorStore.getState()
-  const r = st.apply(`${transitionName(type)} on all cuts`, (p) => applyTransitionToAll(p, trackId, type, duration))
+  const r = st.apply(`${transitionName(type)} on all cuts`, (p) => {
+    const ids = applyTransitionToAll(p, trackId, type, duration)
+    // TR-016 / TR-017: the options and easing go along.
+    for (const id of ids) {
+      const t = p.transitions[id]
+      if (!t) continue
+      if (options?.params) t.params = { ...options.params }
+      if (options?.easing) t.easing = options.easing
+    }
+    return ids
+  })
   if (!r.ok) {
     toast(r.error, 'error')
     return false
@@ -46,7 +56,7 @@ export function applySelectedTransitionToAll(): void {
   const st = editorStore.getState()
   const tr = st.selection.transitionId ? st.project.transitions[st.selection.transitionId] : undefined
   if (!tr) return toast('Select a transition on the timeline first')
-  applyToAllCuts(tr.trackId, tr.type, tr.duration)
+  applyToAllCuts(tr.trackId, tr.type, tr.duration, tr)
 }
 
 /**

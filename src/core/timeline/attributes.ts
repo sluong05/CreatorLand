@@ -212,6 +212,9 @@ export function applyGroupToClip(target: Clip, id: AttributeGroupId, data: Attri
     const style = (values.text ?? {}) as Record<string, unknown>
     const next = { ...style, content: t.text.content } as Record<string, unknown>
     if (t.text.words) next.words = t.text.words
+    // Style runs index the target's own text: keep them, never the source's.
+    if (t.text.runs) next.runs = t.text.runs
+    else delete next.runs
     values.text = next
   }
   if (id === 'animation') {

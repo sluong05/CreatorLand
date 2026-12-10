@@ -46,6 +46,15 @@ describe('speed curve math', () => {
       }
     }
   })
+  it('jump cut (KF-015): monotone, exact ends, fast-slow-fast steps', () => {
+    const c = presetCurve('jump-cut')
+    expect(curveProgress(c, 0)).toBe(0)
+    expect(curveProgress(c, 1)).toBeCloseTo(1, 9)
+    const step = (a: number, b: number) => curveProgress(c, b) - curveProgress(c, a)
+    expect(step(0.25, 0.35)).toBeLessThan(step(0.05, 0.15) / 4)
+    expect(step(0.45, 0.55)).toBeGreaterThan(step(0.65, 0.75) * 4)
+    expect(SPEED_PRESETS.some((pr) => pr.id === 'jump-cut' && pr.name === 'Jump cut')).toBe(true)
+  })
   it('slow sections advance the source slowly', () => {
     const c = presetCurve('hero') // 0.25x between u=0.45..0.6
     const fast = curveProgress(c, 0.2) - curveProgress(c, 0.1)

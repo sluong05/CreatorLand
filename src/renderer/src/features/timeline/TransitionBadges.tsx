@@ -83,7 +83,7 @@ function Badge({ tr, cut, pps, selected, locked }: { tr: Transition; cut: Micros
       editorStore.getState().selectTransition(tr.id)
       const del = getShortcuts().delete[0]
       openContextMenu(e, [
-        { label: 'Apply to all cuts on this track', onSelect: () => void applyToAllCuts(tr.trackId, tr.type, tr.duration) },
+        { label: 'Apply to all cuts on this track', onSelect: () => void applyToAllCuts(tr.trackId, tr.type, tr.duration, tr) },
         'separator',
         { label: 'Remove transition', shortcut: del ? formatCombo(del) : undefined, danger: true, onSelect: () => void removeTransitionById(tr.id) }
       ])

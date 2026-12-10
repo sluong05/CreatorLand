@@ -13,6 +13,7 @@ import { handleMediaProtocol, registerMediaSchemePrivileges } from './media/prot
 import { buildMenu, registerMenuStateIpc, setRecentProjects } from './menu'
 import { clearRecents, onRecentsChanged } from './ipc/project'
 import { installSessionPolicies } from './security'
+import { installSpellcheck } from './spellcheck'
 import { bindElectronApp } from './services/appPaths'
 import { applyLaunchSettings, registerAppSettingsIpc, startupThemeSource } from './appSettings'
 import { installOpenFileHandling, openFilesFromArgv, registerOpenFilesIpc, requestOpenFile } from './openFiles'
@@ -51,9 +52,10 @@ function createWindow(): void {
       nodeIntegration: false,
       sandbox: true,
       webSecurity: true,
-      spellcheck: false
+      spellcheck: true
     }
   })
+  installSpellcheck(mainWindow)
   mainWindow.once('ready-to-show', () => {
     if (saved.maximized) mainWindow?.maximize()
     mainWindow?.show()

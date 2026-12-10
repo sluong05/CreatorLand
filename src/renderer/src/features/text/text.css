@@ -530,4 +530,102 @@
   display: flex;
   gap: 6px;
   margin-top: 6px;
+
+/* TX-023 selection styling */
+.text-runs {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 6px 0;
+  padding: 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-2);
+}
+.text-runs__title {
+  font-size: 11px;
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.text-runs__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.text-runs__row > .num-field {
+  flex: 0 0 auto;
+  width: auto;
+  max-width: 110px;
+}
+.text-runs__hint {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 6px 0;
+  font-size: 11px;
+  color: var(--text-2);
+}
+.text-case-select {
+  max-width: 116px;
+}
+
+/* TX-006 fonts */
+.text-font-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.text-font-row > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+.missing-fonts {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 6px 0;
+  padding: 8px;
+  border: 1px solid var(--warn);
+  border-radius: var(--radius-sm);
+  background: var(--bg-2);
+  font-size: 11px;
+  color: var(--text-1);
+}
+.missing-fonts__title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--warn);
+}
+.missing-fonts__row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.missing-fonts__row select {
+  flex: 1;
+  min-width: 0;
+}
+
+/* TX-030 speech linked to its text */
+.speech-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 6px 0;
+  font-size: 11px;
+  color: var(--text-2);
+}
+.speech-link.is-stale {
+  color: var(--warn);
+}
+.speech-link .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }

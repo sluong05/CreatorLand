@@ -126,6 +126,7 @@ export type CommandId =
   | 'toggleFpsMeter'
   | 'gettingStarted'
   | 'slideshow'
+  | 'autoCut'
 
 export type ShortcutMap = Record<CommandId, string[]>
 
@@ -249,7 +250,8 @@ export const DEFAULT_SHORTCUTS: ShortcutMap = {
   snapshotFrame: [],
   toggleFpsMeter: [],
   gettingStarted: [],
-  slideshow: []
+  slideshow: [],
+  autoCut: []
 }
 
 /** Native-menu items that are not editor commands (shown by name). */

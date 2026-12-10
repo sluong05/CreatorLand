@@ -9,8 +9,9 @@
  * transitions at either end of one clip from overlapping (each takes at most
  * half of the clip).
  */
+import { cleanTransitionParams } from '../effects/transitionParams'
 import type { Micros } from '../model/time'
-import type { Id, Project, Transition, TransitionType } from '../model/types'
+import type { Id, Project, Transition, TransitionEasing, TransitionParams, TransitionType } from '../model/types'
 import { clipEnd } from '../model/queries'
 import { visualCuts, type Cut } from '../effects/operations'
 import { MIN_CLIP_DURATION, TimelineError, setTransition } from './operations'
@@ -47,13 +48,22 @@ export function removeTransition(p: Project, id: Id): void {
 }
 
 /** Change the style and/or duration of an existing transition. Returns the duration it got. */
-export function updateTransition(p: Project, id: Id, patch: { type?: TransitionType; duration?: Micros }): Micros {
+export function updateTransition(p: Project, id: Id, patch: { type?: TransitionType; duration?: Micros; params?: TransitionParams | null; easing?: TransitionEasing | null }): Micros {
   const t = requireTransition(p, id)
   const a = p.clips[t.fromClipId]
   const b = p.clips[t.toClipId]
   if (!a || !b || a.trackId !== b.trackId || clipEnd(a) !== b.start) throw new TimelineError('The clips of this transition no longer touch')
   if (patch.type) t.type = patch.type
   if (patch.duration !== undefined) t.duration = clampTransitionDuration(p, t.fromClipId, t.toClipId, patch.duration)
+  if (patch.params !== undefined) {
+    const params = cleanTransitionParams({ ...(t.params ?? {}), ...(patch.params ?? {}) })
+    if (patch.params && params) t.params = params
+    else delete t.params
+  }
+  if (patch.easing !== undefined) {
+    if (patch.easing && patch.easing !== 'linear') t.easing = patch.easing
+    else delete t.easing
+  }
   return t.duration
 }
 

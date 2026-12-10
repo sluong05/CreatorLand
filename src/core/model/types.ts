@@ -528,12 +528,24 @@ export interface AudioClip extends ClipBase, MediaClipFields {
   audio: AudioProps
   /** If this audio was separated from a video clip, that clip's id. */
   linkedClipId: Id | null
+  /** Generated speech (TX-030): the text clip it reads and the text it was made from. */
+  ttsSource?: TtsSource
+}
+
+export interface TtsSource {
+  textClipId: Id
+  voice?: string
+  rate?: number
+  /** Hash of the text the speech was generated from (core/text/speechLink.ts). */
+  contentHash: string
 }
 
 export interface TextClip extends ClipBase {
   type: 'text'
   visual: VisualProps
   text: TextProps
+  /** Emoji added by "Add emoji" (TX-045), so it can be taken off again. */
+  autoEmoji?: { emoji: string; position: 'start' | 'end' }
 }
 
 export interface ShapeClip extends ClipBase {
@@ -1230,6 +1242,57 @@ export interface TextProps {
   bubble?: TextBubble | null
   /** Colour of caption words marked `emphasis` (keyword highlight). Default #FFD43B. */
   emphasisColor?: string
+  /**
+   * Style runs: parts of the text with their own colour / font / size
+   * (core/text/runs.ts). Offsets are UTF-16 indices into `content`, half-open,
+   * sorted and non-overlapping; kept in step with edits by `setTextContent`.
+   */
+  runs?: TextRun[]
+  /** Letter case transform (supersedes the legacy `uppercase` flag when set). */
+  textCase?: TextCase
+  /** 'vertical': one character per row, lines become columns (left to right). */
+  direction?: 'horizontal' | 'vertical'
+  /** Word-art extras (core/text/wordArt.ts): pseudo-3D extrude and texture fill. */
+  extrude?: TextExtrude | null
+  texture?: TextTexture | null
+}
+
+export type TextCase = 'none' | 'upper' | 'lower' | 'title'
+
+/** Overrides a style run can carry (each optional: unset = the clip's own style). */
+export interface TextRunStyle {
+  color?: string
+  fontFamily?: string
+  fontWeight?: number
+  italic?: boolean
+  underline?: boolean
+  /** Size multiplier of the clip's font size (0.25..4). */
+  scale?: number
+}
+
+export interface TextRun extends TextRunStyle {
+  start: number
+  end: number
+}
+
+/** Pseudo-3D extrusion: the glyphs repeated `depth` times along `angle`, in `color`. */
+export interface TextExtrude {
+  color: string
+  /** Depth, fraction of the font size (0..1). */
+  depth: number
+  /** Degrees; 45 = down-right. */
+  angle: number
+}
+
+export type TextTextureKind = 'stripes' | 'dots' | 'checker' | 'metal' | 'noise'
+
+/** Procedural texture fill of the glyphs (two colours). */
+export interface TextTexture {
+  kind: TextTextureKind
+  colorA: string
+  colorB: string
+  /** Pattern cell size, fraction of the font size. */
+  scale: number
 }
 
 export interface TextGradient {
@@ -1414,7 +1477,20 @@ export interface Transition {
   fromClipId: Id
   toClipId: Id
   duration: Micros
+  /** Style options (TR-016): dip colour, strength. Unset = the style's defaults. */
+  params?: TransitionParams
+  /** Progress curve (TR-017). Unset = linear (each style keeps its own shape on top). */
+  easing?: TransitionEasing
 }
+
+export interface TransitionParams {
+  /** Colour of dips and flashes (Dip to Black / White, Flash). */
+  color?: string
+  /** Strength multiplier 0..2 (blur amount, zoom amount). */
+  strength?: number
+}
+
+export type TransitionEasing = 'linear' | 'ease-in' | 'ease-out' | 'ease-in-out' | 'snap'
 
 export interface Marker {
   id: Id

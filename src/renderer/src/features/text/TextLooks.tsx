@@ -17,6 +17,8 @@ import { KeyframeButton } from '../keyframes/KeyframeButton'
 import { setAnimatedValue } from '../keyframes/AnimatedField'
 import { clipLocal } from '../keyframes/keyframeState'
 import { useTextStyles } from './textStyles'
+import { TEXTURE_KINDS } from '@core/text/wordArt'
+import type { TextTextureKind } from '@core/model/types'
 
 let seq = 0
 const once = (prefix: string) => `${prefix}-${++seq}`
@@ -79,6 +81,13 @@ function chipStyle(s: TextStyle): React.CSSProperties {
   const shadows: string[] = []
   if (s.glow) shadows.push(`0 0 6px ${s.glow.color}`, `0 0 2px ${s.glow.color}`)
   if (s.shadow?.enabled) shadows.push(`${s.shadow.offsetX * 200}px ${s.shadow.offsetY * 200}px ${s.shadow.blur * 200}px ${s.shadow.color}`)
+  if (s.extrude) for (let i = 1; i <= 4; i++) shadows.push(`${(Math.cos((s.extrude.angle * Math.PI) / 180) * i * 0.6).toFixed(1)}px ${(Math.sin((s.extrude.angle * Math.PI) / 180) * i * 0.6).toFixed(1)}px 0 ${s.extrude.color}`)
+  if (s.texture) {
+    css.backgroundImage = `repeating-linear-gradient(${s.texture.kind === 'checker' ? 45 : 0}deg, ${s.texture.colorA} 0 3px, ${s.texture.colorB} 3px 6px)`
+    css.backgroundClip = 'text'
+    css.WebkitBackgroundClip = 'text'
+    css.color = 'transparent'
+  }
   if (shadows.length) css.textShadow = shadows.join(', ')
   if (s.stroke?.enabled) css.WebkitTextStroke = `${Math.min(2, s.stroke.width * 12).toFixed(1)}px ${s.stroke.color}`
   if (s.background?.enabled) {
@@ -245,6 +254,54 @@ export function GlowSection({ clip }: { clip: TextClip }) {
           <ColorInput label="Color" value={g.color} testId="text-glow-color" onChange={(v) => editText(clip.id, 'Glow color', `glow-c-${clip.id}`, (t) => t.glow && (t.glow.color = v))} />
           <NumberField label="Size" value={g.radius} displayScale={100} min={0} max={2} onChange={(v, k) => editText(clip.id, 'Glow size', k, (t) => t.glow && (t.glow.radius = v))} />
           <NumberField label="Strength" value={g.strength} displayScale={100} suffix="%" min={0} max={1} onChange={(v, k) => editText(clip.id, 'Glow strength', k, (t) => t.glow && (t.glow.strength = v))} />
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** TX-020 word art: pseudo-3D extrusion and texture fill. */
+export function WordArtSection({ clip }: { clip: TextClip }) {
+  const e = clip.text.extrude
+  const tx = clip.text.texture
+  return (
+    <div className="prop-section" data-testid="text-wordart">
+      <div className="prop-section__title">Word art</div>
+      <label className="prop-check">
+        <input type="checkbox" checked={!!e} data-testid="text-extrude" onChange={(ev) => editText(clip.id, ev.target.checked ? 'Add 3D depth' : 'Remove 3D depth', once('ext'), (t) => void (t.extrude = ev.target.checked ? { color: '#1d4ed8', depth: 0.15, angle: 45 } : null))} />
+        3D depth
+      </label>
+      {e && (
+        <div className="prop-grid">
+          <ColorInput label="Color" value={e.color} testId="text-extrude-color" onChange={(v) => editText(clip.id, 'Depth color', `ext-c-${clip.id}`, (t) => t.extrude && (t.extrude.color = v))} />
+          <NumberField label="Depth" value={e.depth} displayScale={100} min={0} max={1} onChange={(v, k) => editText(clip.id, 'Depth', k, (t) => t.extrude && (t.extrude.depth = v))} />
+          <NumberField label="Angle" value={e.angle} suffix="°" min={-360} max={360} onChange={(v, k) => editText(clip.id, 'Depth angle', k, (t) => t.extrude && (t.extrude.angle = v))} />
+        </div>
+      )}
+      <label className="num-field">
+        <span className="num-field__label">Texture</span>
+        <select
+          value={tx?.kind ?? 'none'}
+          aria-label="Texture fill"
+          data-testid="text-texture"
+          onChange={(ev) => {
+            const kind = ev.target.value as TextTextureKind | 'none'
+            editText(clip.id, kind === 'none' ? 'Remove texture' : 'Texture fill', once('tex'), (t) => void (t.texture = kind === 'none' ? null : { ...(t.texture ?? { colorA: '#ffffff', colorB: '#94a3b8', scale: 0.3 }), kind }))
+          }}
+        >
+          <option value="none">None</option>
+          {TEXTURE_KINDS.map((k) => (
+            <option key={k.id} value={k.id}>
+              {k.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      {tx && (
+        <div className="prop-grid">
+          <ColorInput label="Color A" value={tx.colorA} onChange={(v) => editText(clip.id, 'Texture color', `tex-a-${clip.id}`, (t) => t.texture && (t.texture.colorA = v))} />
+          <ColorInput label="Color B" value={tx.colorB} onChange={(v) => editText(clip.id, 'Texture color', `tex-b-${clip.id}`, (t) => t.texture && (t.texture.colorB = v))} />
+          <NumberField label="Scale" value={tx.scale} displayScale={100} min={0.02} max={4} onChange={(v, k) => editText(clip.id, 'Texture scale', k, (t) => t.texture && (t.texture.scale = v))} />
         </div>
       )}
     </div>

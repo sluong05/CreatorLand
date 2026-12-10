@@ -4,14 +4,27 @@
  * renderer passes a canvas-based measurer, tests pass an estimate. As long as
  * preview and export pass the same measurer, line breaks are identical.
  */
-import type { TextProps } from '../model/types'
+import type { TextCase, TextProps, TextRun, TextRunStyle } from '../model/types'
+import { runSegments, textRuns } from './runs'
 
 /** Width in px of `line` drawn with the block's font at `px` size (letter spacing included). */
 export type MeasureLine = (line: string) => number
 
+/**
+ * Width of `text` drawn with a style run's overrides (font, weight, italic,
+ * size scale). Needed only when the text has style runs; without it runs are
+ * measured with the plain measurer times their scale.
+ */
+export type MeasureStyled = (text: string, style: TextRunStyle) => number
+
 export interface TextLine {
   text: string
   width: number
+  /** Offset of the line's first character in the displayed text (= in `content`, see displayText). */
+  start?: number
+  /** Center of the line from the top of the block, and its height (taller when a run is scaled up). */
+  y?: number
+  height?: number
 }
 
 export interface TextBlockLayout {
@@ -30,6 +43,8 @@ export interface TextBlockLayout {
    * one by one; the typewriter reveal shows the first N.
    */
   glyphs?: ArcGlyph[]
+  /** Vertical text: glyphs are upright (rotation 0) and stacked in columns. */
+  vertical?: boolean
 }
 
 export interface ArcGlyph {
@@ -39,6 +54,8 @@ export interface ArcGlyph {
   /** Rotation in radians (clockwise, canvas convention). */
   rotation: number
   line: number
+  /** Offset of the character in the displayed text (style runs). */
+  index?: number
 }
 
 /** Arc the widest line spans at curve = ±1. */
@@ -50,68 +67,211 @@ export function textCurve(t: TextProps): number {
   return Math.abs(c) < 0.005 ? 0 : Math.max(-1, Math.min(1, c))
 }
 
-/** The text as it should be drawn (case transform applied). */
-export function displayText(t: TextProps): string {
-  return t.uppercase ? t.content.toUpperCase() : t.content
+/** The case transform in effect (`textCase`, else the legacy `uppercase` flag). */
+export function textCaseOf(t: Pick<TextProps, 'textCase' | 'uppercase'>): TextCase {
+  return t.textCase ?? (t.uppercase ? 'upper' : 'none')
 }
 
-/** Greedy word wrap of one paragraph. Words longer than `max` are broken by character. */
-function wrapParagraph(para: string, max: number, measure: MeasureLine): string[] {
-  if (!(max > 0) || measure(para) <= max) return [para]
-  const words = para.split(/(\s+)/).filter((w) => w.length > 0)
-  const out: string[] = []
-  let cur = ''
-  const pushLong = (word: string) => {
-    // Break an over-long word into chunks that fit.
-    let chunk = ''
-    for (const ch of word) {
-      if (chunk && measure(chunk + ch) > max) {
-        out.push(chunk)
-        chunk = ch
-      } else chunk += ch
-    }
-    return chunk
+/**
+ * Apply a case transform. Title case capitalises the first letter of every
+ * word and leaves the rest alone (so "iPhone" survives). With `keepLength`,
+ * characters whose case form has a different length (ß → SS) are left as they
+ * are, so offsets (style runs) still line up with the content.
+ */
+export function applyCase(text: string, mode: TextCase, keepLength = false): string {
+  if (mode === 'none') return text
+  const one = (ch: string, up: boolean) => {
+    const c = up ? ch.toUpperCase() : ch.toLowerCase()
+    return keepLength && c.length !== ch.length ? ch : c
   }
-  for (const w of words) {
-    const isSpace = /^\s+$/.test(w)
-    if (!cur) {
-      if (isSpace) continue // no leading spaces on a wrapped line
-      cur = measure(w) > max ? pushLong(w) : w
-      continue
+  if (mode === 'title') {
+    let out = ''
+    let start = true
+    for (const ch of text) {
+      const letter = /[\p{L}\p{N}]/u.test(ch)
+      out += letter && start ? one(ch, true) : ch
+      start = !letter && !/['’]/.test(ch)
     }
-    const next = cur + w
-    if (measure(next.trimEnd()) <= max) {
-      cur = next
-    } else if (isSpace) {
-      out.push(cur.trimEnd())
-      cur = ''
-    } else {
-      out.push(cur.trimEnd())
-      cur = measure(w) > max ? pushLong(w) : w
-    }
+    return out
   }
-  if (cur || out.length === 0) out.push(cur.trimEnd())
+  if (!keepLength) return mode === 'upper' ? text.toUpperCase() : text.toLowerCase()
+  let out = ''
+  for (const ch of text) out += one(ch, mode === 'upper')
   return out
 }
 
-export function layoutText(t: TextProps, canvasWidth: number, canvasHeight: number, measure: MeasureLine): TextBlockLayout {
+/** The text as it should be drawn (case transform applied). Same length as `content` when the text has style runs. */
+export function displayText(t: TextProps): string {
+  return applyCase(t.content, textCaseOf(t), !!t.runs?.length)
+}
+
+/** Measures [a, b) of the displayed text (style runs taken into account). */
+type MeasureRange = (a: number, b: number) => number
+
+interface Span {
+  start: number
+  end: number
+}
+
+/**
+ * Greedy word wrap of one paragraph `[p0, p1)` of `text`. Words longer than
+ * `max` are broken by character. Returns line spans (no leading spaces; trailing
+ * spaces trimmed).
+ */
+function wrapParagraph(text: string, p0: number, p1: number, max: number, measure: MeasureRange): Span[] {
+  if (!(max > 0) || measure(p0, p1) <= max) return [{ start: p0, end: p1 }]
+  const isSpaceAt = (i: number) => /\s/.test(text[i])
+  const trimEnd = (sp: Span): Span => {
+    let e = sp.end
+    while (e > sp.start && isSpaceAt(e - 1)) e--
+    return { start: sp.start, end: e }
+  }
+  // Tokens: runs of spaces and runs of non-spaces.
+  const tokens: Span[] = []
+  for (let i = p0; i < p1; ) {
+    const sp = isSpaceAt(i)
+    let j = i + 1
+    while (j < p1 && isSpaceAt(j) === sp) j++
+    tokens.push({ start: i, end: j })
+    i = j
+  }
+  const out: Span[] = []
+  let cur: Span | null = null
+  const pushLong = (tok: Span): Span => {
+    // Break an over-long word into chunks that fit (by code point).
+    let cs = tok.start
+    let i = tok.start
+    while (i < tok.end) {
+      const step = text.codePointAt(i)! > 0xffff ? 2 : 1
+      if (i > cs && measure(cs, i + step) > max) {
+        out.push({ start: cs, end: i })
+        cs = i
+      }
+      i += step
+    }
+    return { start: cs, end: tok.end }
+  }
+  for (const tok of tokens) {
+    const space = isSpaceAt(tok.start)
+    if (!cur) {
+      if (space) continue // no leading spaces on a wrapped line
+      cur = measure(tok.start, tok.end) > max ? pushLong(tok) : { ...tok }
+      continue
+    }
+    const next: Span = { start: cur.start, end: tok.end }
+    const t = trimEnd(next)
+    if (measure(t.start, t.end) <= max) cur = next
+    else if (space) {
+      out.push(trimEnd(cur))
+      cur = null
+    } else {
+      out.push(trimEnd(cur))
+      cur = measure(tok.start, tok.end) > max ? pushLong(tok) : { ...tok }
+    }
+  }
+  if (cur || out.length === 0) out.push(trimEnd(cur ?? { start: p0, end: p0 }))
+  return out
+}
+
+/** A range measurer over `text`: plain, or split at style runs. */
+function rangeMeasurer(text: string, runs: readonly TextRun[], measure: MeasureLine, styled?: MeasureStyled): MeasureRange {
+  if (!runs.length) return (a, b) => measure(text.slice(a, b))
+  return (a, b) => {
+    let w = 0
+    for (const seg of runSegments(runs, a, b)) {
+      const part = text.slice(seg.start, seg.end)
+      if (!seg.style) w += measure(part)
+      else if (styled) w += styled(part, seg.style)
+      else w += measure(part) * (seg.style.scale ?? 1)
+    }
+    return w
+  }
+}
+
+/** Largest run scale on [a, b) (1 when none is bigger). */
+function maxScale(runs: readonly TextRun[], a: number, b: number): number {
+  let m = 1
+  for (const r of runs) if (r.start < b && r.end > a && (r.scale ?? 1) > m) m = r.scale ?? 1
+  return m
+}
+
+export function layoutText(t: TextProps, canvasWidth: number, canvasHeight: number, measure: MeasureLine, styled?: MeasureStyled): TextBlockLayout {
   const px = t.fontSize * canvasHeight
   const lineHeightPx = px * t.lineHeight
+  const text = displayText(t)
+  const runs = textRuns(t)
+  const range = rangeMeasurer(text, runs, measure, styled)
+  if (t.direction === 'vertical') return layoutVertical(t, text, runs, px, lineHeightPx, range)
   const max = t.wrapWidth && t.wrapWidth > 0 ? t.wrapWidth * canvasWidth : 0
   const lines: TextLine[] = []
-  for (const para of displayText(t).split('\n')) {
-    for (const text of wrapParagraph(para, max, measure)) lines.push({ text, width: measure(text) })
+  let p0 = 0
+  let top = 0
+  for (const para of text.split('\n')) {
+    for (const sp of wrapParagraph(text, p0, p0 + para.length, max, range)) {
+      const height = lineHeightPx * maxScale(runs, sp.start, sp.end)
+      lines.push({ text: text.slice(sp.start, sp.end), width: range(sp.start, sp.end), start: sp.start, y: top + height / 2, height })
+      top += height
+    }
+    p0 += para.length + 1
   }
   const width = Math.max(1, ...lines.map((l) => l.width))
   const curve = textCurve(t)
-  if (curve !== 0) return layoutArc(lines, curve, t.align, px, lineHeightPx, measure)
+  if (curve !== 0) return layoutArc(lines, curve, t.align, px, lineHeightPx, range)
   return {
     lines,
     width: Math.ceil(width),
-    height: Math.ceil(Math.max(1, lines.length) * lineHeightPx),
+    height: Math.ceil(Math.max(lineHeightPx, top)),
     px,
     lineHeightPx,
     charCount: lines.reduce((n, l) => n + [...l.text].length, 0)
+  }
+}
+
+/**
+ * Vertical text: every line of the text becomes a column (first column on the
+ * left), one character per row. Rows are `px × (1 + letterSpacing)` apart
+ * (scaled runs take more room); columns are one line height wide. Alignment:
+ * left = top, center = middle, right = bottom of the tallest column.
+ */
+function layoutVertical(t: TextProps, text: string, runs: readonly TextRun[], px: number, lineHeightPx: number, range: MeasureRange): TextBlockLayout {
+  const rowBase = px * Math.max(0.2, 1 + t.letterSpacing)
+  const cols: { chars: { ch: string; index: number; h: number; w: number }[]; h: number; start: number; text: string }[] = []
+  let p0 = 0
+  for (const para of text.split('\n')) {
+    const chars: { ch: string; index: number; h: number; w: number }[] = []
+    let i = p0
+    for (const ch of para) {
+      const scale = maxScale(runs, i, i + ch.length)
+      chars.push({ ch, index: i, h: rowBase * scale, w: ch.trim() ? range(i, i + ch.length) : 0 })
+      i += ch.length
+    }
+    cols.push({ chars, h: chars.reduce((n, c) => n + c.h, 0), start: p0, text: para })
+    p0 += para.length + 1
+  }
+  const colW = cols.map((c) => Math.max(lineHeightPx, ...c.chars.map((ch) => ch.w)))
+  const width = Math.max(1, colW.reduce((a, b) => a + b, 0))
+  const height = Math.max(lineHeightPx, ...cols.map((c) => c.h))
+  const glyphs: ArcGlyph[] = []
+  let x = -width / 2
+  cols.forEach((col, li) => {
+    const cx = x + colW[li] / 2
+    let y = -height / 2 + (t.align === 'center' ? (height - col.h) / 2 : t.align === 'right' ? height - col.h : 0)
+    for (const g of col.chars) {
+      glyphs.push({ ch: g.ch, x: cx, y: y + g.h / 2, rotation: 0, line: li, index: g.index })
+      y += g.h
+    }
+    x += colW[li]
+  })
+  const lines: TextLine[] = cols.map((c, i) => ({ text: c.text, width: colW[i], start: c.start, y: height / 2, height }))
+  return {
+    lines,
+    width: Math.ceil(width),
+    height: Math.ceil(height),
+    px,
+    lineHeightPx,
+    charCount: glyphs.length,
+    glyphs,
+    vertical: true
   }
 }
 
@@ -122,7 +282,7 @@ export function layoutText(t: TextProps, canvasWidth: number, canvasHeight: numb
  * Character advances come from prefix measurements so kerning and letter
  * spacing match the straight layout.
  */
-function layoutArc(lines: TextLine[], curve: number, align: TextProps['align'], px: number, lineHeightPx: number, measure: MeasureLine): TextBlockLayout {
+function layoutArc(lines: TextLine[], curve: number, align: TextProps['align'], px: number, lineHeightPx: number, range: MeasureRange): TextBlockLayout {
   const n = Math.max(1, lines.length)
   const maxW = Math.max(1, ...lines.map((l) => l.width))
   const up = curve > 0
@@ -161,13 +321,14 @@ function layoutArc(lines: TextLine[], curve: number, align: TextProps['align'], 
       }
     }
     const chars = [...line.text]
+    const l0 = line.start ?? 0
     let prev = 0
-    let prefix = ''
+    let off = 0
     for (const ch of chars) {
-      prefix += ch
-      const adv = measure(prefix)
+      off += ch.length
+      const adv = range(l0, l0 + off)
       const [x, y, rotation] = at(r, start + (prev + adv) / 2)
-      glyphs.push({ ch, x, y, rotation, line: i })
+      glyphs.push({ ch, x, y, rotation, line: i, index: l0 + off - ch.length })
       prev = adv
     }
   })

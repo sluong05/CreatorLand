@@ -214,6 +214,12 @@ export class ExportManager {
     // Covers come only from main's own cover folder (rendered by the editor, projectTools:writeCover).
     if (settings.coverImagePath && !isCoverPath(settings.coverImagePath)) throw new Error('Cover image not found. Open the cover again and retry.')
 
+    // TX-053: the soft subtitle text goes to a file FFmpeg reads as a second input.
+    if (settings.softSubtitles) {
+      settings.subtitlePath = join(cacheSubdir('export'), `${randomUUID()}.srt`)
+      writeFileSync(settings.subtitlePath, settings.softSubtitles, 'utf8')
+      delete settings.softSubtitles // the job (and its history entry) keeps only the file path
+    }
     const plan = buildPlan(settings, project.settings.width, project.settings.height)
     const caps = await exportCapabilities()
     const sequence = formatKind(settings.format) === 'image' && settings.frameMode === 'sequence'
@@ -1041,6 +1047,7 @@ export class ExportManager {
       rt.audioFd = null
     }
     if (rt.audioPath) safeUnlink(rt.audioPath)
+    if (rt.job.settings.subtitlePath) safeUnlink(rt.job.settings.subtitlePath)
     if (rt.overlayDir) {
       try {
         rmSync(rt.overlayDir, { recursive: true, force: true })

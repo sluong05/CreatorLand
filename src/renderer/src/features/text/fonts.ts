@@ -35,13 +35,26 @@ export function loadFonts(): Promise<string[]> {
   return pending
 }
 
+const listeners = new Set<() => void>()
+
+/** Re-scan (after importing fonts); mounted pickers update. */
+export function reloadFonts(): Promise<string[]> {
+  pending = null
+  const p = loadFonts()
+  void p.then(() => listeners.forEach((l) => l()))
+  return p
+}
+
 export function useFonts(): string[] {
   const [fonts, setFonts] = useState<string[]>([])
   useEffect(() => {
     let alive = true
-    void loadFonts().then((f) => alive && setFonts(f))
+    const load = () => void loadFonts().then((f) => alive && setFonts(f))
+    load()
+    listeners.add(load)
     return () => {
       alive = false
+      listeners.delete(load)
     }
   }, [])
   return fonts

@@ -7,7 +7,7 @@
  * says or where it sits: content, word timing, wrap width, anchoring and curve
  * are left alone when a style is applied (see STYLE_KEYS).
  */
-import type { TextBubble, TextBubbleKind, TextGlow, TextGradient, TextProps, TextStrokeLayer, WordStyle } from '../model/types'
+import type { TextBubble, TextBubbleKind, TextExtrude, TextGlow, TextGradient, TextProps, TextStrokeLayer, TextTexture, WordStyle } from '../model/types'
 
 /** TextProps fields a style preset may carry. */
 export const STYLE_KEYS = [
@@ -27,7 +27,10 @@ export const STYLE_KEYS = [
   'extraStrokes',
   'glow',
   'bubble',
-  'emphasisColor'
+  'emphasisColor',
+  'textCase',
+  'extrude',
+  'texture'
 ] as const satisfies readonly (keyof TextProps)[]
 
 export type StyleKey = (typeof STYLE_KEYS)[number]
@@ -42,6 +45,8 @@ const LOOK_RESET: TextStyle = {
   extraStrokes: [],
   glow: null,
   bubble: null,
+  extrude: null,
+  texture: null,
   stroke: { enabled: false, color: '#000000', width: 0.08 },
   background: { enabled: false, color: '#000000', opacity: 0.6, padding: 0.25, radius: 0.15 },
   shadow: { enabled: false, color: '#000000', opacity: 0.5, blur: 0.01, offsetX: 0, offsetY: 0.004 }
@@ -56,6 +61,8 @@ export interface TextStylePreset {
 const stroke = (color: string, width: number) => ({ enabled: true, color, width })
 const shadow = (color: string, opacity: number, blur: number, offsetY = 0.004, offsetX = 0) => ({ enabled: true, color, opacity, blur, offsetX, offsetY })
 const box = (color: string, opacity: number, padding = 0.3, radius = 0.2) => ({ enabled: true, color, opacity, padding, radius })
+const extrude = (color: string, depth: number, angle: number): TextExtrude => ({ color, depth, angle })
+const texture = (kind: TextTexture['kind'], colorA: string, colorB: string, scale: number): TextTexture => ({ kind, colorA, colorB, scale })
 const preset = (id: string, label: string, style: TextStyle): TextStylePreset => ({ id, label, style: { ...LOOK_RESET, ...style } })
 
 /** Built-in looks (original designs): colour + outline + shadow + box + glow combinations. */
@@ -81,7 +88,20 @@ export const TEXT_STYLE_PRESETS: TextStylePreset[] = [
   preset('mint-glow', 'Mint glow', { color: '#FFFFFF', fontWeight: 800, stroke: stroke('#059669', 0.06), glow: { color: '#34D399', radius: 0.3, strength: 0.7 } }),
   preset('comic', 'Comic', { color: '#111111', fontWeight: 900, uppercase: true, bubble: { kind: 'speech', fill: '#FFFFFF', stroke: '#111111', strokeWidth: 0.06, padding: 0.45, tail: -0.4 } }),
   preset('idea', 'Idea', { color: '#1F2937', fontWeight: 700, bubble: { kind: 'thought', fill: '#F8FAFC', stroke: '#334155', strokeWidth: 0.05, padding: 0.5, tail: 0.4 } }),
-  preset('boom', 'Boom', { color: '#FFFFFF', fontWeight: 900, uppercase: true, stroke: stroke('#7F1D1D', 0.08), bubble: { kind: 'shout', fill: '#F59E0B', stroke: '#7F1D1D', strokeWidth: 0.06, padding: 0.6, tail: 0 } })
+  preset('boom', 'Boom', { color: '#FFFFFF', fontWeight: 900, uppercase: true, stroke: stroke('#7F1D1D', 0.08), bubble: { kind: 'shout', fill: '#F59E0B', stroke: '#7F1D1D', strokeWidth: 0.06, padding: 0.6, tail: 0 } }),
+  // Word art (TX-020): extrusions and texture fills, original designs.
+  preset('wa-block', 'Block 3D', { color: '#FFFFFF', fontWeight: 900, uppercase: true, stroke: stroke('#111827', 0.05), extrude: extrude('#1D4ED8', 0.18, 45) }),
+  preset('wa-chrome', 'Chrome', { fontWeight: 900, texture: texture('metal', '#F8FAFC', '#64748B', 0.9), stroke: stroke('#0F172A', 0.06), shadow: shadow('#000000', 0.6, 0.006, 0.008) }),
+  preset('wa-candy-stripe', 'Candy stripe', { fontWeight: 900, texture: texture('stripes', '#FFFFFF', '#EF4444', 0.22), stroke: stroke('#7F1D1D', 0.08) }),
+  preset('wa-polka', 'Polka', { fontWeight: 900, texture: texture('dots', '#FDE047', '#EC4899', 0.3), stroke: stroke('#111827', 0.08) }),
+  preset('wa-checker', 'Checkered', { fontWeight: 900, uppercase: true, texture: texture('checker', '#111111', '#F5F5F5', 0.24), stroke: stroke('#F5F5F5', 0.05) }),
+  preset('wa-gold-3d', 'Gold block', { fontWeight: 900, texture: texture('metal', '#FEF3C7', '#B45309', 0.8), extrude: extrude('#78350F', 0.14, 60) }),
+  preset('wa-neon-3d', 'Neon depth', { color: '#F0ABFC', fontWeight: 800, extrude: extrude('#6D28D9', 0.12, 30), glow: { color: '#E879F9', radius: 0.3, strength: 0.7 } }),
+  preset('wa-comic-3d', 'Comic pop', { color: '#FDE047', fontWeight: 900, uppercase: true, italic: true, stroke: stroke('#111111', 0.1), extrude: extrude('#DC2626', 0.2, 50) }),
+  preset('wa-grain', 'Grain', { fontWeight: 900, texture: texture('noise', '#E7E5E4', '#A8A29E', 0.5), shadow: shadow('#000000', 0.5, 0.01) }),
+  preset('wa-ice', 'Ice', { fontWeight: 800, texture: texture('metal', '#FFFFFF', '#7DD3FC', 0.7), stroke: stroke('#0369A1', 0.05), glow: { color: '#BAE6FD', radius: 0.25, strength: 0.6 } }),
+  preset('wa-lava', 'Lava', { fontWeight: 900, texture: texture('noise', '#F97316', '#B91C1C', 0.4), extrude: extrude('#450A0A', 0.1, 90) }),
+  preset('wa-retro-3d', 'Retro block', { color: '#FB7185', fontWeight: 900, italic: true, stroke: stroke('#FFF7ED', 0.06), extrude: extrude('#0F766E', 0.22, 35) })
 ]
 
 /** Copy only the style fields of `t` (deep-cloned), e.g. to save as a preset. */
@@ -105,6 +125,8 @@ export function applyTextStyle(t: TextProps, style: TextStyle): void {
     if (!validStyleValue(k, v)) continue
     dst[k] = structuredClone(v)
   }
+  // A style that sets the legacy caps flag without a case mode resets the case mode.
+  if ('uppercase' in src && src.uppercase !== undefined && !('textCase' in src && src.textCase !== undefined)) delete dst.textCase
 }
 
 function isColor(v: unknown): v is string {
@@ -141,6 +163,12 @@ function validStyleValue(k: StyleKey, v: unknown): boolean {
       return v === null || (!!v && isColor((v as TextGlow).color) && typeof (v as TextGlow).radius === 'number')
     case 'bubble':
       return v === null || (!!v && BUBBLE_KINDS.some((b) => b.id === (v as TextBubble).kind))
+    case 'textCase':
+      return v === 'none' || v === 'upper' || v === 'lower' || v === 'title'
+    case 'extrude':
+      return v === null || (!!v && isColor((v as TextExtrude).color) && typeof (v as TextExtrude).depth === 'number' && Number.isFinite((v as TextExtrude).depth) && typeof (v as TextExtrude).angle === 'number')
+    case 'texture':
+      return v === null || (!!v && ['stripes', 'dots', 'checker', 'metal', 'noise'].includes((v as TextTexture).kind) && isColor((v as TextTexture).colorA) && isColor((v as TextTexture).colorB) && typeof (v as TextTexture).scale === 'number')
     default:
       return false
   }

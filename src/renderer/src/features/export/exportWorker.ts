@@ -11,6 +11,7 @@
  * on their way to FFmpeg while the next one renders.
  */
 import { loadBundledFonts } from '../text/bundledFonts'
+import { registerUserFonts } from '../text/userFonts'
 import { sampleHlgLutFromFile } from './hdrLut'
 import { HLG_LUT_SIZE } from '@core/export/hlgProbe'
 import { mediaUrlFor } from '../preview/render/mediaSource'
@@ -298,6 +299,7 @@ export async function runExportWorker(jobId: string): Promise<void> {
     const project = init.project as Project
     // Text is measured/drawn with the same fonts as the preview; wait until they're loaded.
     await loadBundledFonts()
+    await registerUserFonts()
     await document.fonts?.ready
     if (init.plan.hasAudio && !(await mixAudio(init, project))) return
     if (!init.plan.hasVideo) {

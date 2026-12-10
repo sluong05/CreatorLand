@@ -15,6 +15,7 @@ import { ContextMenuLayer } from '../ui/ContextMenu'
 import { Toasts } from '../ui/Toasts'
 import { SettingsDialog } from '../features/settings/SettingsDialog'
 import { CoverDialog } from '../features/cover/CoverDialog'
+import { AutoCutDialog } from '../features/motion/AutoCutDialog'
 import { VersionsDialog } from '../features/versions/VersionsDialog'
 import { SlideshowDialog } from '../features/slideshow/SlideshowDialog'
 import { applyPrefsAtStartup } from '../features/settings/appPrefs'
@@ -29,6 +30,8 @@ import { ApplyTemplateDialog } from '../features/templates/ApplyTemplateDialog'
 import { ReplaceClipDialog } from '../features/templates/ReplaceClipDialog'
 import { FollowCamDialog } from '../features/motion/FollowCamDialog'
 import { PasteAttributesDialog } from '../features/attributes/PasteAttributesDialog'
+import { MissingFontsWatcher } from '../features/text/MissingFonts'
+import { registerUserFonts } from '../features/text/userFonts'
 import { HomeScreen } from '../features/home/HomeScreen'
 import { UnsavedDialog } from '../features/home/UnsavedDialog'
 import { openProject, startSessionServices, useSession } from '../state/session'
@@ -57,6 +60,7 @@ export function App() {
   useEffect(startSessionServices, [])
   useEffect(applyPrefsAtStartup, [])
   useEffect(loadUserLibrary, [])
+  useEffect(() => void registerUserFonts(), [])
   // Project files opened from Finder / the Dock (queued by main until we are ready).
   useEffect(() => {
     const take = async () => {
@@ -107,7 +111,12 @@ export function App() {
     <div
       className={`app${layout.hideLibrary ? ' app--hide-library' : ''}${layout.hideProperties ? ' app--hide-properties' : ''}${layout.hideTimeline ? ' app--hide-timeline' : ''}`}
       style={{ gridTemplateRows: layout.hideTimeline ? '44px minmax(220px, 1fr) 0px 0px' : `44px minmax(220px, 1fr) 4px ${layout.timelineHeight}px` }}
-      onContextMenu={(e) => e.preventDefault()}
+      onContextMenu={(e) => {
+        // Text fields keep the native menu (spelling suggestions, cut / copy / paste; TX-056).
+        const el = e.target as HTMLElement
+        if (el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement && el.type === 'text') || el.isContentEditable) return
+        e.preventDefault()
+      }}
     >
       <Toolbar />
       <div
@@ -122,6 +131,7 @@ export function App() {
       </div>
       <Resizer direction="horizontal" label="Resize timeline" size={layout.timelineHeight} min={160} max={Math.max(200, window.innerHeight - 320)} sign={-1} onResize={(timelineHeight) => setLayout({ timelineHeight })} />
       <TimelinePanel />
+      <MissingFontsWatcher />
       <TooltipLayer />
       <ContextMenuLayer />
       <ExportDialog />
@@ -135,6 +145,7 @@ export function App() {
       <PasteAttributesDialog />
       <SettingsDialog />
       <CoverDialog />
+      <AutoCutDialog />
       <VersionsDialog />
       <HistoryDialog />
       <GettingStartedDialog />
