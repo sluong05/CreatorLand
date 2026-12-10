@@ -241,3 +241,28 @@ export function removeMediaAssets(p: Project, mediaIds: readonly Id[], opts: { w
   for (const id of ids) delete p.media[id]
   return ids.length
 }
+
+/**
+ * Media an export of [start, end) needs: assets of enabled clips overlapping
+ * the range (clips on hidden tracks count only for their audio, muted tracks
+ * only for their picture). Ordered by first use.
+ */
+export function mediaUsedInRange(p: Project, range: { start: Micros; end: Micros }): MediaAsset[] {
+  const tracks = new Map(p.tracks.map((t) => [t.id, t]))
+  const clips = Object.values(p.clips)
+    .filter((c) => 'mediaId' in c && c.enabled !== false && c.start < range.end && c.start + c.duration > range.start)
+    .sort((a, b) => a.start - b.start)
+  const out: MediaAsset[] = []
+  const seen = new Set<Id>()
+  for (const c of clips) {
+    const m = p.media[(c as { mediaId: Id }).mediaId]
+    const t = tracks.get(c.trackId)
+    if (!m || seen.has(m.id) || !t) continue
+    const visible = !t.hidden && c.type !== 'audio'
+    const audible = !t.muted && (c.type === 'audio' || (c.type === 'video' && m.hasAudio))
+    if (!visible && !audible) continue
+    seen.add(m.id)
+    out.push(m)
+  }
+  return out
+}
