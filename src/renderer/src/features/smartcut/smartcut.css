@@ -21,6 +21,7 @@
   opacity: 0.5;
 }
 .sc-time {
+  white-space: nowrap;
   background: none;
   border: none;
   color: var(--text-1);
@@ -32,6 +33,7 @@
   color: var(--text-0);
 }
 .sc-dur {
+  white-space: nowrap;
   margin-left: auto;
   color: var(--text-2);
   font-size: 11px;

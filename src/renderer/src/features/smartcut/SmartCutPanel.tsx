@@ -11,7 +11,7 @@ import { CAPTION_LENGTHS } from '@core/ai/captions'
 import { formatTimecode } from '@core/model/time'
 import type { AudibleClip } from '@core/model/types'
 import { useEditor, editorStore } from '../../state/editor'
-import { useAi, generateCaptions, refreshStatus } from '../ai/aiActions'
+import { useAi, refreshStatus } from '../ai/aiActions'
 import {
   analyzeSilences,
   applySceneSplits,
@@ -27,6 +27,7 @@ import {
   removeFillers,
   targetClips,
   targetWords,
+  transcribeSelection,
   useSmartCut
 } from './smartCutActions'
 import '../ai/ai.css'
@@ -186,7 +187,7 @@ function TranscriptSection({ targets }: { targets: AudibleClip[] }) {
                   ))}
                 </select>
               </label>
-              <button type="button" className="ai-btn ai-btn--primary" data-testid="transcript-transcribe" onClick={() => void generateCaptions({ modelId: speechModel.id, styleId: 'plain', length })}>
+              <button type="button" className="ai-btn ai-btn--primary" data-testid="transcript-transcribe" onClick={() => void transcribeSelection(speechModel.id, length)}>
                 Transcribe the selected clip
               </button>
             </>

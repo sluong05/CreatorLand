@@ -16,6 +16,8 @@ import { editorStore } from '../../state/editor'
 import { toast, useUi } from '../../state/ui'
 import { api } from '../../platform/api'
 import { exportAudioPath } from '../preview/render/mediaSource'
+import { generateCaptions } from '../ai/aiActions'
+import type { AiModelId } from '@shared/ai'
 
 const PREFS_KEY = 'creatorland.smartcut.v1'
 
@@ -240,6 +242,15 @@ export async function removeSilencesCommand(): Promise<void> {
 export function targetWords(p: Project, clips: readonly AudibleClip[]): TranscriptWord[] {
   const range = targetRange(clips)
   return range ? transcriptWords(p, range[0], range[1]) : []
+}
+
+/** Caption the selected clips (plain style) so they get a transcript; the clips stay selected. */
+export async function transcribeSelection(modelId: AiModelId, length: string): Promise<void> {
+  const keep = [...st().selection.clipIds]
+  await generateCaptions({ modelId, styleId: 'plain', length })
+  const p = st().project
+  const still = keep.filter((id) => p.clips[id])
+  if (still.length) st().select(still, { expandGroups: false })
 }
 
 /** Click on a word: seek there; Shift extends the selection from the last click, Cmd/Ctrl toggles. */
