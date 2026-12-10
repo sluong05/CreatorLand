@@ -9,7 +9,7 @@ import { MAX_FREEZE_DURATION, setFreezeDuration } from '@core/timeline/freezeFra
 import { setFreezeDurationPref } from '../timeline/freezePref'
 import { formatTimecode } from '@core/model/time'
 import type { AudibleClip, Project, SpeedPoint } from '@core/model/types'
-import { editorStore } from '../../state/editor'
+import { editorStore, useEditor } from '../../state/editor'
 import { toast } from '../../state/ui'
 import { NumberField } from '../../ui/NumberField'
 import { GroupResetButton } from '../properties/GroupResetButton'
@@ -48,6 +48,11 @@ function CurveEditor({ clip }: { clip: AudibleClip }) {
     return { u: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), y: Math.min(H, Math.max(0, ((e.clientY - r.top) / r.height) * H)) }
   }
   const commit = (points: SpeedPoint[], label: string, key?: string) => apply(label, (p) => setSpeedCurve(p, clip.id, points, 'custom'), key)
+  // KF-016: add / delete a point at the playhead (as an explicit button, besides double-click / Alt-click).
+  const playhead = useEditor((s) => s.playhead)
+  const atU = clip.duration > 0 ? (playhead - clip.start) / clip.duration : -1
+  const inside = atU > 0 && atU < 1
+  const near = inside ? curve.points.findIndex((p, i) => i > 0 && i < curve.points.length - 1 && Math.abs(p.u - atU) < 0.03) : -1
   const onMove = (e: React.PointerEvent) => {
     if (drag == null) return
     const { u, y } = toLocal(e)
@@ -85,6 +90,7 @@ function CurveEditor({ clip }: { clip: AudibleClip }) {
           </g>
         ))}
         <path d={pathFor(curve.points)} className="speed-curve__line" />
+        {inside && <line x1={atU * W} x2={atU * W} y1={0} y2={H} className="speed-curve__playhead" data-testid="speed-curve-playhead" />}
         {curve.points.map((p, i) => (
           <circle
             key={i}
@@ -106,6 +112,21 @@ function CurveEditor({ clip }: { clip: AudibleClip }) {
           />
         ))}
       </svg>
+      <div className="prop-row">
+        <button
+          type="button"
+          className="btn btn--small"
+          data-testid="speed-point-at-playhead"
+          disabled={!inside}
+          data-tooltip={inside ? undefined : 'Move the playhead over this clip'}
+          onClick={() => {
+            if (near >= 0) commit(curve.points.filter((_, k) => k !== near), 'Remove speed point')
+            else commit(normalizeCurve([...curve.points, { u: atU, speed: Math.round(curveSpeedAt(curve.points, atU) * 100) / 100 }]), 'Add speed point')
+          }}
+        >
+          {near >= 0 ? 'Delete point at playhead' : 'Add point at playhead'}
+        </button>
+      </div>
     </div>
   )
 }

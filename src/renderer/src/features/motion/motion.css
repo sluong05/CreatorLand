@@ -224,3 +224,8 @@
 .followcam-dialog__options input[type='range'] {
   width: 150px;
 }
+.speed-curve__playhead {
+  stroke: var(--playhead);
+  stroke-width: 1;
+  pointer-events: none;
+}

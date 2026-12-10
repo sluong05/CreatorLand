@@ -41,7 +41,8 @@ export const SPEED_PRESETS: SpeedPreset[] = [
   { id: 'flash-out', name: 'Flash out', description: 'Normal, then speeds away', points: [P(0, 1), P(0.5, 1), P(0.75, 6), P(1, 6)] },
   { id: 'ramp-up', name: 'Ramp up', description: 'Slow start accelerating to fast', points: [P(0, 0.5), P(1, 3)] },
   { id: 'ramp-down', name: 'Ramp down', description: 'Fast start slowing to slow motion', points: [P(0, 3), P(1, 0.5)] },
-  { id: 'pulse', name: 'Pulse', description: 'Alternating fast and slow beats', points: [P(0, 2), P(0.2, 0.5), P(0.4, 2), P(0.6, 0.5), P(0.8, 2), P(1, 0.5)] }
+  { id: 'pulse', name: 'Pulse', description: 'Alternating fast and slow beats', points: [P(0, 2), P(0.2, 0.5), P(0.4, 2), P(0.6, 0.5), P(0.8, 2), P(1, 0.5)] },
+  { id: 'jump-cut', name: 'Jump cut', description: 'Fast and slow in sharp steps: fast, slow, fast, slow, fast', points: [P(0, 4), P(0.18, 4), P(0.2, 0.5), P(0.4, 0.5), P(0.42, 4), P(0.58, 4), P(0.6, 0.5), P(0.8, 0.5), P(0.82, 4), P(1, 4)] }
 ]
 
 export function presetCurve(id: string): SpeedCurve {
