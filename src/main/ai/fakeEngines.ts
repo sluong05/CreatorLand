@@ -27,9 +27,11 @@ export function fakeEngines(): Engines {
               const start = startAt / 16000
               const end = i / 16000
               const n = segments.length + 1
-              const seg: CaptionSegment = { text: ` Test caption ${n}.`, start, end }
-              // Word times: the three words share the loud stretch equally.
-              if (opts.words) seg.words = ['Test', 'caption', `${n}.`].map((text, k) => ({ text: ` ${text}`, start: start + ((end - start) * k) / 3, end: start + ((end - start) * (k + 1)) / 3 }))
+              // Verbatim (keep fillers): a hesitation leads each phrase, as a real verbatim transcript would show it.
+              const parts = opts.verbatim ? ['Um,', 'test', 'caption', `${n}.`] : ['Test', 'caption', `${n}.`]
+              const seg: CaptionSegment = { text: ` ${parts.join(' ')}`, start, end }
+              // Word times: the words share the loud stretch equally.
+              if (opts.words) seg.words = parts.map((text, k) => ({ text: ` ${text}`, start: start + ((end - start) * k) / parts.length, end: start + ((end - start) * (k + 1)) / parts.length }))
               segments.push(seg)
               startAt = -1
             }

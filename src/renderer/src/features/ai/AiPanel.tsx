@@ -216,6 +216,8 @@ export function AiPanel() {
   const [captionLength, setCaptionLength] = useState('standard')
   const [captionChars, setCaptionChars] = useState<number | null>(null)
   const [replaceCaptions, setReplaceCaptions] = useState(true)
+  // AI-006: Whisper leaves out "um"/"uh" unless asked to transcribe them verbatim.
+  const [keepFillers, setKeepFillers] = useState(false)
   const savedStyles = useTextStyles((s) => s.styles)
   const loadSavedStyles = useTextStyles((s) => s.load)
   useEffect(() => void loadSavedStyles(), [loadSavedStyles])
@@ -319,7 +321,10 @@ export function AiPanel() {
             <label className="ai-check">
               <input type="checkbox" checked={replaceCaptions} onChange={(e) => setReplaceCaptions(e.target.checked)} data-testid="ai-caption-replace" /> Replace the current captions
             </label>
-            <button type="button" className="ai-btn ai-btn--primary" data-testid="ai-generate-captions" disabled={!scope.count} onClick={() => chosenSpeech && void generateCaptions({ modelId: chosenSpeech, language, translate, styleId: captionStyle, length: captionLength, maxChars: captionChars, replace: replaceCaptions })}>
+            <label className="ai-check" title="Writes hesitations such as um and uh into the captions so Smart cut can find and remove them">
+              <input type="checkbox" checked={keepFillers} onChange={(e) => setKeepFillers(e.target.checked)} data-testid="ai-caption-fillers" /> Keep filler words (um, uh) so they can be removed
+            </label>
+            <button type="button" className="ai-btn ai-btn--primary" data-testid="ai-generate-captions" disabled={!scope.count} onClick={() => chosenSpeech && void generateCaptions({ modelId: chosenSpeech, language, translate, styleId: captionStyle, length: captionLength, maxChars: captionChars, replace: replaceCaptions, verbatim: keepFillers })}>
               Generate captions
             </button>
             <p className="ai-hint">{scope.count ? (scope.selected ? `Captions the ${scope.count} selected clip${scope.count > 1 ? 's' : ''}.` : `Captions all ${scope.count} clip${scope.count > 1 ? 's' : ''} with sound. Select clips to caption only those.`) : 'Add a clip with speech to the timeline.'} Captions land on a new text track where you can edit each one; change the animation or word timing in the caption's properties.</p>

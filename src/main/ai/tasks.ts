@@ -133,7 +133,7 @@ async function captionsTask(spec: Extract<AiJobSpec, { kind: 'captions' }>, ctx:
     const cut = last ? pcm.length : quietestCut(pcm, (CAPTION_BLOCK_SECONDS - 10) * 16000, pcm.length)
     const block = pcm.subarray(0, cut)
     ctx.progress(0.03 + 0.95 * (pos / total), `Transcribing ${fmt(pos)}–${fmt(pos + cut / 16000)} of ${fmt(total)}`)
-    const r = await engine.transcribe(block, { language: spec.language, translate: spec.translate, words: true })
+    const r = await engine.transcribe(block, { language: spec.language, translate: spec.translate, words: true, ...(spec.verbatim ? { verbatim: true } : {}) })
     language ??= r.language
     const blockLen = cut / 16000
     for (const s of r.segments) {

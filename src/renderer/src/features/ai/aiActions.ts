@@ -186,7 +186,7 @@ export function captionScope(): { count: number; selected: boolean } {
 // Auto captions
 // ---------------------------------------------------------------------------
 
-export async function generateCaptions(opts: { modelId: AiModelId; language?: string; translate?: boolean; styleId?: string; length?: string; maxChars?: number | null; replace?: boolean }): Promise<void> {
+export async function generateCaptions(opts: { modelId: AiModelId; language?: string; translate?: boolean; styleId?: string; length?: string; maxChars?: number | null; replace?: boolean; verbatim?: boolean }): Promise<void> {
   const targets = audibleTargets()
   if (!targets.length) {
     toast('Add a video or audio clip with sound first (or select the clips to caption)', 'error')
@@ -194,7 +194,7 @@ export async function generateCaptions(opts: { modelId: AiModelId; language?: st
   }
   const cues: CaptionCue[] = []
   for (const { clip, asset } of targets) {
-    const r = await runJob({ kind: 'captions', modelId: opts.modelId, span: spanOf(clip, asset), language: opts.language || undefined, translate: opts.translate }, `Captions for ${asset.name}`)
+    const r = await runJob({ kind: 'captions', modelId: opts.modelId, span: spanOf(clip, asset), language: opts.language || undefined, translate: opts.translate, ...(opts.verbatim ? { verbatim: true } : {}) }, `Captions for ${asset.name}`)
     if (!r) return
     if (r.kind !== 'captions') continue
     cues.push(...cuesForClip(segmentsToCues(r.segments, r.seconds, cueOptionsFor(opts.length ?? 'standard', opts.maxChars)), clip))

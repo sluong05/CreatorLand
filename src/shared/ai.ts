@@ -87,7 +87,7 @@ export interface SourceSpan {
 
 export type AiJobSpec =
   | { kind: 'download'; modelId: AiModelId }
-  | { kind: 'captions'; modelId: AiModelId; span: SourceSpan; language?: string; translate?: boolean }
+  | { kind: 'captions'; modelId: AiModelId; span: SourceSpan; language?: string; translate?: boolean; /** Keep hesitations ("um", "uh") in the transcript so they can be found and cut (AI-006). */ verbatim?: boolean }
   | { kind: 'cutout'; span: SourceSpan; image?: boolean; subject?: CutoutSubject; /** Matte smoothing over time, 0..0.85 (default 0.25). */ smoothing?: number }
   | { kind: 'reframe'; span: SourceSpan; samplesPerSecond?: number }
   | { kind: 'tts'; text: string; voice?: string; rate?: number }

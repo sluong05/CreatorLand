@@ -29,7 +29,8 @@ export function validateSpec(raw: unknown): AiJobSpec {
         modelId: modelSpec(s.modelId).id,
         span: validSpan(s.span),
         ...(typeof s.language === 'string' && /^[a-z]{2,3}$/.test(s.language) ? { language: s.language } : {}),
-        translate: s.translate === true
+        translate: s.translate === true,
+        ...(s.verbatim === true ? { verbatim: true } : {})
       }
     case 'cutout':
       if (s.subject !== undefined && s.subject !== 'people' && s.subject !== 'object') throw new Error('Unknown cutout subject')
