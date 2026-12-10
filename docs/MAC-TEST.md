@@ -61,6 +61,23 @@ a microphone (the built-in one is fine), and an internet connection for step 9 o
 - [ ] **11. Text to speech.** AI tab → Text to speech, pick a macOS voice, generate.
   *Expect:* an audio clip with that voice at the playhead.
 
+## Camera and screen recording (MI-022 / MI-023)
+
+- [ ] **11b. Camera recording.** Media panel → *Record video* → Camera → Record for a few
+  seconds → Stop. *Expect:* macOS asks "CreatorLand would like to access the camera" (first time
+  only); after allowing, the recording (with microphone sound) lands on the timeline at the
+  playhead and in the media library. With *Don't Allow*, a message points to System Settings ›
+  Privacy & Security › Camera.
+- [ ] **11c. Screen recording permission.** *Record video* → Screen. The first time, macOS shows
+  the Screen Recording prompt; allow CreatorLand in System Settings › Privacy & Security › Screen
+  Recording and **quit and reopen** CreatorLand (macOS requires a restart). *Expect:* the screen
+  and window list shows live thumbnails (not blank or wallpaper-only); without the permission the
+  dialog says how to allow it. Note whether the permission had to be granted again after
+  installing a newer DMG (ad-hoc signing can reset it).
+- [ ] **11d. Screen recording result.** Record a window for ~5 s while moving something on screen.
+  *Expect:* the clip shows the window (not black), plays smoothly, and has microphone sound if
+  enabled (system audio is not captured).
+
 ## Export (VideoToolbox)
 
 - [ ] **12. Hardware export.** ⌘E → MP4, H.264, 1080p, tick *Hardware encoding* → Export.
