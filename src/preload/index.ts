@@ -33,6 +33,7 @@ const api: CreatorLandApi = {
     duplicate: (path) => ipcRenderer.invoke(IPC.projectDuplicate, path),
     delete: (path) => ipcRenderer.invoke(IPC.projectDelete, path),
     reveal: (path) => ipcRenderer.invoke(IPC.projectReveal, path),
+    revealFolder: () => ipcRenderer.invoke(IPC.projectRevealFolder),
     saveTemplate: (project, name) => ipcRenderer.invoke(IPC.projectSaveTemplate, project, name),
     fromTemplate: (path) => ipcRenderer.invoke(IPC.projectFromTemplate, path),
     package: (project) => ipcRenderer.invoke(IPC.projectPackage, project),
@@ -67,7 +68,9 @@ const api: CreatorLandApi = {
     checkFiles: (files) => ipcRenderer.invoke(IPC.mediaCheckFiles, files),
     relinkFile: (name) => ipcRenderer.invoke(IPC.mediaRelinkFile, name),
     relinkSearch: (files) => ipcRenderer.invoke(IPC.mediaRelinkSearch, files),
-    reveal: (path) => ipcRenderer.invoke(IPC.mediaReveal, path)
+    reveal: (path) => ipcRenderer.invoke(IPC.mediaReveal, path),
+    cacheStats: () => ipcRenderer.invoke(IPC.cacheStats),
+    clearCache: (categories) => ipcRenderer.invoke(IPC.cacheClear, categories)
   },
   audio: {
     pcmInfo: (path, proc) => ipcRenderer.invoke(IPC.audioPcmInfo, path, proc ?? null),

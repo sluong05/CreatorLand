@@ -19,6 +19,7 @@ import { editorStore } from './editor'
 import { toast } from './ui'
 import { api, isDesktop } from '../platform/api'
 import { isVideoPlayable, startMediaJob } from '../features/library/mediaJobs'
+import { autosaveFileMs } from '../features/settings/appPrefs'
 
 export const RECOVERY_MS = 5_000
 export const AUTOSAVE_FILE_MS = 30_000
@@ -257,7 +258,7 @@ export function startSessionServices(): void {
     const st = editorStore.getState()
     if (!useSession.getState().hasProject || !needsSave()) return
     void api.project.autosave(st.project, st.projectPath)
-    if (useSession.getState().autosaveEnabled && Date.now() - lastFileSave > AUTOSAVE_FILE_MS && !useSession.getState().saving) {
+    if (useSession.getState().autosaveEnabled && Date.now() - lastFileSave > autosaveFileMs() && !useSession.getState().saving) {
       lastFileSave = Date.now()
       void saveProject({ quiet: true })
     }

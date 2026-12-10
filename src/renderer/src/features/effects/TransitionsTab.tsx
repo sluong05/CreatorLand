@@ -8,6 +8,7 @@ import { shapeRevealPath } from '../preview/render/compositor'
 import { applyTransitionHere } from './apply'
 import { CategoryChips, useCategory } from './LibraryGrid'
 import { useTransitionFrames } from './liveThumbs'
+import { usePrefs } from '../settings/appPrefs'
 
 const TW = 112
 const TH = 63
@@ -157,7 +158,7 @@ function TransitionCard({ type, name, onPick, active, tiles }: { type: Transitio
 
 export function TransitionsTab() {
   const [cat, setCat] = useCategory<TransitionCategory>()
-  const [dur, setDur] = useState(0.8)
+  const [dur, setDur] = useState(() => Math.round(usePrefs.getState().transitionDurationUs / 1e5) / 10)
   const frames = useTransitionFrames()
   const tiles = useMemo<Tiles | null>(() => (frames ? [frames.a, frames.b] : null), [frames])
   const used = useEditor((s) => {
