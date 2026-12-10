@@ -33,6 +33,7 @@ import { PresetPicker } from '../properties/PresetPicker'
 import { GroupResetButton } from '../properties/GroupResetButton'
 import { PropSection } from '../properties/propTabs'
 import { AudioFxSection, VoiceChangerSection } from './AudioEffectsSections'
+import { refreshStatus, useAi } from '../ai/aiActions'
 
 const MIN_DB = -60
 const MAX_DB = Math.ceil(MAX_CLIP_DB) // +34 dB ≈ 50x, for very quiet recordings
@@ -88,14 +89,20 @@ export function AudioProperties({ clip, project }: { clip: AudibleClip; project:
         .finally(() => setAnalyzing(false))
     }, 400)
     return () => clearTimeout(t)
-  }, [stale, clip.id, clip.sourceIn, clip.duration, clip.speed, a.denoise.enabled, a.denoise.strength, a.voiceEnhance?.enabled, a.voiceEnhance?.amount, a.normalizeLufs, hasOwnAudio])
+  }, [stale, clip.id, clip.sourceIn, clip.duration, clip.speed, a.denoise.enabled, a.denoise.strength, a.denoise.ai, a.voiceEnhance?.enabled, a.voiceEnhance?.amount, a.normalizeLufs, hasOwnAudio])
 
   // Noise reduction / voice enhance render a processed copy of the audio once; show progress until it's ready.
   const [denoising, setDenoising] = useState(false)
   const dn = a.denoise.enabled ? Math.round(a.denoise.strength * 100) / 100 : null
   const ve = a.voiceEnhance?.enabled ? Math.round(a.voiceEnhance.amount * 100) / 100 : null
+  const aiDn = !!a.denoise.ai
+  const aiStatus = useAi((s) => s.status)
+  const dfnInstalled = !!aiStatus?.models.find((m) => m.id === 'deepfilternet3')?.installed
   useEffect(() => {
-    const proc = segmentProcessing({ denoise: dn, enhance: ve })
+    if (aiDn && !aiStatus) void refreshStatus()
+  }, [aiDn, aiStatus])
+  useEffect(() => {
+    const proc = segmentProcessing({ denoise: aiDn ? null : dn, enhance: ve, neural: aiDn ? dn : null })
     if (!proc || !media || media.missing) return
     const path = exportAudioPath(media)
     if (pcmStore.infoNow(path, proc) !== undefined) return
@@ -105,7 +112,7 @@ export function AudioProperties({ clip, project }: { clip: AudibleClip; project:
     return () => {
       live = false
     }
-  }, [dn, ve, media])
+  }, [dn, ve, aiDn, media])
 
   // Speech clips need their speech found once per file (drives ducking).
   const speechMissing = needsSpeech(media, clip) && hasOwnAudio
@@ -393,6 +400,22 @@ export function AudioProperties({ clip, project }: { clip: AudibleClip; project:
             />
             <span className="mono">{Math.round(a.denoise.strength * 100)}%</span>
           </label>
+        )}
+        {a.denoise.enabled && (
+          <label className="prop-check" data-tooltip="Neural speech enhancement (DeepFilterNet 3, runs on this Mac). Removes background noise from voices much better than the standard filter.">
+            <input
+              type="checkbox"
+              data-testid="denoise-ai"
+              checked={aiDn}
+              onChange={(e) => update(clip.id, e.target.checked ? 'AI noise removal' : 'Standard noise reduction', once(), (c) => void (c.audio.denoise.ai = e.target.checked || undefined))}
+            />
+            AI noise removal
+          </label>
+        )}
+        {a.denoise.enabled && aiDn && aiStatus && !dfnInstalled && (
+          <span className="library-note" data-testid="denoise-ai-missing">
+            Download “Voice: DeepFilterNet 3” in the AI panel. Standard noise reduction is used until then.
+          </span>
         )}
         <label className="prop-check" data-tooltip="Cuts rumble and mud, adds clarity and evens out quiet and loud words">
           <input

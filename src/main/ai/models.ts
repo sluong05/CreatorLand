@@ -11,7 +11,7 @@ import { createReadStream, mkdirSync } from 'node:fs'
 import { readdir, rm, stat, writeFile, readFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { join, relative, sep } from 'node:path'
-import type { AiModelId, AiModelInfo, ModelVerifyResult } from '../../shared/ai'
+import type { AiModelId, AiModelInfo, AiModelPurpose, ModelVerifyResult } from '../../shared/ai'
 import { stateDir } from '../services/appPaths'
 
 /** A model file downloaded directly (not through transformers.js), checked against its SHA-256. */
@@ -20,11 +20,13 @@ export interface ModelFile {
   url: string
   sha256: string
   bytes: number
+  /** A .tar.gz whose listed members are unpacked next to it (flattened) after the checksum passed. */
+  extract?: string[]
 }
 
 export interface ModelSpec {
   id: AiModelId
-  purpose: 'speech' | 'cutout' | 'object'
+  purpose: AiModelPurpose
   label: string
   description: string
   sizeMb: number
@@ -116,6 +118,26 @@ export const MODEL_SPECS: readonly ModelSpec[] = [
       }
     ],
     input: { size: 320, mean: [0.485, 0.456, 0.406], std: [0.229, 0.224, 0.225] }
+  },
+  {
+    id: 'deepfilternet3',
+    purpose: 'enhance',
+    label: 'Voice: DeepFilterNet 3 noise removal',
+    description: 'Neural speech enhancement for "Reduce noise" (AI mode): removes background noise from voices far better than the standard filter. Faster than real time on the CPU.',
+    sizeMb: 8,
+    license: 'MIT / Apache-2.0 (DeepFilterNet)',
+    repo: 'Rikorose/DeepFilterNet',
+    dtype: 'fp32',
+    files: [
+      {
+        name: 'DeepFilterNet3_onnx.tar.gz',
+        // Pinned to a commit so the checksum stays valid.
+        url: 'https://raw.githubusercontent.com/Rikorose/DeepFilterNet/7b14b895fe7fc42cab72b4a4c1e49c982bd6404b/models/DeepFilterNet3_onnx.tar.gz',
+        sha256: 'c94d91f70911001c946e0fabb4aa9adc37045f45a03b56008cb0c8244cb63616',
+        bytes: 7983136,
+        extract: ['enc.onnx', 'erb_dec.onnx', 'df_dec.onnx', 'config.ini']
+      }
+    ]
   }
 ]
 

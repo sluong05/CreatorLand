@@ -501,7 +501,7 @@ function AiPage() {
         {models.map((m) => (
           <li key={m.id}>
             <span>
-              {m.label} <em className="settings-row__hint">{m.purpose === 'speech' ? 'captions' : m.purpose === 'object' ? 'object cutout' : 'cutout'}</em>
+              {m.label} <em className="settings-row__hint">{m.purpose === 'speech' ? 'captions' : m.purpose === 'object' ? 'object cutout' : m.purpose === 'enhance' ? 'voice' : m.purpose === 'translate' ? 'translation' : 'cutout'}</em>
             </span>
             <span className="mono settings-row__hint">{m.installed ? (m.bytesOnDisk ? `Installed · ${formatBytes(m.bytesOnDisk)}` : 'Installed') : `Not installed · ~${m.sizeMb} MB`}</span>
           </li>

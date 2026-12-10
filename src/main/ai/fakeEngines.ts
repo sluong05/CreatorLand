@@ -8,6 +8,7 @@
 import type { CaptionSegment } from '../../shared/ai'
 import type { Engines } from './engine'
 import { markInstalled } from './models'
+import { erbWidths } from '../../core/audio/deepFilter'
 
 export function fakeEngines(): Engines {
   return {
@@ -55,6 +56,19 @@ export function fakeEngines(): Engines {
           for (let i = 0; i < w * h; i++) out[i] = Math.abs(rgba[i * 4] - r) + Math.abs(rgba[i * 4 + 1] - g) + Math.abs(rgba[i * 4 + 2] - b) > 90 ? 255 : 0
           return out
         }
+      }
+    },
+    async enhancer() {
+      // Stand-in "network": an ERB-band gate (bands less than 6 dB over their running mean,
+      // i.e. steady noise, are muted) with a pass-through deep filter, run through the real DSP path.
+      return async (featErb, _featSpec, frames) => {
+        const mask = new Float32Array(frames * 32)
+        for (let i = 0; i < mask.length; i++) mask[i] = featErb[i] * 40 > 6 ? 1 : 0
+        const band: number[] = []
+        erbWidths().forEach((w, b) => band.push(...new Array<number>(w).fill(b)))
+        const coefs = new Float32Array(frames * 96 * 10)
+        for (let t = 0; t < frames; t++) for (let f = 0; f < 96; f++) coefs[(t * 96 + f) * 10 + 4] = mask[t * 32 + band[f]] // tap at frame t
+        return { mask, coefs }
       }
     },
     async download(id, onProgress) {

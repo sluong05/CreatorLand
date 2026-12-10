@@ -7,15 +7,17 @@
  * never touch the network (the inference worker runs with remote loading off).
  */
 
-export type AiModelId = 'whisper-tiny' | 'whisper-base' | 'whisper-small' | 'modnet' | 'isnet-general' | 'u2netp'
+export type AiModelId = 'whisper-tiny' | 'whisper-base' | 'whisper-small' | 'modnet' | 'isnet-general' | 'u2netp' | 'deepfilternet3'
 
 /** What a cutout keeps: people (MODNet) or the main subject of any kind (ISNet / U²-Net). */
 export type CutoutSubject = 'people' | 'object'
 
+export type AiModelPurpose = 'speech' | 'cutout' | 'object' | 'enhance' | 'translate'
+
 export interface AiModelInfo {
   id: AiModelId
-  /** What it is for, shown in the UI. 'object' = general-object cutout. */
-  purpose: 'speech' | 'cutout' | 'object'
+  /** What it is for, shown in the UI. 'object' = general-object cutout, 'enhance' = speech enhancement. */
+  purpose: AiModelPurpose
   label: string
   description: string
   /** Approximate download size in MB (shown before downloading). */
@@ -37,7 +39,7 @@ export interface AiModelInfo {
   outdated?: boolean
 }
 
-export type AiJobKind = 'download' | 'captions' | 'cutout' | 'reframe' | 'tts' | 'voice'
+export type AiJobKind = 'download' | 'captions' | 'cutout' | 'reframe' | 'tts' | 'voice' | 'enhance'
 
 /** Voice-changer presets; FFmpeg filter chains live in src/main/ai/voice.ts. */
 export const VOICE_PRESETS = [
@@ -88,6 +90,11 @@ export type AiJobSpec =
   | { kind: 'reframe'; span: SourceSpan; samplesPerSecond?: number }
   | { kind: 'tts'; text: string; voice?: string; rate?: number }
   | { kind: 'voice'; span: SourceSpan; preset: VoicePresetId }
+  /**
+   * Neural speech enhancement of a decoded PCM file (48 kHz stereo s16le) into `output`.
+   * Started by the main process only (main/media/audioPcm.ts), never accepted from the renderer.
+   */
+  | { kind: 'enhance'; input: string; output: string; strength: number; frames: number }
 
 export interface AiJob {
   id: string
@@ -123,7 +130,7 @@ export type AiJobResult =
   | { kind: 'download'; modelId: AiModelId }
   | { kind: 'captions'; segments: CaptionSegment[]; seconds: number; language?: string; /** Word times came from the model (false = estimated later). */ wordTimes?: boolean }
   /** A new media file (cutout video/PNG, TTS speech, processed voice) in the Generated folder. */
-  | { kind: 'cutout' | 'tts' | 'voice'; path: string }
+  | { kind: 'cutout' | 'tts' | 'voice' | 'enhance'; path: string }
   | { kind: 'reframe'; samples: ReframeSampleOut[]; width: number; height: number; method: 'person' | 'motion' }
 
 export interface TtsVoice {

@@ -11,9 +11,10 @@ import type { AiJobResult, AiJobSpec, AiModelId, CaptionSegment, ReframeSampleOu
 import { produceAtomically } from '../media/cache'
 import { probeMedia } from '../media/probe'
 import type { Engines, MattingEngine } from './engine'
-import { installedRepo, isInstalled, markInstalled, modelSpec, modelsDir } from './models'
+import { installedRepo, isInstalled, markInstalled, modelSource, modelSpec, modelsDir } from './models'
 import { quietestCut } from './pcmCuts'
 import { PersonMatter } from './personMatte'
+import { enhancePcmFile } from './enhanceTask'
 
 export { quietestCut }
 import { CancelledError, generatedDir, readFrames, readPcm16k, workingSize, writeFrames } from './streams'
@@ -37,6 +38,13 @@ export async function runTask(spec: AiJobSpec, ctx: TaskContext): Promise<AiJobR
       return cutoutTask(spec, ctx)
     case 'reframe':
       return reframeTask(spec, ctx)
+    case 'enhance': {
+      await requireModel('deepfilternet3')
+      ctx.progress(0.01, 'Loading voice model')
+      const run = await ctx.engines.enhancer()
+      await enhancePcmFile(spec.input, spec.output, spec.frames, run, spec.strength, (f) => ctx.progress(0.02 + 0.97 * f, 'Removing background noise'), ctx.signal)
+      return { kind: 'enhance', path: spec.output }
+    }
     default:
       throw new Error(`The AI worker does not run ${spec.kind} jobs`)
   }
@@ -44,7 +52,7 @@ export async function runTask(spec: AiJobSpec, ctx: TaskContext): Promise<AiJobR
 
 async function downloadTask(modelId: AiModelId, ctx: TaskContext): Promise<AiJobResult> {
   const spec = modelSpec(modelId)
-  ctx.progress(0, `Connecting to huggingface.co for ${spec.label}`)
+  ctx.progress(0, `Connecting to ${modelSource(spec)} for ${spec.label}`)
   const previous = (await isInstalled(spec.id)) ? await installedRepo(spec.id) : null
   await ctx.engines.download(spec.id, (f, d) => ctx.progress(f, d))
   if (ctx.signal.aborted) throw new CancelledError()

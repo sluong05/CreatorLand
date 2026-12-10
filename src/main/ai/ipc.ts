@@ -6,7 +6,8 @@ import type { Result } from '../../shared/ipc'
 import { allowGeneratedRoot } from '../media/pathPolicy'
 import { cacheDir, projectsRoot } from '../services/appPaths'
 import { AiJobQueue, type HeavyRunner } from './jobs'
-import { deleteModel, listModels, modelSpec, modelsDir, verifyModel } from './models'
+import { deleteModel, isInstalled, listModels, modelSpec, modelsDir, verifyModel } from './models'
+import { setNeuralEnhancer } from '../media/audioPcm'
 import { generatedRoot } from './streams'
 import { listVoices, sayBinary } from './tts'
 import { validateSpec } from './validate'
@@ -51,6 +52,15 @@ export function registerAiIpc(runner: HeavyRunner = workerRunner): void {
     for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send(AI_IPC.job, job)
   }, runner)
   const q = queue
+  // AI noise reduction (DeepFilterNet) for the decoded-audio cache: a queued AI job, visible and cancellable.
+  setNeuralEnhancer({
+    available: () => isInstalled('deepfilternet3'),
+    async run(input, output, strength, frames, label) {
+      const job = q.start({ kind: 'enhance', input, output, strength, frames }, `Removing noise: ${label}`)
+      const end = await q.waitFor(job.id)
+      if (end.state !== 'done') throw new Error(end.error ?? 'Voice enhancement was cancelled')
+    }
+  })
 
   ipcMain.handle(AI_IPC.status, async (): Promise<AiStatus> => ({ ttsAvailable: !!sayBinary(), models: await listModels(), modelsDir: modelsDir() }))
   ipcMain.handle(AI_IPC.voices, async () => listVoices().catch(() => []))

@@ -374,6 +374,11 @@ export interface PcmProcessing {
   denoise?: number | null
   /** Voice enhance amount 0..1 (after denoise); null/undefined = off. */
   enhance?: number | null
+  /**
+   * Neural speech enhancement (DeepFilterNet 3) strength 0..1, applied first; null/undefined = off.
+   * Without the model installed, main uses afftdn at the same strength instead.
+   */
+  neural?: number | null
   /** Voice changer effect (core/audio/voiceEffects.ts), applied last; null/undefined = off. */
   voice?: { preset: string; pitch: number; timbre: number; intensity: number } | null
 }

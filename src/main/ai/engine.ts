@@ -11,6 +11,9 @@ import { join } from 'node:path'
 import { installedRepo, modelDir, modelSpec, modelsDir } from './models'
 import { objectAlpha, objectInput } from './objectMatte'
 import { downloadModelFile, type FetchLike } from './fileDownload'
+import { extractTarGz } from './tarGz'
+import type { DfnRunner } from '../../core/audio/deepFilter'
+import { loadDeepFilterRunner } from './deepFilterEngine'
 
 /** Electron's net.fetch in the utility process (follows the system proxy), else Node's fetch. */
 async function netFetch(): Promise<FetchLike | undefined> {
@@ -35,6 +38,7 @@ export async function downloadFileModel(id: AiModelId, onProgress: (fraction: nu
       signal,
       onProgress: (loaded) => onProgress(Math.min(0.99, (before + loaded) / total), `Downloading ${f.name} (${Math.round((before + loaded) / 1048576)} of ${Math.round(total / 1048576)} MB)`)
     })
+    if (f.extract) await extractTarGz(join(modelDir(id), f.name), modelDir(id), f.extract)
     before += f.bytes
   }
 }
@@ -99,6 +103,8 @@ export interface Engines {
   /** General-object matting with an installed 'object' model (ISNet / U²-Net). */
   objectMatting(id: AiModelId): Promise<MattingEngine>
   download(id: AiModelId, onProgress: (fraction: number, detail: string) => void): Promise<void>
+  /** DeepFilterNet 3 networks (speech enhancement). */
+  enhancer(): Promise<DfnRunner>
 }
 
 type Tf = typeof import('@huggingface/transformers')
@@ -183,6 +189,9 @@ export function transformersEngines(): Engines {
           return objectAlpha(out[session.outputNames[0]].data as Float32Array, S, width, height)
         }
       }
+    },
+    async enhancer() {
+      return loadDeepFilterRunner(modelDir('deepfilternet3'))
     },
     async download(id, onProgress) {
       const spec = modelSpec(id)
