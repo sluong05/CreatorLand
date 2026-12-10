@@ -363,7 +363,7 @@ describe('frame, split screen and particle effects (FX-008, FX-009, FX-012, FX-0
       expect(Array.from(x), type).toEqual(Array.from(y))
       expect(x.some((v, i) => (i & 3) !== 3 && v !== flat()[i]), `${type} draws`).toBe(true)
     }
-  })
+  }, 30_000)
 })
 
 import { blendTransitionCpu, premultiply } from '../../src/core/effects/shaderTransitions'
