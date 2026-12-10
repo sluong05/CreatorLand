@@ -85,11 +85,7 @@ export function isTimeline3aCommand(cmd: CommandId): cmd is Timeline3aCommandId 
   return SET.has(cmd)
 }
 
-/** Window events handled by the components that own the UI. */
-export const SPEED_PANEL_EVENT = 'creatorland:speed-panel'
-export const HISTORY_PANEL_EVENT = 'creatorland:history-panel'
-export const SNAPSHOT_EVENT = 'creatorland:snapshot-frame'
-export const GETTING_STARTED_EVENT = 'creatorland:getting-started'
+import { GETTING_STARTED_EVENT, HISTORY_PANEL_EVENT, SNAPSHOT_EVENT, SPEED_PANEL_EVENT } from './events3a'
 
 /** Marker colours (same palette as the marker menu). */
 export const MARKER_PALETTE = ['#f5a524', '#f05252', '#3ecf8e', '#4c8dff', '#a970ff']

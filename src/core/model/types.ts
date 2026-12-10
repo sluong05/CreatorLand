@@ -165,6 +165,16 @@ export interface ProjectSettings {
    * rate ('fps'), then this is cleared. Absent = fixed settings.
    */
   matchFirstClip?: 'format' | 'fps' | null
+  /** Player guides (KB-034) dragged out of the rulers; layers snap to them. Absent = none. */
+  guides?: CanvasGuide[]
+}
+
+/** A user guide on the canvas: a vertical line at x = pos·width ('x') or a horizontal one at y = pos·height ('y'). */
+export interface CanvasGuide {
+  id: Id
+  axis: 'x' | 'y'
+  /** 0..1 of the canvas width / height. */
+  pos: number
 }
 
 export interface DuckingSettings {

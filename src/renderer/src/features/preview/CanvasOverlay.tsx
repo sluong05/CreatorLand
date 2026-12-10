@@ -9,6 +9,7 @@
  * from resolveFrame are drawn as-is; handle sizes are divided by the view scale
  * to stay constant on screen. All maths lives in core/composition/canvasEdit.ts.
  */
+import { guideSnapTargets } from '@core/composition/guides'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { resolveFrame, type LayerBox, type VisualLayer } from '@core/composition/resolve'
 import { canvasToLocal, hitTestLayers, layerCorners, localToCanvas, type Pt } from '@core/composition/geometry'
@@ -102,6 +103,13 @@ type Gesture =
     }
 
 let gestureSeq = 0
+
+/** Add the project's guides (when shown) to the snap targets. */
+function withGuides(t: { xs: number[]; ys: number[] }, settings: Project['settings']): { xs: number[]; ys: number[] } {
+  if (usePreviewSettings.getState().showGuides === false || !settings.guides?.length) return t
+  const g = guideSnapTargets(settings)
+  return { xs: [...t.xs, ...g.xs], ys: [...t.ys, ...g.ys] }
+}
 
 function localTime(project: Project, id: string, t: number): number {
   const c = project.clips[id]
@@ -262,7 +270,8 @@ export function CanvasOverlay({ width, height, viewScale }: { width: number; hei
     const p = toCanvas(e)
     const st = editorStore.getState()
     if (g.kind === 'move') {
-      const targets = snapping && !e.altKey ? snapTargets(frame, g.exclude) : null
+      // ⌥ or ⌘ held: no snapping (KB-035). Player guides attract too (KB-034).
+      const targets = snapping && !e.altKey && !e.metaKey && !e.ctrlKey ? withGuides(snapTargets(frame, g.exclude), editorStore.getState().project.settings) : null
       const m = snapMove(g.primary, p.x - g.start.x, p.y - g.start.y, targets, 6 * px)
       setGuides(m.guides)
       st.apply(

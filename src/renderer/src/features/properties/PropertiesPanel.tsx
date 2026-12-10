@@ -3,7 +3,12 @@ import { CompoundSection } from '../compound/CompoundSection'
 import { CanvasSizeFields } from './CanvasSizeFields'
 import { CanvasBackgroundSection } from './CanvasBackgroundSection'
 import { TimecodeField } from '../../ui/TimecodeField'
-import { moveClip, trimClipEnd } from '@core/timeline/operations'
+import { moveClip } from '@core/timeline/operations'
+import { setClipDuration } from '@core/timeline/retime'
+import { magnetOn } from '@core/timeline/magnet'
+import { mainTrack } from '@core/timeline/rippleInsert'
+import { formatTimecode } from '@core/model/time'
+import { ResetAllButton } from './ResetAllButton'
 import { footageFps, FPS_PRESETS } from '@shared/export'
 import type { Clip, Id, Project, VisualClip } from '@core/model/types'
 import { editorStore, useEditor } from '../../state/editor'
@@ -199,6 +204,28 @@ function ClipNameField({ clip }: { clip: Clip }) {
   )
 }
 
+/**
+ * Duration field (VE-041): the clip gets exactly the typed length; in ripple
+ * mode (or on the main track with the magnet on) later clips follow its end.
+ */
+function commitClipDuration(id: Id, d: number): boolean {
+  if (!(d > 0)) {
+    toast('The duration must be longer than 0', 'error')
+    return false
+  }
+  const st = editorStore.getState()
+  const c = st.project.clips[id]
+  if (!c) return false
+  const ripple = st.rippleMode || (magnetOn(st.project) && mainTrack(st.project)?.id === c.trackId)
+  const r = st.apply('Change duration', (p) => setClipDuration(p, id, d, { ripple }))
+  if (!r.ok) {
+    toast(r.error, 'error')
+    return false
+  }
+  if (r.value < d) toast(`The clip can be ${formatTimecode(r.value, st.project.settings.fps)} at most here (${ripple ? 'end of its media' : 'next clip or end of its media'})`)
+  return true
+}
+
 function ClipProperties({ clip, project }: { clip: Clip; project: Project }) {
   const fps = project.settings.fps
   const region = isBlurRegion(clip) as boolean
@@ -207,7 +234,10 @@ function ClipProperties({ clip, project }: { clip: Clip; project: Project }) {
   return (
     <>
       <div className="prop-section">
-        <div className="prop-section__title">{region ? 'Blur region' : clip.type === 'adjustment' ? 'Adjustment layer' : `${clip.type[0].toUpperCase() + clip.type.slice(1)} clip`}</div>
+        <div className="prop-title-row">
+          <span className="prop-section__title">{region ? 'Blur region' : clip.type === 'adjustment' ? 'Adjustment layer' : `${clip.type[0].toUpperCase() + clip.type.slice(1)} clip`}</span>
+          <ResetAllButton clip={clip} />
+        </div>
         <div className="prop-kv">
           <span>Name</span>
           <ClipNameField key={clip.id} clip={clip} />
@@ -219,7 +249,7 @@ function ClipProperties({ clip, project }: { clip: Clip; project: Project }) {
             fps={fps}
             label="Clip duration"
             testId="prop-clip-duration"
-            onCommit={(d) => (d <= 0 ? (toast('The duration must be longer than 0', 'error'), false) : applyOrToast('Trim clip', (p) => trimClipEnd(p, clip.id, clip.start + d)))}
+            onCommit={(d) => commitClipDuration(clip.id, d)}
           />
           {'speed' in clip && (
             <>

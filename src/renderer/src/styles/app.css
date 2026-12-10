@@ -1106,6 +1106,70 @@
 .clip__badge--warn {
   background: var(--danger);
 }
+/* TL-043: effect / filter / mask ... icons on a clip. */
+.clip__icons {
+  position: relative;
+  z-index: 1;
+  align-self: flex-start;
+  margin-top: 3px;
+  display: inline-flex;
+  gap: 2px;
+  padding: 1px 3px;
+  border-radius: 3px;
+  background: rgba(0, 0, 0, 0.35);
+  color: var(--text-0);
+  flex-shrink: 1;
+  overflow: hidden;
+}
+.clip__icon {
+  display: inline-flex;
+  pointer-events: auto;
+}
+/* TR-023: In / Out animation spans at the clip's head and tail. */
+.clip__anim {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  pointer-events: none;
+  z-index: 0;
+}
+.clip__anim--in {
+  background: linear-gradient(90deg, var(--accent-soft), transparent);
+  border-right: 1px dashed var(--accent);
+}
+.clip__anim--out {
+  background: linear-gradient(270deg, var(--accent-soft), transparent);
+  border-left: 1px dashed var(--accent);
+}
+.clip__anim-grip {
+  position: absolute;
+  top: 0;
+  height: 40%;
+  width: 7px;
+  cursor: col-resize;
+  pointer-events: auto;
+  background: var(--accent);
+  opacity: 0.8;
+  z-index: 3;
+}
+.clip__anim--in .clip__anim-grip {
+  right: -4px;
+}
+.clip__anim--out .clip__anim-grip {
+  left: -4px;
+}
+/* TL-034: clip markers (move with the clip). */
+.clip__marker {
+  position: absolute;
+  bottom: 0;
+  width: 9px;
+  height: 10px;
+  margin-left: -4px;
+  z-index: 3;
+  cursor: pointer;
+  background: currentColor;
+  clip-path: polygon(50% 0, 100% 45%, 100% 100%, 0 100%, 0 45%);
+}
 .clip.is-missing {
   background-image: repeating-linear-gradient(135deg, rgba(240, 82, 82, 0.25) 0 6px, transparent 6px 12px);
 }
@@ -1485,4 +1549,117 @@
 .mask-gizmo__arm {
   stroke: var(--accent);
   opacity: 0.8;
+}
+
+/* Stream 3A player additions: fps meter (PF-016), rulers and guides (KB-034). */
+.preview__fps {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  z-index: 5;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--bg-overlay);
+  border: 1px solid var(--line-strong);
+  color: var(--text-1);
+  font-size: 11px;
+  pointer-events: none;
+}
+.preview__fps.is-low {
+  border-color: var(--warn);
+  color: var(--warn);
+}
+.preview-rulers {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+  z-index: 4;
+}
+.preview-rulers__top,
+.preview-rulers__left {
+  position: absolute;
+  background: var(--bg-2);
+  color: var(--text-2);
+  font-size: 9px;
+  overflow: hidden;
+  pointer-events: auto;
+  user-select: none;
+}
+.preview-rulers__top {
+  left: 0;
+  right: 0;
+  cursor: s-resize;
+  border-bottom: 1px solid var(--line-strong);
+}
+.preview-rulers__left {
+  top: 0;
+  bottom: 0;
+  cursor: e-resize;
+  border-right: 1px solid var(--line-strong);
+}
+.preview-rulers__tick {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  padding-left: 2px;
+  border-left: 1px solid var(--line-strong);
+  line-height: 14px;
+}
+.preview-rulers__tick--v {
+  left: 0;
+  right: 0;
+  bottom: auto;
+  padding: 0;
+  border-left: none;
+  border-top: 1px solid var(--line-strong);
+  writing-mode: vertical-rl;
+  line-height: 12px;
+}
+.preview-guide {
+  position: absolute;
+  pointer-events: auto;
+  z-index: 3;
+}
+.preview-guide::after {
+  content: '';
+  position: absolute;
+  background: var(--accent);
+  opacity: 0.85;
+}
+.preview-guide--x {
+  top: 0;
+  bottom: 0;
+  width: 7px;
+  margin-left: -3px;
+  cursor: ew-resize;
+}
+.preview-guide--x::after {
+  left: 3px;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+}
+.preview-guide--y {
+  left: 0;
+  right: 0;
+  height: 7px;
+  margin-top: -3px;
+  cursor: ns-resize;
+}
+.preview-guide--y::after {
+  top: 3px;
+  left: 0;
+  right: 0;
+  height: 1px;
+}
+.preview-guide.is-ghost {
+  pointer-events: none;
+}
+.preview-guide.is-out::after {
+  background: var(--danger);
+}
+.panel:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
