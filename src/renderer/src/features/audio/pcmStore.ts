@@ -18,6 +18,7 @@ export function pcmKey(path: string, proc?: PcmProcessing | null): string {
   if (proc?.enhance != null) key += `|ve${Math.round(proc.enhance * 100)}`
   if (proc?.neural != null) key += `|nn${Math.round(proc.neural * 100)}`
   if (proc?.voice) key += `|vx${voiceEffectKey(proc.voice)}`
+  if (proc?.stem) key += `|st${proc.stem === 'vocals' ? 'v' : 'm'}`
   return key
 }
 

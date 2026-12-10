@@ -9,12 +9,13 @@
 
 export type AiModelId = 'whisper-tiny' | 'whisper-base' | 'whisper-small' | 'modnet' | 'isnet-general' | 'u2netp' | 'deepfilternet3'
   | 'kokoro-82m'
+  | 'spleeter-2stems'
   | 'opus-mt-en-es' | 'opus-mt-en-fr' | 'opus-mt-en-de' | 'opus-mt-en-zh' | 'opus-mt-es-en' | 'opus-mt-fr-en' | 'opus-mt-de-en' | 'opus-mt-zh-en' | 'opus-mt-ja-en'
 
 /** What a cutout keeps: people (MODNet) or the main subject of any kind (ISNet / U²-Net). */
 export type CutoutSubject = 'people' | 'object'
 
-export type AiModelPurpose = 'speech' | 'cutout' | 'object' | 'enhance' | 'translate' | 'tts'
+export type AiModelPurpose = 'speech' | 'cutout' | 'object' | 'enhance' | 'translate' | 'tts' | 'separate'
 
 export interface AiModelInfo {
   id: AiModelId
@@ -35,13 +36,13 @@ export interface AiModelInfo {
   /** Bytes on disk when installed. */
   bytesOnDisk?: number
   /**
-   * Installed from an older download that has no word timestamps (speech
-   * models before word-by-word captions). Still works; word timing is estimated.
+   * Installed from an older download (speech models from huggingface.co
+   * before the GitHub-hosted sherpa-onnx export). Still works from its files.
    */
   outdated?: boolean
 }
 
-export type AiJobKind = 'download' | 'captions' | 'cutout' | 'reframe' | 'tts' | 'voice' | 'enhance' | 'translate'
+export type AiJobKind = 'download' | 'captions' | 'cutout' | 'reframe' | 'tts' | 'voice' | 'enhance' | 'translate' | 'separate'
 
 /** Voice-changer presets; FFmpeg filter chains live in src/main/ai/voice.ts. */
 export const VOICE_PRESETS = [
@@ -87,7 +88,7 @@ export interface SourceSpan {
 
 export type AiJobSpec =
   | { kind: 'download'; modelId: AiModelId }
-  | { kind: 'captions'; modelId: AiModelId; span: SourceSpan; language?: string; translate?: boolean }
+  | { kind: 'captions'; modelId: AiModelId; span: SourceSpan; language?: string; translate?: boolean; /** Keep hesitations ("um", "uh") in the transcript so they can be found and cut (AI-006). */ verbatim?: boolean }
   | {
       kind: 'cutout'
       span: SourceSpan
@@ -109,6 +110,11 @@ export type AiJobSpec =
    * Started by the main process only (main/media/audioPcm.ts), never accepted from the renderer.
    */
   | { kind: 'enhance'; input: string; output: string; strength: number; frames: number }
+  /**
+   * Vocal isolation ('vocals') or vocal removal ('music') of a decoded PCM file (48 kHz stereo s16le) into
+   * `output` (AU-020). Started by the main process only (main/media/audioPcm.ts), never accepted from the renderer.
+   */
+  | { kind: 'separate'; input: string; output: string; stem: 'vocals' | 'music'; frames: number }
   /** Translate caption texts with an installed translation model (AI-003). */
   | { kind: 'translate'; modelId: AiModelId; texts: string[] }
 
@@ -146,7 +152,7 @@ export type AiJobResult =
   | { kind: 'download'; modelId: AiModelId }
   | { kind: 'captions'; segments: CaptionSegment[]; seconds: number; language?: string; /** Word times came from the model (false = estimated later). */ wordTimes?: boolean }
   /** A new media file (cutout video/PNG, TTS speech, processed voice) in the Generated folder. */
-  | { kind: 'cutout' | 'tts' | 'voice' | 'enhance'; path: string; /** Cutouts: picture size of the render. */ width?: number; height?: number }
+  | { kind: 'cutout' | 'tts' | 'voice' | 'enhance' | 'separate'; path: string; /** Cutouts: picture size of the render. */ width?: number; height?: number }
   | { kind: 'reframe'; samples: ReframeSampleOut[]; width: number; height: number; method: 'person' | 'motion' | 'object' }
   /** One translation per input text, same order. */
   | { kind: 'translate'; texts: string[] }

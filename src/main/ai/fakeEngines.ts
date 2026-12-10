@@ -27,9 +27,11 @@ export function fakeEngines(): Engines {
               const start = startAt / 16000
               const end = i / 16000
               const n = segments.length + 1
-              const seg: CaptionSegment = { text: ` Test caption ${n}.`, start, end }
-              // Word times: the three words share the loud stretch equally.
-              if (opts.words) seg.words = ['Test', 'caption', `${n}.`].map((text, k) => ({ text: ` ${text}`, start: start + ((end - start) * k) / 3, end: start + ((end - start) * (k + 1)) / 3 }))
+              // Verbatim (keep fillers): a hesitation leads each phrase, as a real verbatim transcript would show it.
+              const parts = opts.verbatim ? ['Um,', 'test', 'caption', `${n}.`] : ['Test', 'caption', `${n}.`]
+              const seg: CaptionSegment = { text: ` ${parts.join(' ')}`, start, end }
+              // Word times: the words share the loud stretch equally.
+              if (opts.words) seg.words = parts.map((text, k) => ({ text: ` ${text}`, start: start + ((end - start) * k) / parts.length, end: start + ((end - start) * (k + 1)) / parts.length }))
               segments.push(seg)
               startAt = -1
             }
@@ -81,6 +83,22 @@ export function fakeEngines(): Engines {
           for (let w = 0; w < words; w++) for (let i = 0; i < rate * 0.25; i++) out[w * Math.round(rate * 0.35) + i] = 0.3 * Math.sin((2 * Math.PI * 220 * i) / rate)
           return out
         }
+      }
+    },
+    async separator() {
+      // Stand-in "networks": the voice is everything between 250 Hz and 4 kHz, the music the rest
+      // (bins of 44100 / 4096 Hz). Runs through the real STFT / mask / inverse STFT path.
+      return async (mag) => {
+        const vocals = new Float32Array(mag.length)
+        const accompaniment = new Float32Array(mag.length)
+        const lo = Math.round(250 / (44100 / 4096))
+        const hi = Math.round(4000 / (44100 / 4096))
+        for (let i = 0; i < mag.length; i++) {
+          const f = i % 1024
+          if (f >= lo && f < hi) vocals[i] = mag[i]
+          else accompaniment[i] = mag[i]
+        }
+        return { vocals, accompaniment }
       }
     },
     async translator(id) {

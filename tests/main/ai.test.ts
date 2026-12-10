@@ -76,6 +76,9 @@ function fakeEngines(blocks: number[] = []): Engines {
     async enhancer() {
       throw new Error('not used')
     },
+    async separator() {
+      throw new Error('not used')
+    },
     async translator() {
       return { translate: async (texts: string[]) => texts.map((t) => t.toUpperCase()) }
     },

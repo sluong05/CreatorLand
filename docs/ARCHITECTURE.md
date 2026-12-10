@@ -712,6 +712,29 @@ All run on the Mac; no cloud APIs.
 - **Object-model fallback**: reframe (`method: 'object'`) and body-effect cutouts use ISNet / U²-Net when MODNet is missing.
   Body effects `clone` and `flame`.
 
+### 5c.3 Speech models from GitHub, vocal isolation (stream 4c)
+
+- **Whisper without huggingface.co** (`main/ai/sherpaWhisper.ts`): `whisper-tiny|base|small` download the sherpa-onnx
+  Whisper export (MIT weights, Apache-2.0 export) as pinned `.tar.bz2` GitHub release assets; `main/ai/bzip2.ts` +
+  `tarGz.ts` `extractTarBz2` stream-unpack the encoder (fp32), decoder (int8) and token list, check each against its pinned
+  SHA-256 (`ModelFile.members`) and delete the archive. onnxruntime-node runs them directly (no sherpa runtime):
+  `whisperMel.ts` (80-bin log-mel), greedy decoding with the decoder's self-attention cache (`tokens`, caches, `offset`),
+  ≤ 28 s windows cut in pauses, a re-seek when the decoder stops early, the no-speech guard, a loop guard.
+- **Word timestamps**: the published decoder has no attention output, so `onnxProto.ts` (a minimal protobuf walker) adds the
+  cross-attention Softmax outputs of the upper half of the layers as graph outputs in memory (files stay untouched).
+  `whisperAlign.ts`: timing.py's z-score + median filter + DTW over the rows that predict each token, words from byte
+  tokens (punctuation merged), then `refineWithEnergy` snaps word edges to a 10 ms energy envelope (stranded words move
+  onto the nearest sound). `verbatim` (captions job, "Keep filler words") prepends a filler-style prompt (`sot_prev`,
+  `whisperTokenizer.ts` BPE) so hesitations are written out (AI-006). Older transformers.js installs (marker repo
+  `onnx-community/...`) still load through transformers.js and show "outdated".
+- **Vocal isolation / removal** (AU-020, `core/audio/spleeter.ts`, `main/ai/separateTask.ts`): model `spleeter-2stems`
+  (Deezer, MIT; sherpa-onnx ONNX). `audio.stem: 'vocals' | 'music'` → `AudioSegment.stem` → `PcmProcessing.stem`
+  (`.stv`/`.stm` cache key, `|st` in the renderer) → `audioPcm.ts` calls the `StemSeparator` registered by ai/ipc.ts (a
+  `separate` AI job, main-only) before neural/FFmpeg processing: 48 k → 44.1 k, 30 s excerpts with 1 s cross-faded
+  overlaps, STFT 4096/1024 Hann, both networks on 512-frame blocks, Wiener-style masks (bins above 11 kHz get the mean
+  mask of the top quarter), inverse STFT, back to 48 k at the exact source length. Model missing → the full mix plays.
+  Preview and export read the same processed PCM.
+
 ## 5g. Video / canvas tools (stream 1G)
 
 - **Reverse** (`core/speed/speedOps.ts` `setClipsReverse`, command `reverseClip`): flips `clip.reverse` on

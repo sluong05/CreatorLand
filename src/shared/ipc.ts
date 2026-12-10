@@ -479,6 +479,11 @@ export interface PcmProcessing {
   neural?: number | null
   /** Voice changer effect (core/audio/voiceEffects.ts), applied last; null/undefined = off. */
   voice?: { preset: string; pitch: number; timbre: number; intensity: number } | null
+  /**
+   * AU-020 vocal isolation ('vocals') / removal ('music') with Spleeter, applied first; null/undefined = off.
+   * Without the model installed, main serves the full mix instead.
+   */
+  stem?: 'vocals' | 'music' | null
 }
 
 export interface LoudnessResult {

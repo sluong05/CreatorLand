@@ -209,5 +209,7 @@ export function fillAudioToolDefaults(doc: Record<string, unknown>): void {
       if (!a || typeof a !== 'object') continue
       if (a.voiceEffect !== undefined) a.voiceEffect = normalizeVoiceEffect(a.voiceEffect)
       if (a.fx !== undefined) a.fx = normalizeAudioFx(a.fx)
+      // AU-020: anything but a known stem means the full mix.
+      if (a.stem !== undefined && a.stem !== 'vocals' && a.stem !== 'music') delete a.stem
     }
 }

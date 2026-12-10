@@ -22,8 +22,14 @@ export interface ModelFile {
   url: string
   sha256: string
   bytes: number
-  /** A .tar.gz whose listed members are unpacked next to it (flattened) after the checksum passed. */
+  /** A .tar.gz / .tar.bz2 whose listed members are unpacked next to it (flattened) after the checksum passed. */
   extract?: string[]
+  /**
+   * Published SHA-256 of each extracted member. When given, the members are
+   * checked after unpacking and the archive itself is deleted (Verify then
+   * checks the members against these pinned values).
+   */
+  members?: Record<string, string>
 }
 
 export interface ModelSpec {
@@ -42,36 +48,86 @@ export interface ModelSpec {
   input?: { size: number; mean: [number, number, number]; std: [number, number, number] }
 }
 
+/**
+ * Speech models come from the sherpa-onnx GitHub releases (Whisper ONNX export,
+ * run by sherpaWhisper.ts). Installs of the earlier huggingface.co
+ * transformers.js exports (marker repo `onnx-community/whisper-*`) keep working
+ * from their own files and show as "outdated".
+ */
+export const SHERPA_WHISPER_REPO = 'k2-fsa/sherpa-onnx'
+
 export const MODEL_SPECS: readonly ModelSpec[] = [
   {
     id: 'whisper-tiny',
     purpose: 'speech',
     label: 'Speech: Whisper Tiny',
-    description: 'Fastest captions, ~100 languages. Good for clear speech; makes more mistakes than Base.',
-    sizeMb: 75,
-    license: 'MIT (OpenAI Whisper)',
-    repo: 'onnx-community/whisper-tiny_timestamped',
-    dtype: { encoder_model: 'fp32', decoder_model_merged: 'q8' }
+    description: 'Fastest captions with word timing, ~100 languages. Good for clear speech; makes more mistakes than Base.',
+    sizeMb: 111,
+    license: 'MIT (OpenAI Whisper weights); Apache-2.0 (sherpa-onnx ONNX export)',
+    repo: SHERPA_WHISPER_REPO,
+    dtype: 'fp32',
+    files: [
+      {
+        name: 'sherpa-onnx-whisper-tiny.tar.bz2',
+        url: 'https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-tiny.tar.bz2',
+        sha256: 'c46116994e539aa165266d96b325252728429c12535eb9d8b6a2b10f129e66b1',
+        bytes: 116204861,
+        extract: ['tiny-encoder.onnx', 'tiny-decoder.int8.onnx', 'tiny-tokens.txt'],
+        members: {
+          'tiny-encoder.onnx': '42c1d4cbf889632ba21ab6f0d4064c80209755f265ce5cd630db4a6793e7089c',
+          'tiny-decoder.int8.onnx': 'd2fece8dd42771f1df975c6c0445770d0c292bf7547c2cae04a6c0cc57540925',
+          'tiny-tokens.txt': 'b34b360dbb493e781e479794586d661700670d65564001f23024971d1f2fa126'
+        }
+      }
+    ]
   },
   {
     id: 'whisper-base',
     purpose: 'speech',
     label: 'Speech: Whisper Base (recommended)',
-    description: 'Balanced speed and accuracy for auto captions, ~100 languages.',
-    sizeMb: 140,
-    license: 'MIT (OpenAI Whisper)',
-    repo: 'onnx-community/whisper-base_timestamped',
-    dtype: { encoder_model: 'fp32', decoder_model_merged: 'q8' }
+    description: 'Balanced speed and accuracy for auto captions with word timing, ~100 languages.',
+    sizeMb: 199,
+    license: 'MIT (OpenAI Whisper weights); Apache-2.0 (sherpa-onnx ONNX export)',
+    repo: SHERPA_WHISPER_REPO,
+    dtype: 'fp32',
+    files: [
+      {
+        name: 'sherpa-onnx-whisper-base.tar.bz2',
+        url: 'https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-base.tar.bz2',
+        sha256: '911b2083efd7c0dca2ac3b358b75222660dc09fb716d64fbfc417ba6c99ff3de',
+        bytes: 207557382,
+        extract: ['base-encoder.onnx', 'base-decoder.int8.onnx', 'base-tokens.txt'],
+        members: {
+          'base-encoder.onnx': '5a6b87cb313993f6c9fefec9e7027556f6cb30becddf49655bee36c50ecc12d7',
+          'base-decoder.int8.onnx': '9759d217388a01b3a4c7c15533201067b48ae819c4daafc8624e64b9409dc02d',
+          'base-tokens.txt': 'b34b360dbb493e781e479794586d661700670d65564001f23024971d1f2fa126'
+        }
+      }
+    ]
   },
   {
     id: 'whisper-small',
     purpose: 'speech',
     label: 'Speech: Whisper Small',
     description: 'Most accurate captions here, about 3x slower than Base.',
-    sizeMb: 510,
-    license: 'MIT (OpenAI Whisper)',
-    repo: 'onnx-community/whisper-small_timestamped',
-    dtype: { encoder_model: 'fp32', decoder_model_merged: 'q8' }
+    sizeMb: 610,
+    license: 'MIT (OpenAI Whisper weights); Apache-2.0 (sherpa-onnx ONNX export)',
+    repo: SHERPA_WHISPER_REPO,
+    dtype: 'fp32',
+    files: [
+      {
+        name: 'sherpa-onnx-whisper-small.tar.bz2',
+        url: 'https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-small.tar.bz2',
+        sha256: '486a46afbb7ba798507190ffe02fea2dd726049af212e774537efac6afb210a6',
+        bytes: 639387718,
+        extract: ['small-encoder.onnx', 'small-decoder.int8.onnx', 'small-tokens.txt'],
+        members: {
+          'small-encoder.onnx': '119bd1e8ba0524baee1687f6b22bf0abd2fe539549cd000734edbca81c66751e',
+          'small-decoder.int8.onnx': 'acad50b5c782696e91b55914cc5ab4f756f1532f76e22aa6fc615f39fb69a8ee',
+          'small-tokens.txt': 'b34b360dbb493e781e479794586d661700670d65564001f23024971d1f2fa126'
+        }
+      }
+    ]
   },
   {
     id: 'modnet',
@@ -177,6 +233,29 @@ export const MODEL_SPECS: readonly ModelSpec[] = [
       }
     ]
   },
+  {
+    id: 'spleeter-2stems',
+    purpose: 'separate',
+    label: 'Voice: Spleeter vocal isolation',
+    description: 'Splits a mix into voice and music for "Isolate voice" and "Remove vocals" in a clip\'s audio settings. About 2x faster than real time on the CPU.',
+    sizeMb: 71,
+    license: 'MIT (Deezer Spleeter 2-stems weights); Apache-2.0 (sherpa-onnx ONNX export)',
+    repo: 'deezer/spleeter',
+    dtype: 'fp32',
+    files: [
+      {
+        name: 'sherpa-onnx-spleeter-2stems.tar.bz2',
+        url: 'https://github.com/k2-fsa/sherpa-onnx/releases/download/source-separation-models/sherpa-onnx-spleeter-2stems.tar.bz2',
+        sha256: 'e26401d9c1801f43c0229731d78d32c2e80085e3aceedeb25f29d2de5fa68ca2',
+        bytes: 74682545,
+        extract: ['vocals.onnx', 'accompaniment.onnx'],
+        members: {
+          'vocals.onnx': 'bdc16ab6bf6117ddd4842c19e80e40e2be188fc555295064d424616b0224ac97',
+          'accompaniment.onnx': '671ace17acd3720674a2bc14de32ac6292453dec20d9eb0ba4255d4ad8e3d8c0'
+        }
+      }
+    ]
+  },
   ...TRANSLATION_PAIRS.map(
     (pair): ModelSpec => ({
       id: `opus-mt-${pair.from}-${pair.to}` as AiModelId,
@@ -194,6 +273,8 @@ export const MODEL_SPECS: readonly ModelSpec[] = [
 /** Folder holding a model's files: `<models>/<repo>` (transformers.js layout) or `<models>/files/<id>`. */
 export function modelDir(id: AiModelId, repo?: string): string {
   const s = modelSpec(id)
+  // An install from an earlier transformers.js repository keeps its own layout.
+  if (s.files && repo && repo !== s.repo) return join(modelsDir(), ...repo.split('/'))
   if (s.files) return join(modelsDir(), 'files', s.id)
   return join(modelsDir(), ...(repo ?? s.repo).split('/'))
 }
@@ -314,7 +395,12 @@ export async function verifyModel(id: AiModelId): Promise<ModelVerifyResult> {
   const info = (await installedInfo(id)) as { files?: Record<string, string>; repo?: string } | null
   const dir = modelDir(id, typeof info?.repo === 'string' && info.repo ? info.repo : undefined)
   const expected: Record<string, string> = { ...(info?.files ?? {}) }
-  for (const f of s.files ?? []) expected[f.name] = f.sha256
+  const current = !info?.repo || info.repo === s.repo
+  if (current)
+    for (const f of s.files ?? []) {
+      if (f.members) Object.assign(expected, f.members) // archive deleted after unpacking: check its pinned members
+      else expected[f.name] = f.sha256
+    }
   const problems: string[] = []
   const names = Object.keys(expected)
   if (!names.length) problems.push('No checksums were recorded for this download (installed by an older version). Download it again to verify it later.')
@@ -340,6 +426,8 @@ export async function deleteModel(id: AiModelId): Promise<void> {
   const s = modelSpec(id)
   const repo = await installedRepo(id)
   await rm(markerPath(id), { force: true })
-  if (s.files) await rm(modelDir(id), { recursive: true, force: true })
-  else for (const r of new Set([repo, s.repo])) await rm(join(modelsDir(), ...r.split('/')), { recursive: true, force: true })
+  if (s.files) {
+    await rm(modelDir(id), { recursive: true, force: true })
+    if (repo !== s.repo) await rm(join(modelsDir(), ...repo.split('/')), { recursive: true, force: true })
+  } else for (const r of new Set([repo, s.repo])) await rm(join(modelsDir(), ...r.split('/')), { recursive: true, force: true })
 }

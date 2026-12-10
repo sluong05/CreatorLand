@@ -20,8 +20,8 @@ export function measureClip(media: MediaAsset, clip: AudibleClip, store = true):
   if (!job) {
     job = (async () => {
       const proc =
-        span.denoise != null || span.enhance != null || span.neural != null
-          ? { denoise: span.denoise, enhance: span.enhance ?? null, ...(span.neural != null ? { neural: span.neural } : {}) }
+        span.denoise != null || span.enhance != null || span.neural != null || span.stem
+          ? { denoise: span.denoise, enhance: span.enhance ?? null, ...(span.neural != null ? { neural: span.neural } : {}), ...(span.stem ? { stem: span.stem } : {}) }
           : null
       const r = await api.audio.analyze(exportAudioPath(media), span.sourceIn, span.sourceOut, proc)
       if (!r.ok) throw new Error(r.error)

@@ -8,11 +8,14 @@
  */
 import type { AiModelId, CaptionSegment } from '../../shared/ai'
 import { join } from 'node:path'
-import { installedRepo, modelDir, modelSpec, modelsDir } from './models'
+import { installedRepo, modelDir, modelSpec, modelsDir, sha256File } from './models'
+import { rm } from 'node:fs/promises'
 import { objectAlpha, objectInput } from './objectMatte'
 import { downloadModelFile, type FetchLike } from './fileDownload'
-import { extractTarGz } from './tarGz'
+import { extractTarBz2, extractTarGz } from './tarGz'
+import { SherpaWhisper } from './sherpaWhisper'
 import type { DfnRunner } from '../../core/audio/deepFilter'
+import { SPLEETER_BINS, SPLEETER_FRAMES, type StemRunner } from '../../core/audio/spleeter'
 import { loadDeepFilterRunner } from './deepFilterEngine'
 import { kokoroFiles, loadKokoro, type KokoroEngine } from './kokoro'
 
@@ -32,18 +35,50 @@ export async function downloadFileModel(id: AiModelId, onProgress: (fraction: nu
   const spec = modelSpec(id)
   if (!spec.files) throw new Error('Not a direct-download model')
   const total = spec.files.reduce((a, f) => a + f.bytes, 0)
+  // .tar.bz2 archives take a while to unpack: the last quarter of the bar.
+  const unpackShare = spec.files.some((f) => f.name.endsWith('.tar.bz2')) ? 0.25 : 0
+  const dlShare = 1 - unpackShare
   let before = 0
   for (const f of spec.files) {
-    await downloadModelFile(f, join(modelDir(id), f.name), {
-      fetchImpl: fetchImpl ?? (await netFetch()),
-      signal,
-      onProgress: (loaded) => onProgress(Math.min(0.99, (before + loaded) / total), `Downloading ${f.name} (${Math.round((before + loaded) / 1048576)} of ${Math.round(total / 1048576)} MB)`)
-    })
-    if (f.extract) await extractTarGz(join(modelDir(id), f.name), modelDir(id), f.extract)
+    const dest = join(modelDir(id), f.name)
+    const membersOk = f.members ? await membersIntact(modelDir(id), f.members) : false
+    if (!membersOk) {
+      await downloadModelFile(f, dest, {
+        fetchImpl: fetchImpl ?? (await netFetch()),
+        signal,
+        onProgress: (loaded) => onProgress(Math.min(0.99, (dlShare * (before + loaded)) / total), `Downloading ${f.name} (${Math.round((before + loaded) / 1048576)} of ${Math.round(total / 1048576)} MB)`)
+      })
+      if (f.extract && f.name.endsWith('.tar.bz2')) {
+        const at = (dlShare * (before + f.bytes)) / total
+        await extractTarBz2(dest, modelDir(id), f.extract, (x) => onProgress(Math.min(0.99, at + unpackShare * x * (f.bytes / total)), `Unpacking ${f.name}`), signal)
+      } else if (f.extract) await extractTarGz(dest, modelDir(id), f.extract)
+      if (f.members) {
+        if (!(await membersIntact(modelDir(id), f.members))) throw new Error(`${f.name} unpacked into damaged files. Try the download again.`)
+        await rm(dest, { force: true }) // the unpacked files are checked against their published checksums from now on
+      }
+    }
     before += f.bytes
   }
 }
+
+/** Every listed file present with its published SHA-256. */
+async function membersIntact(dir: string, members: Record<string, string>): Promise<boolean> {
+  for (const [name, sum] of Object.entries(members)) if ((await sha256File(join(dir, name)).catch(() => null)) !== sum) return false
+  return true
+}
 import { quietestCut } from './pcmCuts'
+
+/** The installed sherpa-onnx Whisper files of a speech model. */
+export function sherpaWhisperFiles(id: AiModelId): { encoder: string; decoder: string; tokens: string } {
+  const spec = modelSpec(id)
+  const names = spec.files?.[0]?.extract ?? []
+  const pick = (re: RegExp) => {
+    const n = names.find((x) => re.test(x))
+    if (!n) throw new Error(`${spec.label} has no ${re.source} file`)
+    return join(modelDir(id), n)
+  }
+  return { encoder: pick(/encoder(\.int8)?\.onnx$/), decoder: pick(/decoder(\.int8)?\.onnx$/), tokens: pick(/tokens\.txt$/) }
+}
 
 export interface SpeechEngine {
   /**
@@ -51,7 +86,7 @@ export interface SpeechEngine {
    * start. With `words`, segments also carry word timestamps when the model
    * can give them (otherwise they are left out and estimated later).
    */
-  transcribe(pcm: Float32Array, opts: { language?: string; translate?: boolean; words?: boolean }): Promise<{ segments: CaptionSegment[]; language?: string }>
+  transcribe(pcm: Float32Array, opts: { language?: string; translate?: boolean; words?: boolean; /** Keep hesitations ("um", "uh") in the text (AI-006). */ verbatim?: boolean }): Promise<{ segments: CaptionSegment[]; language?: string }>
 }
 
 type WordChunk = { text: string; timestamp: [number | null, number | null] }
@@ -110,6 +145,8 @@ export interface Engines {
   translator(id: AiModelId): Promise<TranslationEngine>
   /** Kokoro neural text to speech. */
   kokoro(): Promise<KokoroEngine>
+  /** Spleeter 2-stems networks (vocal isolation / removal, AU-020). */
+  separator(): Promise<StemRunner>
 }
 
 export interface TranslationEngine {
@@ -133,9 +170,10 @@ export function transformersEngines(): Engines {
     async speech(id) {
       const spec = modelSpec(id)
       if (spec.purpose !== 'speech') throw new Error('Not a speech model')
-      const tf = await loadTf(false)
-      // An install from before word timing used the plain export; load what is on disk.
+      // An install from before the GitHub-hosted models used a transformers.js export; load what is on disk.
       const repo = await installedRepo(id)
+      if (spec.files && repo === spec.repo) return SherpaWhisper.load(sherpaWhisperFiles(id))
+      const tf = await loadTf(false)
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const asr: any = await tf.pipeline('automatic-speech-recognition', repo, { dtype: spec.dtype as never, device: 'cpu' })
       // Word timestamps need the cross-attention outputs only the "_timestamped" exports have.
@@ -206,6 +244,9 @@ export function transformersEngines(): Engines {
     async kokoro() {
       return loadKokoro(kokoroFiles(modelDir('kokoro-82m')))
     },
+    async separator() {
+      return loadSpleeter(modelDir('spleeter-2stems'))
+    },
     async translator(id) {
       const spec = modelSpec(id)
       if (spec.purpose !== 'translate') throw new Error('Not a translation model')
@@ -249,5 +290,23 @@ export function transformersEngines(): Engines {
         await m.dispose?.()
       }
     }
+  }
+}
+
+/** The two Spleeter networks as one runner (both see the same magnitudes). */
+export async function loadSpleeter(dir: string): Promise<StemRunner> {
+  const ort = await import('onnxruntime-node')
+  const opts = { executionProviders: ['cpu'], graphOptimizationLevel: 'all' as const }
+  const [voc, acc] = await Promise.all([ort.InferenceSession.create(join(dir, 'vocals.onnx'), opts), ort.InferenceSession.create(join(dir, 'accompaniment.onnx'), opts)])
+  return async (mag, splits) => {
+    const dims = [2, splits, SPLEETER_FRAMES, SPLEETER_BINS]
+    const one = async (s: typeof voc) => {
+      const r = await s.run({ [s.inputNames[0]]: new ort.Tensor('float32', mag, dims) })
+      return r[s.outputNames[0]].data as Float32Array
+    }
+    // One network at a time keeps peak memory down.
+    const vocals = await one(voc)
+    const accompaniment = await one(acc)
+    return { vocals, accompaniment }
   }
 }
