@@ -157,9 +157,9 @@ function ModelRow({ m, busy }: { m: AiModelInfo; busy: boolean }) {
         <div className="ai-model__desc">{m.description}</div>
         {m.outdated && (
           <div className="ai-model__desc" data-testid={`ai-model-outdated-${m.id}`}>
-            This download has no word timing, so animated captions estimate when each word is said.{' '}
+            This is an older download from huggingface.co. It keeps working; the current version comes from GitHub with checked files and word timing measured on the audio.{' '}
             <button type="button" className="ai-link" disabled={busy} onClick={() => void downloadModel(m.id)}>
-              {busy ? 'Updating…' : 'Update for exact word timing'}
+              {busy ? 'Updating…' : 'Update'}
             </button>
           </div>
         )}

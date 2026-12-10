@@ -36,8 +36,8 @@ export interface AiModelInfo {
   /** Bytes on disk when installed. */
   bytesOnDisk?: number
   /**
-   * Installed from an older download that has no word timestamps (speech
-   * models before word-by-word captions). Still works; word timing is estimated.
+   * Installed from an older download (speech models from huggingface.co
+   * before the GitHub-hosted sherpa-onnx export). Still works from its files.
    */
   outdated?: boolean
 }

@@ -239,6 +239,39 @@ describe('word timing', () => {
   })
 })
 
+describe('speech model catalog (GitHub-hosted)', () => {
+  it('pins every Whisper archive and its unpacked files; an older huggingface.co install keeps working', async () => {
+    const { mkdtempSync, mkdirSync, writeFileSync, existsSync } = await import('node:fs')
+    const { tmpdir } = await import('node:os')
+    process.env.CREATORLAND_MODELS = mkdtempSync(join(tmpdir(), 'cl-models-legacy-'))
+    const { MODEL_SPECS, markInstalled, listModels, modelDir, verifyModel, deleteModel, installedRepo } = await import('../../src/main/ai/models')
+    for (const id of ['whisper-tiny', 'whisper-base', 'whisper-small']) {
+      const s = MODEL_SPECS.find((m) => m.id === id)!
+      expect(s.license).toMatch(/^MIT/)
+      expect(s.files![0].url).toMatch(/^https:\/\/github\.com\/k2-fsa\/sherpa-onnx\/releases\/download\/asr-models\//)
+      expect(s.files![0].sha256).toMatch(/^[0-9a-f]{64}$/)
+      expect(Object.keys(s.files![0].members!)).toHaveLength(3)
+      for (const v of Object.values(s.files![0].members!)) expect(v).toMatch(/^[0-9a-f]{64}$/)
+    }
+    // An install from the earlier transformers.js export: its marker names the old repository.
+    const legacy = 'onnx-community/whisper-tiny_timestamped'
+    const dirOld = join(process.env.CREATORLAND_MODELS!, ...legacy.split('/'))
+    mkdirSync(join(dirOld, 'onnx'), { recursive: true })
+    writeFileSync(join(dirOld, 'onnx', 'encoder_model.onnx'), 'x')
+    await markInstalled('whisper-tiny')
+    // markInstalled records the current repo; rewrite the marker as the old version wrote it.
+    const marker = join(process.env.CREATORLAND_MODELS!, '.installed', 'whisper-tiny.json')
+    writeFileSync(marker, JSON.stringify({ id: 'whisper-tiny', repo: legacy, installedAt: new Date().toISOString(), files: { 'onnx/encoder_model.onnx': '2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881' } }))
+    expect(await installedRepo('whisper-tiny')).toBe(legacy)
+    expect(modelDir('whisper-tiny', legacy)).toBe(dirOld)
+    const info = (await listModels()).find((m) => m.id === 'whisper-tiny')!
+    expect(info).toMatchObject({ installed: true, outdated: true, path: dirOld })
+    expect(await verifyModel('whisper-tiny')).toMatchObject({ intact: true, files: 1 })
+    await deleteModel('whisper-tiny')
+    expect(existsSync(dirOld)).toBe(false)
+  })
+})
+
 // --- real model --------------------------------------------------------------
 const realDir = process.env.CREATORLAND_TEST_WHISPER
 const kokoroDir = process.env.CREATORLAND_TEST_KOKORO
