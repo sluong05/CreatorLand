@@ -158,6 +158,15 @@ describe('equal-power crossfade', () => {
     expect(clipGainAt(sb, S(4.25))).toBeCloseTo(Math.SQRT1_2)
   })
 
+  it('keeps the outgoing ramp when the incoming clip is muted', () => {
+    const { p, a, b } = twoClips()
+    b.audio.muted = true
+    setTransition(p, a.id, b.id, 'cross-dissolve', S(1))
+    const segs = resolveAudio(p)
+    expect(segs).toHaveLength(1)
+    expect(segs[0].xfadeOut).toEqual({ start: S(3.5), end: S(4.5) })
+  })
+
   it('does not extend reversed clips', () => {
     const { p, a, b } = twoClips()
     a.reverse = true
@@ -213,6 +222,6 @@ describe('pan and channel select', () => {
     delete doc.clips[a.id].audio.pan
     delete doc.clips[a.id].audio.channels
     const m = migrateProject(doc)
-    expect(m.clips[a.id].type === 'audio' && m.clips[a.id].audio).toMatchObject({ pan: 0, channels: 'stereo' })
+    expect((m.clips[a.id] as AudioClip).audio).toMatchObject({ pan: 0, channels: 'stereo' })
   })
 })

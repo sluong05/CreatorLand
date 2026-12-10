@@ -772,13 +772,16 @@ export function resolveAudio(p: Project): AudioSegment[] {
 /** Clips farther apart than this (µs) at a transition are not crossfaded. */
 const XFADE_ADJACENT_TOLERANCE = 1000
 
-/** Timeline µs of unused source after (`after`) or before a segment, usable to extend it. */
-function sourceHandle(p: Project, seg: AudioSegment, after: boolean): Micros {
-  if (seg.reverse || seg.speed <= 0) return 0
-  if ((seg.clip.type === 'video' || seg.clip.type === 'audio') && seg.clip.speedCurve) return 0
-  if (!after) return Math.max(0, Math.floor(seg.sourceIn / seg.speed))
-  const total = p.media[seg.mediaId]?.duration ?? 0
-  return Math.max(0, Math.floor((total - (seg.sourceIn + seg.duration * seg.speed)) / seg.speed))
+/**
+ * Timeline µs of unused source after (`after`) or before a clip, usable to
+ * extend its audio. Clips without timed media (images, text...) aren't limited.
+ */
+function sourceHandle(p: Project, clip: Clip, after: boolean): Micros {
+  if (clip.type !== 'video' && clip.type !== 'audio') return Infinity
+  if (clip.reverse || clip.speed <= 0 || clip.speedCurve || (clip.type === 'video' && clip.freezeFrame)) return 0
+  if (!after) return Math.max(0, Math.floor(clip.sourceIn / clip.speed))
+  const total = p.media[clip.mediaId]?.duration ?? 0
+  return Math.max(0, Math.floor((total - (clip.sourceIn + clip.duration * clip.speed)) / clip.speed))
 }
 
 /**
@@ -796,15 +799,17 @@ function applyTransitionCrossfades(p: Project, segs: AudioSegment[]): void {
   for (const tr of transitions) {
     const w = transitionWindow(tr, p)
     const fromClip = p.clips[tr.fromClipId]
-    if (!w || !fromClip || w.end <= w.start) continue
+    const toClip = p.clips[tr.toClipId]
+    if (!w || !fromClip || !toClip || w.end <= w.start) continue
     if (Math.abs(clipEnd(fromClip) - w.cut) > XFADE_ADJACENT_TOLERANCE) continue
     const a = byClip.get(tr.fromClipId)
     const b = byClip.get(tr.toClipId)
     if (!a && !b) continue
     // Already extended by another transition on the same edge (shouldn't happen): leave it.
     if ((a && a.xfadeOut) || (b && b.xfadeIn)) continue
-    const R = a ? Math.min(w.end - w.cut, sourceHandle(p, a, true)) : 0
-    const L = b ? Math.min(w.cut - w.start, sourceHandle(p, b, false)) : 0
+    // Spans come from both clips (audible or not), so muting one side doesn't move the other's ramp.
+    const R = Math.min(w.end - w.cut, sourceHandle(p, fromClip, true))
+    const L = Math.min(w.cut - w.start, sourceHandle(p, toClip, false))
     if (L + R > 0) {
       const span = { start: w.cut - L, end: w.cut + R }
       if (a) {
