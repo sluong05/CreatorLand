@@ -20,7 +20,16 @@ import type { Micros } from './time'
 
 export type Id = string
 
-export const PROJECT_SCHEMA_VERSION = 1
+/**
+ * Project file format version (PM-022). History:
+ *  1: first release.
+ *  2: batch 1–4 data that a schema-1 build would silently drop or misrender
+ *     (compound clips in `sequences`, `visual.masks[]`, clip markers, speed
+ *     curves, the separate LUT slot, stable imported-LUT ids, non-destructive
+ *     cutouts…). The 1 → 2 step is structural only (see migrations.ts); its
+ *     purpose is that older builds refuse these files instead of damaging them.
+ */
+export const PROJECT_SCHEMA_VERSION = 2
 
 // ---------------------------------------------------------------------------
 // Project
