@@ -455,3 +455,42 @@ describe('multi-clip helpers', () => {
     expect(sharedGroups([])).toEqual([])
   })
 })
+
+describe('multi-clip edits', () => {
+  it('sets a value on all clips in one undo step; merges slider drags', async () => {
+    const { setAnimatableOnClips, editClips, animatableAt } = await import('@core/timeline/attributes')
+    const p = baseProject()
+    const ids = [vid(p, 0).id, vid(p, S(10)).id, img(p, S(20)).id]
+    const store = createEditorStore(p)
+    store.getState().apply('Opacity', (d) => setAnimatableOnClips(d, ids, 'visual.opacity', 0.7, 0), { mergeKey: 'drag-1' })
+    store.getState().apply('Opacity', (d) => setAnimatableOnClips(d, ids, 'visual.opacity', 0.5, 0), { mergeKey: 'drag-1' })
+    for (const id of ids) expect((store.getState().project.clips[id] as VideoClip).visual.opacity).toBe(0.5)
+    expect(store.getState().history.past).toHaveLength(1)
+    store.getState().undo()
+    for (const id of ids) expect((store.getState().project.clips[id] as VideoClip).visual.opacity).toBe(1)
+    // A clip animating the property gets a key at the playhead instead.
+    const q = baseProject()
+    const a = vid(q, 0)
+    const b = vid(q, S(10))
+    upsertKeyframe(a.keyframes, 'visual.opacity', 0, 1, 'linear')
+    upsertKeyframe(a.keyframes, 'visual.opacity', S(4), 0, 'linear')
+    setAnimatableOnClips(q, [a.id, b.id], 'visual.opacity', 0.3, S(2))
+    expect(a.keyframes['visual.opacity']).toHaveLength(3)
+    expect(animatableAt(a, 'visual.opacity', S(2))).toBeCloseTo(0.3)
+    expect(a.visual.opacity).toBe(1)
+    expect(b.visual.opacity).toBe(0.3)
+    // Audio clips have no opacity: skipped; nothing applicable throws.
+    const au = aud(q, 0)
+    expect(setAnimatableOnClips(q, [a.id, au.id], 'visual.opacity', 0.2, 0)).toBe(1)
+    expect(() => setAnimatableOnClips(q, [au.id], 'visual.opacity', 0.2, 0)).toThrow()
+    expect(setAnimatableOnClips(q, [au.id], 'audio.volume', 0.5, 0)).toBe(1)
+    expect(au.audio.volume).toBe(0.5)
+    // Locked tracks are left alone.
+    const t = addTrack(q, 'video', 0)
+    const l = vid(q, 0, t.id)
+    t.locked = true
+    expect(() => editClips(q, [l.id], (c) => void (c.name = 'x'))).toThrow(/locked/)
+    expect(editClips(q, [l.id, b.id], (c) => void (c.name = 'x'))).toBe(1)
+    expect(l.name).not.toBe('x')
+  })
+})

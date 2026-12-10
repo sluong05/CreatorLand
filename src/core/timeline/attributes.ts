@@ -18,8 +18,9 @@
  * Pure functions on plain objects / immer drafts; edits go through
  * `editorStore.apply` like every other operation.
  */
+import { setAnimatable } from '../composition/canvasEdit'
 import { cloneModel, createId } from '../model/ids'
-import { sliceKeyframes } from '../model/keyframes'
+import { evaluateProperty, sliceKeyframes } from '../model/keyframes'
 import { clipsOnTrack, getTrack, isMediaClip } from '../model/queries'
 import type { Micros } from '../model/time'
 import type { Clip, ClipType, Id, Keyframe, KeyframeMap, Project } from '../model/types'
@@ -374,4 +375,49 @@ export function sharedGroups(clips: readonly Clip[]): AttributeGroupId[] {
   if (!clips.length) return []
   const sets = clips.map((c) => new Set(clipAttributeGroups(c)))
   return ATTRIBUTE_GROUPS.map((g) => g.id).filter((id) => sets.every((s) => s.has(id)))
+}
+
+/** Clip-local time of the playhead, clamped into the clip. */
+export function localTimeIn(c: Clip, playhead: Micros): Micros {
+  return Math.max(0, Math.min(c.duration, playhead - c.start))
+}
+
+/** A numeric property of a clip as seen at the playhead (keyframes evaluated). */
+export function animatableAt(c: Clip, path: string, playhead: Micros): number | undefined {
+  return evaluateProperty(c, path, localTimeIn(c, playhead))
+}
+
+/**
+ * Multi-clip edit: run `fn` on every listed clip that exists and is not on a
+ * locked track (and passes `accept`). Returns how many clips were edited;
+ * throws when none could be, so a failed edit leaves no undo step.
+ */
+export function editClips(p: Project, ids: readonly Id[], fn: (c: Clip) => void, accept: (c: Clip) => boolean = () => true): number {
+  let n = 0
+  let locked = 0
+  for (const id of [...new Set(ids)]) {
+    const c = p.clips[id]
+    if (!c || !accept(c)) continue
+    if (getTrack(p, c.trackId)?.locked) {
+      locked++
+      continue
+    }
+    fn(c)
+    n++
+  }
+  if (!n) throw new TimelineError(locked ? 'The selected clips are on locked tracks' : 'None of the selected clips have this setting')
+  return n
+}
+
+/**
+ * Set a keyframable number on several clips: clips animating that property get
+ * a keyframe at the playhead (like single-clip editing), the rest a static value.
+ */
+export function setAnimatableOnClips(p: Project, ids: readonly Id[], path: string, value: number, playhead: Micros): number {
+  return editClips(
+    p,
+    ids,
+    (c) => setAnimatable(c as never, path, value, localTimeIn(c, playhead)),
+    (c) => getField(c, path) !== undefined || !!c.keyframes[path]?.length
+  )
 }

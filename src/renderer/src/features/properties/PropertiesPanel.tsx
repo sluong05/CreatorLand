@@ -20,6 +20,7 @@ import { coverWholeTimeline } from '@core/timeline/adjustment'
 import { toast } from '../../state/ui'
 import { isBlurRegion } from '@core/timeline/blurRegion'
 import { BlurRegionSection } from './BlurRegionSection'
+import { MultiClipProperties } from '../attributes/MultiClipProperties'
 
 
 function updateClip(id: Id, label: string, key: string, fn: (c: Clip) => void) {
@@ -254,7 +255,7 @@ export function PropertiesPanel() {
         {clip ? <ClipProperties clip={clip} project={project} /> : selection.length > 1 ? (
           <>
             <MultiSelectionTools project={project} ids={selection} />
-            <p className="library-note">Multi-clip editing arrives with the timeline phase.</p>
+            <MultiClipProperties project={project} ids={selection} />
           </>
         ) : <ProjectProperties project={project} />}
       </div>
