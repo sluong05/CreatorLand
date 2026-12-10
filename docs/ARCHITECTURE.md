@@ -701,6 +701,28 @@ All run on the Mac; no cloud APIs.
 - **Object-model fallback**: reframe (`method: 'object'`) and body-effect cutouts use ISNet / U²-Net when MODNet is missing.
   Body effects `clone` and `flame`.
 
+### 5c.3 Image AI: upscale, object removal, 3D photo (stream 4D)
+
+- **Models** (all optional downloads from GitHub, SHA-256 pinned, in `models.ts`): `realesr-general-x4v3` (official
+  Real-ESRGAN `.pth`, BSD-3), `lama-inpaint` (OpenCV Zoo LaMa ONNX, Apache-2.0, media.githubusercontent.com pinned to a
+  commit), `depth-anything-v2-small` (fabio-sim ONNX export, Apache-2.0). Purposes `upscale` / `inpaint` / `depth`.
+- **Real-ESRGAN without PyTorch**: `torchWeights.ts` reads the checkpoint zip with a data-only unpickler (no code runs;
+  only `OrderedDict` and `_rebuild_tensor_v2` are understood), `upscaler.ts` `compactNetOnnx` builds SRVGGNetCompact
+  (conv/PReLU chain, DepthToSpace CRD, + nearest ×4 of the input) and `onnxWriter.ts` serialises the ONNX protobuf; the
+  session is created from the bytes in memory. `upscaleRgba` runs overlapping tiles (border discarded), alpha bilinear;
+  `areaResize` to the target (2× = ×4 then area average; caps `UPSCALE_MAX_VIDEO` 3840, `UPSCALE_MAX_PHOTO` 6144).
+- **Object removal** (`inpaint.ts`): strokes (`InpaintStroke`, normalized, `core/ai/inpaintMask.ts` sanitize/rasterize)
+  → widened mask → crop ≈2.2× the hole (≥ 256 px) → 512² LaMa → scaled back and blended only inside the feathered mask
+  (outside pixels bit-exact). Video: the same plan every frame, `steadyFill` blends small frame-to-frame changes.
+- **3D photo** (`parallax.ts`): Depth Anything (518², ImageNet norm, min–max, 3×3 smoothed) → per frame backward warp
+  (fixed-point inverse of p = c + (q − c)·s(d) + t(d), overscan 1.06), camera presets push-in / sweep / orbit.
+- **Jobs** `upscale` / `inpaint` / `photo3d` (heavy, AI worker; `transformFrames` in `tasks.ts`): photo → PNG; video →
+  H.264 MP4 (`writeFrames({opaque})`, BT.709, AAC of the span) or VP9+alpha for `.webm` sources. Files in
+  `Generated/{Upscaled,Object removed,3D photos}` named by input hash (reruns reuse them). Renderer (`aiActions.ts`):
+  the clip's media is swapped in one undo step (`sourceIn` 0); 3D photo uses `replaceClipMedia` (image → video clip).
+  UI: AI tab sections Enhance quality / Remove object (`RemoveObjectDialog.tsx`) / 3D photo; commands `upscaleClip`,
+  `removeObject`, `photo3d` (no default shortcuts). Stand-ins in `fakeEngines.ts` (nearest ×4, diffusion fill, luma depth).
+
 ## 5g. Video / canvas tools (stream 1G)
 
 - **Reverse** (`core/speed/speedOps.ts` `setClipsReverse`, command `reverseClip`): flips `clip.reverse` on
