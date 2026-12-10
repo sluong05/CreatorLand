@@ -153,6 +153,15 @@ export function needsSpeech(media: MediaAsset | undefined, clip: AudibleClip): b
 export function clipSpeechSpans(clip: AudibleClip, media: MediaAsset | undefined): [number, number][] | null {
   const s = currentSpeech(media)
   if (!s) return null
+  return clipSourceSpans(clip, s.regions)
+}
+
+/**
+ * Timeline spans [start, end) where a clip plays the given SOURCE spans (flat
+ * [start0, end0, ...] in source µs), with speed, reverse and speed curves
+ * applied and clipped to the clip. Sorted by start. Freeze frames play none.
+ */
+export function clipSourceSpans(clip: AudibleClip, regions: readonly number[]): [number, number][] {
   if (clip.type === 'video' && clip.freezeFrame) return []
   const span = clip.duration * clip.speed
   const s0 = clip.sourceIn
@@ -162,7 +171,7 @@ export function clipSpeechSpans(clip: AudibleClip, media: MediaAsset | undefined
     return clip.reverse ? curvedLocalAt(clip, span - off) : curvedLocalAt(clip, off)
   }
   const out: [number, number][] = []
-  const r = s.regions
+  const r = regions
   for (let i = 0; i + 1 < r.length; i += 2) {
     const a = Math.max(r[i], s0)
     const b = Math.min(r[i + 1], s1)
@@ -175,6 +184,16 @@ export function clipSpeechSpans(clip: AudibleClip, media: MediaAsset | undefined
     if (end > start) out.push([start, end])
   }
   return out.sort((x, y) => x[0] - y[0])
+}
+
+/** Timeline time at which a clip plays SOURCE time `src`, or null when the clip doesn't play it. */
+export function clipTimeForSource(clip: AudibleClip, src: number): Micros | null {
+  if (clip.type === 'video' && clip.freezeFrame) return null
+  const span = clip.duration * clip.speed
+  const off = src - clip.sourceIn
+  if (off < 0 || off > span) return null
+  const local = clip.reverse ? curvedLocalAt(clip, span - off) : curvedLocalAt(clip, off)
+  return Math.round(clip.start + Math.max(0, Math.min(clip.duration, local)))
 }
 
 /** Total seconds of detected speech in a clip (for the UI). */

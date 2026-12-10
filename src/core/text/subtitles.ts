@@ -133,13 +133,14 @@ export function addSubtitleCue(p: Project, at: Micros, opts: { trackId?: Id; tex
   return addClip(p, subtitleClip(track.id, at, duration, opts.text ?? 'Subtitle', styleFor(p, track.id, at))) as TextClip
 }
 
-/** Apply one cue's text style (font, colors, box, position) to every cue on its track. */
-export function applySubtitleStyleToTrack(p: Project, sourceClipId: Id): number {
+/** Apply one cue's text style (font, colors, box, position) to every cue on its track (or only to `onlyIds`). */
+export function applySubtitleStyleToTrack(p: Project, sourceClipId: Id, onlyIds?: readonly Id[]): number {
+  const only = onlyIds ? new Set(onlyIds) : null
   const src = p.clips[sourceClipId]
   if (!src || src.type !== 'text') throw new TimelineError('Select a subtitle first')
   let n = 0
   for (const c of clipsOnTrack(p, src.trackId)) {
-    if (c.type !== 'text' || c.id === src.id) continue
+    if (c.type !== 'text' || c.id === src.id || (only && !only.has(c.id))) continue
     // The look is shared; each cue keeps its own text and word timing.
     c.text = { ...cloneModel(src.text), content: c.text.content, words: c.text.words }
     if (!c.text.words) delete c.text.words
