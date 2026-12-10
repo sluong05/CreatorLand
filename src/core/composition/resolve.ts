@@ -30,7 +30,7 @@ import { extendedTransitionStyle } from '../effects/transitions'
 import { isPhotoFrame } from './photoFrame'
 import { applyTransitionParams, transitionProgress } from '../effects/transitionParams'
 import { COLOR_ANIMATABLE_PATHS, createColorGrade, gradeIsNeutral, HSL_HUES, WHEELS } from '../effects/colorGrade'
-import type { PhotoFrame } from '../model/types'
+import type { ClipCutout, PhotoFrame } from '../model/types'
 import type {
   AnimationPreset,
   AudibleClip,
@@ -897,10 +897,21 @@ function buildLayer(p: Project, clip: VisualClip, t: Micros, z: number, opts: Re
       if (layer.frameMix) layer.frameMix = layer.frameMix.map((m) => ({ ...m, time: shift(m.time) }))
       layer.variant = { path: derived.path, offset: derived.startUs, ...(derived.flowFps ? { fps: derived.flowFps } : {}) }
     }
+    // MK-012: background removed -> decode the cutout render where it covers the source (it was made from the original).
+    const cut = activeCutout(v.cutout)
+    if (cut && !derived && layer.sourceTime >= cut.startUs && layer.sourceTime <= cut.endUs) {
+      const last = Math.max(0, cut.endUs - cut.startUs - 1)
+      const shift = (x: number) => Math.round(clamp(x - cut.startUs, 0, last))
+      layer.sourceTime = shift(layer.sourceTime)
+      if (layer.frameMix) layer.frameMix = layer.frameMix.map((m) => ({ ...m, time: shift(m.time) }))
+      layer.variant = { path: cut.path, offset: cut.startUs }
+    }
   } else if (clip.type === 'image') {
     layer.mediaId = clip.mediaId
     const animated = p.media[clip.mediaId]?.animation
-    if (animated && animated.frames > 1 && animated.duration > 0) layer.imageTime = animatedImageTime(local, animated.duration)
+    const cut = activeCutout(v.cutout)
+    if (cut) layer.variant = { path: cut.path, offset: 0 }
+    else if (animated && animated.frames > 1 && animated.duration > 0) layer.imageTime = animatedImageTime(local, animated.duration)
   } else if (clip.type === 'text') {
     layer.text = textPropsAt(clip, local)
     layer.textReveal = anim.reveal
@@ -1316,4 +1327,9 @@ export function clipGainAt(seg: AudioSegment, t: Micros): number {
 /** Total linear gain of a segment at timeline time `t` (clip envelope × track × master). */
 export function gainAt(seg: AudioSegment, t: Micros): number {
   return clipGainAt(seg, t) * seg.trackGain * seg.masterGain
+}
+
+/** A clip's cutout when it is switched on and its file is known (MK-012). */
+function activeCutout(c: ClipCutout | null | undefined): (ClipCutout & { path: string }) | null {
+  return c && c.enabled && typeof c.path === 'string' && c.path ? (c as ClipCutout & { path: string }) : null
 }

@@ -19,6 +19,8 @@ import type { LibraryPackKind, PackInfo } from '../../shared/ipc'
 import { cacheSubdir, projectsRoot } from '../services/appPaths'
 import { InFlight, produceAtomically } from '../media/cache'
 import { allowGeneratedRoot, registerPaths } from '../media/pathPolicy'
+import type { Project } from '../../core/model/types'
+import { exists, forEachLutRef, isStableLutId, lutEntry, noteRename, relForLegacy, serial, stableLutId, syncRegistry } from './lutIds'
 
 /** Bump when the synth or sticker art changes so caches regenerate. */
 export const BUILTIN_VERSION = 1
@@ -115,7 +117,21 @@ export async function listPacks(kind: LibraryPackKind): Promise<PackInfo[]> {
     packs.push({ name: d.name, files: files.map((path) => ({ name: basename(path), path })) })
   }
   packs.sort((a, b) => a.name.localeCompare(b.name))
+  if (kind === 'luts') await assignLutIds(packs)
   return packs
+}
+
+/** CO-011: give imported LUTs (direct children of a pack folder) their stable ids. */
+async function assignLutIds(packs: PackInfo[]): Promise<void> {
+  const root = normalize(packKindDir('luts'))
+  const rel = (p: string) => normalize(p).slice(root.length + 1).split(sep).join('/')
+  const rels = packs.flatMap((p) => p.files.map((f) => rel(f.path))).filter((r) => r.split('/').length === 2)
+  const ids = await serial(() => syncRegistry(root, rels))
+  for (const p of packs)
+    for (const f of p.files) {
+      const id = ids.get(rel(f.path))
+      if (id) f.id = stableLutId(id)
+    }
 }
 
 /**
@@ -216,6 +232,13 @@ export async function renamePackFile(kind: LibraryPackKind, pack: string, file: 
   const to = packFilePath(kind, pack, name)
   if (!to) throw new Error('That name cannot be used')
   if (name.toLowerCase() !== file.toLowerCase() && (await stat(to).catch(() => null))) throw new Error(`“${stem}” already exists in this pack`)
+  if (kind === 'luts') {
+    // Keep the LUT's stable id (CO-011): make sure it has one, then move it with the file.
+    await listPacks('luts')
+    await rename(from, to)
+    await serial(() => noteRename(normalize(packKindDir('luts')), `${pack}/${file}`, `${pack}/${name}`))
+    return name
+  }
   await rename(from, to)
   return name
 }
@@ -229,9 +252,64 @@ export function lutPathForId(id: string): string | null {
   return p.startsWith(root + sep) ? p : null
 }
 
-export async function readLut(id: string): Promise<string> {
+/**
+ * Library path of a LUT reference: a stable id (`user:#<uuid>`, CO-011), or an
+ * older path id (`user:<pack>/<file>`) followed through later renames.
+ */
+export async function lutFileForId(id: string): Promise<string | null> {
+  const root = normalize(packKindDir('luts'))
+  if (isStableLutId(id)) {
+    let e = await lutEntry(root, id)
+    if (!e || !(await exists(join(root, e.rel)))) {
+      await listPacks('luts') // renamed or re-imported outside the app: match by content
+      e = await lutEntry(root, id)
+    }
+    return e ? lutPathForId(`user:${e.rel}`) : null
+  }
   const p = lutPathForId(id)
-  if (!p) throw new Error('Invalid LUT reference')
+  if (!p || (await exists(p))) return p
+  const m = await relForLegacy(root, id.slice('user:'.length))
+  return m ? lutPathForId(`user:${m.rel}`) : p
+}
+
+/** Stable id for a path id (`user:<pack>/<file>`), or null if that LUT isn't in the library. */
+export async function stableIdForLegacy(id: string): Promise<string | null> {
+  if (isStableLutId(id) || !lutPathForId(id)) return null
+  const root = normalize(packKindDir('luts'))
+  let m = await relForLegacy(root, id.slice('user:'.length))
+  if (!m && (await exists(lutPathForId(id)!))) {
+    await listPacks('luts')
+    m = await relForLegacy(root, id.slice('user:'.length))
+  }
+  return m ? stableLutId(m.id) : null
+}
+
+/** Rewrite path LUT ids in `project` (top level + compound clips) to stable ids. Returns how many changed. */
+export async function migrateLutRefs(project: Pick<Project, 'clips' | 'sequences'>): Promise<number> {
+  const legacy = new Set<string>()
+  forEachLutRef(project, (r) => {
+    if (r.presetId.startsWith('user:') && !isStableLutId(r.presetId) && lutPathForId(r.presetId)) legacy.add(r.presetId)
+  })
+  if (!legacy.size) return 0
+  const map = new Map<string, string>()
+  for (const id of legacy) {
+    const s = await stableIdForLegacy(id).catch(() => null)
+    if (s) map.set(id, s)
+  }
+  let n = 0
+  forEachLutRef(project, (r) => {
+    const s = map.get(r.presetId)
+    if (s) {
+      r.presetId = s
+      n++
+    }
+  })
+  return n
+}
+
+export async function readLut(id: string): Promise<string> {
+  const p = isStableLutId(id) || id.startsWith('user:') ? await lutFileForId(id) : null
+  if (!p) throw new Error(isStableLutId(id) ? 'LUT file not found in the library' : 'Invalid LUT reference')
   const st = await stat(p).catch(() => null)
   if (!st) throw new Error('LUT file not found in the library')
   if (st.size > 64 * 1024 * 1024) throw new Error('LUT file too large')

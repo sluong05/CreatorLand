@@ -10,6 +10,8 @@ import { loadFonts, reloadFonts } from './fonts'
 import { projectFontFamilies } from '@core/text/fontUsage'
 
 const loaded = new Set<string>()
+/** Content hashes of the loaded imported font files, by lower-case family (render-cache keys, CO-011). */
+const fontHashes = new Map<string, Set<string>>()
 let pending: Promise<string[]> | null = null
 
 /** Load every imported font file not loaded yet. Returns the imported family names. */
@@ -29,10 +31,16 @@ export function registerUserFonts(force = false): Promise<string[]> {
       try {
         const r = await api.text.readUserFont(f.file)
         if (!r.ok) continue
-        const face = new FontFace(f.family, new Uint8Array(r.value).buffer as ArrayBuffer)
+        const bytes = new Uint8Array(r.value)
+        const face = new FontFace(f.family, bytes.buffer as ArrayBuffer)
         await face.load()
         document.fonts.add(face)
         loaded.add(key)
+        const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
+        const hex = Array.from(digest.slice(0, 16), (b) => b.toString(16).padStart(2, '0')).join('')
+        const fam = f.family.toLowerCase()
+        if (!fontHashes.has(fam)) fontHashes.set(fam, new Set())
+        fontHashes.get(fam)!.add(hex)
       } catch {
         /* unreadable font: skipped (reported as missing when used) */
       }
@@ -40,6 +48,29 @@ export function registerUserFonts(force = false): Promise<string[]> {
     return [...new Set(list.map((f) => f.family))]
   })()
   return pending
+}
+
+/**
+ * Imported font files the project's text uses: family -> sorted content hashes
+ * (families that are not imported fonts are left out). Part of render-cache keys.
+ */
+export function userFontIdentity(p: Project): Record<string, string[]> {
+  const fams = new Set<string>()
+  const scan = (clips: Project['clips']) => {
+    for (const c of Object.values(clips)) {
+      if (c.type !== 'text') continue
+      if (c.text.fontFamily) fams.add(c.text.fontFamily.toLowerCase())
+      for (const r of c.text.runs ?? []) if (r.fontFamily) fams.add(r.fontFamily.toLowerCase())
+    }
+  }
+  scan(p.clips)
+  for (const s of Object.values(p.sequences ?? {})) scan(s.clips)
+  const out: Record<string, string[]> = {}
+  for (const f of [...fams].sort()) {
+    const h = fontHashes.get(f)
+    if (h) out[f] = [...h].sort()
+  }
+  return out
 }
 
 /** Pick and import font files, load them and refresh the font lists. Returns the new families (null = cancelled). */

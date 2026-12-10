@@ -13,17 +13,37 @@ import { rootView } from '../timeline/compound'
 
 type Migration = (raw: Record<string, unknown>) => Record<string, unknown>
 
-/** MIGRATIONS[n] upgrades a schemaVersion n document to n+1. */
-const MIGRATIONS: Record<number, Migration> = {}
+/**
+ * MIGRATIONS[n] upgrades a schemaVersion n document to n+1. Every step must
+ * exist for 1 .. PROJECT_SCHEMA_VERSION - 1 (tests/core/schemaMigrations.test.ts).
+ */
+export const MIGRATIONS: Record<number, Migration> = {
+  // 1 -> 2 (PM-022): every field added since schema 1 is optional and filled
+  // by fillOptionalDefaults, so the step only normalises containers that
+  // schema-1 files may lack or hold in an older shape.
+  1: (doc) => {
+    if (doc.sequences != null && (typeof doc.sequences !== 'object' || Array.isArray(doc.sequences))) delete doc.sequences
+    if (!Array.isArray(doc.markers)) doc.markers = []
+    return doc
+  }
+}
 
 export class ProjectFormatError extends Error {}
+
+/** The file was written by a newer CreatorLand (higher schema). Never opened, never replaced by its backup. */
+export class NewerProjectError extends ProjectFormatError {
+  constructor(readonly fileVersion: number) {
+    super(
+      `This project was saved by a newer version of CreatorLand (project format ${fileVersion}; this version reads up to ${PROJECT_SCHEMA_VERSION}). Update CreatorLand to open it. The file was not changed.`
+    )
+  }
+}
 
 export function migrateProject(raw: unknown): Project {
   if (!raw || typeof raw !== 'object') throw new ProjectFormatError('Project file is not a JSON object')
   let doc = raw as Record<string, unknown>
   let version = typeof doc.schemaVersion === 'number' ? doc.schemaVersion : 0
-  if (version > PROJECT_SCHEMA_VERSION)
-    throw new ProjectFormatError(`Project was saved by a newer CreatorLand (schema ${version}); please update the app`)
+  if (version > PROJECT_SCHEMA_VERSION) throw new NewerProjectError(version)
   while (version < PROJECT_SCHEMA_VERSION) {
     const step = MIGRATIONS[version]
     if (!step) throw new ProjectFormatError(`No migration from schema ${version}`)
@@ -120,6 +140,18 @@ function fillClipDefaults(raw: unknown): void {
     }
     if (ok.length) c.markers = ok
     else delete c.markers
+  }
+  // Background removal (MK-012): a well-formed cutout or none.
+  for (const c of Object.values(clips) as { visual?: Record<string, unknown> }[]) {
+    const v = c?.visual
+    if (!v || v.cutout == null) continue
+    const k = v.cutout as Record<string, unknown>
+    if (typeof k !== 'object' || typeof k.enabled !== 'boolean' || !Number.isFinite(k.startUs) || !Number.isFinite(k.endUs)) {
+      delete v.cutout
+      continue
+    }
+    if (k.subject !== 'object') k.subject = 'people'
+    if (k.path !== undefined && typeof k.path !== 'string') delete k.path
   }
 }
 

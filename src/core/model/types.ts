@@ -20,7 +20,16 @@ import type { Micros } from './time'
 
 export type Id = string
 
-export const PROJECT_SCHEMA_VERSION = 1
+/**
+ * Project file format version (PM-022). History:
+ *  1: first release.
+ *  2: batch 1–4 data that a schema-1 build would silently drop or misrender
+ *     (compound clips in `sequences`, `visual.masks[]`, clip markers, speed
+ *     curves, the separate LUT slot, stable imported-LUT ids, non-destructive
+ *     cutouts…). The 1 → 2 step is structural only (see migrations.ts); its
+ *     purpose is that older builds refuse these files instead of damaging them.
+ */
+export const PROJECT_SCHEMA_VERSION = 2
 
 // ---------------------------------------------------------------------------
 // Project
@@ -1074,6 +1083,30 @@ export interface VisualProps {
    * grows it; `feather` softens it (Gaussian sigma). Absent = untouched.
    */
   matte?: MatteRefine | null
+  /**
+   * Background removal (MK-012), non-destructive: the clip keeps its original
+   * media; while `enabled`, preview and export decode the generated cutout
+   * (transparent WebM / PNG) for source times it covers, the original elsewhere.
+   * Absent = never cut out.
+   */
+  cutout?: ClipCutout | null
+}
+
+/** A clip's generated background-removal render (MK-012). */
+export interface ClipCutout {
+  enabled: boolean
+  /** What was kept: people, or the main subject of any kind. */
+  subject: 'people' | 'object'
+  /** Matte smoothing over time used for the render (0..0.85). */
+  smoothing?: number
+  /** The generated file (Generated/Cutouts). Absent = missing (e.g. project from another Mac): render again. */
+  path?: string
+  /** Source span the file covers (µs; its time 0 = source time `startUs`). 0/0 for photos. */
+  startUs: Micros
+  endUs: Micros
+  /** Pixel size of the render (the source's display size, capped at 4096 on the long side). */
+  width?: number
+  height?: number
 }
 
 export interface MatteRefine {

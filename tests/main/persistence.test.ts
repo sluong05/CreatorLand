@@ -72,6 +72,12 @@ describe('save and open', () => {
     await expect(writeProjectFile(join(dir, 'a.cland'), p)).rejects.toThrow(/invalid/)
     writeFileSync(join(dir, 'b.cland'), JSON.stringify({ ...projectWith('/x.mp4'), schemaVersion: 999 }))
     await expect(readProjectFile(join(dir, 'b.cland'))).rejects.toThrow(/newer/)
+    // PM-022: an older backup next to a newer-format file must not open in its place, and the file stays untouched.
+    const newer = JSON.stringify({ ...projectWith('/x.mp4'), schemaVersion: 999 })
+    writeFileSync(join(dir, 'n.cland'), newer)
+    writeFileSync(join(dir, 'n.cland.bak'), JSON.stringify(projectWith('/x.mp4')))
+    await expect(readProjectFile(join(dir, 'n.cland'))).rejects.toThrow(/newer version of CreatorLand.*Update CreatorLand/)
+    expect(readFileSync(join(dir, 'n.cland'), 'utf8')).toBe(newer)
     writeFileSync(join(dir, 'c.cland'), 'nonsense')
     await expect(readProjectFile(join(dir, 'c.cland'))).rejects.toThrow(/damaged/)
   })

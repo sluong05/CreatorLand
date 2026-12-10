@@ -795,7 +795,7 @@ export interface CreatorLandApi {
     removePackFile(kind: LibraryPackKind, pack: string, file: string): Promise<boolean>
     /** Rename one file of a pack, keeping its extension; returns the new file name (CO-011). */
     renamePackFile(kind: LibraryPackKind, pack: string, file: string, name: string): Promise<Result<string>>
-    /** Text of an imported .cube LUT, by FilterRef id `user:<pack>/<file>`. */
+    /** Text of an imported .cube LUT, by FilterRef id: `user:#<uuid>` (stable, CO-011) or legacy `user:<pack>/<file>`. */
     readLut(id: string): Promise<Result<string>>
   }
   menu: {
@@ -884,7 +884,8 @@ export type LibraryPackKind = 'stickers' | 'sounds' | 'luts'
 
 export interface PackInfo {
   name: string
-  files: { name: string; path: string }[]
+  /** `id`: stable LUT id (`user:#<uuid>`, CO-011); LUT packs only. */
+  files: { name: string; path: string; id?: string }[]
 }
 
 /** A font the user imported (TX-006). */

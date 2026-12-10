@@ -38,7 +38,8 @@ export function validateSpec(raw: unknown): AiJobSpec {
         span: validSpan(s.span),
         image: s.image === true,
         ...(s.subject === 'object' ? { subject: 'object' as const } : {}),
-        ...(s.smoothing !== undefined ? { smoothing: num(s.smoothing, 0, 0.85) } : {})
+        ...(s.smoothing !== undefined ? { smoothing: num(s.smoothing, 0, 0.85) } : {}),
+        ...(s.sourceSize === true ? { sourceSize: true } : {})
       }
     case 'reframe':
       return { kind: 'reframe', span: validSpan(s.span), ...(s.samplesPerSecond ? { samplesPerSecond: num(s.samplesPerSecond, 1, 10) } : {}) }

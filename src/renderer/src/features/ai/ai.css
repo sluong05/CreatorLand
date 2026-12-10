@@ -226,3 +226,11 @@
 .ai-model__problem {
   color: var(--danger);
 }
+/* AI-040: Download / install from a folder */
+.ai-model__get {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  flex-shrink: 0;
+}

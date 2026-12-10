@@ -88,7 +88,19 @@ export interface SourceSpan {
 export type AiJobSpec =
   | { kind: 'download'; modelId: AiModelId }
   | { kind: 'captions'; modelId: AiModelId; span: SourceSpan; language?: string; translate?: boolean }
-  | { kind: 'cutout'; span: SourceSpan; image?: boolean; subject?: CutoutSubject; /** Matte smoothing over time, 0..0.85 (default 0.25). */ smoothing?: number }
+  | {
+      kind: 'cutout'
+      span: SourceSpan
+      image?: boolean
+      subject?: CutoutSubject
+      /** Matte smoothing over time, 0..0.85 (default 0.25). */ smoothing?: number
+      /**
+       * MK-012 clip cutout: render at the source's display size (up to 4096 on
+       * the long side) with no audio (the clip keeps playing its original sound).
+       * Absent = the older ≤1920 px copy with sound (body effects).
+       */
+      sourceSize?: boolean
+    }
   | { kind: 'reframe'; span: SourceSpan; samplesPerSecond?: number }
   | { kind: 'tts'; text: string; voice?: string; rate?: number }
   | { kind: 'voice'; span: SourceSpan; preset: VoicePresetId }
@@ -134,7 +146,7 @@ export type AiJobResult =
   | { kind: 'download'; modelId: AiModelId }
   | { kind: 'captions'; segments: CaptionSegment[]; seconds: number; language?: string; /** Word times came from the model (false = estimated later). */ wordTimes?: boolean }
   /** A new media file (cutout video/PNG, TTS speech, processed voice) in the Generated folder. */
-  | { kind: 'cutout' | 'tts' | 'voice' | 'enhance'; path: string }
+  | { kind: 'cutout' | 'tts' | 'voice' | 'enhance'; path: string; /** Cutouts: picture size of the render. */ width?: number; height?: number }
   | { kind: 'reframe'; samples: ReframeSampleOut[]; width: number; height: number; method: 'person' | 'motion' | 'object' }
   /** One translation per input text, same order. */
   | { kind: 'translate'; texts: string[] }
@@ -168,6 +180,7 @@ export const AI_IPC = {
   listJobs: 'ai:listJobs',
   revealModels: 'ai:revealModels',
   verifyModel: 'ai:verifyModel',
+  importModel: 'ai:importModel',
   /** main -> renderer: job progress/state */
   job: 'ai:job'
 } as const
@@ -184,6 +197,17 @@ export interface AiApi {
   revealModels(): Promise<void>
   /** Check an installed model's files against their recorded SHA-256 checksums. */
   verifyModel(id: AiModelId): Promise<{ ok: true; value: ModelVerifyResult } | { ok: false; error: string }>
+  /**
+   * AI-040: pick a folder and install the model from it without the network
+   * (files checked against the published / listed checksums). value null = cancelled.
+   */
+  importModel(id: AiModelId): Promise<{ ok: true; value: ModelImportResult | null } | { ok: false; error: string }>
+}
+
+export interface ModelImportResult {
+  files: number
+  /** 'pinned': published checksums matched; 'manifest': the folder's checksum list matched; 'recorded': nothing to check against, checksums recorded now. */
+  checked: 'pinned' | 'manifest' | 'recorded'
 }
 
 export interface ModelVerifyResult {

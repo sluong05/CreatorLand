@@ -8,6 +8,7 @@
  * ordinary subtitle clips on their own subtitle track (`insertCaptionTrack`).
  */
 import { clipEnd } from '../model/queries'
+import { curvedLocalAt } from '../speed/speedCurve'
 import { secondsToUs, type Micros } from '../model/time'
 import type { Id, MediaClip, Project } from '../model/types'
 import { TimelineError } from '../timeline/operations'
@@ -228,16 +229,22 @@ export function splitText(text: string, maxChars: number, minPieces = 1, maxWord
 /**
  * Place cues (seconds relative to the transcribed audio, which starts at
  * `clip.sourceIn` and runs at 1x) onto the timeline: shift by the clip start,
- * divide by the clip's speed, and drop/clip anything outside the clip.
+ * map source time through the clip's speed (and speed curve, AI-001: a speed
+ * ramp plays the words where the ramp puts them), and drop/clip anything
+ * outside the clip.
  */
-export function cuesForClip(cues: readonly SecondsCue[], clip: Pick<MediaClip, 'start' | 'duration' | 'speed' | 'reverse'>): CaptionCue[] {
+export function cuesForClip(cues: readonly SecondsCue[], clip: Pick<MediaClip, 'start' | 'duration' | 'speed' | 'reverse'> & { speedCurve?: MediaClip['speedCurve'] }): CaptionCue[] {
   const speed = clip.speed > 0 ? clip.speed : 1
   const end = clipEnd(clip)
+  const c0 = { ...clip, speed }
+  const span = clip.duration * speed
+  // Timeline time at which source offset `off` (µs from sourceIn) plays.
+  const at = (off: number): Micros => clip.start + Math.round(curvedLocalAt(c0, clip.reverse ? span - off : off))
   const map = (a: number, b: number): [Micros, Micros] =>
     clip.reverse
       ? // Reversed playback: source time runs backwards from the clip's end.
-        [end - Math.round(secondsToUs(b) / speed), end - Math.round(secondsToUs(a) / speed)]
-      : [clip.start + Math.round(secondsToUs(a) / speed), clip.start + Math.round(secondsToUs(b) / speed)]
+        [at(secondsToUs(b)), at(secondsToUs(a))]
+      : [at(secondsToUs(a)), at(secondsToUs(b))]
   const out: CaptionCue[] = []
   for (const c of cues) {
     let [s, e] = map(c.start, c.end)

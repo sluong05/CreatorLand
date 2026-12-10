@@ -10,12 +10,13 @@
 import { copyFile, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path'
 import { createId } from '../../core/model/ids'
-import { migrateProject, ProjectFormatError } from '../../core/model/migrations'
+import { migrateProject, NewerProjectError, ProjectFormatError } from '../../core/model/migrations'
 import { projectDuration } from '../../core/model/queries'
 import { validateProject } from '../../core/model/validate'
 import type { Project } from '../../core/model/types'
 import { conversionReason } from '../../shared/mediaSupport'
 import { isHeic } from '../media/derived'
+import { migrateLutRefs } from '../library/library'
 
 export const PROJECT_EXT = 'cland'
 
@@ -124,7 +125,8 @@ export async function readProjectFile(filePath: string): Promise<LoadedProject> 
     project = await parseFile(filePath)
   } catch (e) {
     const bak = `${filePath}.bak`
-    if (!(await exists(bak))) throw e
+    // PM-022: a project from a newer CreatorLand is refused as is; its older .bak must not open instead.
+    if (e instanceof NewerProjectError || !(await exists(bak))) throw e
     try {
       project = await parseFile(bak)
     } catch {
@@ -168,6 +170,14 @@ export async function resolveMedia(project: Project, dir: string): Promise<{ mis
       if (note) m.conversionNote = note
     }
   }
+  // MK-012: a cutout render that is gone (cache moved, other Mac) shows the original until rendered again.
+  for (const clips of [project.clips, ...Object.values(project.sequences ?? {}).map((s) => s.clips)])
+    for (const c of Object.values(clips)) {
+      const cut = c.type !== 'audio' ? c.visual.cutout : null
+      if (cut?.path && !(await exists(cut.path))) delete cut.path
+    }
+  // CO-011: imported LUTs referenced by file name move to their stable ids.
+  await migrateLutRefs(project).catch(() => 0)
   return { missing, relinked }
 }
 

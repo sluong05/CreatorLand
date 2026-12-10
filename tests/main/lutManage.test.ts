@@ -22,7 +22,8 @@ describe('LUT management (CO-011)', () => {
     expect(await renamePackFile('luts', pack.name, 'Warm.cube', 'Sunset')).toBe('Sunset.cube')
     expect(await renamePackFile('luts', pack.name, 'Sunset.cube', 'Golden.cube')).toBe('Golden.cube')
     await expect(readLut(`user:${pack.name}/Golden.cube`)).resolves.toContain('LUT_3D_SIZE')
-    await expect(readLut(`user:${pack.name}/Warm.cube`)).rejects.toThrow(/not found/)
+    // An old path reference follows the renames (stable ids, CO-011).
+    await expect(readLut(`user:${pack.name}/Warm.cube`)).resolves.toContain('LUT_3D_SIZE')
     await expect(renamePackFile('luts', pack.name, 'Golden.cube', 'Cool')).rejects.toThrow(/already exists/)
     await expect(renamePackFile('luts', pack.name, 'Golden.cube', '   ')).rejects.toThrow(/Enter a name/)
     await expect(renamePackFile('luts', pack.name, 'Missing.cube', 'X')).rejects.toThrow(/no longer/)

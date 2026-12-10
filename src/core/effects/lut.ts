@@ -166,6 +166,8 @@ export function parse3dl(text: string, title?: string): Lut {
 /** Parse a LUT file by its name / id extension (.3dl, otherwise .cube). */
 export function parseLutFile(text: string, nameOrId: string): Lut {
   if (/\.3dl$/i.test(nameOrId)) return parse3dl(text, nameOrId.replace(/^.*[\\/]/, '').replace(/\.3dl$/i, ''))
+  // A stable LUT id (`user:#<uuid>`, CO-011) has no extension: a file without a .cube size line is a .3dl.
+  if (!/\.cube$/i.test(nameOrId) && !/^\s*LUT_(1D|3D)_SIZE\b/im.test(text)) return parse3dl(text, 'Imported LUT')
   return parseCube(text)
 }
 

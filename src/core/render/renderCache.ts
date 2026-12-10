@@ -150,6 +150,12 @@ export interface KeyContext {
   fps: number
   /** Renderer build / app version: a new version may draw differently. */
   version: string
+  /**
+   * Identity of user files the pictures read by name (imported LUT and font
+   * content hashes, CO-011): replacing such a file under the same name changes
+   * every key. Optional; omitted = none used.
+   */
+  assets?: string
 }
 
 const clipJson = new WeakMap<object, string>()

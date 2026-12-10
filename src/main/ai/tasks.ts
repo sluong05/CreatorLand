@@ -204,17 +204,18 @@ async function cutoutTask(spec: Extract<AiJobSpec, { kind: 'cutout' }>, ctx: Tas
   const swap = probe.rotation === 90 || probe.rotation === 270
   const dispW = swap ? probe.height : probe.width
   const dispH = swap ? probe.width : probe.height
-  const { width, height } = workingSize(dispW, dispH, image ? 4096 : 1920)
+  const full = !!spec.sourceSize
+  const { width, height } = workingSize(dispW, dispH, image || full ? 4096 : 1920)
   const fps = image ? 1 : Math.min(60, Math.max(1, Math.round((probe.fps ?? 30) * 1000) / 1000))
   // People cutouts keep their old names (cached results stay valid); other settings are part of the name.
-  const extra = object || smoothing !== 0.25 ? [object ? objModel : 'people', smoothing] : []
+  const extra = [...(object || smoothing !== 0.25 ? [object ? objModel : 'people', smoothing] : []), ...(full ? ['src'] : [])]
   const out = join(generatedDir('Cutouts'), generatedName(spec.span.path, 'cutout', [st.size, st.mtimeMs, spec.span.start, spec.span.duration, width, height, CUTOUT_VERSION, ...extra], image ? 'png' : 'webm'))
   ctx.progress(0.01, object ? 'Loading object cutout model' : 'Loading person cutout model')
   const engine: MattingEngine = object ? await ctx.engines.objectMatting(objModel!) : await ctx.engines.matting()
   const totalFrames = image ? 1 : Math.max(1, Math.round((spec.span.duration / 1e6) * fps))
   await produceAtomically(out, async (tmp) => {
     const src = readFrames(spec.span.path, { startUs: spec.span.start, durUs: spec.span.duration, width, height, fps: image ? undefined : fps, image, orientation: probe.orientation, signal: ctx.signal })
-    const sink = writeFrames(tmp, { width, height, fps, image, signal: ctx.signal, ...(image || !probe.hasAudio ? {} : { audioFrom: { path: spec.span.path, startUs: spec.span.start, durUs: spec.span.duration } }) })
+    const sink = writeFrames(tmp, { width, height, fps, image, signal: ctx.signal, ...(image || full || !probe.hasAudio ? {} : { audioFrom: { path: spec.span.path, startUs: spec.span.start, durUs: spec.span.duration } }) })
     let prev: Uint8Array | null = null
     let n = 0
     // Person-focused passes: reliable on wide shots where the person is small (see personMatte.ts).
@@ -237,7 +238,7 @@ async function cutoutTask(spec: Extract<AiJobSpec, { kind: 'cutout' }>, ctx: Tas
       throw e
     }
   })
-  return { kind: 'cutout', path: out }
+  return { kind: 'cutout', path: out, width, height }
 }
 
 /** Weighted centre of a per-pixel weight map (0..255) and how much of the frame it covers. */

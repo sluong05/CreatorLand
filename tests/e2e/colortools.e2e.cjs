@@ -317,8 +317,10 @@ function stats(buf, w, rect = [0, 0, W, H]) {
   await win.locator('[data-testid="lut-slot"]').scrollIntoViewIfNeeded()
   await win.click('[data-testid="lut-slot-import"]')
   await waitFor('LUT imported into the slot', async () => !!(await clip(sceneId)).visual.lut)
-  const filmId = 'user:Imported/Film.3dl'
-  const liftId = 'user:Imported/Lift.cube'
+  // Stable LUT ids (CO-011 batch 4) from the library listing.
+  const lutFiles = (await P(() => window.creatorland.library.listPacks('luts'))).find((p) => p.name === 'Imported').files
+  const filmId = lutFiles.find((f) => f.name === 'Film.3dl').id
+  const liftId = lutFiles.find((f) => f.name === 'Lift.cube').id
   await win.selectOption('[data-testid="lut-slot-select"]', filmId)
   assert.deepEqual((await clip(sceneId)).visual.lut, { presetId: filmId, intensity: 1 })
   await check('.3dl LUT', tS, 'plain')

@@ -12,6 +12,7 @@
  * (RenderBar.tsx) until it is rendered again. Rendering runs in a hidden
  * worker window (renderCacheWorker.ts) with the export renderer.
  */
+import { assetIdentity } from './assetIdentity'
 import { create } from 'zustand'
 import { resolveFrame, type ResolvedFrame } from '@core/composition/resolve'
 import type { Micros } from '@core/model/time'
@@ -98,9 +99,9 @@ function cacheScale(p: Project): number {
   return previewCacheScale(p.settings.width, p.settings.height)
 }
 
-function keyContext(p: Project, version: string) {
+function keyContext(p: Project, version: string, assets: string) {
   const s = cacheScale(p)
-  return { purpose: 'preview' as const, width: Math.round(p.settings.width * s), height: Math.round(p.settings.height * s), fps: p.settings.fps, version }
+  return { purpose: 'preview' as const, width: Math.round(p.settings.width * s), height: Math.round(p.settings.height * s), fps: p.settings.fps, version, ...(assets ? { assets } : {}) }
 }
 
 /** The app build: cache files from another build might draw differently. */
@@ -121,7 +122,7 @@ async function scan(p: Project, token: number): Promise<boolean> {
   const started = performance.now()
   const fps = p.settings.fps
   const layout = cacheSegments(projectDuration(p), fps)
-  const ctx = keyContext(p, await appBuild())
+  const ctx = keyContext(p, await appBuild(), await assetIdentity(p))
   if (token !== scanToken) return false
   const ctxSig = JSON.stringify(ctx)
   const old = fps === segFps && ctxSig === lastCtx ? segs : []
