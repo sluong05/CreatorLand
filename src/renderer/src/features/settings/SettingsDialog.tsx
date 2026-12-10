@@ -20,6 +20,8 @@ import { refreshStatus, useAi } from '../ai/aiActions'
 import { useExportPresets } from '../export/presetStore'
 import { ShortcutsEditor } from './ShortcutsDialog'
 import { DEFAULT_PREFS, usePrefs, type AutoProxyMinSize } from './appPrefs'
+import { NEW_PROJECT_ASPECTS, NEW_PROJECT_FPS, TIMELINE_ZOOMS, UI_SCALES, type NewProjectAspect, type NewProjectFps } from './prefsModel'
+import type { ProjectsLocation } from '@shared/projectTools'
 import { clearCacheCategories, formatBytes } from './cacheActions'
 import './settings.css'
 
@@ -154,10 +156,20 @@ function GeneralPage() {
   const autosave = useSession((s) => s.autosaveEnabled)
   const interval = usePrefs((s) => s.autosaveIntervalSec)
   const set = usePrefs((s) => s.set)
+  const p = usePrefs()
   const [folder, setFolder] = useState<string | null>(null)
+  const [loc, setLoc] = useState<ProjectsLocation | null>(null)
   useEffect(() => {
     void api.project.folders().then((r) => r.ok && setFolder(r.value.projects))
+    void api.projectTools.location().then((r) => r.ok && setLoc(r.value))
   }, [])
+  const changed = (r: { ok: true; value: ProjectsLocation | null } | { ok: false; error: string }) => {
+    if (!r.ok) return toast(r.error, 'error')
+    if (!r.value) return
+    setLoc(r.value)
+    setFolder(r.value.projectsDir)
+    toast(`New projects will be saved in ${r.value.projectsDir}`, 'success')
+  }
   return (
     <>
       <h3>General</h3>
@@ -173,13 +185,73 @@ function GeneralPage() {
           ))}
         </select>
       </Row>
-      <Row label="Projects folder" hint="New projects are saved here.">
+      <Row
+        label="Projects folder"
+        hint={loc?.unavailable ? 'The chosen folder is not available (drive ejected?), so the default is used until it is back.' : 'New projects are saved here and the Home screen lists them. Projects opened from elsewhere stay where they are.'}
+      >
         <span className="settings-path mono" title={folder ?? ''} data-testid="pref-projects-folder">
           {folder ?? (isDesktop ? '…' : 'Desktop app only')}
         </span>
         <button type="button" className="btn btn--small" disabled={!folder} onClick={() => void api.project.revealFolder().then((r) => !r.ok && toast(r.error, 'error'))}>
           <FolderOpen size={12} /> Show
         </button>
+        <button type="button" className="btn btn--small" disabled={!isDesktop} data-testid="pref-projects-folder-change" onClick={() => void api.projectTools.chooseLocation().then(changed)}>
+          Change…
+        </button>
+        {loc?.custom && (
+          <button type="button" className="btn btn--small" data-testid="pref-projects-folder-reset" onClick={() => void api.projectTools.resetLocation().then(changed)}>
+            Default
+          </button>
+        )}
+      </Row>
+      <Row label="Copy imported media into the project" hint="Imported files are copied to the projects folder (Media/<project>), so the project keeps working when a card or drive is removed. Uses disk space.">
+        <input type="checkbox" checked={p.copyMediaOnImport} onChange={(e) => p.set({ copyMediaOnImport: e.target.checked })} data-testid="pref-copy-media" aria-label="Copy imported media into the project" />
+      </Row>
+      <Row label="New projects" hint="Canvas and frame rate of a new project. “Match first clip” takes them from the first video or photo you add.">
+        <select value={p.newProjectAspect} onChange={(e) => p.set({ newProjectAspect: e.target.value as NewProjectAspect })} data-testid="pref-new-aspect" aria-label="New project canvas">
+          {NEW_PROJECT_ASPECTS.map((a) => (
+            <option key={a} value={a}>
+              {a === 'auto' ? 'Match first clip' : a}
+            </option>
+          ))}
+        </select>
+        <select
+          value={String(p.newProjectFps)}
+          onChange={(e) => p.set({ newProjectFps: (e.target.value === 'match' ? 'match' : Number(e.target.value)) as NewProjectFps })}
+          data-testid="pref-new-fps"
+          aria-label="New project frame rate"
+        >
+          {NEW_PROJECT_FPS.map((f) => (
+            <option key={String(f)} value={String(f)}>
+              {f === 'match' ? 'Frame rate of first video' : `${f} fps`}
+            </option>
+          ))}
+        </select>
+      </Row>
+      <Row label="Version history" hint="Earlier versions kept per project (File › Versions…). One is kept when you save and every few minutes while you edit.">
+        <select value={p.versionsKeep} onChange={(e) => p.set({ versionsKeep: Number(e.target.value) })} data-testid="pref-versions-keep" aria-label="Versions kept">
+          {[5, 10, 20, 50, 100].map((n) => (
+            <option key={n} value={n}>
+              Keep {n}
+            </option>
+          ))}
+        </select>
+        <select value={p.versionsIntervalMin} onChange={(e) => p.set({ versionsIntervalMin: Number(e.target.value) })} aria-label="Minutes between versions">
+          {[1, 2, 5, 10, 15, 30, 60].map((n) => (
+            <option key={n} value={n}>
+              every {n} min
+            </option>
+          ))}
+        </select>
+      </Row>
+      <Row label="Interface size" hint="Scales the whole window (View › Larger / Smaller Interface).">
+        <select value={p.uiScale} onChange={(e) => p.set({ uiScale: Number(e.target.value) })} data-testid="pref-ui-scale" aria-label="Interface size">
+          {UI_SCALES.map((s) => (
+            <option key={s} value={s}>
+              {Math.round(s * 100)}%
+            </option>
+          ))}
+        </select>
       </Row>
       <Row label="Reset preferences" hint="Restore every setting on these pages to its default (shortcuts have their own reset).">
         <button
@@ -234,12 +306,32 @@ function EditingPage() {
       <Row label="Ripple editing on at start" hint="Deleting or trimming closes the gap on that track.">
         <input type="checkbox" checked={p.rippleDefault} onChange={(e) => p.set({ rippleDefault: e.target.checked })} data-testid="pref-ripple" aria-label="Ripple editing on at start" />
       </Row>
+      <h4>Timeline</h4>
+      <Row label="Follow the playhead" hint="Scroll the timeline to keep the playhead in view during playback.">
+        <input type="checkbox" checked={p.timelineFollowPlayhead} onChange={(e) => p.set({ timelineFollowPlayhead: e.target.checked })} data-testid="pref-follow-playhead" aria-label="Follow the playhead" />
+      </Row>
+      <Row label="Zoom when a project opens" hint="Fit shows the whole project.">
+        <select value={p.timelineDefaultZoom} onChange={(e) => p.set({ timelineDefaultZoom: Number(e.target.value) })} data-testid="pref-default-zoom" aria-label="Timeline zoom when a project opens">
+          {TIMELINE_ZOOMS.map((z) => (
+            <option key={z} value={z}>
+              {z === -1 ? 'Keep current zoom' : z === 0 ? 'Fit project' : `${z} px per second`}
+            </option>
+          ))}
+        </select>
+      </Row>
+      <Row label="Thumbnails on clips" hint="Off draws plain coloured clips (faster on long timelines).">
+        <input type="checkbox" checked={p.timelineThumbnails} onChange={(e) => p.set({ timelineThumbnails: e.target.checked })} data-testid="pref-thumbnails" aria-label="Thumbnails on clips" />
+      </Row>
+      <Row label="Waveforms on audio clips">
+        <input type="checkbox" checked={p.timelineWaveforms} onChange={(e) => p.set({ timelineWaveforms: e.target.checked })} data-testid="pref-waveforms" aria-label="Waveforms on audio clips" />
+      </Row>
     </>
   )
 }
 
 function PlaybackPage() {
   const quality = usePreviewSettings((s) => s.quality)
+  const adaptive = usePreviewSettings((s) => s.adaptive)
   const useProxies = useUi((s) => s.useProxies)
   const p = usePrefs()
   return (
@@ -251,6 +343,9 @@ function PlaybackPage() {
           <option value={0.5}>Half</option>
           <option value={0.25}>Quarter</option>
         </select>
+      </Row>
+      <Row label="Adaptive preview" hint="While playing, lower the preview quality automatically when frames are dropped, and go back to your setting when paused.">
+        <input type="checkbox" checked={adaptive} onChange={(e) => usePreviewSettings.getState().set({ adaptive: e.target.checked })} data-testid="pref-adaptive-preview" aria-label="Adaptive preview" />
       </Row>
       <Row label="Use proxies in preview" hint="Play low-resolution proxies when they exist. Export always uses the originals.">
         <input type="checkbox" checked={useProxies} onChange={(e) => useUi.getState().setUseProxies(e.target.checked)} data-testid="pref-use-proxies" aria-label="Use proxies in preview" />

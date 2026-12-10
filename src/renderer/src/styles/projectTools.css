@@ -157,3 +157,51 @@
 .versions-list__row > div {
   flex: 1;
 }
+
+/* Adaptive preview badge (PF-005) */
+.preview__auto-quality {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 10px;
+}
+
+/* Source In/Out in the media preview (MI-009) */
+.source-range {
+  padding: 8px 14px 0;
+}
+.source-range__bar {
+  position: relative;
+  height: 14px;
+  border-radius: 4px;
+  background: var(--bg-2);
+  cursor: pointer;
+}
+.source-range__sel {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: var(--accent-soft);
+  border-left: 2px solid var(--accent);
+  border-right: 2px solid var(--accent);
+}
+.source-range__head {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--text-0);
+}
+.source-range__row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  font-size: 11px;
+}
+.source-range__text {
+  flex: 1;
+  color: var(--text-2);
+}

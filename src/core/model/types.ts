@@ -210,6 +210,11 @@ export interface MediaAsset {
    * `imageTime`). Absent = a still image.
    */
   animation?: { frames: number; duration: Micros }
+  /**
+   * Source In/Out marked in the media preview (MI-009, core/media/sourceRange.ts): new clips
+   * of this video/audio use only [in, out) of the file. Absent/null = the whole file.
+   */
+  sourceRange?: { in: Micros; out: Micros } | null
 }
 
 export interface SpeechAnalysis {

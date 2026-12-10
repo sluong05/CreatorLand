@@ -2,6 +2,7 @@
  * Constructors with sensible defaults for every model object. Always create
  * model objects through these so new optional fields get defaults in one place.
  */
+import { applySourceRange } from '../media/sourceRange'
 import { DEFAULT_MASK_FONT } from '../mask/shapes'
 import { createColorGrade } from '../effects/colorGrade'
 import { createId } from './ids'
@@ -248,11 +249,12 @@ export function createAudioClip(media: MediaAsset, at: PlaceArgs): AudioClip {
 export function createClipForMedia(media: MediaAsset, at: PlaceArgs): VideoClip | ImageClip | AudioClip {
   switch (media.kind) {
     case 'video':
-      return createVideoClip(media, at)
+      // The source In/Out marked in the media preview (MI-009) limits new clips.
+      return applySourceRange(createVideoClip(media, at), media)
     case 'image':
       return createImageClip(media, at)
     case 'audio':
-      return createAudioClip(media, at)
+      return applySourceRange(createAudioClip(media, at), media)
   }
 }
 

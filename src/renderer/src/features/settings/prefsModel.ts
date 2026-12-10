@@ -42,7 +42,7 @@ export interface AppPrefs {
   uiScale: number
   /** Timeline scrolls to keep the playhead visible during playback. */
   timelineFollowPlayhead: boolean
-  /** Timeline zoom of a newly opened project: px per second (0 = fit the project). */
+  /** Timeline zoom of a newly opened project: px per second (0 = fit the project, -1 = keep the current zoom). */
   timelineDefaultZoom: number
   /** Thumbnails on video/photo clips. */
   timelineThumbnails: boolean
@@ -55,8 +55,8 @@ export type NewProjectFps = 24 | 25 | 30 | 50 | 60 | 23.976 | 29.97 | 59.94 | 'm
 export const NEW_PROJECT_ASPECTS: NewProjectAspect[] = ['auto', '16:9', '9:16', '1:1', '4:5', '4:3', '21:9']
 export const NEW_PROJECT_FPS: NewProjectFps[] = ['match', 23.976, 24, 25, 29.97, 30, 50, 59.94, 60]
 export const UI_SCALES = [0.8, 0.9, 1, 1.1, 1.25]
-/** px per second choices for the default timeline zoom (0 = fit). */
-export const TIMELINE_ZOOMS = [0, 25, 50, 100, 200]
+/** px per second choices for the default timeline zoom (-1 = keep, 0 = fit). */
+export const TIMELINE_ZOOMS = [-1, 0, 25, 50, 100, 200]
 
 export const DEFAULT_PREFS: AppPrefs = {
   autosaveIntervalSec: 30,
@@ -76,7 +76,7 @@ export const DEFAULT_PREFS: AppPrefs = {
   newProjectFps: 30,
   uiScale: 1,
   timelineFollowPlayhead: true,
-  timelineDefaultZoom: 0,
+  timelineDefaultZoom: -1,
   timelineThumbnails: true,
   timelineWaveforms: true
 }

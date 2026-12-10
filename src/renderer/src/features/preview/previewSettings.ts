@@ -13,6 +13,8 @@ export interface PreviewSettings {
   showGrid: boolean
   /** Snap to canvas center/edges and other layers while dragging on the canvas. */
   snapping: boolean
+  /** Lower the quality automatically while playback drops frames (PF-005, adaptiveQuality.ts). */
+  adaptive: boolean
   set(patch: Partial<Omit<PreviewSettings, 'set'>>): void
 }
 
@@ -32,12 +34,13 @@ export const usePreviewSettings = create<PreviewSettings>()((set, get) => ({
   showSafeAreas: false,
   showGrid: false,
   snapping: true,
+  adaptive: false,
   ...load(),
   set(patch) {
     set(patch)
-    const { quality, zoom, showSafeAreas, showGrid, snapping } = get()
+    const { quality, zoom, showSafeAreas, showGrid, snapping, adaptive } = get()
     try {
-      localStorage.setItem(KEY, JSON.stringify({ quality, zoom, showSafeAreas, showGrid, snapping }))
+      localStorage.setItem(KEY, JSON.stringify({ quality, zoom, showSafeAreas, showGrid, snapping, adaptive }))
     } catch {
       /* storage unavailable */
     }
