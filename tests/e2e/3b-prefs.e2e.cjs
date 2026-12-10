@@ -411,6 +411,9 @@ async function launch() {
   assert.equal(await app.evaluate(({ app }) => app.commandLine.hasSwitch('disable-accelerated-video-decode')), true, 'software decoding this launch')
   assert.equal((await P(() => window.creatorland.appSettings.get())).hardwareDecodingActive, false)
   assert.equal((await h.prefs()).snappingDefault, false)
+  // TP-005: the renamed template is still renamed after a restart.
+  const tplNames = await P(async () => (await window.creatorland.text.listTemplates()).map((t) => t.name))
+  assert.ok(tplNames.includes('Name strap') && !tplNames.includes('Guest card copy'), `renamed template kept: ${tplNames}`)
   // Open the project again: snapping still off, default zoom, favourites kept.
   await win.click(`.project-card[data-project-path="${projectPath}"] .project-card__cover`)
   await win.waitForSelector('.toolbar')
