@@ -71,6 +71,11 @@ export function fakeEngines(): Engines {
         return { mask, coefs }
       }
     },
+    async translator(id) {
+      // Test stand-in: tags each text with the target language (never offered outside tests).
+      const to = id.split('-').pop()
+      return { translate: async (texts) => texts.map((t) => `[${to}] ${t}`) }
+    },
     async download(id, onProgress) {
       for (let i = 1; i <= 4; i++) {
         await new Promise((r) => setTimeout(r, 50))

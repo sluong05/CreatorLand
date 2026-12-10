@@ -8,6 +8,7 @@
  */
 
 export type AiModelId = 'whisper-tiny' | 'whisper-base' | 'whisper-small' | 'modnet' | 'isnet-general' | 'u2netp' | 'deepfilternet3'
+  | 'opus-mt-en-es' | 'opus-mt-en-fr' | 'opus-mt-en-de' | 'opus-mt-en-zh' | 'opus-mt-es-en' | 'opus-mt-fr-en' | 'opus-mt-de-en' | 'opus-mt-zh-en' | 'opus-mt-ja-en'
 
 /** What a cutout keeps: people (MODNet) or the main subject of any kind (ISNet / U²-Net). */
 export type CutoutSubject = 'people' | 'object'
@@ -39,7 +40,7 @@ export interface AiModelInfo {
   outdated?: boolean
 }
 
-export type AiJobKind = 'download' | 'captions' | 'cutout' | 'reframe' | 'tts' | 'voice' | 'enhance'
+export type AiJobKind = 'download' | 'captions' | 'cutout' | 'reframe' | 'tts' | 'voice' | 'enhance' | 'translate'
 
 /** Voice-changer presets; FFmpeg filter chains live in src/main/ai/voice.ts. */
 export const VOICE_PRESETS = [
@@ -95,6 +96,8 @@ export type AiJobSpec =
    * Started by the main process only (main/media/audioPcm.ts), never accepted from the renderer.
    */
   | { kind: 'enhance'; input: string; output: string; strength: number; frames: number }
+  /** Translate caption texts with an installed translation model (AI-003). */
+  | { kind: 'translate'; modelId: AiModelId; texts: string[] }
 
 export interface AiJob {
   id: string
@@ -131,7 +134,9 @@ export type AiJobResult =
   | { kind: 'captions'; segments: CaptionSegment[]; seconds: number; language?: string; /** Word times came from the model (false = estimated later). */ wordTimes?: boolean }
   /** A new media file (cutout video/PNG, TTS speech, processed voice) in the Generated folder. */
   | { kind: 'cutout' | 'tts' | 'voice' | 'enhance'; path: string }
-  | { kind: 'reframe'; samples: ReframeSampleOut[]; width: number; height: number; method: 'person' | 'motion' }
+  | { kind: 'reframe'; samples: ReframeSampleOut[]; width: number; height: number; method: 'person' | 'motion' | 'object' }
+  /** One translation per input text, same order. */
+  | { kind: 'translate'; texts: string[] }
 
 export interface TtsVoice {
   name: string

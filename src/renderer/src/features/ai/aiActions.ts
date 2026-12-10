@@ -11,6 +11,7 @@ import { CAPTION_STYLE_PRESETS, defaultWordStyle, type CaptionStylePreset } from
 import { clearCaptionsInRange } from '@core/text/captionTools'
 import { useTextStyles } from '../text/textStyles'
 import { applyReframe, planReframe } from '@core/ai/reframe'
+import { MAX_TRANSLATE_CHARS, addTranslatedTrack, translatableCues, type TranslationLayout } from '@core/ai/translate'
 import { BODY_EFFECTS, applyBodyEffect, type BodyEffectId, type BodyEffectOptions } from '@core/effects/bodyEffects'
 import { ASPECT_PRESETS, createAudioClip, createAudioProps } from '@core/model/factories'
 import { exportSourcePath } from '@core/model/mediaPaths'
@@ -208,6 +209,39 @@ export async function generateCaptions(opts: { modelId: AiModelId; language?: st
     st.select(res.value.clipIds.slice(0, 1))
     toast(`Added ${res.value.clipIds.length} captions. Click one to edit its text.`, 'success')
   } else toast(res.error, 'error')
+}
+
+/**
+ * AI-003: translate a caption / subtitle track with an installed translation
+ * model and add the result as a new subtitle track with the same cue times
+ * (bilingual: stacked under the original; replace: original track hidden).
+ */
+export async function translateCaptions(opts: { trackId: Id; modelId: AiModelId; layout: TranslationLayout }): Promise<boolean> {
+  const p0 = editorStore.getState().project
+  let cues
+  try {
+    cues = translatableCues(p0, opts.trackId)
+  } catch (e) {
+    toast(e instanceof Error ? e.message : String(e), 'error')
+    return false
+  }
+  if (!cues.length) {
+    toast('That track has no captions to translate', 'error')
+    return false
+  }
+  const ids = cues.map((c) => c.id)
+  const track = p0.tracks.find((t) => t.id === opts.trackId)
+  const r = await runJob({ kind: 'translate', modelId: opts.modelId, texts: cues.map((c) => c.text.content.slice(0, MAX_TRANSLATE_CHARS)) }, `Translating ${track?.name ?? 'captions'}`)
+  if (!r || r.kind !== 'translate') return false
+  const language = opts.modelId.split('-').pop() ?? ''
+  const st = editorStore.getState()
+  const res = st.apply('Translate captions', (p) => addTranslatedTrack(p, opts.trackId, ids, r.texts, { layout: opts.layout, language }))
+  if (!res.ok) {
+    toast(res.error, 'error')
+    return false
+  }
+  toast(`Added ${res.value.clipIds.length} translated captions on a new track.`, 'success')
+  return true
 }
 
 /** A built-in caption style, or one the user saved (`user:<id>`, TP-013). */

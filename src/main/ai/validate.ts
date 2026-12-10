@@ -3,6 +3,7 @@ import type { AiJobSpec, SourceSpan } from '../../shared/ai'
 import { isAllowed } from '../media/pathPolicy'
 import { modelSpec } from './models'
 import { isVoicePreset } from './voice'
+import { MAX_TRANSLATE_CHARS, MAX_TRANSLATE_CUES } from '../../core/ai/translate'
 
 function num(v: unknown, min: number, max: number): number {
   if (typeof v !== 'number' || !Number.isFinite(v) || v < min || v > max) throw new Error('Invalid number')
@@ -45,6 +46,12 @@ export function validateSpec(raw: unknown): AiJobSpec {
     case 'voice':
       if (!isVoicePreset(s.preset)) throw new Error('Unknown voice effect')
       return { kind: 'voice', span: validSpan(s.span), preset: s.preset }
+    case 'translate': {
+      if (modelSpec(s.modelId).purpose !== 'translate') throw new Error('Choose a translation model')
+      if (!Array.isArray(s.texts) || s.texts.length === 0 || s.texts.length > MAX_TRANSLATE_CUES) throw new Error('Invalid captions to translate')
+      if (!s.texts.every((t) => typeof t === 'string' && t.length <= MAX_TRANSLATE_CHARS)) throw new Error('A caption is too long to translate')
+      return { kind: 'translate', modelId: modelSpec(s.modelId).id, texts: s.texts.slice() }
+    }
     default:
       throw new Error('Unknown AI job')
   }

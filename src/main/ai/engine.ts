@@ -105,6 +105,13 @@ export interface Engines {
   download(id: AiModelId, onProgress: (fraction: number, detail: string) => void): Promise<void>
   /** DeepFilterNet 3 networks (speech enhancement). */
   enhancer(): Promise<DfnRunner>
+  /** An installed translation model (Opus-MT). */
+  translator(id: AiModelId): Promise<TranslationEngine>
+}
+
+export interface TranslationEngine {
+  /** One translation per text, same order. */
+  translate(texts: string[]): Promise<string[]>
 }
 
 type Tf = typeof import('@huggingface/transformers')
@@ -193,6 +200,20 @@ export function transformersEngines(): Engines {
     async enhancer() {
       return loadDeepFilterRunner(modelDir('deepfilternet3'))
     },
+    async translator(id) {
+      const spec = modelSpec(id)
+      if (spec.purpose !== 'translate') throw new Error('Not a translation model')
+      const tf = await loadTf(false)
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const mt: any = await tf.pipeline('translation', spec.repo, { dtype: spec.dtype as never, device: 'cpu' })
+      return {
+        async translate(texts) {
+          const out = (await mt(texts, { max_new_tokens: 256 })) as { translation_text: string }[] | { translation_text: string }
+          const list = Array.isArray(out) ? out : [out]
+          return texts.map((_, i) => (list[i]?.translation_text ?? '').trim())
+        }
+      }
+    },
     async download(id, onProgress) {
       const spec = modelSpec(id)
       if (spec.files) return downloadFileModel(id, onProgress)
@@ -211,9 +232,10 @@ export function transformersEngines(): Engines {
         const expected = Math.max(total, spec.sizeMb * 1024 * 1024)
         onProgress(Math.min(0.99, loaded / expected), `Downloading ${e.file.split('/').pop()}`)
       }
-      if (spec.purpose === 'speech') {
+      if (spec.purpose === 'speech' || spec.purpose === 'translate') {
+        const task = spec.purpose === 'speech' ? 'automatic-speech-recognition' : 'translation'
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const p: any = await tf.pipeline('automatic-speech-recognition', spec.repo, { dtype: spec.dtype as never, device: 'cpu', progress_callback })
+        const p: any = await tf.pipeline(task, spec.repo, { dtype: spec.dtype as never, device: 'cpu', progress_callback })
         await p.dispose?.()
       } else {
         const m = await tf.AutoModel.from_pretrained(spec.repo, { dtype: spec.dtype as never, device: 'cpu', progress_callback })

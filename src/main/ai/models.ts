@@ -13,6 +13,7 @@ import { createHash } from 'node:crypto'
 import { join, relative, sep } from 'node:path'
 import type { AiModelId, AiModelInfo, AiModelPurpose, ModelVerifyResult } from '../../shared/ai'
 import { stateDir } from '../services/appPaths'
+import { LANGUAGE_NAMES, TRANSLATION_PAIRS } from '../../core/ai/translate'
 
 /** A model file downloaded directly (not through transformers.js), checked against its SHA-256. */
 export interface ModelFile {
@@ -138,7 +139,19 @@ export const MODEL_SPECS: readonly ModelSpec[] = [
         extract: ['enc.onnx', 'erb_dec.onnx', 'df_dec.onnx', 'config.ini']
       }
     ]
-  }
+  },
+  ...TRANSLATION_PAIRS.map(
+    (pair): ModelSpec => ({
+      id: `opus-mt-${pair.from}-${pair.to}` as AiModelId,
+      purpose: 'translate',
+      label: `Translate: ${LANGUAGE_NAMES[pair.from]} → ${LANGUAGE_NAMES[pair.to]}`,
+      description: `Translates captions from ${LANGUAGE_NAMES[pair.from]} to ${LANGUAGE_NAMES[pair.to]} for bilingual or translated subtitles (Opus-MT, Helsinki-NLP).`,
+      sizeMb: 80,
+      license: 'CC-BY-4.0 (Opus-MT, Helsinki-NLP)',
+      repo: `Xenova/opus-mt-${pair.from}-${pair.to}`,
+      dtype: 'q8'
+    })
+  )
 ]
 
 /** Folder holding a model's files: `<models>/<repo>` (transformers.js layout) or `<models>/files/<id>`. */

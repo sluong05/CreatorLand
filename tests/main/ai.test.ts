@@ -76,6 +76,9 @@ function fakeEngines(blocks: number[] = []): Engines {
     async enhancer() {
       throw new Error('not used')
     },
+    async translator() {
+      return { translate: async (texts: string[]) => texts.map((t) => t.toUpperCase()) }
+    },
     async download(_id, onProgress) {
       onProgress(0.5, 'Downloading model.onnx')
     }
@@ -97,6 +100,16 @@ describe('model catalog', () => {
     expect(await isInstalled('whisper-tiny')).toBe(true)
     await deleteModel('whisper-tiny')
     expect(await isInstalled('whisper-tiny')).toBe(false)
+  })
+
+  it('translates caption texts in batches with an installed translation model (AI-003)', async () => {
+    await runTask({ kind: 'download', modelId: 'opus-mt-en-es' }, ctx(fakeEngines()))
+    const texts = Array.from({ length: 19 }, (_, i) => `line ${i}\nnext`)
+    const steps: number[] = []
+    const r = await runTask({ kind: 'translate', modelId: 'opus-mt-en-es', texts }, { ...ctx(fakeEngines()), progress: (f: number) => steps.push(f) })
+    expect(r).toEqual({ kind: 'translate', texts: texts.map((t) => t.replace('\n', ' ').toUpperCase()) })
+    expect(steps.length).toBeGreaterThanOrEqual(3)
+    await deleteModel('opus-mt-en-es')
   })
 
   it('refuses to run a job whose model is not downloaded', async () => {

@@ -38,6 +38,8 @@ export async function runTask(spec: AiJobSpec, ctx: TaskContext): Promise<AiJobR
       return cutoutTask(spec, ctx)
     case 'reframe':
       return reframeTask(spec, ctx)
+    case 'translate':
+      return translateTask(spec, ctx)
     case 'enhance': {
       await requireModel('deepfilternet3')
       ctx.progress(0.01, 'Loading voice model')
@@ -60,6 +62,26 @@ async function downloadTask(modelId: AiModelId, ctx: TaskContext): Promise<AiJob
   // Updating an outdated speech model: the old export's files are no longer used.
   if (previous && previous !== spec.repo) await rm(join(modelsDir(), ...previous.split('/')), { recursive: true, force: true }).catch(() => undefined)
   return { kind: 'download', modelId: spec.id }
+}
+
+/** Texts per model call: keeps progress moving and memory bounded. */
+const TRANSLATE_BATCH = 8
+
+async function translateTask(spec: Extract<AiJobSpec, { kind: 'translate' }>, ctx: TaskContext): Promise<AiJobResult> {
+  if (modelSpec(spec.modelId).purpose !== 'translate') throw new Error('Choose a translation model')
+  await requireModel(spec.modelId)
+  ctx.progress(0.01, 'Loading translation model')
+  const engine = await ctx.engines.translator(spec.modelId)
+  const out: string[] = []
+  for (let i = 0; i < spec.texts.length; i += TRANSLATE_BATCH) {
+    if (ctx.signal.aborted) throw new CancelledError()
+    const batch = spec.texts.slice(i, i + TRANSLATE_BATCH)
+    const r = await engine.translate(batch.map((t) => t.replace(/\s*\n\s*/g, ' ').trim()))
+    if (r.length !== batch.length) throw new Error('The translation model returned the wrong number of lines')
+    out.push(...r.map((t) => t.trim()))
+    ctx.progress(0.05 + 0.94 * (out.length / spec.texts.length), `Translating caption ${out.length} of ${spec.texts.length}`)
+  }
+  return { kind: 'translate', texts: out }
 }
 
 async function requireModel(id: AiModelId): Promise<void> {

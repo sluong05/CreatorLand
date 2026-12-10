@@ -11,7 +11,7 @@ import { CancelledError } from './streams'
 
 export type HeavyRunner = (spec: AiJobSpec, onProgress: (fraction: number, detail?: string) => void, signal: AbortSignal) => Promise<AiJobResult>
 
-const HEAVY: AiJobKind[] = ['download', 'captions', 'cutout', 'reframe', 'enhance']
+const HEAVY: AiJobKind[] = ['download', 'captions', 'cutout', 'reframe', 'enhance', 'translate']
 
 interface Entry {
   job: AiJob

@@ -4,11 +4,12 @@
  * Everything runs on this computer.
  */
 import { useEffect, useMemo, useState } from 'react'
-import { Captions, Crop, Crosshair, Download, FolderOpen, Mic, PersonStanding, RotateCw, Scissors, ShieldCheck, Trash2, Wand2, X } from 'lucide-react'
+import { Captions, Crop, Languages, Crosshair, Download, FolderOpen, Mic, PersonStanding, RotateCw, Scissors, ShieldCheck, Trash2, Wand2, X } from 'lucide-react'
 import { CAPTION_LANGUAGES, CAPTION_LENGTHS } from '@core/ai/captions'
 import { CAPTION_STYLE_PRESETS } from '@core/text/words'
 import { BODY_EFFECTS } from '@core/effects/bodyEffects'
 import type { AspectPreset } from '@core/model/types'
+import type { TranslationLayout } from '@core/ai/translate'
 import { VOICE_PRESETS, type AiJob, type AiModelId, type AiModelInfo, type CutoutSubject } from '@shared/ai'
 import { useEditor } from '../../state/editor'
 import { api } from '../../platform/api'
@@ -27,6 +28,7 @@ import {
   removeBackground,
   verifyModel,
   speak,
+  translateCaptions,
   useAi
 } from './aiActions'
 import './ai.css'
@@ -34,6 +36,75 @@ import { useTextStyles } from '../text/textStyles'
 import { openFollowCam } from '../motion/FollowCamDialog'
 
 const mb = (bytes?: number, approx?: number) => (bytes ? `${Math.round(bytes / 1048576)} MB` : `about ${approx} MB`)
+
+/** AI-003: translate a caption track into a second language (bilingual or translated captions). */
+function TranslateSection({ models }: { models: AiModelInfo[] }) {
+  const project = useEditor((s) => s.project)
+  const selection = useEditor((s) => s.selection)
+  const tracks = project.tracks
+  const captionTracks = useMemo(() => tracks.filter((t) => t.kind === 'text' && t.subtitles), [tracks])
+  const installed = useMemo(() => models.filter((m) => m.purpose === 'translate' && m.installed), [models])
+  const selectedTrack = selection.clipIds.map((id) => project.clips[id]?.trackId).find((id) => captionTracks.some((t) => t.id === id))
+  const [trackId, setTrackId] = useState('')
+  const [modelId, setModelId] = useState('')
+  const [layout, setLayout] = useState<TranslationLayout>('bilingual')
+  const [busy, setBusy] = useState(false)
+  const track = captionTracks.find((t) => t.id === trackId)?.id ?? selectedTrack ?? captionTracks[0]?.id
+  const model = installed.find((m) => m.id === modelId)?.id ?? installed[0]?.id
+  return (
+    <Section icon={<Languages size={16} />} title="Translate captions" testId="ai-translate">
+      {!installed.length ? (
+        <p className="ai-hint">Download a “Translate: …” model below to translate captions into another language without the internet.</p>
+      ) : !captionTracks.length ? (
+        <p className="ai-hint">Make captions first (Auto captions above, or import subtitles). Then translate them here.</p>
+      ) : (
+        <>
+          <label className="ai-field">
+            <span>Captions</span>
+            <select value={track} onChange={(e) => setTrackId(e.target.value)} data-testid="ai-translate-track">
+              {captionTracks.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="ai-field">
+            <span>Language</span>
+            <select value={model} onChange={(e) => setModelId(e.target.value)} data-testid="ai-translate-model">
+              {installed.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.label.replace('Translate: ', '')}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="ai-field">
+            <span>Layout</span>
+            <select value={layout} onChange={(e) => setLayout(e.target.value as TranslationLayout)} data-testid="ai-translate-layout">
+              <option value="bilingual">Bilingual (translation under the original)</option>
+              <option value="replace">Translation only (hide the original track)</option>
+            </select>
+          </label>
+          <button
+            type="button"
+            className="ai-btn ai-btn--primary"
+            data-testid="ai-translate-run"
+            disabled={busy || !track || !model}
+            onClick={() => {
+              if (!track || !model) return
+              setBusy(true)
+              void translateCaptions({ trackId: track, modelId: model, layout }).finally(() => setBusy(false))
+            }}
+          >
+            Translate
+          </button>
+          <p className="ai-hint">The translation goes on a new subtitle track with the same timing, so you can edit, restyle or export it (SRT) on its own.</p>
+        </>
+      )}
+    </Section>
+  )
+}
 
 function Section({ icon, title, children, testId }: { icon: React.ReactNode; title: string; children: React.ReactNode; testId: string }) {
   return (
@@ -253,6 +324,8 @@ export function AiPanel() {
           <p className="ai-hint">Download a speech model below (Whisper Base is a good start). It turns speech into editable captions without the internet.</p>
         )}
       </Section>
+
+      <TranslateSection models={models} />
 
       <Section icon={<Mic size={16} />} title="Text to speech" testId="ai-tts">
         {status?.ttsAvailable ? (
