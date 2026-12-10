@@ -488,3 +488,70 @@ describe('before/after compare (CO-018)', () => {
     expect(withoutColour(p, [])).toBe(p)
   })
 })
+
+import { applyLayout, LAYOUTS, layoutCell } from '../../src/core/timeline/layouts'
+
+describe('split-screen layouts (FX-012, VE-038)', () => {
+  function fourClips(): { p: Project; ids: string[] } {
+    const p = baseProject()
+    const tr = videoTrack(p)
+    const ids: string[] = []
+    // Mixed sources, back to back on one track: 16:9 video, image, video, image.
+    for (let i = 0; i < 4; i++) {
+      const m = i % 2 ? p.media.med_i : p.media.med_v
+      ids.push(addClip(p, { ...(createClipForMedia(m, { trackId: tr, start: S(i * 3) }) as VideoClip), duration: S(3) }).id)
+    }
+    return { p, ids }
+  }
+
+  it('2×2 puts 4 clips in the quadrants: same start, own tracks, no overlap, no letterbox', () => {
+    const { p, ids } = fourClips()
+    applyLayout(p, ids, '4-grid')
+    expect(validateProject(p)).toEqual([])
+    expect(new Set(ids.map((id) => p.clips[id].start))).toEqual(new Set([0]))
+    expect(new Set(ids.map((id) => p.clips[id].trackId)).size).toBe(4)
+    const W = p.settings.width
+    const H = p.settings.height
+    const layers = resolveFrame(p, S(1)).layers.filter((l) => ids.includes(l.clipId))
+    expect(layers).toHaveLength(4)
+    for (const [i, id] of ids.entries()) {
+      const L = layers.find((l) => l.clipId === id)!
+      const cell = layoutCell(LAYOUTS.find((l) => l.id === '4-grid')!, i, 0, W / H)
+      // Box fills its quadrant exactly (no letterbox).
+      expect(L.box.width).toBeCloseTo(cell.w * W, 3)
+      expect(L.box.height).toBeCloseTo(cell.h * H, 3)
+      expect(L.box.cx).toBeCloseTo((cell.x + cell.w / 2) * W, 3)
+      expect(L.box.cy).toBeCloseTo((cell.y + cell.h / 2) * H, 3)
+    }
+    // Quadrants are disjoint and cover the canvas.
+    const rects = layers.map((L) => [L.box.cx - L.box.width / 2, L.box.cy - L.box.height / 2, L.box.cx + L.box.width / 2, L.box.cy + L.box.height / 2])
+    for (let a = 0; a < 4; a++) for (let b = a + 1; b < 4; b++) {
+      const [ax0, ay0, ax1, ay1] = rects[a]
+      const [bx0, by0, bx1, by1] = rects[b]
+      const ox = Math.min(ax1, bx1) - Math.max(ax0, bx0)
+      const oy = Math.min(ay1, by1) - Math.max(ay0, by0)
+      expect(ox <= 1e-6 || oy <= 1e-6).toBe(true)
+    }
+    const area = rects.reduce((s, r) => s + (r[2] - r[0]) * (r[3] - r[1]), 0)
+    expect(area).toBeCloseTo(W * H, 0)
+  })
+
+  it('a gap shrinks the panels, 2 side by side crops a 16:9 source to the half-width panel', () => {
+    const { p, ids } = fourClips()
+    applyLayout(p, ids.slice(0, 2), '2-side', 0.02)
+    const c = p.clips[ids[0]] as VideoClip
+    expect(c.visual.crop.left).toBeGreaterThan(0.2)
+    expect(c.visual.crop.left).toBeCloseTo(c.visual.crop.right, 9)
+    expect(c.visual.crop.top).toBe(0)
+    const L = resolveFrame(p, S(1)).layers.find((l) => l.clipId === ids[0])!
+    expect(L.box.cx - L.box.width / 2).toBeGreaterThan(0)
+  })
+
+  it('rejects bad input without changing the project', () => {
+    const { p, ids } = fourClips()
+    expect(() => applyLayout(p, ids.slice(0, 1), '4-grid')).toThrow(/2 or more/)
+    expect(() => applyLayout(p, ids, '2-side')).toThrow(/at most 2/)
+    expect(() => applyLayout(p, ids, 'nope')).toThrow(/Unknown/)
+    expect(() => applyLayout(p, ids, '4-grid', 0.5)).toThrow(/Gap/)
+  })
+})

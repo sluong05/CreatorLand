@@ -7,6 +7,7 @@ import { editorStore } from '../../state/editor'
 import { toast } from '../../state/ui'
 import { clearHoverPreview, targetClipIds } from './hoverPreview'
 import { addSegmentAt } from './assetDrag'
+import { applyLayout } from '@core/timeline/layouts'
 
 /** Selected clips that can take effects (not audio). */
 export function selectedVisualClipIds(): string[] {
@@ -74,4 +75,17 @@ export function applyTransitionHere(type: TransitionType, duration: number): voi
   const r = st.apply(`Transition: ${transitionName(type)}`, (p) => applyTransitionNear(p, st.playhead, type, duration, sel))
   if (!r.ok) toast(r.error, 'error')
   else toast(`${transitionName(type)} added at the cut`, 'success')
+}
+
+/** FX-012 / VE-038: arrange the selected video / photo clips into a split-screen layout. */
+export function applyLayoutToSelection(layoutId: string, name: string): void {
+  clearHoverPreview()
+  const st = editorStore.getState()
+  const ids = st.selection.clipIds.filter((id) => {
+    const c = st.project.clips[id]
+    return c && (c.type === 'video' || c.type === 'image')
+  })
+  const r = st.apply(`Split screen: ${name}`, (p) => void applyLayout(p, ids, layoutId), { linkage: false })
+  if (!r.ok) toast(r.error, 'error')
+  else toast(`Split screen: ${name}`, 'success')
 }
