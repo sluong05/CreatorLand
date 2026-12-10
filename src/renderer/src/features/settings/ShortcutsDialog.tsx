@@ -79,10 +79,11 @@ export function ShortcutsEditor({ onClose }: { onClose(): void }) {
         if (problem) {
           if (problem.reason === 'taken') {
             setPending({ cmd: recording, combo, owner: problem.owner, add: adding })
+            // Keep recording: press another combo, or click Reassign.
             setError(`${formatCombo(combo)} is already used by “${commandLabels[problem.owner]}”.`)
-            setRecording(null)
             return
           }
+          setPending(null)
           setError(`${formatCombo(combo)} belongs to “${(commandLabels as Record<string, string>)[problem.owner] ?? problem.owner}” in the app menu.`)
           return
         }
@@ -151,11 +152,12 @@ export function ShortcutsEditor({ onClose }: { onClose(): void }) {
                   setShortcuts(assignCombo(map, pending.cmd, pending.combo, pending.add ? 'add' : 'replace', pending.owner))
                   setPending(null)
                   setError(null)
+                  setRecording(null)
                 }}
               >
                 Reassign to “{commandLabels[pending.cmd]}”
               </button>{' '}
-              <button type="button" className="btn btn--small" onClick={() => (setPending(null), setError(null))}>
+              <button type="button" className="btn btn--small" onClick={() => (setPending(null), setError(null), setRecording(null))}>
                 Keep it there
               </button>
             </>
