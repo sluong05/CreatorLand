@@ -540,8 +540,16 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.text-runs .prop-row .num-field {
-  max-width: 96px;
+.text-runs__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.text-runs__row > .num-field {
+  flex: 0 0 auto;
+  width: auto;
+  max-width: 110px;
 }
 .text-runs__hint {
   display: flex;

@@ -61,7 +61,7 @@ export function RunStyleBar({ clip, sel, fonts }: { clip: TextClip; sel: [number
         Selection “{t.content.slice(a, b).slice(0, 24)}
         {b - a > 24 ? '…' : ''}”
       </div>
-      <div className="prop-row">
+      <div className="text-runs__row">
         <label className="num-field">
           <span className="num-field__label">Color</span>
           <ColorInput value={/^#[0-9a-f]{6}$/i.test(color) ? color : '#ffffff'} onChange={(v: string) => set('Selection color', { color: v }, `runs-color-${clip.id}-${a}-${b}`)} aria-label="Selection color" data-testid="text-run-color" />

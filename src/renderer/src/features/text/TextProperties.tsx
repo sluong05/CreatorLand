@@ -4,7 +4,7 @@
  * subtitle-track helpers. All edits go through the store (undoable; a scrub or
  * typing burst merges into one undo step).
  */
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { AlignCenter, AlignLeft, AlignRight, ArrowDownToLine, Italic, Underline } from 'lucide-react'
 import { secondsToUs, usToSeconds } from '@core/model/time'
 import { getTrack } from '@core/model/queries'
@@ -118,6 +118,19 @@ function TextStyleSection({ clip, project }: { clip: TextClip; project: Project 
   const brandFonts = fontsWithBrandFirst(fonts, useUserLibrary((s) => s.lib.brand.fonts)).brand
   const set = (label: string, fn: (t: TextProps) => void) => (_v: unknown, key: string) => editText(clip.id, label, key, fn)
   const [sel, setSel] = useState<[number, number]>([0, 0])
+  // Native 'select' / 'selectionchange' too: React's onSelect misses some programmatic and keyboard selections.
+  const areaRef = useRef<HTMLTextAreaElement | null>(null)
+  useEffect(() => {
+    const el = areaRef.current
+    if (!el) return
+    const upd = () => setSel([el.selectionStart, el.selectionEnd])
+    el.addEventListener('select', upd)
+    el.addEventListener('selectionchange', upd)
+    return () => {
+      el.removeEventListener('select', upd)
+      el.removeEventListener('selectionchange', upd)
+    }
+  }, [clip.id])
   return (
     <>
       <div className="prop-section">
@@ -144,7 +157,10 @@ function TextStyleSection({ clip, project }: { clip: TextClip; project: Project 
           rows={3}
           data-testid="text-content"
           spellCheck
+          ref={areaRef}
           onSelect={(e) => setSel([e.currentTarget.selectionStart, e.currentTarget.selectionEnd])}
+          onKeyUp={(e) => setSel([e.currentTarget.selectionStart, e.currentTarget.selectionEnd])}
+          onMouseUp={(e) => setSel([e.currentTarget.selectionStart, e.currentTarget.selectionEnd])}
           onChange={(e) =>
             editText(clip.id, 'Edit text', `text-${clip.id}`, (tp, c) => {
               setTextContent(c, e.target.value)
