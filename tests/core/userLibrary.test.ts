@@ -31,7 +31,7 @@ import { defaultGroupData, groupIsDefault, resetGroup } from '@core/timeline/gro
 import { parseTimecode } from '@core/model/time'
 import { SAFE_ZONES, contentSafeRect, safeZone } from '@core/composition/safeZones'
 import { queryMedia, usedMediaIds } from '@core/media/library'
-import { KIND_TABS, SECTION_TAB, sectionTab, sectionVisible, type PropKind, type SectionId } from '@renderer/features/properties/propTabs'
+import { KIND_TABS, SECTION_TAB, sectionTab, sectionVisible, type PropKind, type SectionId } from '@renderer/features/properties/propTabModel'
 import { sanitizeLayout, DEFAULT_LAYOUT } from '@renderer/state/ui'
 import { S, audioTrack, baseProject, videoTrack } from './fixtures'
 
