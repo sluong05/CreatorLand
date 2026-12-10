@@ -5,6 +5,7 @@
  * Click applies it (one undo step); the star keeps it under Favourites and
  * applied ones show under Recent. Sits under the In/Out selects, which stay.
  */
+import { useCardMotion } from '../../ui/useCardMotion'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { DEFAULT_PRESET_DURATION } from '@core/animation/presets'
 import { COMBO_PRESETS, IN_OUT_PRESETS, isComboPreset } from '@core/effects/animations'
@@ -96,7 +97,8 @@ function previewLoop(clip: VisualClip, item: AnimItem): { start: number; duratio
 }
 
 function AnimCard({ clip, item, active }: { clip: VisualClip; item: AnimItem; active: boolean }) {
-  const [hover, setHover] = useState(false)
+  const [hovered, setHover] = useState(false)
+  const motion = useCardMotion(hovered)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const key = `anim:${item.id}`
   const stop = () => {
@@ -112,7 +114,10 @@ function AnimCard({ clip, item, active }: { clip: VisualClip; item: AnimItem; ac
       className={`anim-card${active ? ' is-active' : ''}`}
       data-testid={`anim-card-${item.id}`}
       title={`${item.label}: hover to preview, click to apply`}
-      onClick={() => applyAnimationItem(clip.id, item)}
+      onClick={() => {
+        motion.onPointerDown()
+        applyAnimationItem(clip.id, item)
+      }}
       onMouseEnter={() => {
         setHover(true)
         timer.current = setTimeout(() => preview(key), 120)
@@ -143,7 +148,7 @@ function AnimCard({ clip, item, active }: { clip: VisualClip; item: AnimItem; ac
         )
       }
     >
-      <TemplateThumb template={sampleTemplate(item)} width={84} playing={hover} stillAt={item.which === 'out' ? 0 : SAMPLE_ANIM + 200_000} />
+      <TemplateThumb template={sampleTemplate(item)} width={84} playing={motion.animate} stillAt={item.which === 'out' ? 0 : SAMPLE_ANIM + 200_000} />
       <FavoriteStar kind="animation" id={item.id} name={item.label} />
       <span className="anim-card__name">{item.label}</span>
     </button>

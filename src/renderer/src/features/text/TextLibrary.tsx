@@ -2,6 +2,9 @@
  * Left-panel "Text" tab: quick text, templates (built-in + saved), shapes and
  * the subtitle editor with SRT import/export.
  */
+import { usePrefs } from '../settings/appPrefs'
+import { captionStyleFor } from '../ai/aiActions'
+import { useCardMotion } from '../../ui/useCardMotion'
 import { Circle, Download, Merge, Minus, MoveRight, Plus, Square, Star, Trash2, Triangle, Upload } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createShapeClip, createTextClip } from '@core/model/factories'
@@ -94,7 +97,8 @@ function templatePreview(tpl: GraphicTemplate, key: string) {
 }
 
 function TemplateCard({ tpl, onInsert, onDelete }: { tpl: GraphicTemplate; onInsert(): void; onDelete?(): void }) {
-  const [hover, setHover] = useState(false)
+  const [hovered, setHover] = useState(false)
+  const motion = useCardMotion(hovered)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const key = `tpl:${tpl.id}`
   const stop = () => {
@@ -109,7 +113,10 @@ function TemplateCard({ tpl, onInsert, onDelete }: { tpl: GraphicTemplate; onIns
       className="template-card"
       data-testid={`template-${tpl.id}`}
       {...assetDragProps({ kind: 'textTemplate', id: tpl.id })}
-      onClick={onInsert}
+      onClick={() => {
+        motion.onPointerDown()
+        onInsert()
+      }}
       data-tooltip={`Add “${tpl.name}” at the playhead`}
       onMouseEnter={() => {
         setHover(true)
@@ -143,7 +150,7 @@ function TemplateCard({ tpl, onInsert, onDelete }: { tpl: GraphicTemplate; onIns
         )
       }
     >
-      <TemplateThumb template={tpl} playing={hover} />
+      <TemplateThumb template={tpl} playing={motion.animate} />
       <FavoriteStar kind="textTemplate" id={tpl.id} name={tpl.name} />
       <span className="template-card__name">{tpl.name}</span>
     </button>
@@ -270,7 +277,9 @@ function SubtitlesSection() {
     const file = r.value
     const ext = file.ext || 'srt'
     const cuesIn = parseSubtitles(file.content, ext)
-    const res = st().apply(`Import ${file.name}.${ext}`, (p) => importSubtitleCues(p, cuesIn, { name: file.name }))
+    // PR-022: imported subtitles take the default caption style's look (Settings › Editing).
+    const style = captionStyleFor(usePrefs.getState().defaultCaptionStyle)
+    const res = st().apply(`Import ${file.name}.${ext}`, (p) => importSubtitleCues(p, cuesIn, { name: file.name, ...(style ? { style: style.text } : {}) }))
     if (!res.ok) return toast(res.error, 'error')
     setTrackId(res.value.trackId)
     toast(`Imported ${res.value.clipIds.length} subtitles${res.value.adjusted ? ` (${res.value.adjusted} retimed to avoid overlaps)` : ''}`, 'success')

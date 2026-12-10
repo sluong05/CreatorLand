@@ -50,7 +50,30 @@ export interface AppPrefs {
   timelineThumbnails: boolean
   /** Waveforms on audio clips. */
   timelineWaveforms: boolean
+  /** Colour theme (PR-010): dark, light, or follow the system appearance. */
+  theme: ThemePref
+  /** Reduced motion (PR-019): follow the system setting, or force on/off. */
+  reduceMotion: ReduceMotionPref
+  /** Stronger borders, selection outlines and text (PR-020). */
+  highContrast: boolean
+  /** ⇧← / ⇧→ step (PR-012): amount in `shiftStepUnit`. */
+  shiftStepAmount: number
+  shiftStepUnit: 'frames' | 'seconds'
+  /** When playback is stopped, put the playhead back where playing started (PR-012). */
+  stopReturnsToStart: boolean
+  /** Export dialog starts with hardware (VideoToolbox) encoding on when available (PR-005). */
+  hardwareEncoding: boolean
+  /** Proxy size: the short side of new proxies in pixels (PF-003). */
+  proxyResolution: ProxyResolution
+  /** Caption style used for new auto captions and imported subtitles (PR-022): a preset id, `user:<id>` or 'plain'. */
+  defaultCaptionStyle: string
 }
+
+export type ThemePref = 'dark' | 'light' | 'system'
+export type ReduceMotionPref = 'system' | 'on' | 'off'
+export type ProxyResolution = 540 | 720 | 1080
+export const THEMES: ThemePref[] = ['dark', 'light', 'system']
+export const PROXY_RESOLUTIONS: ProxyResolution[] = [540, 720, 1080]
 
 export type NewProjectAspect = '16:9' | '9:16' | '1:1' | '4:5' | '4:3' | '21:9' | 'auto'
 export type NewProjectFps = 24 | 25 | 30 | 50 | 60 | 23.976 | 29.97 | 59.94 | 'match'
@@ -81,7 +104,16 @@ export const DEFAULT_PREFS: AppPrefs = {
   timelineFollowPlayhead: true,
   timelineDefaultZoom: -1,
   timelineThumbnails: true,
-  timelineWaveforms: true
+  timelineWaveforms: true,
+  theme: 'dark',
+  reduceMotion: 'system',
+  highContrast: false,
+  shiftStepAmount: 1,
+  shiftStepUnit: 'seconds',
+  stopReturnsToStart: false,
+  hardwareEncoding: true,
+  proxyResolution: 540,
+  defaultCaptionStyle: 'bold-yellow'
 }
 
 export const PREFS_KEY = 'creatorland.prefs.v1'
@@ -114,7 +146,16 @@ export function sanitizePrefs(raw: unknown): AppPrefs {
     timelineFollowPlayhead: bool(r.timelineFollowPlayhead, d.timelineFollowPlayhead),
     timelineDefaultZoom: TIMELINE_ZOOMS.find((z) => z === r.timelineDefaultZoom) ?? d.timelineDefaultZoom,
     timelineThumbnails: bool(r.timelineThumbnails, d.timelineThumbnails),
-    timelineWaveforms: bool(r.timelineWaveforms, d.timelineWaveforms)
+    timelineWaveforms: bool(r.timelineWaveforms, d.timelineWaveforms),
+    theme: THEMES.find((t) => t === r.theme) ?? d.theme,
+    reduceMotion: (['system', 'on', 'off'] as const).find((t) => t === r.reduceMotion) ?? d.reduceMotion,
+    highContrast: bool(r.highContrast, d.highContrast),
+    shiftStepUnit: r.shiftStepUnit === 'frames' || r.shiftStepUnit === 'seconds' ? r.shiftStepUnit : d.shiftStepUnit,
+    shiftStepAmount: r.shiftStepUnit === 'frames' ? Math.round(clampNum(r.shiftStepAmount, 1, 600, 5)) : Math.round(clampNum(r.shiftStepAmount, 0.1, 60, d.shiftStepAmount) * 10) / 10,
+    stopReturnsToStart: bool(r.stopReturnsToStart, d.stopReturnsToStart),
+    hardwareEncoding: bool(r.hardwareEncoding, d.hardwareEncoding),
+    proxyResolution: PROXY_RESOLUTIONS.find((x) => x === r.proxyResolution) ?? d.proxyResolution,
+    defaultCaptionStyle: typeof r.defaultCaptionStyle === 'string' && r.defaultCaptionStyle.length > 0 && r.defaultCaptionStyle.length < 200 ? r.defaultCaptionStyle : d.defaultCaptionStyle
   }
 }
 
@@ -131,4 +172,20 @@ export function autoProxyReason(m: Pick<MediaAsset, 'kind' | 'width' | 'height' 
   const short = Math.min(m.width ?? 0, m.height ?? 0)
   if (short > p.autoProxyMinSize) return `larger than ${p.autoProxyMinSize}p`
   return null
+}
+
+/** The theme actually shown: 'system' follows the OS appearance. */
+export function resolveTheme(pref: ThemePref, systemLight: boolean): 'dark' | 'light' {
+  return pref === 'system' ? (systemLight ? 'light' : 'dark') : pref
+}
+
+/** Whether UI motion is reduced: 'system' follows the OS "Reduce motion". */
+export function resolveReduceMotion(pref: ReduceMotionPref, systemReduce: boolean): boolean {
+  return pref === 'system' ? systemReduce : pref === 'on'
+}
+
+/** ⇧← / ⇧→ step in µs at `fps` (PR-012). */
+export function shiftStepUs(p: Pick<AppPrefs, 'shiftStepAmount' | 'shiftStepUnit'>, fps: number): number {
+  if (p.shiftStepUnit === 'frames') return Math.round((p.shiftStepAmount * 1e6) / Math.max(1, fps))
+  return Math.round(p.shiftStepAmount * 1e6)
 }

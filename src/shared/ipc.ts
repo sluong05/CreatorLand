@@ -12,6 +12,7 @@
  *  3. expose it in src/preload/index.ts.
  */
 import type { ProjectToolsApi } from './projectTools'
+import type { AppSettingsApi } from './appSettings'
 import type { BeatAnalysis, MediaKind, Project, StabilizeAnalysis, TrackSample } from '../core/model/types'
 import type { GraphicTemplate } from '../core/text/templates'
 import type { SavedTextStyle } from '../core/text/textLook'
@@ -512,7 +513,7 @@ export interface CreatorLandApi {
     /** Audio peaks (100/s). Rejects on error. */
     waveform(path: string, opts?: { decodePath?: string }): Promise<WaveformResult>
     /** Start (or join) a background proxy/conversion job. */
-    startJob(kind: MediaJobKind, path: string, opts?: { videoPlayable?: boolean; derived?: DerivedJobSpec }): Promise<Result<MediaJob>>
+    startJob(kind: MediaJobKind, path: string, opts?: { videoPlayable?: boolean; derived?: DerivedJobSpec; /** Proxy short side: 540 (default), 720 or 1080 (PF-003). */ proxyHeight?: number }): Promise<Result<MediaJob>>
     cancelJob(jobId: string): Promise<boolean>
     onJob(cb: (job: MediaJob) => void): () => void
     /** Whether originals still exist unchanged (size compared). Registers the ones found. */
@@ -685,6 +686,8 @@ export interface CreatorLandApi {
   smartCut: SmartCutApi
   /** Covers, version history, projects folder, folder import, copy media into project, UI zoom (shared/projectTools.ts). */
   projectTools: ProjectToolsApi
+  /** Main-process settings: hardware decoding, proxy folder, native theme (shared/appSettings.ts). */
+  appSettings: AppSettingsApi
   /** Saved colour presets (Adjust + grade + LUT + filter), stored in the app data folder. */
   colorPresets: {
     list(): Promise<ColorPreset[]>

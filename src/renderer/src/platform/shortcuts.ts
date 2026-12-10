@@ -101,6 +101,8 @@ export type CommandId =
   | 'breakApartCompound'
   | 'openCompound'
   | 'closeCompound'
+  | 'focusNextPanel'
+  | 'focusPrevPanel'
 
 export type ShortcutMap = Record<CommandId, string[]>
 
@@ -199,7 +201,9 @@ export const DEFAULT_SHORTCUTS: ShortcutMap = {
   createCompound: ['Alt+G'],
   breakApartCompound: ['Alt+Shift+G'],
   openCompound: [],
-  closeCompound: []
+  closeCompound: [],
+  focusNextPanel: ['F6'],
+  focusPrevPanel: ['Shift+F6']
 }
 
 /** Native-menu items that are not editor commands (shown by name). */
@@ -232,7 +236,7 @@ export const MENU_RESERVED: Readonly<Record<string, CommandId | MenuOnlyItem>> =
 }
 
 /** Commands that still fire while a text field is focused. */
-const GLOBAL_COMMANDS: ReadonlySet<CommandId> = new Set(['save', 'export'])
+const GLOBAL_COMMANDS: ReadonlySet<CommandId> = new Set(['save', 'export', 'focusNextPanel', 'focusPrevPanel'])
 
 const STORAGE_KEY = 'creatorland.shortcuts.v1'
 

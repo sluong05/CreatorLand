@@ -150,7 +150,7 @@ function ExportDialogBody() {
     const base = defaultExportSettings(project, { start: 0, end: Math.max(duration, 1) })
     const { fps: _ignored, ...prefs } = loadPrefs()
     const fps = fpsChoice === 'source' && sourceFps ? sourceFps : base.fps
-    const remembered = normalizeSettings({ ...base, ...prefs, range: base.range, outputPath: '', width: base.width, height: base.height, fps, alpha: project.settings.background.type === 'transparent' })
+    const remembered = normalizeSettings({ ...base, ...prefs, range: base.range, outputPath: '', width: base.width, height: base.height, fps, alpha: project.settings.background.type === 'transparent', hardware: usePrefs.getState().hardwareEncoding })
     return initialPreset ? applyExportPreset(remembered, initialPreset, project.settings) : remembered
   })
   const userPresets = useExportPresets((s) => s.user)
@@ -409,7 +409,11 @@ function ExportDialogBody() {
                     {settings.videoCodec !== 'vp9' && (
                       <label className="export-row export-row--check">
                         <span>Hardware encoding</span>
-                        <input type="checkbox" checked={settings.hardware} onChange={(e) => patch({ hardware: e.target.checked })} />
+                        <input type="checkbox" checked={settings.hardware} onChange={(e) => {
+                            // PR-005: one setting with Settings › Export › Hardware encoding.
+                            usePrefs.getState().set({ hardwareEncoding: e.target.checked })
+                            patch({ hardware: e.target.checked })
+                          }} data-testid="export-hardware" />
                         <em className={hwAvailable ? 'is-ok' : ''}>{caps ? (hwAvailable ? 'VideoToolbox available' : 'Not available on this computer, software encoder will be used') : 'Checking…'}</em>
                       </label>
                     )}

@@ -10,6 +10,7 @@ import { mediaUrl } from '../shared/mediaFormats'
 import { AI_IPC, type AiJob } from '../shared/ai'
 import { SMART_CUT_IPC, type SceneProgress } from '../shared/smartCut'
 import { PROJECT_TOOLS_IPC } from '../shared/projectTools'
+import { APP_SETTINGS_IPC } from '../shared/appSettings'
 
 const api: CreatorLandApi = {
   app: {
@@ -228,6 +229,15 @@ const api: CreatorLandApi = {
       if (Number.isFinite(f)) webFrame.setZoomFactor(Math.min(1.5, Math.max(0.8, f)))
     },
     getZoom: () => webFrame.getZoomFactor()
+  },
+  appSettings: {
+    get: () => ipcRenderer.invoke(APP_SETTINGS_IPC.get),
+    setHardwareDecoding: (on) => ipcRenderer.invoke(APP_SETTINGS_IPC.setHardwareDecoding, on),
+    chooseProxyFolder: () => ipcRenderer.invoke(APP_SETTINGS_IPC.chooseProxyFolder),
+    resetProxyFolder: () => ipcRenderer.invoke(APP_SETTINGS_IPC.resetProxyFolder),
+    setTheme: (source) => ipcRenderer.invoke(APP_SETTINGS_IPC.setTheme, source),
+    relaunch: () => ipcRenderer.invoke(APP_SETTINGS_IPC.relaunch),
+    reset: () => ipcRenderer.invoke(APP_SETTINGS_IPC.reset)
   }
 }
 

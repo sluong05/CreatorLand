@@ -13,11 +13,14 @@ import { buildMenu, setRecentProjects } from './menu'
 import { clearRecents, onRecentsChanged } from './ipc/project'
 import { installSessionPolicies } from './security'
 import { bindElectronApp } from './services/appPaths'
+import { applyLaunchSettings, registerAppSettingsIpc, startupThemeSource } from './appSettings'
 import { installOpenFileHandling, openFilesFromArgv, registerOpenFilesIpc, requestOpenFile } from './openFiles'
 
 app.setName('CreatorLand')
 bindElectronApp(app)
 registerMediaSchemePrivileges()
+// Hardware decoding is a Chromium switch: read the saved choice before the app is ready (PR-005).
+applyLaunchSettings()
 
 let mainWindow: BrowserWindow | null = null
 
@@ -26,14 +29,14 @@ let mainWindow: BrowserWindow | null = null
 const devIcon = app.isPackaged ? undefined : join(__dirname, '../../resources/icon.png')
 
 function createWindow(): void {
-  nativeTheme.themeSource = 'dark'
+  nativeTheme.themeSource = startupThemeSource()
   mainWindow = new BrowserWindow({
     width: 1600,
     height: 980,
     minWidth: 1100,
     minHeight: 700,
     show: false,
-    backgroundColor: '#0b0b0f',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#0b0b0f' : '#f4f5f8',
     ...(devIcon ? { icon: devIcon } : {}),
     title: 'CreatorLand',
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
@@ -78,6 +81,7 @@ if (!gotLock) {
     handleMediaProtocol()
     registerAllIpc()
     registerOpenFilesIpc()
+    registerAppSettingsIpc()
     buildMenu(() => mainWindow)
     onRecentsChanged((paths) => setRecentProjects(paths, { open: (p) => requestOpenFile(p), clear: () => void clearRecents() }))
     if (devIcon && process.platform === 'darwin') app.dock?.setIcon(devIcon)

@@ -12,7 +12,8 @@ import { create } from 'zustand'
 import { setDefaultImageDuration } from '@core/model/factories'
 import { editorStore } from '../../state/editor'
 import { api } from '../../platform/api'
-import { DEFAULT_PREFS, PREFS_KEY, autoProxyReason as autoProxyFor, sanitizePrefs, type AppPrefs } from './prefsModel'
+import { setSoftwareDecoding } from '../preview/render/decodePref'
+import { DEFAULT_PREFS, PREFS_KEY, autoProxyReason as autoProxyFor, resolveReduceMotion, resolveTheme, sanitizePrefs, type AppPrefs } from './prefsModel'
 
 export { DEFAULT_PREFS, PREFS_KEY, sanitizePrefs, type AppPrefs, type AutoProxyMinSize } from './prefsModel'
 
@@ -49,6 +50,7 @@ export const usePrefs = create<PrefsState>()((set, get) => ({
     if ('snappingDefault' in patch && editorStore.getState().snapping !== next.snappingDefault) editorStore.getState().setSnapping(next.snappingDefault)
     if ('rippleDefault' in patch && editorStore.getState().rippleMode !== next.rippleDefault) editorStore.getState().setRippleMode(next.rippleDefault)
     if ('uiScale' in patch) api.projectTools.setZoom(next.uiScale)
+    if ('theme' in patch || 'reduceMotion' in patch || 'highContrast' in patch) applyAppearance(next)
     if ('versionsKeep' in patch || 'versionsIntervalMin' in patch) void api.projectTools.setVersionPolicy({ keep: next.versionsKeep, intervalMin: next.versionsIntervalMin })
   },
   reset() {
@@ -73,6 +75,8 @@ export function applyPrefsAtStartup(): void {
   editorStore.getState().setRippleMode(p.rippleDefault)
   api.projectTools.setZoom(p.uiScale)
   void api.projectTools.setVersionPolicy({ keep: p.versionsKeep, intervalMin: p.versionsIntervalMin })
+  // PR-005: WebCodecs decoders follow the hardware decoding setting this launch uses.
+  void api.appSettings.get().then((s) => setSoftwareDecoding(!s.hardwareDecodingActive)).catch(() => undefined)
   // PR-011: the snapping / ripple toggles are remembered (the next launch starts the way you left them).
   editorStore.subscribe((s, prev) => {
     const cur = usePrefs.getState()
@@ -95,3 +99,40 @@ export function autoProxyReason(m: Parameters<typeof autoProxyFor>[0]): string |
 export function textDurationPref(): number {
   return usePrefs.getState().textDurationUs
 }
+
+// ---------------------------------------------------------------------------
+// Appearance (PR-010 theme, PR-019 reduced motion, PR-020 high contrast)
+// ---------------------------------------------------------------------------
+
+const media = (q: string): MediaQueryList | null => (typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? window.matchMedia(q) : null)
+const lightQuery = media('(prefers-color-scheme: light)')
+const motionQuery = media('(prefers-reduced-motion: reduce)')
+
+/** Whether UI motion is reduced now (pref, or the system setting when the pref says "system"). */
+export function motionReduced(p: AppPrefs = prefs()): boolean {
+  return resolveReduceMotion(p.reduceMotion, !!motionQuery?.matches)
+}
+
+/**
+ * Put the theme, motion and contrast prefs on <html> as data attributes; the
+ * CSS tokens in styles/global.css switch on them.
+ */
+export function applyAppearance(p: AppPrefs = prefs()): void {
+  if (typeof document === 'undefined') return
+  const el = document.documentElement
+  const theme = resolveTheme(p.theme, !!lightQuery?.matches)
+  el.dataset.theme = theme
+  void api.appSettings?.setTheme(p.theme).catch(() => undefined)
+  el.style.colorScheme = theme
+  el.dataset.motion = motionReduced(p) ? 'reduce' : 'full'
+  if (p.highContrast) el.dataset.contrast = 'high'
+  else delete el.dataset.contrast
+  useMotion.setState({ reduced: el.dataset.motion === 'reduce' })
+}
+
+/** Reduced-motion state for components (cards only animate on click when reduced). */
+export const useMotion = create<{ reduced: boolean }>()(() => ({ reduced: false }))
+
+applyAppearance()
+lightQuery?.addEventListener?.('change', () => applyAppearance())
+motionQuery?.addEventListener?.('change', () => applyAppearance())

@@ -159,3 +159,6 @@
   color: var(--text-3);
   font-size: 11px;
 }
+.settings-step {
+  width: 64px;
+}
