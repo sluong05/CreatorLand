@@ -7,6 +7,7 @@ import { createId } from '../model/ids'
 import type { Micros } from '../model/time'
 import type { Id, MediaAsset, MediaFolder, MediaKind, Project } from '../model/types'
 import { TimelineError, deleteClips } from '../timeline/operations'
+import { backgroundMediaIds, dropBackgroundMedia } from '../composition/canvasBackground'
 
 export function createFolder(p: Project, name: string, parentId: Id | null = null): MediaFolder {
   if (parentId && !p.mediaFolders[parentId]) throw new TimelineError('Parent folder not found')
@@ -224,13 +225,14 @@ export function rangeSelection(order: readonly Id[], anchor: Id | null, target: 
 /** Ids among `mediaIds` that clips on the timeline use. */
 /** Ids of media that at least one clip on the timeline uses (MI-012 "used" badge and filter). */
 export function usedMediaIds(p: Project): Set<Id> {
-  const used = new Set<Id>()
+  // Photos used as a canvas background (VE-024) count as used too.
+  const used = backgroundMediaIds(p)
   for (const c of Object.values(p.clips)) if ('mediaId' in c && c.mediaId) used.add(c.mediaId)
   return used
 }
 
 export function mediaInUse(p: Project, mediaIds: readonly Id[]): Id[] {
-  const used = new Set<Id>()
+  const used = backgroundMediaIds(p)
   for (const c of Object.values(p.clips)) if ('mediaId' in c && c.mediaId) used.add(c.mediaId)
   return mediaIds.filter((id) => used.has(id))
 }
@@ -249,6 +251,7 @@ export function removeMediaAssets(p: Project, mediaIds: readonly Id[], opts: { w
       .filter((c) => 'mediaId' in c && set.has(c.mediaId))
       .map((c) => c.id)
     deleteClips(p, clipIds)
+    dropBackgroundMedia(p, set)
   }
   for (const id of ids) delete p.media[id]
   return ids.length
@@ -276,5 +279,7 @@ export function mediaUsedInRange(p: Project, range: { start: Micros; end: Micros
     seen.add(m.id)
     out.push(m)
   }
+  // Canvas background photos (VE-024).
+  for (const id of backgroundMediaIds(p)) if (p.media[id] && !seen.has(id)) out.push(p.media[id])
   return out
 }

@@ -19,7 +19,8 @@
  */
 import { gradeUniforms } from '@core/effects/colorGrade'
 import { PIXEL_BLENDS, blendPixelOver } from '@core/effects/blendModes'
-import type { ResolvedFrame, VisualLayer } from '@core/composition/resolve'
+import { backgroundImageLayer, type ResolvedFrame, type VisualLayer } from '@core/composition/resolve'
+import { paintPattern } from '@core/composition/canvasBackground'
 import type { BlendMode, Shadow } from '@core/model/types'
 import { LayerProcessor, needsProcessing, type PixelProcessor, type ProcessParams } from './layerProcessor'
 import { CpuProcessor } from './cpuProcessor'
@@ -749,6 +750,16 @@ function drawBlurBackground(c: CanvasRenderingContext2D, frame: ResolvedFrame, a
   c.restore()
 }
 
+/** A photo scaled to fill the canvas (VE-024 image background); black until it has loaded. */
+function drawImageBackground(c: CanvasRenderingContext2D, frame: ResolvedFrame, mediaId: string, o: RenderOptions) {
+  const src = o.sources.get(backgroundImageLayer(mediaId))
+  if (!src || !src.width || !src.height) return
+  const s = Math.max(frame.width / src.width, frame.height / src.height)
+  const w = src.width * s
+  const h = src.height * s
+  c.drawImage(src.image, (frame.width - w) / 2, (frame.height - h) / 2, w, h)
+}
+
 /** Canvases compound clips are drawn into, by nesting depth and layer index (reused frame to frame). */
 const nestedCanvases = new Map<string, HTMLCanvasElement | OffscreenCanvas>()
 let nestDepth = 0
@@ -813,6 +824,8 @@ export function renderFrame(c: CanvasRenderingContext2D, frame: ResolvedFrame, o
       c.fillRect(0, 0, frame.width, frame.height)
     }
     if (bg.type === 'blur') drawBlurBackground(c, frame, bg.amount, opts)
+    else if (bg.type === 'pattern') paintPattern(c, bg, frame.width, frame.height)
+    else if (bg.type === 'image') drawImageBackground(c, frame, bg.mediaId, opts)
   }
   c.imageSmoothingEnabled = true
   c.imageSmoothingQuality = 'high'

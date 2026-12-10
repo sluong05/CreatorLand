@@ -1,7 +1,8 @@
 import { FlipHorizontal2, FlipVertical2, Lock, Unlock } from 'lucide-react'
 import { CompoundSection } from '../compound/CompoundSection'
 import { CanvasSizeFields } from './CanvasSizeFields'
-import { CanvasBackgroundSection } from './CanvasBackgroundSection'
+import { BackgroundStyleFields, CanvasBackgroundSection, firstPhotoBackground } from './CanvasBackgroundSection'
+import { defaultPattern, setProjectBackground } from '@core/composition/canvasBackground'
 import { TimecodeField } from '../../ui/TimecodeField'
 import { moveClip, trimClipEnd } from '@core/timeline/operations'
 import { footageFps, FPS_PRESETS } from '@shared/export'
@@ -301,18 +302,41 @@ function ProjectProperties({ project }: { project: Project }) {
           <select
             value={bg.type}
             aria-label="Canvas background type"
-            onChange={(e) =>
-              editorStore
+            onChange={(e) => {
+              const r = editorStore
                 .getState()
-                .apply('Canvas background', (p) => void (p.settings.background = e.target.value === 'blur' ? { type: 'blur', amount: 0.5 } : e.target.value === 'transparent' ? { type: 'transparent' } : { type: 'color', color: '#000000' }))
-            }
+                .apply('Canvas background', (p) => {
+                  const v = e.target.value
+                  if (v === 'pattern') return void (p.settings.background = defaultPattern())
+                  if (v === 'image') {
+                    const photo = firstPhotoBackground(p)
+                    if (!photo) throw new Error('Import a photo first to use it as the background')
+                    return void (p.settings.background = photo)
+                  }
+                  p.settings.background = v === 'blur' ? { type: 'blur', amount: 0.5 } : v === 'transparent' ? { type: 'transparent' } : { type: 'color', color: '#000000' }
+                })
+              if (!r.ok) toast(r.error, 'error')
+            }}
             data-testid="project-background"
           >
             <option value="color">Color</option>
             <option value="blur">Blurred video</option>
             <option value="transparent">Transparent</option>
+            <option value="pattern">Pattern</option>
+            <option value="image">Photo</option>
           </select>
-          {bg.type === 'transparent' ? (
+          {bg.type === 'pattern' || bg.type === 'image' ? (
+            <BackgroundStyleFields
+              bg={bg}
+              project={project}
+              mergeKey="bg-style"
+              testPrefix="project-bg"
+              onChange={(v, label, key) => {
+                const r = editorStore.getState().apply(label, (p) => setProjectBackground(p, v), key ? { mergeKey: key } : undefined)
+                if (!r.ok) toast(r.error, 'error')
+              }}
+            />
+          ) : bg.type === 'transparent' ? (
             <em className="cl-hint">Exports as PNG, ProRes 4444 or WebM keep transparency</em>
           ) : bg.type === 'color' ? (
             <ColorInput

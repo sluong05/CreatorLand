@@ -268,6 +268,7 @@ export function planDirect(
       else if (L.trackMatte) problem = 'track matte'
     }
     if (!problem && !base && f.background.type === 'blur' && above.some((l) => l.type === 'image')) problem = 'blurred background behind an image'
+    if (!problem && (f.background.type === 'pattern' || f.background.type === 'image') && !(base && coversCanvas(base, f))) problem = 'pattern or photo canvas background'
     // A clip whose size changes from frame to frame (animated zoom / scale): each size would be its own cut.
     const box = base && !problem ? { clipId: base.clipId, w: base.box.width, h: base.box.height } : null
     if (box && lastBox && lastBox.clipId === box.clipId && (Math.abs(lastBox.w - box.w) > 1e-6 || Math.abs(lastBox.h - box.h) > 1e-6)) problem = 'zooming video (animated scale)'

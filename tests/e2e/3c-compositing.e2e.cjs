@@ -589,6 +589,60 @@ const S = (s) => Math.round(s * 1e6)
   }
   log('tracking rotation ok')
 
+  // ---- 12. VE-024: canvas background pattern / photo behind a letterboxed clip (export render, GPU = CPU)
+  {
+    await edit((p) => { for (const k of Object.keys(p.clips)) delete p.clips[k]; p.tracks = p.tracks.filter((t) => t.id !== 'trk_e2e_spin'); p.settings.background = { type: 'color', color: '#000000' } })
+    await setPlayhead(0)
+    await win.dblclick('.media-card:has-text("red.png")')
+    await win.waitForFunction(() => Object.values(window.__clPreview.editor.getState().project.clips).some((c) => c.type === 'image'))
+    const rid = (await clips()).find((c) => c.type === 'image').id
+    await edit((p, cid) => Object.assign(p.clips[cid].visual.transform, { scaleX: 0.5, scaleY: 0.5 }), rid)
+    await select(rid)
+    await win.waitForSelector('[data-testid="canvas-bg-section"]')
+    await win.click('[data-testid="canvas-bg-pattern"]')
+    await win.waitForSelector('[data-testid="canvas-bg-style-pattern"]')
+    c = await clipById(rid)
+    assert.equal(c.visual.canvasBackground.type, 'pattern')
+    await win.selectOption('[data-testid="canvas-bg-style-pattern"]', 'stripes')
+    await edit((p, cid) => Object.assign(p.clips[cid].visual.canvasBackground, { color: '#000000', color2: '#ffffff' }), rid)
+    // Cell = H/10 = 36 px: the second half of each cell is the second colour.
+    const stripeA = await both(S(0.5), 9, 10)
+    const stripeB = await both(S(0.5), 27, 10)
+    const middle = await both(S(0.5), 320, 180)
+    assert.ok(stripeA[0] < 30 && stripeB[0] > 225 && stripeB[2] > 225, `stripes behind the clip (${stripeA} / ${stripeB})`)
+    assert.ok(middle[0] > 200 && middle[1] < 40, `the clip itself on top (${middle})`)
+    await parity('bg-pattern', S(0.5))
+    for (const pat of ['diagonal', 'dots', 'grid', 'checks', 'linear-gradient', 'radial-gradient']) {
+      await win.selectOption('[data-testid="canvas-bg-style-pattern"]', pat)
+      await parity(`bg-${pat}`, S(0.5))
+    }
+    // Photo: the grey picture fills the canvas around the clip.
+    await win.click('[data-testid="canvas-bg-image"]')
+    await win.waitForSelector('[data-testid="canvas-bg-style-photo"]')
+    const greyId = await P(() => Object.values(window.__clPreview.editor.getState().project.media).find((m) => m.name === 'grey.png').id)
+    await win.selectOption('[data-testid="canvas-bg-style-photo"]', greyId)
+    c = await clipById(rid)
+    assert.deepEqual(c.visual.canvasBackground, { type: 'image', mediaId: greyId })
+    const corner = await both(S(0.5), 20, 20)
+    assert.ok(Math.abs(corner[0] - 128) < 12 && Math.abs(corner[2] - 128) < 12, `grey photo behind the clip (${corner})`)
+    await parity('bg-photo', S(0.5))
+    // The project background can be a pattern too (Project properties).
+    await P(() => window.__clPreview.editor.getState().select([]))
+    await win.waitForSelector('[data-testid="project-background"]')
+    await win.selectOption('[data-testid="project-background"]', 'pattern')
+    await win.waitForSelector('[data-testid="project-bg-pattern"]')
+    await win.selectOption('[data-testid="project-bg-pattern"]', 'checks')
+    const st = await P(() => window.__clPreview.editor.getState().project.settings.background)
+    assert.equal(st.type, 'pattern')
+    assert.equal(st.pattern, 'checks')
+    // Undo goes back step by step (pattern kind, then the type change).
+    await P(() => window.__clPreview.editor.getState().undo())
+    assert.equal((await P(() => window.__clPreview.editor.getState().project.settings.background)).pattern, 'stripes')
+    await P(() => window.__clPreview.editor.getState().undo())
+    assert.equal((await P(() => window.__clPreview.editor.getState().project.settings.background)).type, 'color')
+  }
+  log('canvas background pattern / photo ok')
+
   // @@NEXT@@
 
   const relevant = errors.filter((e) => !/Autofill|DevTools/.test(e))

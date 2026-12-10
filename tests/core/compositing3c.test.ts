@@ -470,3 +470,70 @@ describe('motion path (KF-013)', async () => {
     expect(clip.keyframes['visual.transform.x']).toHaveLength(3)
   })
 })
+
+describe('canvas background image / pattern (VE-024)', () => {
+  // Imported lazily so the describe above stays independent.
+  const load = async () => ({ ...(await import('@core/composition/canvasBackground')), ...(await import('@core/media/library')), ...(await import('@core/export/directPlan')) })
+  it('validates patterns and photos; a missing photo or bad pattern resolves to black', async () => {
+    const m = await load()
+    const { p, clip } = imageProject()
+    expect(() => m.setProjectBackground(p, { type: 'pattern', pattern: 'nope' as never, color: '#000000', color2: '#ffffff' })).toThrow()
+    expect(() => m.setProjectBackground(p, { type: 'pattern', pattern: 'dots', color: 'red', color2: '#ffffff' })).toThrow()
+    expect(() => m.setProjectBackground(p, { type: 'image', mediaId: 'med_v' })).toThrow(/photo/)
+    m.setProjectBackground(p, { type: 'pattern', pattern: 'dots', color: '#AABBCC', color2: '#000000' })
+    expect(p.settings.background).toEqual({ type: 'pattern', pattern: 'dots', color: '#aabbcc', color2: '#000000' })
+    m.setProjectBackground(p, { type: 'image', mediaId: 'med_i' })
+    expect(resolveFrame(p, S(1)).background).toEqual({ type: 'image', mediaId: 'med_i' })
+    // Clip override wins while the clip is the bottom picture.
+    m.setClipCanvasBackground(p, [clip.id], { type: 'pattern', pattern: 'grid', color: '#111111', color2: '#222222' })
+    expect(resolveFrame(p, S(1)).background.type).toBe('pattern')
+    expect(() => m.setClipCanvasBackground(p, [clip.id], { type: 'image', mediaId: 'nope' })).toThrow()
+    p.settings.background = { type: 'image', mediaId: 'gone' }
+    expect(resolveFrame(p, S(10)).background).toEqual({ type: 'color', color: '#000000' })
+  })
+  it('a background photo counts as used: removal is refused, or with clips it falls back to black', async () => {
+    const m = await load()
+    const p = baseProject()
+    m.setProjectBackground(p, { type: 'image', mediaId: 'med_i' })
+    expect(m.usedMediaIds(p).has('med_i')).toBe(true)
+    expect(m.mediaInUse(p, ['med_i', 'med_v'])).toEqual(['med_i'])
+    expect(m.mediaUsedInRange(p, { start: 0, end: S(1) }).map((x) => x.id)).toContain('med_i')
+    expect(() => m.removeMediaAssets(p, ['med_i'])).toThrow()
+    m.removeMediaAssets(p, ['med_i'], { withClips: true })
+    expect(p.settings.background).toEqual({ type: 'color', color: '#000000' })
+    expect(p.media.med_i).toBeUndefined()
+  })
+  it('direct (FFmpeg) export is refused where a pattern or photo shows; pattern painter covers the canvas', async () => {
+    const m = await load()
+    const p = baseProject()
+    const v = addClip(p, createClipForMedia(p.media.med_v, { trackId: videoTrack(p), start: 0 })) as VideoClip
+    v.visual.transform.scaleX = v.visual.transform.scaleY = 0.5
+    const at = (i: number) => i * 33_333
+    m.setProjectBackground(p, { type: 'color', color: '#000000' })
+    const plain = m.planDirect(10, (i) => resolveFrame(p, at(i)), at, { maxRenderedShare: 0 })
+    m.setProjectBackground(p, { type: 'pattern', pattern: 'stripes', color: '#000000', color2: '#ffffff' })
+    const pat = m.planDirect(10, (i) => resolveFrame(p, at(i)), at, { maxRenderedShare: 0 })
+    expect(plain.ok).toBe(true)
+    expect(pat.ok).toBe(false)
+    if (!pat.ok) expect(pat.reason).toMatch(/pattern or photo/)
+    for (const pattern of m.BACKGROUND_PATTERNS.map((x) => x.id)) {
+      const rects: number[][] = []
+      const g = {
+        fillStyle: '' as unknown,
+        fillRect: (...a: number[]) => void rects.push(a),
+        beginPath() {},
+        arc() {},
+        fill: () => void rects.push([]),
+        save() {},
+        restore() {},
+        translate() {},
+        rotate() {},
+        createLinearGradient: () => ({ addColorStop() {} }),
+        createRadialGradient: () => ({ addColorStop() {} })
+      }
+      m.paintPattern(g, { type: 'pattern', pattern, color: '#000000', color2: '#ffffff' }, 1920, 1080)
+      expect(rects[0]).toEqual([0, 0, 1920, 1080])
+      expect(rects.length).toBeGreaterThan(pattern.includes('gradient') ? 1 : 5)
+    }
+  })
+})

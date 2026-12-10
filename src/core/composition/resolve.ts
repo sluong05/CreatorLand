@@ -255,6 +255,14 @@ export function flattenLayers(frame: ResolvedFrame, out: VisualLayer[] = []): Vi
   return out
 }
 
+/**
+ * The stand-in layer a frame source is asked for to get a canvas background
+ * photo (VE-024): an image layer with only `mediaId` set (sources key images by media).
+ */
+export function backgroundImageLayer(mediaId: Id): VisualLayer {
+  return { type: 'image', mediaId, clipId: '', trackId: '' } as unknown as VisualLayer
+}
+
 /** The clip a layer comes from (layers inside compound clips carry it themselves). */
 export function layerClip(p: Project, layer: Pick<VisualLayer, 'clipId' | 'srcClip'>): Clip | undefined {
   return layer.srcClip ?? p.clips[layer.clipId]
@@ -844,11 +852,18 @@ function buildLayer(p: Project, clip: VisualClip, t: Micros, z: number, opts: Re
 export function frameBackground(p: Project, layers: readonly VisualLayer[]): CanvasBackground {
   const base = layers.find((l) => l.type === 'video' || l.type === 'image')
   const own = base ? (p.clips[base.clipId] as VisualClip | undefined)?.visual?.canvasBackground : null
-  if (!own) return p.settings.background
+  const checked = (bg: CanvasBackground): CanvasBackground => {
+    // A background photo that was removed or never loaded shows black; a malformed pattern too.
+    if (bg.type === 'image' && p.media[bg.mediaId]?.kind !== 'image') return { type: 'color', color: '#000000' }
+    if (bg.type === 'pattern' && !(/^#[0-9a-f]{6}$/i.test(bg.color) && /^#[0-9a-f]{6}$/i.test(bg.color2))) return { type: 'color', color: '#000000' }
+    return bg
+  }
+  if (!own) return checked(p.settings.background)
+  if (own.type === 'pattern' || own.type === 'image') return checked(own)
   if (own.type === 'none') return { type: 'color', color: '#000000' }
   if (own.type === 'transparent') return { type: 'transparent' }
   if (own.type === 'blur') return { type: 'blur', amount: clamp(Number.isFinite(own.amount) ? own.amount : 0.5, 0.05, 1) }
-  return own.type === 'color' && /^#[0-9a-f]{6}$/i.test(own.color) ? own : p.settings.background
+  return own.type === 'color' && /^#[0-9a-f]{6}$/i.test(own.color) ? own : checked(p.settings.background)
 }
 
 /** Everything visible at timeline time `t`, bottom-most layer first. */

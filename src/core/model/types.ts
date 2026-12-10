@@ -185,6 +185,13 @@ export type CanvasBackground =
    * WebM VP9 alpha) keep alpha 0 there, opaque exports show black.
    */
   | { type: 'transparent' }
+  /** Built-in generated pattern in two colours (VE-024). */
+  | { type: 'pattern'; pattern: BackgroundPatternId; color: string; color2: string }
+  /** An imported photo, scaled to fill the canvas (VE-024). Missing media = black. */
+  | { type: 'image'; mediaId: Id }
+
+/** Generated canvas background patterns (core/composition/canvasBackground.ts). */
+export type BackgroundPatternId = 'stripes' | 'diagonal' | 'dots' | 'grid' | 'checks' | 'linear-gradient' | 'radial-gradient'
 
 // ---------------------------------------------------------------------------
 // Media
