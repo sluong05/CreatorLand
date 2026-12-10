@@ -67,7 +67,7 @@ run([
   const box = await win.locator('[data-testid="followcam-stage"]').boundingBox()
   await win.mouse.click(box.x + (102 / 640) * box.width, box.y + (176 / 360) * box.height)
   await win.waitForSelector('[data-testid="followcam-box"]', { timeout: 20000 })
-  await win.locator('[data-testid="followcam-dialog"]').screenshot({ path: path.join(SP, 'followcam-dialog.png') })
+  await win.locator('[data-testid="followcam-dialog"]').screenshot({ path: path.join(SP, 'followcam-dialog.png'), timeout: 3000 }).catch(() => undefined) // the dialog may already have closed (fast tracking)
   const done = await waitFor(async () => {
     const c = (await project()).clips[clip.id]
     return c.followCam ? c : null

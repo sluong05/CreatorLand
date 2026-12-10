@@ -357,3 +357,33 @@ FX-017	FULL	3	body effects
 VE-045	FULL	3	body effects
 AI-003	PARTIAL	3	translation engine + UI; real Opus-MT weights untested (huggingface blocked)
 AI-009	PARTIAL	3	reframe falls back to object model when MODNet missing
+AI-001	FULL	4	real Whisper (GitHub sherpa-onnx export) with DTW word timing; speed-ramp timing fixed
+AI-007	FULL	4	real word timing + speed-curve mapping
+AI-040	FULL	4	install from folder with checksum verify
+PM-022	FULL	4	schema v2, newer projects refused
+MI-023	PARTIAL	4	not yet run on macOS (MAC-TEST rows added)
+MK-012	FULL	4	non-destructive cutout, source size up to 4096, toggle
+UI-019	FULL	4	loop toggle Cmd+Shift+L
+TL-047	FULL	4	Option-drop replaces a main-track clip
+PR-020	FULL	4	accent labels >= 4.5:1
+KB-043	FULL	4	Crop submenu in clip menu
+TR-014	FULL	4	transitions use handle footage; A/V in sync
+AU-006	FULL	4	picture follows audio through transitions
+CO-011	FULL	4	stable LUT ids; compound preload; cache keys hash LUT/font files
+TR-015	FULL	4	re-audit: favourites already done
+FX-020	FULL	4	re-audit: favourites already done
+TP-018	PARTIAL	4	re-audit: 321 Noto emoji stickers
+TX-031	FULL	4	same as AI-015 (Kokoro local TTS)
+TX-036	PARTIAL	4	same as AI-003
+AI-018	EXTERNAL	4	re-audit: generative, needs an LLM/video model
+AI-035	EXTERNAL	4	re-audit: dubbing needs translation + voice cloning
+AI-006	FULL	4	real Whisper filler words
+TX-046	FULL	4	filler word removal
+AU-054	FULL	4	filler word detection
+AU-020	FULL	4	Spleeter 2-stem isolate/remove vocals (MIT)
+PH-013	FULL	4	Real-ESRGAN upscale (BSD-3)
+VE-031	FULL	4	Real-ESRGAN video upscale
+AI-023	FULL	4	AI upscale
+PH-011	FULL	4	LaMa object removal on photos (Apache-2.0)
+AI-030	PARTIAL	4	video object removal only for a fixed area
+PH-024	FULL	4	3D photo via Depth Anything V2 Small (Apache-2.0)

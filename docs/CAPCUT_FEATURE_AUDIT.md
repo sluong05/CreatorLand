@@ -11,7 +11,7 @@ Started 2026-12-10 against main @ f0d40c8. Living document: statuses here are up
 
 CapCut is referenced here only as the comparison target. Nothing from CapCut (code, assets, effects, music, templates, look) is copied into CreatorLand.
 
-## Summary now (after the batches listed in PROGRESS.md): 90% parity
+## Summary now (after the batches listed in PROGRESS.md): 92% parity
 
 | Category | Total | FULL | PARTIAL | DEFECTIVE | MISSING | ARCH | EXTERNAL | INFEASIBLE | Parity |
 |---|---|---|---|---|---|---|---|---|---|
@@ -19,22 +19,22 @@ CapCut is referenced here only as the comparison target. Nothing from CapCut (co
 | Keyboard shortcuts and contextual menus | 54 | 53 | 1 | 0 | 0 | 0 | 0 | 0 | 99% |
 | User interface and user experience | 29 | 26 | 3 | 0 | 0 | 0 | 0 | 0 | 95% |
 | Accessibility and application preferences/settings | 22 | 20 | 0 | 0 | 1 | 0 | 0 | 1 | 95% |
-| Video editing and manipulation | 45 | 43 | 1 | 0 | 0 | 0 | 1 | 0 | 97% |
-| Photo and image editing | 26 | 18 | 1 | 0 | 0 | 0 | 7 | 0 | 71% |
+| Video editing and manipulation | 45 | 44 | 1 | 0 | 0 | 0 | 0 | 0 | 99% |
+| Photo and image editing | 26 | 21 | 1 | 0 | 0 | 0 | 4 | 0 | 83% |
 | Masking and compositing | 25 | 23 | 0 | 0 | 0 | 0 | 2 | 0 | 92% |
-| Audio editing and mixing | 61 | 49 | 4 | 0 | 0 | 0 | 5 | 3 | 88% |
-| Text, typography and captions | 56 | 49 | 5 | 0 | 0 | 0 | 2 | 0 | 92% |
-| Templates, presets and reusable assets | 25 | 23 | 0 | 0 | 1 | 0 | 0 | 1 | 96% |
-| Transitions and animations | 25 | 23 | 0 | 0 | 2 | 0 | 0 | 0 | 92% |
+| Audio editing and mixing | 61 | 51 | 3 | 0 | 0 | 0 | 4 | 3 | 91% |
+| Text, typography and captions | 56 | 51 | 5 | 0 | 0 | 0 | 0 | 0 | 96% |
+| Templates, presets and reusable assets | 25 | 23 | 1 | 0 | 0 | 0 | 0 | 1 | 98% |
+| Transitions and animations | 25 | 24 | 0 | 0 | 1 | 0 | 0 | 0 | 96% |
 | Keyframes and motion controls | 25 | 24 | 1 | 0 | 0 | 0 | 0 | 0 | 98% |
-| Visual effects and filters | 30 | 22 | 3 | 0 | 1 | 0 | 4 | 0 | 78% |
+| Visual effects and filters | 30 | 23 | 3 | 0 | 0 | 0 | 4 | 0 | 82% |
 | Color correction and grading | 26 | 25 | 1 | 0 | 0 | 0 | 0 | 0 | 98% |
-| AI-powered editing tools | 41 | 19 | 6 | 0 | 0 | 0 | 13 | 3 | 58% |
-| Media importing and organization | 30 | 24 | 3 | 0 | 1 | 0 | 0 | 2 | 91% |
+| AI-powered editing tools | 41 | 21 | 6 | 0 | 0 | 0 | 13 | 1 | 60% |
+| Media importing and organization | 30 | 23 | 4 | 0 | 1 | 0 | 0 | 2 | 89% |
 | Exporting, rendering and encoding | 31 | 24 | 3 | 0 | 0 | 2 | 0 | 2 | 88% |
 | Project management and autosaving | 23 | 21 | 0 | 0 | 1 | 0 | 0 | 1 | 95% |
 | Performance and optimization | 18 | 16 | 2 | 0 | 0 | 0 | 0 | 0 | 94% |
-| **Overall** | **644** | **553** | **35** | **0** | **7** | **2** | **34** | **13** | **90%** |
+| **Overall** | **644** | **564** | **36** | **0** | **4** | **2** | **27** | **11** | **92%** |
 
 ## Summary at the initial audit (2026-12-10): 48% parity
 
@@ -112,7 +112,7 @@ CapCut is referenced here only as the comparison target. Nothing from CapCut (co
 | TL-044 | Clip rename | Timeline editing and navigation | FULL | MISSING | 1 | P2 | S | rename clips (menu, F2, properties) |
 | TL-045 | Beat markers on audio clips | Timeline editing and navigation | FULL | PARTIAL | 2 | P2 | S | beat marks on clips |
 | TL-046 | Drag media, sounds and files onto the timeline | Timeline editing and navigation | FULL | FULL |  | P0 | - |  |
-| TL-047 | Insert vs overwrite on the main track | Timeline editing and navigation | FULL | PARTIAL | 2 | P2 | M | insert vs overwrite on Main |
+| TL-047 | Insert vs overwrite on the main track | Timeline editing and navigation | FULL | PARTIAL | 4 | P2 | M | Option-drop replaces a main-track clip |
 | TL-048 | Nudge a clip by one frame (⌥←/→ or ,/.) | Timeline editing and navigation | FULL | MISSING | 2 | P2 | S | nudge ⌥←/→ |
 | TL-049 | Long-timeline performance | Timeline editing and navigation | FULL | FULL |  | P1 | - |  |
 | TL-050 | Track height / timeline display density | Timeline editing and navigation | FULL | MISSING | 3 | P3 | S | stream 3A |
@@ -160,7 +160,7 @@ CapCut is referenced here only as the comparison target. Nothing from CapCut (co
 | KB-040 | Clip right-click menu | Keyboard shortcuts and contextual menus | FULL | PARTIAL | 1 | P1 | S | clip context menu registry |
 | KB-041 | Clip menu: Paste / Paste attributes | Keyboard shortcuts and contextual menus | FULL | MISSING | 1 | P1 | S | paste + paste attributes in clip menu |
 | KB-042 | Clip menu: Separate / restore audio | Keyboard shortcuts and contextual menus | FULL | MISSING | 1 | P1 | S | separate/restore audio in clip menu |
-| KB-043 | Clip menu: Speed / Reverse / Mirror / Rotate / Crop | Keyboard shortcuts and contextual menus | FULL | MISSING | 1 | P2 | S | speed submenu and reverse in clip menu |
+| KB-043 | Clip menu: Speed / Reverse / Mirror / Rotate / Crop | Keyboard shortcuts and contextual menus | FULL | MISSING | 4 | P2 | S | Crop submenu in clip menu |
 | KB-044 | Clip menu: Link / Unlink audio | Keyboard shortcuts and contextual menus | FULL | MISSING | 2 | P2 | S | link/unlink audio ⌘L |
 | KB-045 | Clip menu: Locate in media library / Show in Finder | Keyboard shortcuts and contextual menus | FULL | MISSING | 1 | P2 | S | show in media library |
 | KB-046 | Clip menu: Rename | Keyboard shortcuts and contextual menus | FULL | MISSING | 1 | P2 | S | rename |
@@ -190,7 +190,7 @@ CapCut is referenced here only as the comparison target. Nothing from CapCut (co
 | UI-016 | Toast "Undo" action for destructive operations | User interface and user experience | FULL | MISSING | 3 | P3 | S | stream 3A |
 | UI-017 | Player controls (timecode, play, step, ratio, quality, zoom, fullscreen) | User interface and user experience | FULL | FULL |  | P0 | - |  |
 | UI-018 | Click timecode to type a time (jump to time) | User interface and user experience | FULL | MISSING | 2 | P2 | S | click a timecode to type a time (⌘J) |
-| UI-019 | Loop playback / play range | User interface and user experience | FULL | MISSING | 1 | P2 | S | play In/Out range ⇧Space |
+| UI-019 | Loop playback / play range | User interface and user experience | FULL | MISSING | 4 | P2 | S | loop toggle Cmd+Shift+L |
 | UI-020 | Player safe zones for platforms (TikTok/Reels/Shorts UI overlays) | User interface and user experience | FULL | PARTIAL | 2 | P2 | S | vertical-video safe zones overlay |
 | UI-021 | Background job feedback (conversion, proxies, AI, export) | User interface and user experience | FULL | FULL |  | P1 | - |  |
 | UI-022 | Export finished notification and Dock progress | User interface and user experience | PARTIAL | MISSING | 2 | P2 | S | same as EX-023 |
@@ -220,7 +220,7 @@ CapCut is referenced here only as the comparison target. Nothing from CapCut (co
 | PR-017 | Visible focus indicators | Accessibility and application preferences/settings | FULL | PARTIAL | 1 | P2 | S | :focus-visible rings |
 | PR-018 | Screen reader labels and live regions | Accessibility and application preferences/settings | FULL | PARTIAL | 3 | P3 | S | stream 3B |
 | PR-019 | Reduced motion | Accessibility and application preferences/settings | FULL | MISSING | 3 | P3 | S | stream 3B |
-| PR-020 | Contrast and colour-independent cues | Accessibility and application preferences/settings | FULL | PARTIAL | 3 | P3 | S | stream 3B |
+| PR-020 | Contrast and colour-independent cues | Accessibility and application preferences/settings | FULL | PARTIAL | 4 | P3 | S | accent labels >= 4.5:1 |
 | PR-021 | Panel landmarks and focus cycling | Accessibility and application preferences/settings | FULL | PARTIAL | 3 | P3 | S | stream 3B |
 | PR-022 | Caption display preferences for accessibility (default caption style) | Accessibility and application preferences/settings | FULL | PARTIAL | 3 | P3 | S | stream 3B |
 | VE-001 | Split at playhead | Video editing and manipulation | FULL | FULL |  | P0 | S |  |
@@ -253,7 +253,7 @@ CapCut is referenced here only as the comparison target. Nothing from CapCut (co
 | VE-028 | Stabilize | Video editing and manipulation | FULL | FULL |  | P1 | — |  |
 | VE-029 | Reduce image noise (video denoise) | Video editing and manipulation | FULL | MISSING | 2 | P2 | M | reduce noise Low/Medium/High |
 | VE-030 | Remove flicker | Video editing and manipulation | FULL | MISSING | 3 | P3 | M | stream 3C |
-| VE-031 | Enhance image quality / video upscale | Video editing and manipulation | EXTERNAL | EXTERNAL |  | P3 | L |  |
+| VE-031 | Enhance image quality / video upscale | Video editing and manipulation | FULL | EXTERNAL | 4 | P3 | L | Real-ESRGAN video upscale |
 | VE-032 | Auto reframe | Video editing and manipulation | PARTIAL | PARTIAL |  | P2 | M |  |
 | VE-033 | Scene detection / split scenes | Video editing and manipulation | FULL | MISSING | 1 | P2 | S | same as AI-021 scene split |
 | VE-034 | Copy / paste attributes | Video editing and manipulation | FULL | MISSING | 1 | P1 | M | copy/paste attributes |
@@ -278,9 +278,9 @@ CapCut is referenced here only as the comparison target. Nothing from CapCut (co
 | PH-008 | Ken Burns / photo motion | Photo and image editing | FULL | FULL |  | P1 | — |  |
 | PH-009 | Photo background removal | Photo and image editing | FULL | PARTIAL | 2 | P1 | M | any-object photo cutout |
 | PH-010 | Retouch (face smoothing, whiten, slim face, eyes) | Photo and image editing | EXTERNAL | EXTERNAL |  | P2 | L |  |
-| PH-011 | Remove object / magic eraser (inpainting) | Photo and image editing | EXTERNAL | EXTERNAL |  | P3 | L |  |
+| PH-011 | Remove object / magic eraser (inpainting) | Photo and image editing | FULL | EXTERNAL | 4 | P3 | L | LaMa object removal on photos (Apache-2.0) |
 | PH-012 | AI expand (outpainting) | Photo and image editing | EXTERNAL | EXTERNAL |  | P3 | L |  |
-| PH-013 | Image upscaler / enhance | Photo and image editing | EXTERNAL | EXTERNAL |  | P3 | M |  |
+| PH-013 | Image upscaler / enhance | Photo and image editing | FULL | EXTERNAL | 4 | P3 | M | Real-ESRGAN upscale (BSD-3) |
 | PH-014 | Old photo restoration / colorize | Photo and image editing | EXTERNAL | EXTERNAL |  | P3 | L |  |
 | PH-015 | Photo style transfer / AI art styles | Photo and image editing | EXTERNAL | EXTERNAL |  | P3 | M |  |
 | PH-016 | Text, stickers and shapes on photos | Photo and image editing | FULL | FULL |  | P1 | — |  |
@@ -291,7 +291,7 @@ CapCut is referenced here only as the comparison target. Nothing from CapCut (co
 | PH-021 | Cover / thumbnail designer | Photo and image editing | FULL | MISSING | 2 | P2 | M | cover designer (frame/photo + text) |
 | PH-022 | Photo slideshow (multiple photos, auto transitions, beat sync) | Photo and image editing | FULL | PARTIAL | 3 | P2 | S | stream 3C |
 | PH-023 | Live Photo / image sequence import | Photo and image editing | FULL | MISSING | 3 | P3 | M | stream 3C |
-| PH-024 | Image to video (AI motion) | Photo and image editing | EXTERNAL | EXTERNAL |  | P3 | L |  |
+| PH-024 | Image to video (AI motion) | Photo and image editing | FULL | EXTERNAL | 4 | P3 | L | 3D photo via Depth Anything V2 Small (Apache-2.0) |
 | PH-025 | Photo transparency preserved on overlays | Photo and image editing | FULL | FULL |  | P1 | — |  |
 | PH-026 | EXIF orientation honoured | Photo and image editing | FULL | PARTIAL | 3 | P2 | S | stream 3C |
 | MK-001 | Blend modes (core set) | Masking and compositing | FULL | FULL |  | P1 | — |  |
@@ -305,7 +305,7 @@ CapCut is referenced here only as the comparison target. Nothing from CapCut (co
 | MK-009 | Mask controls: position, size, rotation, feather, rounded corners, invert | Masking and compositing | FULL | FULL |  | P1 | — |  |
 | MK-010 | On-canvas mask handles (move, resize, rotate, feather drag) | Masking and compositing | FULL | MISSING | 1 | P1 | M | on-canvas mask handles (move, resize, rotate, feather, round) |
 | MK-011 | Pen / custom mask with bezier and path keyframes | Masking and compositing | FULL | FULL |  | P2 | — |  |
-| MK-012 | Auto cutout (remove background on video) | Masking and compositing | FULL | PARTIAL | 2 | P1 | M | object cutout on video |
+| MK-012 | Auto cutout (remove background on video) | Masking and compositing | FULL | PARTIAL | 4 | P1 | M | non-destructive cutout, source size up to 4096, toggle |
 | MK-013 | Cutout edge refinement (feather, shrink/expand, smooth) | Masking and compositing | FULL | MISSING | 2 | P2 | M | edge shrink/feather/temporal smoothing |
 | MK-014 | Custom cutout (brush / smart select) | Masking and compositing | EXTERNAL | EXTERNAL |  | P2 | L |  |
 | MK-015 | Cutout stroke / outline styles | Masking and compositing | FULL | PARTIAL | 3 | P3 | S | stream 3C |
@@ -324,7 +324,7 @@ CapCut is referenced here only as the comparison target. Nothing from CapCut (co
 | AU-003 | Drag volume line on the timeline clip (rubber band) | Audio editing and mixing | FULL | MISSING | 1 | P1 | M | drag volume line (segment drag between keys not built) |
 | AU-004 | Fade in / fade out duration | Audio editing and mixing | FULL | FULL |  | P0 | S |  |
 | AU-005 | Fade handles on timeline clips | Audio editing and mixing | FULL | MISSING | 1 | P1 | S | fade handles |
-| AU-006 | Audio crossfade between adjacent/overlapping clips and across video transitions | Audio editing and mixing | FULL | MISSING | 3 | P1 | M | stream 3E |
+| AU-006 | Audio crossfade between adjacent/overlapping clips and across video transitions | Audio editing and mixing | FULL | MISSING | 4 | P1 | M | picture follows audio through transitions |
 | AU-007 | Mute clip | Audio editing and mixing | FULL | FULL |  | P0 | S |  |
 | AU-008 | Track mute / solo / lock | Audio editing and mixing | FULL | FULL |  | P0 | S |  |
 | AU-009 | Track and master volume (mixer) | Audio editing and mixing | FULL | FULL |  | P1 | S |  |
@@ -338,7 +338,7 @@ CapCut is referenced here only as the comparison target. Nothing from CapCut (co
 | AU-017 | Apply audio settings to several clips / "Apply to all" | Audio editing and mixing | FULL | MISSING | 1 | P1 | M | audio Apply to all + multi-clip audio edits |
 | AU-018 | Copy / paste audio attributes | Audio editing and mixing | FULL | MISSING | 2 | P2 | S | audio attributes copy/paste |
 | AU-019 | Reset audio settings | Audio editing and mixing | FULL | MISSING | 3 | P3 | S | stream 3E |
-| AU-020 | Isolate voice / remove vocals (vocal isolation, stem separation) | Audio editing and mixing | EXTERNAL | EXTERNAL |  | P1 | L |  |
+| AU-020 | Isolate voice / remove vocals (vocal isolation, stem separation) | Audio editing and mixing | FULL | EXTERNAL | 4 | P1 | L | Spleeter 2-stem isolate/remove vocals (MIT) |
 | AU-021 | Auto ducking (lower music under speech) | Audio editing and mixing | FULL | FULL |  | P1 | S |  |
 | AU-022 | Ducking attack / release and per-clip amount | Audio editing and mixing | FULL | PARTIAL | 3 | P3 | S | stream 3E |
 | AU-023 | Voice changer: voice filters (effects) | Audio editing and mixing | FULL | PARTIAL | 2 | P1 | M | non-destructive voice changer + presets |
@@ -372,7 +372,7 @@ CapCut is referenced here only as the comparison target. Nothing from CapCut (co
 | AU-051 | AI music generation | Audio editing and mixing | EXTERNAL | EXTERNAL |  | P3 | L |  |
 | AU-052 | Fit music to video length (smart trim / loop / remix duration) | Audio editing and mixing | FULL | MISSING | 2 | P2 | M | fit music to video length |
 | AU-053 | Remove silences / auto-cut pauses | Audio editing and mixing | FULL | MISSING | 1 | P1 | M | remove silences |
-| AU-054 | Remove filler words | Audio editing and mixing | PARTIAL | MISSING | 1 | P2 | M | same as AI-006 |
+| AU-054 | Remove filler words | Audio editing and mixing | FULL | MISSING | 4 | P2 | M | filler word detection |
 | AU-055 | Stereo pan / balance and channel selection | Audio editing and mixing | FULL | MISSING | 1 | P2 | S | pan (keyframable) + channel mode |
 | AU-056 | Audio-only export (MP3/WAV) and audio export settings | Audio editing and mixing | FULL | FULL |  | P1 | S |  |
 | AU-057 | Master loudness target on export | Audio editing and mixing | FULL | MISSING | 2 | P2 | S | master loudness target on export |
@@ -410,12 +410,12 @@ CapCut is referenced here only as the comparison target. Nothing from CapCut (co
 | TX-028 | Motion tracking for text | Text, typography and captions | FULL | FULL |  | P2 | S |  |
 | TX-029 | Text to speech | Text, typography and captions | FULL | PARTIAL | 3 | P1 | S | neural TTS (Kokoro) |
 | TX-030 | Keep speech linked to its text and update it after edits | Text, typography and captions | FULL | MISSING | 3 | P2 | S | stream 3D |
-| TX-031 | Natural voices (neural text to speech) | Text, typography and captions | EXTERNAL | EXTERNAL |  | P2 | M |  |
+| TX-031 | Natural voices (neural text to speech) | Text, typography and captions | FULL | EXTERNAL | 4 | P2 | M | same as AI-015 (Kokoro local TTS) |
 | TX-032 | Auto captions from speech | Text, typography and captions | PARTIAL | PARTIAL |  | P0 | S |  |
 | TX-033 | Choose what to caption (source) | Text, typography and captions | FULL | FULL |  | P1 | S |  |
 | TX-034 | Spoken language choice | Text, typography and captions | PARTIAL | PARTIAL |  | P1 | S |  |
 | TX-035 | Replace existing captions when regenerating | Text, typography and captions | PARTIAL | MISSING | 2 | P2 | S | replace captions on regenerate: unit-tested, UI path needs a real Whisper model |
-| TX-036 | Translated and bilingual captions | Text, typography and captions | EXTERNAL | EXTERNAL |  | P2 | M |  |
+| TX-036 | Translated and bilingual captions | Text, typography and captions | PARTIAL | EXTERNAL | 4 | P2 | M | same as AI-003 |
 | TX-037 | Caption list editor | Text, typography and captions | FULL | FULL |  | P0 | S |  |
 | TX-038 | Edit caption timing in the list | Text, typography and captions | FULL | PARTIAL | 2 | P2 | S | per-cue start/end fields |
 | TX-039 | Split or merge caption lines | Text, typography and captions | FULL | MISSING | 1 | P1 | M | split/merge captions |
@@ -425,7 +425,7 @@ CapCut is referenced here only as the comparison target. Nothing from CapCut (co
 | TX-043 | Animated word-by-word caption styles | Text, typography and captions | FULL | FULL |  | P0 | S |  |
 | TX-044 | Highlight keywords automatically | Text, typography and captions | FULL | MISSING | 2 | P2 | M | automatic keyword highlight (heuristic) |
 | TX-045 | Emoji in captions automatically | Text, typography and captions | FULL | MISSING | 3 | P3 | S | stream 3D |
-| TX-046 | Remove filler words from captions and clips | Text, typography and captions | PARTIAL | MISSING | 1 | P2 | M | same as AI-006 |
+| TX-046 | Remove filler words from captions and clips | Text, typography and captions | FULL | MISSING | 4 | P2 | M | filler word removal |
 | TX-047 | Edit the video by editing the transcript | Text, typography and captions | FULL | MISSING | 1 | P1 | L | edit video by editing transcript |
 | TX-048 | Auto lyrics | Text, typography and captions | PARTIAL | PARTIAL |  | P3 | M |  |
 | TX-049 | Import SRT | Text, typography and captions | FULL | FULL |  | P1 | S |  |
@@ -453,7 +453,7 @@ CapCut is referenced here only as the comparison target. Nothing from CapCut (co
 | TP-015 | Brand kit and saved colours | Templates, presets and reusable assets | FULL | MISSING | 2 | P2 | M | brand kit: colours, fonts, logos |
 | TP-016 | Built-in stickers and importing your own sticker packs | Templates, presets and reusable assets | FULL | FULL |  | P1 | S |  |
 | TP-017 | Animated GIF and WebP stickers | Templates, presets and reusable assets | FULL | DEFECTIVE | 1 | P2 | M | animated GIF stickers play in preview + export |
-| TP-018 | Emoji sticker category | Templates, presets and reusable assets | MISSING | MISSING |  | P3 | S |  |
+| TP-018 | Emoji sticker category | Templates, presets and reusable assets | PARTIAL | MISSING | 4 | P3 | S | re-audit: 321 Noto emoji stickers |
 | TP-019 | Sticker and text animations (in, out, loop) | Templates, presets and reusable assets | FULL | FULL |  | P2 | S |  |
 | TP-020 | Drag library items onto the timeline or preview | Templates, presets and reusable assets | FULL | PARTIAL | 1 | P1 | M | drag library items onto timeline |
 | TP-021 | Copy and paste attributes | Templates, presets and reusable assets | FULL | MISSING | 1 | P1 | M | copy/paste incl. text style |
@@ -474,8 +474,8 @@ CapCut is referenced here only as the comparison target. Nothing from CapCut (co
 | TR-011 | Drag a transition from the library onto a cut | Transitions and animations | FULL | MISSING | 1 | P1 | S | drag a transition onto a cut |
 | TR-012 | Transition live preview in the player | Transitions and animations | FULL | PARTIAL | 2 | P2 | S | transition preview loops in the player on hover |
 | TR-013 | Transitions on overlay / PiP tracks | Transitions and animations | FULL | FULL |  | P2 | S |  |
-| TR-014 | Transitions keep both clips moving (handles) | Transitions and animations | FULL | FULL |  | P1 | S |  |
-| TR-015 | Transition favourites | Transitions and animations | MISSING | MISSING |  | P3 | S |  |
+| TR-014 | Transitions keep both clips moving (handles) | Transitions and animations | FULL | FULL | 4 | P1 | S | transitions use handle footage; A/V in sync |
+| TR-015 | Transition favourites | Transitions and animations | FULL | MISSING | 4 | P3 | S | re-audit: favourites already done |
 | TR-016 | Transition parameters (direction, colour, softness) | Transitions and animations | FULL | MISSING | 3 | P3 | S | stream 3D |
 | TR-017 | Transition easing / speed curve | Transitions and animations | FULL | MISSING | 3 | P3 | S | stream 3D |
 | TR-018 | Clip In animations (video/photo) | Transitions and animations | FULL | PARTIAL | 1 | P1 | M | clip In animations |
@@ -530,7 +530,7 @@ CapCut is referenced here only as the comparison target. Nothing from CapCut (co
 | FX-017 | Body effects (outline, aura, silhouette, afterimage) | Visual effects and filters | FULL | PARTIAL | 3 | P2 | M | body effects |
 | FX-018 | Face retouch / beauty (smooth skin, whiten teeth, eye brighten, face reshape) | Visual effects and filters | EXTERNAL | EXTERNAL |  | P1 | L |  |
 | FX-019 | Body reshape (slim body, longer legs) | Visual effects and filters | EXTERNAL | EXTERNAL |  | P3 | L |  |
-| FX-020 | Effect favourites / recently used | Visual effects and filters | MISSING | MISSING |  | P3 | S |  |
+| FX-020 | Effect favourites / recently used | Visual effects and filters | FULL | MISSING | 4 | P3 | S | re-audit: favourites already done |
 | FX-021 | Filters library with intensity | Visual effects and filters | FULL | FULL |  | P0 | S |  |
 | FX-022 | Filter as a timeline segment / applied to multiple clips | Visual effects and filters | FULL | PARTIAL | 2 | P2 | S | filter segments |
 | FX-023 | Video denoise / image enhance (quality) | Visual effects and filters | FULL | MISSING | 2 | P2 | M | denoise |
@@ -551,7 +551,7 @@ CapCut is referenced here only as the comparison target. Nothing from CapCut (co
 | CO-008 | Curves (luma + R/G/B) | Color correction and grading | FULL | FULL |  | P1 | S |  |
 | CO-009 | Colour wheels (shadows/midtones/highlights + offset) | Color correction and grading | FULL | PARTIAL | 3 | P3 | S | stream 3C |
 | CO-010 | LUT import (.cube, .3dl) with intensity | Color correction and grading | FULL | PARTIAL | 1 | P1 | S | separate LUT slot, .3dl + 1D .cube |
-| CO-011 | LUT management (list, rename, delete imported LUTs) | Color correction and grading | FULL | PARTIAL | 3 | P3 | S | stream 3B |
+| CO-011 | LUT management (list, rename, delete imported LUTs) | Color correction and grading | FULL | PARTIAL | 4 | P3 | S | stable LUT ids; compound preload; cache keys hash LUT/font files |
 | CO-012 | Auto adjust (one-click auto colour/exposure) | Color correction and grading | FULL | MISSING | 1 | P1 | M | auto adjust (strong casts >20% only partly removed) |
 | CO-013 | Colour match (match clip to reference clip/frame) | Color correction and grading | FULL | MISSING | 1 | P1 | M | colour match (Lab mean/std onto Adjust sliders) |
 | CO-014 | Video scopes (waveform, RGB parade, vectorscope, histogram) | Color correction and grading | FULL | MISSING | 2 | P2 | M | scopes: histogram, waveform, parade, vectorscope |
@@ -567,13 +567,13 @@ CapCut is referenced here only as the comparison target. Nothing from CapCut (co
 | CO-024 | HDR / colour-managed grading | Color correction and grading | PARTIAL | PARTIAL |  | P3 | L |  |
 | CO-025 | Filter + adjust stacking order and intensity per clip | Color correction and grading | FULL | PARTIAL | 2 | P2 | S | adjust/filter order and intensity |
 | CO-026 | Colour keyframes in the timeline (graded transitions over time) | Color correction and grading | FULL | FULL |  | P2 | S |  |
-| AI-001 | Auto captions (speech to caption track) | AI-powered editing tools | FULL | FULL |  | P0 | S |  |
+| AI-001 | Auto captions (speech to caption track) | AI-powered editing tools | FULL | FULL | 4 | P0 | S | real Whisper (GitHub sherpa-onnx export) with DTW word timing; speed-ramp timing fixed |
 | AI-002 | Animated word-by-word caption styles (karaoke / highlight) | AI-powered editing tools | PARTIAL | PARTIAL |  | P1 | M |  |
 | AI-003 | Caption translation / bilingual captions | AI-powered editing tools | PARTIAL | PARTIAL | 3 | P2 | M | translation engine + UI; real Opus-MT weights untested (huggingface blocked) |
 | AI-004 | Auto lyrics (song lyric recognition) | AI-powered editing tools | EXTERNAL | EXTERNAL |  | P3 | M |  |
 | AI-005 | Remove silences / pauses (auto jump-cut) | AI-powered editing tools | FULL | MISSING | 1 | P0 | M | remove pauses (Smart cut tab; e2e speech incl. export) |
-| AI-006 | Remove filler words ("um", "uh", repeated words) | AI-powered editing tools | PARTIAL | MISSING | 1 | P1 | M | filler/repeat detection + removal; real Whisper may drop fillers before they can be found (not prompted to keep them) |
-| AI-007 | Transcript-based editing (edit video by editing text) | AI-powered editing tools | FULL | MISSING | 1 | P1 | L | transcript panel: delete words to cut (fake recognizer in e2e) |
+| AI-006 | Remove filler words ("um", "uh", repeated words) | AI-powered editing tools | FULL | MISSING | 4 | P1 | M | real Whisper filler words |
+| AI-007 | Transcript-based editing (edit video by editing text) | AI-powered editing tools | FULL | MISSING | 4 | P1 | L | real word timing + speed-curve mapping |
 | AI-008 | Long video to shorts (auto highlights) | AI-powered editing tools | EXTERNAL | EXTERNAL |  | P2 | L |  |
 | AI-009 | Auto reframe | AI-powered editing tools | PARTIAL | PARTIAL | 3 | P1 | S | reframe falls back to object model when MODNet missing |
 | AI-010 | Remove background (auto cutout) | AI-powered editing tools | FULL | PARTIAL | 2 | P1 | M | any-object cutout with optional ISNet / u2netp models (real models tested) |
@@ -584,29 +584,29 @@ CapCut is referenced here only as the comparison target. Nothing from CapCut (co
 | AI-015 | Text to speech | AI-powered editing tools | FULL | PARTIAL | 3 | P1 | M | Kokoro TTS optional model, licence-clean |
 | AI-016 | Voice clone / custom voice | AI-powered editing tools | EXTERNAL | EXTERNAL |  | P3 | L |  |
 | AI-017 | Voice changer / AI voice characters | AI-powered editing tools | PARTIAL | PARTIAL |  | P3 | L |  |
-| AI-018 | Script to video | AI-powered editing tools | INFEASIBLE | INFEASIBLE |  | P3 | L |  |
+| AI-018 | Script to video | AI-powered editing tools | EXTERNAL | INFEASIBLE | 4 | P3 | L | re-audit: generative, needs an LLM/video model |
 | AI-019 | AI writer (script / title / caption copy generation) | AI-powered editing tools | EXTERNAL | EXTERNAL |  | P3 | M |  |
 | AI-020 | AutoCut (auto-edit clips to music with a style) | AI-powered editing tools | FULL | PARTIAL | 3 | P2 | M | stream 3D |
 | AI-021 | Scene detection / split by scene | AI-powered editing tools | FULL | MISSING | 1 | P1 | S | FFmpeg scene detection, cancellable, cached; split clip + linked audio |
 | AI-022 | Smart search (find media by content) | AI-powered editing tools | EXTERNAL | EXTERNAL |  | P2 | M |  |
-| AI-023 | AI video enhancer / upscale | AI-powered editing tools | EXTERNAL | EXTERNAL |  | P2 | M |  |
+| AI-023 | AI video enhancer / upscale | AI-powered editing tools | FULL | EXTERNAL | 4 | P2 | M | AI upscale |
 | AI-024 | Video denoise ("Reduce image noise") | AI-powered editing tools | FULL | MISSING | 2 | P2 | S | denoise (classical filters) |
 | AI-025 | Auto adjust / one-click color enhancement | AI-powered editing tools | FULL | MISSING | 1 | P1 | S | auto adjust |
 | AI-026 | Color match between clips | AI-powered editing tools | FULL | MISSING | 1 | P2 | M | same as CO-013 colour match |
 | AI-027 | Retouch / beauty (face smoothing, teeth, reshape, makeup) | AI-powered editing tools | EXTERNAL | EXTERNAL |  | P2 | L |  |
 | AI-028 | Body effects (AI-driven outline, aura, spotlight, trail) | AI-powered editing tools | FULL | PARTIAL | 3 | P2 | S | body effects on object matte fallback |
 | AI-029 | AI frame interpolation (smooth slow motion / optical flow) | AI-powered editing tools | FULL | PARTIAL | 2 | P2 | L | motion-compensated interpolation (classical, not neural) |
-| AI-030 | Object removal (video inpainting) | AI-powered editing tools | EXTERNAL | EXTERNAL |  | P3 | L |  |
+| AI-030 | Object removal (video inpainting) | AI-powered editing tools | PARTIAL | EXTERNAL | 4 | P3 | L | video object removal only for a fixed area |
 | AI-031 | Relight (AI lighting) | AI-powered editing tools | EXTERNAL | EXTERNAL |  | P3 | M |  |
 | AI-032 | Deflicker | AI-powered editing tools | FULL | MISSING | 3 | P3 | S | stream 3C |
 | AI-033 | AI image generation (text to image, AI stickers) | AI-powered editing tools | EXTERNAL | EXTERNAL |  | P3 | L |  |
 | AI-034 | AI video generation (text/image to video) | AI-powered editing tools | INFEASIBLE | INFEASIBLE |  | P3 | L |  |
-| AI-035 | AI avatars / presenter / lip-sync dubbing (video translator) | AI-powered editing tools | INFEASIBLE | INFEASIBLE |  | P3 | L |  |
+| AI-035 | AI avatars / presenter / lip-sync dubbing (video translator) | AI-powered editing tools | EXTERNAL | INFEASIBLE | 4 | P3 | L | re-audit: dubbing needs translation + voice cloning |
 | AI-036 | AI music / sound effect generation | AI-powered editing tools | EXTERNAL | EXTERNAL |  | P3 | L |  |
 | AI-037 | Keyword highlight / emoji in captions | AI-powered editing tools | PARTIAL | MISSING | 2 | P2 | M | keyword highlight done; emoji in captions not built |
 | AI-038 | Motion tracking (AI tracking of objects) | AI-powered editing tools | FULL | FULL |  | P1 | S |  |
 | AI-039 | Auto beat detection | AI-powered editing tools | FULL | FULL |  | P1 | S |  |
-| AI-040 | AI model manager (download, size, license, delete) | AI-powered editing tools | FULL | PARTIAL | 2 | P1 | S | model manager: licence, size, path, checksum, re-download |
+| AI-040 | AI model manager (download, size, license, delete) | AI-powered editing tools | FULL | PARTIAL | 4 | P1 | S | install from folder with checksum verify |
 | AI-041 | Auto-generate captions from imported SRT / clean existing captions | AI-powered editing tools | FULL | FULL |  | P1 | S |  |
 | MI-001 | Import via file picker (multi-select) | Media importing and organization | FULL | FULL |  | P0 | S |  |
 | MI-002 | Drag and drop import (library, preview, timeline) | Media importing and organization | FULL | FULL |  | P0 | S |  |
@@ -630,7 +630,7 @@ CapCut is referenced here only as the comparison target. Nothing from CapCut (co
 | MI-020 | Media list view and thumbnail size | Media importing and organization | MISSING | MISSING |  | P3 | S |  |
 | MI-021 | Favorites / starred media | Media importing and organization | FULL | MISSING | 3 | P3 | S | stream 3B |
 | MI-022 | Copy media into the project folder on import | Media importing and organization | FULL | PARTIAL | 2 | P2 | S | copy media into project |
-| MI-023 | Record screen | Media importing and organization | FULL | MISSING | 3 | P2 | M | stream 3E |
+| MI-023 | Record screen | Media importing and organization | PARTIAL | MISSING | 4 | P2 | M | not yet run on macOS (MAC-TEST rows added) |
 | MI-024 | Record from webcam | Media importing and organization | FULL | MISSING | 3 | P3 | S | stream 3E |
 | MI-025 | Extract audio from a video file into the library | Media importing and organization | FULL | PARTIAL | 2 | P2 | S | extract audio |
 | MI-026 | Cloud space / phone import / sync | Media importing and organization | INFEASIBLE | INFEASIBLE |  | P3 | L |  |
@@ -690,7 +690,7 @@ CapCut is referenced here only as the comparison target. Nothing from CapCut (co
 | PM-019 | Default project location setting | Project management and autosaving | FULL | MISSING | 2 | P2 | S | default projects folder |
 | PM-020 | Preferences / settings window (general, editing defaults) | Project management and autosaving | FULL | PARTIAL | 1 | P1 | M | preferences |
 | PM-021 | Cloud drafts / collaboration / team spaces | Project management and autosaving | INFEASIBLE | INFEASIBLE |  | P3 | L |  |
-| PM-022 | Schema versioning and migration | Project management and autosaving | FULL | FULL |  | P1 | S |  |
+| PM-022 | Schema versioning and migration | Project management and autosaving | FULL | FULL | 4 | P1 | S | schema v2, newer projects refused |
 | PM-023 | Multiple projects open at once | Project management and autosaving | MISSING | MISSING |  | P3 | L |  |
 | PF-001 | Proxy generation and toggle | Performance and optimization | FULL | FULL |  | P1 | S |  |
 | PF-002 | Automatic proxies for heavy media | Performance and optimization | FULL | MISSING | 1 | P1 | S | auto proxies by rule |
@@ -1146,7 +1146,7 @@ Short source keys used below:
 - Acceptance: Dropping a file below the last track creates a new track at the drop time.
 
 ### TL-047 Insert vs overwrite on the main track
-- Completion: **FULL** in batch 2: insert vs overwrite on Main
+- Completion: **FULL** in batch 4: Option-drop replaces a main-track clip
 - CapCut: Dropping between main-track clips inserts and pushes the rest. Dropping onto a clip replaces it (with a "Replace" hint). The + button on a media card appends at the playhead.
 - Sources: general knowledge
 - Status: PARTIAL
@@ -1655,7 +1655,7 @@ Full CapCut desktop default list (Mac), consolidated from [DEFKEY], [GIST] and [
 - Acceptance: The menu item creates the linked audio clip.
 
 ### KB-043 Clip menu: Speed / Reverse / Mirror / Rotate / Crop
-- Completion: **FULL** in batch 1: speed submenu and reverse in clip menu
+- Completion: **FULL** in batch 4: Crop submenu in clip menu
 - CapCut: Quick actions.
 - Sources: [FILMORA-TL]
 - Status: MISSING
@@ -1934,7 +1934,7 @@ Full CapCut desktop default list (Mac), consolidated from [DEFKEY], [GIST] and [
 - Acceptance: Typing 00:00:05:12 moves the playhead to 5 s plus 12 frames. Typing a clip duration of 3 s trims the clip end.
 
 ### UI-019 Loop playback / play range
-- Completion: **FULL** in batch 1: play In/Out range ⇧Space
+- Completion: **FULL** in batch 4: loop toggle Cmd+Shift+L
 - CapCut: The player has a loop toggle. With an In/Out range set, playback loops within it.
 - Sources: general knowledge
 - Status: MISSING
@@ -2228,7 +2228,7 @@ Full CapCut desktop default list (Mac), consolidated from [DEFKEY], [GIST] and [
 - Acceptance: With macOS "Reduce motion" on, effect cards do not animate until clicked.
 
 ### PR-020 Contrast and colour-independent cues
-- Completion: **FULL** in batch 3: stream 3B
+- Completion: **FULL** in batch 4: accent labels >= 4.5:1
 - CapCut: Dark UI with low-contrast secondary text.
 - Sources: general knowledge
 - Status: PARTIAL
@@ -2532,6 +2532,7 @@ Full CapCut desktop default list (Mac), consolidated from [DEFKEY], [GIST] and [
 - Acceptance: A synthetic clip with ±10% luma flicker has <2% frame-to-frame mean variation after the fix.
 
 ### VE-031 Enhance image quality / video upscale
+- Completion: **FULL** in batch 4: Real-ESRGAN video upscale
 - CapCut: "Enhance image quality" / AI upscaler (HD, UHD) for low-res video.
 - Sources: https://www.capcut.com/resource/ai-video-enhancer-free ; https://www.capcut.com/resource/increase-video-quality-free
 - Status: EXTERNAL
@@ -2762,6 +2763,7 @@ Full CapCut desktop default list (Mac), consolidated from [DEFKEY], [GIST] and [
 - Acceptance: Smooth 50% lowers skin-region high-frequency energy ≥40% while eyes/edges change <5%.
 
 ### PH-011 Remove object / magic eraser (inpainting)
+- Completion: **FULL** in batch 4: LaMa object removal on photos (Apache-2.0)
 - CapCut: Brush over an unwanted object and AI fills it in (photos; video "remove object" on web).
 - Sources: https://www.capcut.com/resource/smart-photo-editor ; https://www.capcut.com/tools/ai-photo-editing
 - Status: EXTERNAL
@@ -2780,6 +2782,7 @@ Full CapCut desktop default list (Mac), consolidated from [DEFKEY], [GIST] and [
 - Acceptance: 1:1 photo expanded to 16:9 without hard seams.
 
 ### PH-013 Image upscaler / enhance
+- Completion: **FULL** in batch 4: Real-ESRGAN upscale (BSD-3)
 - CapCut: AI image upscaler 2x/4x, "Enhance quality".
 - Sources: https://www.capcut.com/tools/ai-image-upscaler ; https://www.capcut.com/resource/ai-image-enhancer
 - Status: EXTERNAL
@@ -2881,6 +2884,7 @@ Full CapCut desktop default list (Mac), consolidated from [DEFKEY], [GIST] and [
 - Acceptance: Importing img_0001..0120.png creates one 4 s clip at 30 fps.
 
 ### PH-024 Image to video (AI motion)
+- Completion: **FULL** in batch 4: 3D photo via Depth Anything V2 Small (Apache-2.0)
 - CapCut: Animate a still into a video clip with AI.
 - Sources: https://www.capcut.com/resource/capcut-ai
 - Status: EXTERNAL
@@ -3006,7 +3010,7 @@ Full CapCut desktop default list (Mac), consolidated from [DEFKEY], [GIST] and [
 - Acceptance: covered.
 
 ### MK-012 Auto cutout (remove background on video)
-- Completion: **FULL** in batch 2: object cutout on video
+- Completion: **FULL** in batch 4: non-destructive cutout, source size up to 4096, toggle
 - CapCut: Remove BG > Auto removal for people (and general subjects), processed in the background; toggle off restores.
 - Sources: https://www.capcut.com/resource/how-to-remove-background-in-capcut ; https://www.capcut.com/resource/how-to-remove-green-screen-in-capcut
 - Status: PARTIAL
@@ -3190,7 +3194,7 @@ Notes: code was verified in `src/core/audio/*`, `src/core/composition/resolve.ts
 - Acceptance: Dragging the left handle 1 s right sets fadeIn to 1,000,000 µs in one undo step. The ramp is drawn and the export mix matches.
 
 ### AU-006 Audio crossfade between adjacent/overlapping clips and across video transitions
-- Completion: **FULL** in batch 3: stream 3E
+- Completion: **FULL** in batch 4: picture follows audio through transitions
 - CapCut: Users overlap clips on two tracks and combine a fade-out with a fade-in. With a video transition between two clips, both clips' audio blends over the transition.
 - Sources: [S1]
 - Status: MISSING
@@ -3316,6 +3320,7 @@ Notes: code was verified in `src/core/audio/*`, `src/core/composition/resolve.ts
 - Acceptance: Clicking Reset on Enhance turns off denoise, enhance and normalize in one undo step.
 
 ### AU-020 Isolate voice / remove vocals (vocal isolation, stem separation)
+- Completion: **FULL** in batch 4: Spleeter 2-stem isolate/remove vocals (MIT)
 - CapCut: Audio > "Isolate voice" / "Vocal isolation". It keeps the voice only or removes the vocals (karaoke), as a background job.
 - Sources: [S2], https://www.capcut.com/resource/background-voice-remover
 - Status: EXTERNAL
@@ -3626,7 +3631,7 @@ Notes: code was verified in `src/core/audio/*`, `src/core/composition/resolve.ts
 - Acceptance: A clip with three 1.5 s pauses (min gap 0.5 s) loses about 4.5 s minus padding, words stay intact, and one undo restores it.
 
 ### AU-054 Remove filler words
-- Completion: **PARTIAL** in batch 1: same as AI-006
+- Completion: **FULL** in batch 4: filler word detection
 - CapCut: The Auto cut / captions view finds "um" and "uh" (and repeated words) and deletes them in one click.
 - Sources: [S8]
 - Status: MISSING
@@ -4000,6 +4005,7 @@ Source keys used below:
 - Acceptance: After editing a caption, "Update speech" swaps the audio clip and keeps its start, in one undo step.
 
 ### TX-031 Natural voices (neural text to speech)
+- Completion: **FULL** in batch 4: same as AI-015 (Kokoro local TTS)
 - CapCut: Dozens of natural cloud voices and characters, plus custom voice clone.
 - Sources: [TTS]
 - Status: EXTERNAL
@@ -4045,6 +4051,7 @@ Source keys used below:
 - Acceptance: Generating twice with the option on leaves one caption track.
 
 ### TX-036 Translated and bilingual captions
+- Completion: **PARTIAL** in batch 4: same as AI-003
 - CapCut: Auto captions can translate into a target language and show both lines (original plus translation) as bilingual subtitles.
 - Sources: [BIL]
 - Status: EXTERNAL
@@ -4140,7 +4147,7 @@ Source keys used below:
 - Acceptance: The cue "I love pizza" gets a pizza or heart emoji at most once.
 
 ### TX-046 Remove filler words from captions and clips
-- Completion: **PARTIAL** in batch 1: same as AI-006
+- Completion: **FULL** in batch 4: filler word removal
 - CapCut: The transcript tool finds filler words ("um", "uh") and pauses and removes them from the captions and the video.
 - Sources: [DESC], [GK]
 - Status: MISSING
@@ -4403,6 +4410,7 @@ Source keys used below:
 - Acceptance: A 10-frame GIF sticker shows different frames at t=0 and t=0.3 s in an exported MP4, and loops.
 
 ### TP-018 Emoji sticker category
+- Completion: **PARTIAL** in batch 4: re-audit: 321 Noto emoji stickers
 - CapCut: The Stickers tab has an Emoji section with the full system emoji set.
 - Sources: [GK]
 - Status: MISSING
@@ -4602,6 +4610,7 @@ Source keys used below:
 - Acceptance: Two touching clips on an overlay track blend through the transition.
 
 ### TR-014 Transitions keep both clips moving (handles)
+- Completion: **FULL** in batch 4: transitions use handle footage; A/V in sync
 - CapCut: The transition uses media beyond the cut when available, so the picture keeps playing.
 - Sources: general knowledge
 - Status: FULL
@@ -4610,6 +4619,7 @@ Source keys used below:
 - Acceptance: Frames advance through the transition window in export.
 
 ### TR-015 Transition favourites
+- Completion: **FULL** in batch 4: re-audit: favourites already done
 - CapCut: A star on a card adds it to Favorites, and a Favorites category lists them.
 - Sources: general knowledge
 - Status: MISSING
@@ -5113,6 +5123,7 @@ Source keys used below:
 - Acceptance: With "Longer legs" at 30%, the ankle keypoint moves down and the head stays fixed.
 
 ### FX-020 Effect favourites / recently used
+- Completion: **FULL** in batch 4: re-audit: favourites already done
 - CapCut: A star marks favourites, and a Favorites tab lists them in Effects, Filters and Transitions.
 - Sources: general knowledge
 - Status: MISSING
@@ -5307,7 +5318,7 @@ Source keys used below:
 - Acceptance: A clip with a LogC→709 .3dl LUT and the "Warm Stock" filter renders both, and GPU = CPU.
 
 ### CO-011 LUT management (list, rename, delete imported LUTs)
-- Completion: **FULL** in batch 3: stream 3B
+- Completion: **FULL** in batch 4: stable LUT ids; compound preload; cache keys hash LUT/font files
 - CapCut: Imported LUTs are listed and can be deleted.
 - Sources: general knowledge
 - Status: PARTIAL
@@ -5460,6 +5471,7 @@ Source keys used below:
 ## AI-powered editing tools
 
 ### AI-001 Auto captions (speech to caption track)
+- Completion: **FULL** in batch 4: real Whisper (GitHub sherpa-onnx export) with DTW word timing; speed-ramp timing fixed
 - CapCut: Text > Auto captions: pick the spoken language (or auto-detect), choose the source (all clips, selected clip, voice-over track), and optionally filter filler words. The result is an editable caption track with one text clip per phrase.
 - Sources: https://capcut.com/desktop/captions-for-video , https://www.capcut.com/tools/desktop-ai-power
 - Status: FULL
@@ -5506,7 +5518,7 @@ Source keys used below:
 - Acceptance: A clip with three 2 s silences becomes 6 s shorter (± padding), with no cut inside speech. One undo restores it.
 
 ### AI-006 Remove filler words ("um", "uh", repeated words)
-- Completion: **PARTIAL** in batch 1: filler/repeat detection + removal; real Whisper may drop fillers before they can be found (not prompted to keep them)
+- Completion: **FULL** in batch 4: real Whisper filler words
 - CapCut: One click finds filler words and repeated words in the transcript, lists them, and removes them from the video.
 - Sources: https://www.capcut.com/tools/filler-words
 - Status: MISSING
@@ -5516,7 +5528,7 @@ Source keys used below:
 - Acceptance: In a test recording with 5 spoken "um"s, at least 4 are found, listed with times, and removed in one undo step without clipping neighbouring words (≥ 60 ms padding).
 
 ### AI-007 Transcript-based editing (edit video by editing text)
-- Completion: **FULL** in batch 1: transcript panel: delete words to cut (fake recognizer in e2e)
+- Completion: **FULL** in batch 4: real word timing + speed-curve mapping
 - CapCut: A transcript panel shows the speech as text. Selecting and deleting words or sentences cuts the matching video; clicking a word seeks.
 - Sources: https://www.capcut.com/resource/edit-video-with-text , https://www.capcut.com/resource/ai-video-editor-guide
 - Status: MISSING
@@ -5619,6 +5631,7 @@ Source keys used below:
 - Acceptance: Converting a 10 s line to a "female narrator" voice keeps timing (length within 1 %) and words (WER < 10 %).
 
 ### AI-018 Script to video
+- Completion: **EXTERNAL** in batch 4: re-audit: generative, needs an LLM/video model
 - CapCut: Enter a topic or script and it generates a video: AI-written script, stock footage, TTS voice-over, captions and music.
 - Sources: https://www.capcut.com/tools/desktop-ai-power
 - Status: INFEASIBLE
@@ -5666,6 +5679,7 @@ Source keys used below:
 - Acceptance: Searching "dog" in a library of 50 clips returns the 3 clips with dogs in the top 5, each opening at the matching moment.
 
 ### AI-023 AI video enhancer / upscale
+- Completion: **FULL** in batch 4: AI upscale
 - CapCut: "Enhance quality" / AI upscale sharpens and upscales low-resolution video (to 1080p/4K).
 - Sources: https://www.capcut.com/tools/ai-video-enhancer
 - Status: EXTERNAL
@@ -5734,6 +5748,7 @@ Source keys used below:
 - Acceptance: At 0.25× on a moving ball, intermediate frames show one ball at interpolated positions, not two ghosted copies.
 
 ### AI-030 Object removal (video inpainting)
+- Completion: **PARTIAL** in batch 4: video object removal only for a fixed area
 - CapCut: Brush over an unwanted object or person and it is erased from the video.
 - Sources: https://www.capcut.com/tools/desktop-ai-power ("Auto Cutout" removes unwanted objects)
 - Status: EXTERNAL
@@ -5780,6 +5795,7 @@ Source keys used below:
 - Acceptance: n/a
 
 ### AI-035 AI avatars / presenter / lip-sync dubbing (video translator)
+- Completion: **EXTERNAL** in batch 4: re-audit: dubbing needs translation + voice cloning
 - CapCut: AI avatars read a script, and the video translator dubs speech into other languages with lip sync.
 - Sources: https://www.capcut.com/tools/desktop-ai-power
 - Status: INFEASIBLE
@@ -5824,7 +5840,7 @@ Source keys used below:
 - Acceptance: Covered by existing tests.
 
 ### AI-040 AI model manager (download, size, license, delete)
-- Completion: **FULL** in batch 2: model manager: licence, size, path, checksum, re-download
+- Completion: **FULL** in batch 4: install from folder with checksum verify
 - CapCut: Cloud-based, with no model management. For an offline app this is the gate for every AI tool.
 - Sources: general knowledge
 - Status: PARTIAL
@@ -6042,7 +6058,7 @@ Source keys used below:
 - Acceptance: With the setting on, importing from a USB drive leaves the project working after the drive is ejected.
 
 ### MI-023 Record screen
-- Completion: **FULL** in batch 3: stream 3E
+- Completion: **PARTIAL** in batch 4: not yet run on macOS (MAC-TEST rows added)
 - CapCut: Desktop "Record screen" captures the screen/window plus mic/webcam straight into the project.
 - Sources: general knowledge (CapCut desktop Media > Record screen)
 - Status: MISSING
@@ -6592,6 +6608,7 @@ Source keys used below:
 - Acceptance: n/a
 
 ### PM-022 Schema versioning and migration
+- Completion: **FULL** in batch 4: schema v2, newer projects refused
 - CapCut: n/a.
 - Sources: general knowledge
 - Status: FULL

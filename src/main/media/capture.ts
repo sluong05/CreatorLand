@@ -42,7 +42,13 @@ function stamp(d = new Date()): string {
 
 /** Screens and windows that can be recorded, with small thumbnails. */
 export async function captureSources(): Promise<CaptureSource[]> {
-  const list = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 240, height: 135 }, fetchWindowIcons: false })
+  const get = () => desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 240, height: 135 }, fetchWindowIcons: false })
+  let list = await get()
+  // The capturer can come up empty the first time (seen with X11 screen capture); ask again before reporting none.
+  for (let i = 0; i < 3 && !list.length; i++) {
+    await new Promise((r) => setTimeout(r, 400))
+    list = await get()
+  }
   return list.map((s) => ({ id: s.id, name: s.name || (s.id.startsWith('screen') ? 'Screen' : 'Window'), kind: s.id.startsWith('screen') ? 'screen' : 'window', thumbnail: s.thumbnail.isEmpty() ? '' : s.thumbnail.toDataURL() }))
 }
 

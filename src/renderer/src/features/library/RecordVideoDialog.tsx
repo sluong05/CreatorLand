@@ -94,6 +94,22 @@ export function RecordVideoDialog() {
     }
   }, [kind])
 
+  // No screen yet (permission just granted, or the capturer came up empty): look again every 1.5 s.
+  useEffect(() => {
+    if (kind !== 'screen' || !sources || sources.length) return
+    let live = true
+    const timer = setInterval(async () => {
+      const r = await api.record.sources()
+      if (!live || !r.ok || !r.value.length) return
+      setSources(r.value)
+      setSourceId(r.value.find((s) => s.kind === 'screen')?.id ?? r.value[0].id)
+    }, 1500)
+    return () => {
+      live = false
+      clearInterval(timer)
+    }
+  }, [kind, sources])
+
   // Live preview of the chosen screen / camera.
   useEffect(() => {
     if (!kind || take.current) return
