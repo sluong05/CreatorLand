@@ -12,7 +12,7 @@ import type { EffectType, TransitionType } from '../model/types'
 import type { TransitionStyle } from '../composition/resolve'
 import { isShaderTransition } from './shaderTransitions'
 
-export type TransitionCategory = 'basic' | 'light' | 'slide' | 'wipe' | 'zoom' | 'shape' | 'distort' | 'fx'
+export type TransitionCategory = 'basic' | 'light' | 'slide' | 'wipe' | 'zoom' | 'shape' | 'distort' | 'fx' | '3d'
 
 export interface TransitionDef {
   type: TransitionType
@@ -66,7 +66,21 @@ export const TRANSITIONS: TransitionDef[] = [
   { type: 'zoom-punch', name: 'Zoom Punch', category: 'zoom' },
   { type: 'chromatic-split', name: 'Chromatic Split', category: 'fx' },
   { type: 'block-glitch', name: 'Block Glitch', category: 'fx' },
-  { type: 'mosaic', name: 'Mosaic', category: 'fx' }
+  { type: 'mosaic', name: 'Mosaic', category: 'fx' },
+  // Batch 2 shader transitions
+  { type: 'zoom-blur-in', name: 'Zoom Blur In', category: 'zoom' },
+  { type: 'zoom-blur-out', name: 'Zoom Blur Out', category: 'zoom' },
+  { type: 'pull-in', name: 'Pull In', category: 'zoom' },
+  { type: 'spin-blur', name: 'Spin Blur', category: 'zoom' },
+  { type: 'heart-reveal', name: 'Heart', category: 'shape' },
+  { type: 'star-reveal', name: 'Star', category: 'shape' },
+  { type: 'diamond-reveal', name: 'Diamond', category: 'shape' },
+  { type: 'split-open', name: 'Split Open', category: 'shape' },
+  { type: 'split-panels', name: 'Falling Panels', category: 'shape' },
+  { type: 'cube', name: 'Cube', category: '3d' },
+  { type: 'flip', name: 'Flip', category: '3d' },
+  { type: 'door', name: 'Doors', category: '3d' },
+  { type: 'page-curl', name: 'Page Fold', category: '3d' }
 ]
 
 export const TRANSITION_CATEGORIES: { id: TransitionCategory; label: string }[] = [
@@ -77,7 +91,8 @@ export const TRANSITION_CATEGORIES: { id: TransitionCategory; label: string }[] 
   { id: 'zoom', label: 'Zoom' },
   { id: 'shape', label: 'Shape' },
   { id: 'distort', label: 'Distort' },
-  { id: 'fx', label: 'Effects' }
+  { id: 'fx', label: 'Effects' },
+  { id: '3d', label: '3D' }
 ]
 
 export function transitionName(type: TransitionType): string {

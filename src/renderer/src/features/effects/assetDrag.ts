@@ -13,6 +13,7 @@ import { transitionName } from '@core/effects/transitions'
 import { addClip, setTransition } from '@core/timeline/operations'
 import { clampTransitionDuration, nearestCut } from '@core/timeline/transitions'
 import { textTrackForDrop, visualClipAt } from '@core/timeline/assetDrop'
+import { addEffectSegment, type SegmentLook } from '@core/timeline/adjustment'
 import { createTextClip } from '@core/model/factories'
 import { markUsed } from '../../state/userLibrary'
 import { textDurationPref } from '../settings/appPrefs'
@@ -106,11 +107,27 @@ export function assetDropTarget(p: Project, ref: AssetRef, t: Micros, trackId: I
     case 'effect':
     case 'filter': {
       const clip = visualClipAt(p, trackId, t)
-      return clip ? { kind: 'clip', clip } : null
+      if (clip) return { kind: 'clip', clip }
+      // Empty timeline time: the effect / filter becomes its own segment (FX-004, FX-022).
+      if (ref.kind === 'filter' && !ref.id) return null
+      return { kind: 'spot', at: Math.max(0, t), trackId }
     }
     default:
       return { kind: 'spot', at: t, trackId }
   }
+}
+
+/** Create an effect / filter segment at `at` (one undo step) and select it. */
+export function addSegmentAt(at: Micros, look: SegmentLook): boolean {
+  const name = look.kind === 'effect' ? (effectDef(look.type)?.name ?? look.type) : look.name
+  const r = editorStore.getState().apply(`Add ${name} segment`, (p) => addEffectSegment(p, at, look))
+  if (!r.ok) {
+    toast(r.error, 'error')
+    return false
+  }
+  editorStore.getState().select([r.value])
+  toast(`${name} segment added`, 'success')
+  return true
 }
 
 function templateById(id: string) {
@@ -139,6 +156,7 @@ async function dropAssetInner(ref: AssetRef, target: AssetDropTarget | null): Pr
       return true
     }
     case 'effect': {
+      if (target.kind === 'spot') return addSegmentAt(target.at, { kind: 'effect', type: ref.type })
       if (target.kind !== 'clip') return false
       const name = effectDef(ref.type)?.name ?? ref.type
       const r = st.apply(`Add ${name}`, (p) => addEffect(p, target.clip.id, ref.type))
@@ -148,6 +166,7 @@ async function dropAssetInner(ref: AssetRef, target: AssetDropTarget | null): Pr
       return true
     }
     case 'filter': {
+      if (target.kind === 'spot') return ref.id ? addSegmentAt(target.at, { kind: 'filter', presetId: ref.id, name: ref.name }) : false
       if (target.kind !== 'clip') return false
       const id = target.clip.id
       const r = st.apply(ref.id ? `Filter: ${ref.name}` : 'Remove filter', (p) => {

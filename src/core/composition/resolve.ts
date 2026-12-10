@@ -147,6 +147,8 @@ export interface VisualLayer {
   filter: FilterRef | null
   /** Imported LUT slot (applied before `filter`); null = none. */
   lut?: FilterRef | null
+  /** LUT slot + filter before the adjustments (CO-025). */
+  filterFirst?: boolean
   effects: Effect[]
   text?: TextProps
   /** Text only: fraction (0..1) of characters visible (typewriter animation). 1 = all. */
@@ -576,6 +578,7 @@ function buildLayer(p: Project, clip: VisualClip, t: Micros, z: number, opts: Re
   const { crop, box, reveal } = layerGeometry(p, clip, local, transition, src)
   const animState = animationAt(clip, local)
   const anim = { opacity: animState.opacity, reveal, blur: animState.blur ?? 0 }
+  const adjMix = typeof v.adjustMix === 'number' && Number.isFinite(v.adjustMix) ? Math.min(1, Math.max(0, v.adjustMix)) : 1
   const layer: VisualLayer = {
     clipId: clip.id,
     trackId: clip.trackId,
@@ -606,11 +609,12 @@ function buildLayer(p: Project, clip: VisualClip, t: Micros, z: number, opts: Re
     },
     chromaKey: v.chromaKey,
     adjustments: Object.fromEntries(
-      Object.keys(v.adjustments).map((k) => [k, ev(clip, `visual.adjustments.${k}`, local) + (k === 'blur' ? anim.blur : 0)])
+      Object.keys(v.adjustments).map((k) => [k, ev(clip, `visual.adjustments.${k}`, local) * adjMix + (k === 'blur' ? anim.blur : 0)])
     ) as unknown as ColorAdjustments,
     color: resolveColorGrade(clip, local),
     filter: v.filter,
     lut: v.lut ?? null,
+    filterFirst: v.lookOrder === 'filter-first' || undefined,
     effects: v.effects
       .filter((e) => e.enabled)
       .map((e) => ({
@@ -683,6 +687,12 @@ export function frameBackground(p: Project, layers: readonly VisualLayer[]): Can
 }
 
 /** Everything visible at timeline time `t`, bottom-most layer first. */
+/** Index of the main track (bottom-most video track that is not an adjustment track), -1 if none. */
+function mainVideoTrackIndex(p: Project): number {
+  for (let i = p.tracks.length - 1; i >= 0; i--) if (p.tracks[i].kind === 'video' && !p.tracks[i].adjustment) return i
+  return -1
+}
+
 export function resolveFrame(p: Project, t: Micros, opts: ResolveOptions = {}): ResolvedFrame {
   const layers: VisualLayer[] = []
   // Index transitions by clip for this frame.
@@ -699,6 +709,19 @@ export function resolveFrame(p: Project, t: Micros, opts: ResolveOptions = {}): 
     }
   }
   let z = 0
+  // Adjustment layers set to "main track only" (FX-004) are composited right
+  // above the main track (the bottom-most non-adjustment video track) instead
+  // of at their own track, so they grade the main footage and nothing above it.
+  const main = mainVideoTrackIndex(p)
+  const forMain: VisualClip[] = []
+  if (main >= 0) {
+    for (const c of Object.values(p.clips)) {
+      if (c.type !== 'adjustment' || c.applyTo !== 'main' || !c.enabled || !(c.start <= t && t < clipEnd(c))) continue
+      const track = p.tracks.find((x) => x.id === c.trackId)
+      if (track && !track.hidden) forMain.push(c)
+    }
+    forMain.sort((a, b) => a.start - b.start)
+  }
   // Bottom track first (tracks[] is top-first).
   for (let ti = p.tracks.length - 1; ti >= 0; ti--) {
     const track = p.tracks[ti]
@@ -706,6 +729,7 @@ export function resolveFrame(p: Project, t: Micros, opts: ResolveOptions = {}): 
     const onTrack: { clip: VisualClip; tr?: ActiveTransition }[] = []
     for (const c of Object.values(p.clips)) {
       if (c.trackId !== track.id || !c.enabled || c.type === 'audio') continue
+      if (c.type === 'adjustment' && c.applyTo === 'main' && main >= 0) continue
       const tr = active.get(c.id)
       const inside = c.start <= t && t < clipEnd(c)
       if (inside || tr) onTrack.push({ clip: c, tr })
@@ -713,6 +737,7 @@ export function resolveFrame(p: Project, t: Micros, opts: ResolveOptions = {}): 
     // "from" below "to" during a transition; otherwise by start time.
     onTrack.sort((a, b) => a.clip.start - b.clip.start)
     for (const { clip, tr } of onTrack) layers.push(buildLayer(p, clip, t, z++, opts, tr))
+    if (ti === main) for (const clip of forMain) layers.push(buildLayer(p, clip, t, z++, opts))
   }
   return { time: t, width: p.settings.width, height: p.settings.height, background: frameBackground(p, layers), layers }
 }

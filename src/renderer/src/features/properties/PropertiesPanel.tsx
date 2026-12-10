@@ -19,7 +19,7 @@ import { AnimationSection } from '../keyframes/AnimationSection'
 import { KeyframeSection } from '../keyframes/KeyframeSection'
 import { MotionSections, MultiSelectionTools } from '../motion/MotionSections'
 import { EffectsProperties } from '../effects/EffectsProperties'
-import { coverWholeTimeline } from '@core/timeline/adjustment'
+import { coverWholeTimeline, setAdjustmentApplyTo } from '@core/timeline/adjustment'
 import { toast } from '../../state/ui'
 import { useState } from 'react'
 import { renameClip } from '../timeline/ClipView'
@@ -111,10 +111,31 @@ function VisualSection({ clip }: { clip: VisualClip }) {
 
 /** Adjustment layer: opacity (mix) and a one-click span over the whole video. */
 function AdjustmentLayerSection({ clip }: { clip: VisualClip }) {
+  const applyTo = clip.type === 'adjustment' && clip.applyTo === 'main' ? 'main' : 'below'
   return (
     <div className="prop-section" data-testid="adjustment-layer-section">
-      <div className="prop-section__title">Applies to layers below</div>
-      <p className="library-note">Filters, effects, Adjust and Mask settings here apply to every layer below this track. Drag the track higher to include titles.</p>
+      <div className="prop-section__title">{applyTo === 'main' ? 'Applies to the main track' : 'Applies to layers below'}</div>
+      <div className="prop-row">
+        <label htmlFor="adjustment-apply-to">Apply to</label>
+        <select
+          id="adjustment-apply-to"
+          data-testid="adjustment-apply-to"
+          value={applyTo}
+          onChange={(e) => {
+            const v = e.target.value === 'main' ? 'main' : 'below'
+            const r = editorStore.getState().apply(v === 'main' ? 'Apply to main track' : 'Apply to all layers below', (p) => setAdjustmentApplyTo(p, [clip.id], v))
+            if (!r.ok) toast(r.error, 'error')
+          }}
+        >
+          <option value="below">All layers below</option>
+          <option value="main">Main track only</option>
+        </select>
+      </div>
+      <p className="library-note">
+        {applyTo === 'main'
+          ? 'Filters, effects, Adjust and Mask settings here apply to the main track only; overlays, stickers and titles stay untouched.'
+          : 'Filters, effects, Adjust and Mask settings here apply to every layer below this track. Drag the track higher to include titles.'}
+      </p>
       <div className="prop-grid">
         <AnimatedField clip={clip} path="visual.opacity" label="Opacity" displayScale={100} suffix="%" min={0} max={1} />
       </div>

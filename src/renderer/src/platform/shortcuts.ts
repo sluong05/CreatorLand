@@ -89,6 +89,8 @@ export type CommandId =
   | 'addBeat'
   | 'toggleAudioScrub'
   | 'recordVoiceover'
+  | 'toggleScopes'
+  | 'toggleCompare'
 
 export type ShortcutMap = Record<CommandId, string[]>
 
@@ -175,7 +177,9 @@ export const DEFAULT_SHORTCUTS: ShortcutMap = {
   fullscreenPreview: ['Mod+Alt+F'],
   addBeat: ['Shift+B'],
   toggleAudioScrub: ['Shift+S'],
-  recordVoiceover: ['R']
+  recordVoiceover: ['R'],
+  toggleScopes: ['Alt+Shift+W'],
+  toggleCompare: ['Alt+B']
 }
 
 /** Native-menu items that are not editor commands (shown by name). */

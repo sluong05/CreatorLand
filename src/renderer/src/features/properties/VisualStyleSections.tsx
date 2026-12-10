@@ -35,7 +35,7 @@ import { PropSection } from './propTabs'
 
 /** Arms the preview eyedropper: the next click on the player picks the key colour from this clip. */
 function KeyPickButton({ clipId }: { clipId: string }) {
-  const armed = useKeyPicker((s) => s.clipId === clipId)
+  const armed = useKeyPicker((s) => s.clipId === clipId && s.mode === 'key')
   const set = useKeyPicker((s) => s.set)
   return (
     <button

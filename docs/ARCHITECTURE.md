@@ -875,6 +875,29 @@ Everything is bundled or generated locally; nothing is downloaded.
   (`lookLuts`). The effect chain keeps a small texture cache per LUT. `.3dl` and 1D `.cube` are parsed
   by `core/effects/lut.ts` (`parseLutFile`); 1D tables are expanded to 33³.
 
+### 5e.2 Effects and colour batch 2E
+- **Effect / filter segments** are ordinary adjustment clips (`core/timeline/adjustment.ts`
+  `addEffectSegment`). `AdjustmentClip.applyTo: 'below' | 'main'`: `resolve.ts` moves a 'main'
+  segment's layer to just above the main (bottom-most non-adjustment video) track.
+- **Look stages**: `Look.pre` (multipass steps that must run before the LUTs, e.g. Clarity's local
+  contrast) → Adjust (with `brilliance`) → LUTs → effects. `VisualProps.lookOrder = 'filter-first'`
+  sets `Look.lutsFirst`: the LUTs move into the base pass ahead of Adjust (GPU: `u_bl0/u_bl1` 3D
+  samplers; CPU: `baseLuts`). `adjustMix` scales every Adjust value in the resolver.
+- **White balance** (`core/effects/whiteBalance.ts`) solves Temperature/Tint in closed form from the
+  colour the eyedropper (`KeyPicker` mode 'wb') sampled.
+- **Frame / light / particle effects** are single-pass kernels in `kernels.ts`; particles hash a
+  3×3 cell neighbourhood from (cell, time), so every frame is a pure function of t (preview = export).
+- **3D and shape transitions** reuse the shader-transition header helpers `planeHit` (ray / rotated
+  plane, perspective CAM) and `shapeReveal`; gaps are opaque black.
+- **Scopes / compare** (`core/effects/scopes.ts`, `features/preview/ScopesPanel.tsx`,
+  `core/composition/compare.ts`): scopes read the live player canvas at 256 px every 100 ms; compare
+  draws a second live frame of `withoutColour(project)` into an offscreen canvas and blits the left
+  part. Neither touches the project or history.
+- **Transition hover** sets a hover preview with a `loop` window; `hoverLoopTime` overrides the
+  render time while paused.
+- **Split-screen layouts** (`core/timeline/layouts.ts`) crop each clip to its panel's aspect and
+  scale it with `fittedSize`, one clip per video track, all starting together.
+
 ## 5f. Edit templates (`core/templates/editTemplates.ts`, `core/timeline/replaceMedia.ts`, `main/templates`, `features/templates`)
 
 - An `EditTemplate` is a **mini Project** (`template.project`: only the saved tracks top-first, clips shifted to

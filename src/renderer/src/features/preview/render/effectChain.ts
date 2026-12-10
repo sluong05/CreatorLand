@@ -16,7 +16,7 @@
 import { GLSL_HEADER, KERNELS } from '@core/effects/kernels'
 import { MULTIPASS, bsplineGlsl } from '@core/effects/blur'
 import { PASS_GLSL_HEADER, type BufRef, type Pass, type PassKernel } from '@core/effects/passes'
-import { lookDithers, lookLuts, type Look } from '@core/effects/look'
+import { chainLuts, lookDithers, type Look } from '@core/effects/look'
 import type { Lut } from '@core/effects/lut'
 
 /** pcg/hash3 from the shared header (identical integer hash on GPU and CPU). */
@@ -242,6 +242,11 @@ export class EffectChain {
     gl.viewport(0, 0, w, h)
   }
 
+  /** The 3D texture for `lut` (cached), for the base pass's Filter-before-Adjust LUTs. */
+  lutTexture(lut: Lut): WebGLTexture {
+    return this.uploadLut(lut)
+  }
+
   /** The 3D texture for `lut` (uploaded once, kept for the next frames), bound on unit 1. */
   private uploadLut(lut: Lut): WebGLTexture {
     const gl = this.gl
@@ -370,18 +375,24 @@ export class EffectChain {
     const gl = this.gl
     type Step = { kind: 'lut'; lut: Lut; mix: number } | { kind: 'fx'; i: number } | { kind: 'multi'; i: number }
     const steps: Step[] = []
-    for (const l of lookLuts(look)) steps.push({ kind: 'lut', lut: l.lut, mix: l.mix })
-    look.effects.forEach((e, i) => {
-      if (MULTIPASS[e.type]) steps.push({ kind: 'multi', i })
-      else if (KERNELS[e.type]) steps.push({ kind: 'fx', i })
-    })
+    // Adjust-stage steps (Clarity) first, then LUTs, then effects; step.i indexes `all`.
+    const all = [...(look.pre ?? []), ...look.effects]
+    const nPre = look.pre?.length ?? 0
+    const fxAt = (i: number) => all[i]
+    const pushFx = (i: number) => {
+      if (MULTIPASS[all[i].type]) steps.push({ kind: 'multi', i })
+      else if (KERNELS[all[i].type]) steps.push({ kind: 'fx', i })
+    }
+    for (let j = 0; j < nPre; j++) pushFx(j)
+    for (const l of chainLuts(look)) steps.push({ kind: 'lut', lut: l.lut, mix: l.mix })
+    for (let j = 0; j < look.effects.length; j++) pushFx(nPre + j)
     const dither = lookDithers(look)
     let src = 0
     if (!steps.length && !deferFinal) steps.push({ kind: 'fx', i: -1 }) // copy
     steps.forEach((step, n) => {
       const last = !deferFinal && n === steps.length - 1
       if (step.kind === 'multi') {
-        const e = look.effects[step.i]
+        const e = fxAt(step.i)
         try {
           this.runPasses(MULTIPASS[e.type](e.P, w, h, look.time), src, w, h, last, canvasH, dither)
         } catch (err) {
@@ -398,8 +409,8 @@ export class EffectChain {
       let prog: Prog | null
       if (step.kind === 'lut') prog = this.program('lut', () => LUT_FRAG)
       else {
-        const type = step.i >= 0 ? look.effects[step.i].type : 'copy'
-        prog = this.program(`fx:${type}`, () => effectFrag(step.i >= 0 ? KERNELS[look.effects[step.i].type]!.glsl : 'return S(uv);'))
+        const type = step.i >= 0 ? fxAt(step.i).type : 'copy'
+        prog = this.program(`fx:${type}`, () => effectFrag(step.i >= 0 ? KERNELS[fxAt(step.i).type]!.glsl : 'return S(uv);'))
       }
       this.target(src, w, h, last, canvasH)
       gl.activeTexture(gl.TEXTURE0)
@@ -420,7 +431,7 @@ export class EffectChain {
       } else {
         gl.uniform1i(this.u(prog, 'u_final'), last ? 2 : 1)
         gl.uniform1i(this.u(prog, 'u_dither'), dither ? 1 : 0)
-        const P = step.i >= 0 ? look.effects[step.i].P : []
+        const P = step.i >= 0 ? fxAt(step.i).P : []
         gl.uniform2f(this.u(prog, 'u_size'), w, h)
         gl.uniform1f(this.u(prog, 'u_time'), look.time)
         gl.uniform4f(this.u(prog, 'u_p'), P[0] ?? 0, P[1] ?? 0, P[2] ?? 0, P[3] ?? 0)

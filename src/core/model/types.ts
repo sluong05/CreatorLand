@@ -403,7 +403,19 @@ export interface AdjustmentClip extends ClipBase {
    * Blur or Pixelate effect. Absent on ordinary adjustment layers.
    */
   blurRegion?: { style: BlurRegionStyle } | null
+  /**
+   * What the layer grades (FX-004): 'below' = every layer composited below it
+   * (default; absent in older projects), 'main' = only the main track (it is
+   * composited right above the main track's layers, so overlays stay untouched).
+   */
+  applyTo?: AdjustmentApplyTo
 }
+
+/** Order of the colour stages of a clip (CO-025). */
+export type LookOrder = 'adjust-first' | 'filter-first'
+
+/** Target of an adjustment layer / effect segment. */
+export type AdjustmentApplyTo = 'below' | 'main'
 
 /** How a blur region hides what is under it. */
 export type BlurRegionStyle = 'blur' | 'pixelate'
@@ -566,6 +578,10 @@ export interface ColorAdjustments {
   whites?: number
   /** Soft-knee lift/cut of the darkest tones (absent = 0). */
   blacks?: number
+  /** Local (midtone) contrast: large-radius unsharp mask on luma, -1..1 (absent = 0). CO-004. */
+  clarity?: number
+  /** "Light sensation": adaptive lift of shadows/midtones that eases off in highlights, -1..1 (absent = 0). CO-004. */
+  brilliance?: number
 }
 
 /** The eight hue ranges of the HSL tool, in hue order. */
@@ -661,6 +677,21 @@ export type EffectType =
   | 'body-outline'
   | 'body-aura'
   | 'silhouette'
+  // Frames, light and particles (batch 2: FX-008, FX-009, FX-012, FX-013)
+  | 'cinema-bars'
+  | 'film-frame'
+  | 'round-frame'
+  | 'split-screen'
+  | 'lens-flare'
+  | 'bokeh'
+  | 'light-rays'
+  | 'snow'
+  | 'rain'
+  | 'confetti'
+  | 'hearts'
+  | 'sparkles'
+  // Internal (not in the Effects library): Adjust > Clarity runs as this multi-pass look step.
+  | 'clarity'
   /** Legacy placeholder from the first schema; renders nothing. Use `VisualProps.filter` for LUTs. */
   | 'lut'
 
@@ -764,6 +795,14 @@ export interface VisualProps {
    * with its own intensity. Absent/null = none.
    */
   lut?: FilterRef | null
+  /**
+   * Stacking order of the colour stages (CO-025): 'adjust-first' (default:
+   * Adjust → colour grade → LUT slot → filter → effects) or 'filter-first'
+   * (LUT slot → filter → Adjust → colour grade → effects).
+   */
+  lookOrder?: LookOrder
+  /** Intensity of the Adjust section 0..1 (scales every Adjust slider; absent = 1). CO-025. */
+  adjustMix?: number
   effects: Effect[]
   animationIn: ClipAnimation | null
   animationOut: ClipAnimation | null
@@ -1096,6 +1135,20 @@ export type TransitionType =
   | 'chromatic-split'
   | 'block-glitch'
   | 'mosaic'
+  // Batch 2 shader transitions: camera moves (TR-004), shape reveals (TR-006), 3D (TR-007)
+  | 'zoom-blur-in'
+  | 'zoom-blur-out'
+  | 'pull-in'
+  | 'spin-blur'
+  | 'heart-reveal'
+  | 'star-reveal'
+  | 'diamond-reveal'
+  | 'split-open'
+  | 'split-panels'
+  | 'cube'
+  | 'flip'
+  | 'door'
+  | 'page-curl'
 
 /**
  * A transition between two ADJACENT clips on the same visual track

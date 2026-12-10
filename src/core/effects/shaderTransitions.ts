@@ -41,6 +41,19 @@ export type ShaderTransitionType =
   | 'chromatic-split'
   | 'block-glitch'
   | 'mosaic'
+  | 'zoom-blur-in'
+  | 'zoom-blur-out'
+  | 'pull-in'
+  | 'spin-blur'
+  | 'heart-reveal'
+  | 'star-reveal'
+  | 'diamond-reveal'
+  | 'split-open'
+  | 'split-panels'
+  | 'cube'
+  | 'flip'
+  | 'door'
+  | 'page-curl'
 
 export const SHADER_TRANSITION_TYPES: ShaderTransitionType[] = [
   'film-burn',
@@ -57,7 +70,20 @@ export const SHADER_TRANSITION_TYPES: ShaderTransitionType[] = [
   'zoom-punch',
   'chromatic-split',
   'block-glitch',
-  'mosaic'
+  'mosaic',
+  'zoom-blur-in',
+  'zoom-blur-out',
+  'pull-in',
+  'spin-blur',
+  'heart-reveal',
+  'star-reveal',
+  'diamond-reveal',
+  'split-open',
+  'split-panels',
+  'cube',
+  'flip',
+  'door',
+  'page-curl'
 ]
 
 const SHADER_SET = new Set<string>(SHADER_TRANSITION_TYPES)
@@ -132,6 +158,47 @@ float fbm(vec2 q) {
   }
   return r / 0.9375;
 }
+#define CAM 1.5
+vec4 shade(vec4 c, float k) { return vec4(c.rgb * k, c.a); }
+/** Mirror-repeat (zoomed-out pictures fill the frame with mirrored copies). */
+vec2 mir(vec2 q) { return 1.0 - abs(1.0 - mod(q, 2.0)); }
+/**
+ * Ray from the camera C along rd vs the plane through c (x axis tx, normal nr):
+ * (u along tx + 0.5, y + 0.5, hit z, 1 if the plane faces the camera else -1);
+ * u = -1 when there is no hit in front of the camera.
+ */
+vec4 planeHit(vec3 C, vec3 rd, vec3 c, vec3 tx, vec3 nr) {
+  float den = dot(rd, nr);
+  if (abs(den) < 1e-6) return vec4(-1.0, -1.0, 1e9, 0.0);
+  float tt = dot(c - C, nr) / den;
+  if (tt <= 0.0) return vec4(-1.0, -1.0, 1e9, 0.0);
+  vec3 h = C + rd * tt;
+  return vec4(dot(h - c, tx) + 0.5, h.y + 0.5, h.z, den < 0.0 ? 1.0 : -1.0);
+}
+/** Polar outline of the reveal shapes: 0 heart, 1 star, 2 diamond (radius per direction). */
+float shapeR(float kind, vec2 p) {
+  float th = atan(p.y, p.x);
+  if (kind < 0.5) {
+    float s = sin(th);
+    return max((2.0 - 2.0 * s + s * sqrt(abs(cos(th))) / (s + 1.4)) / 4.0, 0.25);
+  }
+  if (kind < 1.5) {
+    float c = abs(cos(2.5 * (th - PI * 0.5)));
+    return mix(0.45, 1.0, c * c * c);
+  }
+  return 1.0 / (abs(cos(th)) + abs(sin(th)));
+}
+vec4 shapeReveal(vec2 uv, float kind) {
+  vec2 p = vec2((uv.x - 0.5) * AR, 0.5 - uv.y);
+  if (kind < 0.5) p.y -= 0.15;
+  float len = length(p);
+  float f = len < 1e-5 ? 0.0 : len / shapeR(kind, p);
+  float minR = kind < 0.5 ? 0.25 : kind < 1.5 ? 0.45 : 0.70710678;
+  float RM = length(vec2(AR * 0.5, 0.65)) / minR + 0.03;
+  float r = mix(-0.03, RM, PR * PR);
+  float m = 1.0 - smoothstep(r - 0.03, r, f);
+  return mix(A(uv), B(uv), m);
+}
 vec4 tr(vec2 uv);
 void main() {
   vec4 c = clamp(tr(v_uv), 0.0, 1.0);
@@ -169,6 +236,78 @@ export function fbm(x: number, y: number): number {
     a *= 0.5
   }
   return r / 0.9375
+}
+
+const CAM = 1.5
+
+/** Multiply premultiplied colour (not alpha) by k (GLSL `shade`). */
+function scale4(o: Float32Array, k: number) {
+  o[0] *= k
+  o[1] *= k
+  o[2] *= k
+}
+
+/** GLSL `mir`: mirror-repeat coordinate. */
+function mir(q: number): number {
+  return 1 - Math.abs(1 - (q - 2 * Math.floor(q / 2)))
+}
+
+/**
+ * GLSL `planeHit` for a camera at (0, 0, -CAM) looking through canvas point
+ * (rx, ry, 0), planes containing the y axis direction: centre (cx, 0, cz),
+ * x axis (txx, 0, txz), normal (nx, 0, nz). Writes (u, v, z, facing) into `out`.
+ */
+function planeHit(rx: number, ry: number, cx: number, cz: number, txx: number, txz: number, nx: number, nz: number, out: Float32Array): Float32Array {
+  // rd = (rx, ry, CAM), C = (0, 0, -CAM)
+  const den = rx * nx + CAM * nz
+  if (Math.abs(den) < 1e-6) {
+    out[0] = out[1] = -1
+    out[2] = 1e9
+    out[3] = 0
+    return out
+  }
+  const tt = (cx * nx + (cz + CAM) * nz) / den
+  if (tt <= 0) {
+    out[0] = out[1] = -1
+    out[2] = 1e9
+    out[3] = 0
+    return out
+  }
+  const hx = rx * tt
+  const hy = ry * tt
+  const hz = -CAM + CAM * tt
+  out[0] = (hx - cx) * txx + (hz - cz) * txz + 0.5
+  out[1] = hy + 0.5
+  out[2] = hz
+  out[3] = den < 0 ? 1 : -1
+  return out
+}
+
+/** GLSL `shapeR`. */
+function shapeR(kind: number, px: number, py: number): number {
+  const th = Math.atan2(py, px)
+  if (kind < 0.5) {
+    const s = Math.sin(th)
+    return Math.max((2 - 2 * s + (s * Math.sqrt(Math.abs(Math.cos(th)))) / (s + 1.4)) / 4, 0.25)
+  }
+  if (kind < 1.5) {
+    const c = Math.abs(Math.cos(2.5 * (th - Math.PI * 0.5)))
+    return mix(0.45, 1, c * c * c)
+  }
+  return 1 / (Math.abs(Math.cos(th)) + Math.abs(Math.sin(th)))
+}
+
+/** GLSL `shapeReveal`: B inside a growing heart (0) / star (1) / diamond (2). */
+function shapeReveal(e: TransitionEnv, u: number, v: number, kind: number, o: Float32Array, t: Float32Array[]) {
+  const px = (u - 0.5) * e.ar
+  const py = 0.5 - v - (kind < 0.5 ? 0.15 : 0)
+  const len = Math.hypot(px, py)
+  const f = len < 1e-5 ? 0 : len / shapeR(kind, px, py)
+  const minR = kind < 0.5 ? 0.25 : kind < 1.5 ? 0.45 : 0.70710678
+  const RM = Math.hypot(e.ar * 0.5, 0.65) / minR + 0.03
+  const r = mix(-0.03, RM, e.p * e.p)
+  const m = 1 - smoothstep(r - 0.03, r, f)
+  sampleMix(e, u, v, m, o, t[0], t[1])
 }
 
 /** o = mix(a, b, t) for vec4s. */
@@ -589,6 +728,370 @@ export const TRANSITION_KERNELS: Record<ShaderTransitionType, TransitionKernel> 
       sampleMix(e, (cx + 0.5) / gx, (cy + 0.5) / n, m, t[2], t[0], t[1])
       sampleMix(e, u, v, smoothstep(0.4, 0.6, e.p), t[3], t[0], t[1])
       mix4(o, t[3], t[2], smoothstep(0, 0.25, e.env))
+    }
+  },
+
+  // ---- Camera moves (TR-004)
+  // A zooms in with a radial blur, B lands from zoomed-in.
+  'zoom-blur-in': {
+    glsl: `float e = ENV;
+      float za = 1.0 / (1.0 + 2.0 * PR * PR);
+      float zb = 1.0 / (1.0 + 2.0 * (1.0 - PR) * (1.0 - PR));
+      float k = 0.2 * e;
+      vec2 d = uv - 0.5;
+      vec4 sa = vec4(0.0);
+      vec4 sb = vec4(0.0);
+      for (int i = 0; i < 10; i++) {
+        float f = 1.0 - k * float(i) / 9.0;
+        sa += A(0.5 + d * za * f);
+        sb += B(0.5 + d * zb * f);
+      }
+      return mix(sa, sb, smoothstep(0.42, 0.58, PR)) / 10.0;`,
+    cpu: (e, u, v, o, t) => {
+      const za = 1 / (1 + 2 * e.p * e.p)
+      const zb = 1 / (1 + 2 * (1 - e.p) * (1 - e.p))
+      const k = 0.2 * e.env
+      const dx = u - 0.5
+      const dy = v - 0.5
+      const sa = t[2]
+      const sb = t[3]
+      sa.fill(0)
+      sb.fill(0)
+      for (let i = 0; i < 10; i++) {
+        const f = 1 - (k * i) / 9
+        e.A(0.5 + dx * za * f, 0.5 + dy * za * f, t[0])
+        e.B(0.5 + dx * zb * f, 0.5 + dy * zb * f, t[1])
+        for (let c = 0; c < 4; c++) {
+          sa[c] += t[0][c]
+          sb[c] += t[1][c]
+        }
+      }
+      mix4(o, sa, sb, smoothstep(0.42, 0.58, e.p))
+      for (let c = 0; c < 4; c++) o[c] /= 10
+    }
+  },
+  // A shrinks away (mirrored copies fill the edges) with a radial blur, B arrives from small.
+  'zoom-blur-out': {
+    glsl: `float e = ENV;
+      float za = 1.0 + 2.0 * PR * PR;
+      float zb = 1.0 + 2.0 * (1.0 - PR) * (1.0 - PR);
+      float k = 0.2 * e;
+      vec2 d = uv - 0.5;
+      vec4 sa = vec4(0.0);
+      vec4 sb = vec4(0.0);
+      for (int i = 0; i < 10; i++) {
+        float f = 1.0 - k * float(i) / 9.0;
+        sa += A(mir(0.5 + d * za * f));
+        sb += B(mir(0.5 + d * zb * f));
+      }
+      return mix(sa, sb, smoothstep(0.42, 0.58, PR)) / 10.0;`,
+    cpu: (e, u, v, o, t) => {
+      const za = 1 + 2 * e.p * e.p
+      const zb = 1 + 2 * (1 - e.p) * (1 - e.p)
+      const k = 0.2 * e.env
+      const dx = u - 0.5
+      const dy = v - 0.5
+      const sa = t[2]
+      const sb = t[3]
+      sa.fill(0)
+      sb.fill(0)
+      for (let i = 0; i < 10; i++) {
+        const f = 1 - (k * i) / 9
+        e.A(mir(0.5 + dx * za * f), mir(0.5 + dy * za * f), t[0])
+        e.B(mir(0.5 + dx * zb * f), mir(0.5 + dy * zb * f), t[1])
+        for (let c = 0; c < 4; c++) {
+          sa[c] += t[0][c]
+          sb[c] += t[1][c]
+        }
+      }
+      mix4(o, sa, sb, smoothstep(0.42, 0.58, e.p))
+      for (let c = 0; c < 4; c++) o[c] /= 10
+    }
+  },
+  // Pull in: A rushes toward the camera while B starts small (mirrored) and grows, crossing mid-way.
+  'pull-in': {
+    glsl: `float s = PR * PR * (3.0 - 2.0 * PR);
+      float za = 1.0 / (1.0 + 3.0 * s);
+      float zb = 1.0 + 2.0 * (1.0 - s);
+      vec2 d = uv - 0.5;
+      vec4 a = A(0.5 + d * za);
+      vec4 b = B(mir(0.5 + d * zb));
+      return mix(a, b, smoothstep(0.3, 0.7, PR));`,
+    cpu: (e, u, v, o, t) => {
+      const s = e.p * e.p * (3 - 2 * e.p)
+      const za = 1 / (1 + 3 * s)
+      const zb = 1 + 2 * (1 - s)
+      const dx = u - 0.5
+      const dy = v - 0.5
+      e.A(0.5 + dx * za, 0.5 + dy * za, t[0])
+      e.B(mir(0.5 + dx * zb), mir(0.5 + dy * zb), t[1])
+      mix4(o, t[0], t[1], smoothstep(0.3, 0.7, e.p))
+    }
+  },
+  // Spin with rotational blur: A spins out, B spins in (edges mirrored).
+  'spin-blur': {
+    glsl: `float e = ENV;
+      float s = PR * PR * (3.0 - 2.0 * PR);
+      float aa = s * PI;
+      float ab = (s - 1.0) * PI;
+      float k = 0.35 * e;
+      vec2 d = (uv - 0.5) * vec2(AR, 1.0);
+      vec4 sa = vec4(0.0);
+      vec4 sb = vec4(0.0);
+      for (int i = 0; i < 10; i++) {
+        float o = k * (float(i) / 9.0 - 0.5);
+        float ca = cos(aa + o), sna = sin(aa + o);
+        float cb = cos(ab + o), snb = sin(ab + o);
+        vec2 ra = vec2(d.x * ca - d.y * sna, d.x * sna + d.y * ca) / vec2(AR, 1.0) + 0.5;
+        vec2 rb = vec2(d.x * cb - d.y * snb, d.x * snb + d.y * cb) / vec2(AR, 1.0) + 0.5;
+        sa += A(mir(ra));
+        sb += B(mir(rb));
+      }
+      return mix(sa, sb, smoothstep(0.4, 0.6, PR)) / 10.0;`,
+    cpu: (e, u, v, o, t) => {
+      const s = e.p * e.p * (3 - 2 * e.p)
+      const aa = s * Math.PI
+      const ab = (s - 1) * Math.PI
+      const k = 0.35 * e.env
+      const dx = (u - 0.5) * e.ar
+      const dy = v - 0.5
+      const sa = t[2]
+      const sb = t[3]
+      sa.fill(0)
+      sb.fill(0)
+      for (let i = 0; i < 10; i++) {
+        const off = k * (i / 9 - 0.5)
+        const ca = Math.cos(aa + off)
+        const sna = Math.sin(aa + off)
+        const cb = Math.cos(ab + off)
+        const snb = Math.sin(ab + off)
+        e.A(mir((dx * ca - dy * sna) / e.ar + 0.5), mir(dx * sna + dy * ca + 0.5), t[0])
+        e.B(mir((dx * cb - dy * snb) / e.ar + 0.5), mir(dx * snb + dy * cb + 0.5), t[1])
+        for (let c = 0; c < 4; c++) {
+          sa[c] += t[0][c]
+          sb[c] += t[1][c]
+        }
+      }
+      mix4(o, sa, sb, smoothstep(0.4, 0.6, e.p))
+      for (let c = 0; c < 4; c++) o[c] /= 10
+    }
+  },
+
+  // ---- Shape reveals (TR-006): B grows inside a shape (polar outline, see `shapeRadius`).
+  'heart-reveal': {
+    glsl: `return shapeReveal(uv, 0.0);`,
+    cpu: (e, u, v, o, t) => shapeReveal(e, u, v, 0, o, t)
+  },
+  'star-reveal': {
+    glsl: `return shapeReveal(uv, 1.0);`,
+    cpu: (e, u, v, o, t) => shapeReveal(e, u, v, 1, o, t)
+  },
+  'diamond-reveal': {
+    glsl: `return shapeReveal(uv, 2.0);`,
+    cpu: (e, u, v, o, t) => shapeReveal(e, u, v, 2, o, t)
+  },
+  // The outgoing picture splits down the middle and both halves slide out.
+  'split-open': {
+    glsl: `float s = PR * PR * (3.0 - 2.0 * PR);
+      float off = 0.5 * s;
+      float ax = uv.x < 0.5 ? uv.x + off : uv.x - off;
+      bool gone = uv.x < 0.5 ? ax >= 0.5 : ax < 0.5;
+      if (PR >= 1.0 || gone) return B(uv);
+      vec4 a = A(vec2(ax, uv.y));
+      float sh = 1.0 - 0.5 * ENV * exp(-abs(ax - 0.5) * 40.0);
+      return vec4(a.rgb * sh, a.a);`,
+    cpu: (e, u, v, o) => {
+      const s = e.p * e.p * (3 - 2 * e.p)
+      const off = 0.5 * s
+      const ax = u < 0.5 ? u + off : u - off
+      const gone = u < 0.5 ? ax >= 0.5 : ax < 0.5
+      if (e.p >= 1 || gone) {
+        e.B(u, v, o)
+        return
+      }
+      e.A(ax, v, o)
+      const sh = 1 - 0.5 * e.env * Math.exp(-Math.abs(ax - 0.5) * 40)
+      o[0] *= sh
+      o[1] *= sh
+      o[2] *= sh
+    }
+  },
+  // Six panels drop away one after another.
+  'split-panels': {
+    glsl: `float i = min(floor(uv.x * 6.0), 5.0);
+      float lp = clamp((PR - i * 0.08) / 0.6, 0.0, 1.0);
+      lp = lp * lp;
+      float ay = uv.y - lp * 1.05;
+      if (ay < 0.0) return B(uv);
+      return A(vec2(uv.x, ay));`,
+    cpu: (e, u, v, o) => {
+      const i = Math.min(Math.floor(u * 6), 5)
+      let lp = clamp01((e.p - i * 0.08) / 0.6)
+      lp = lp * lp
+      const ay = v - lp * 1.05
+      if (ay < 0) e.B(u, v, o)
+      else e.A(u, ay, o)
+    }
+  },
+
+  // ---- 3D (TR-007): per-pixel ray casts against planes, camera at z = -CAM (canvas = plane z = 0).
+  // Cube turning left: A's face turns away, B's face (the right side) comes to the front.
+  cube: {
+    glsl: `float th = PR * PR * (3.0 - 2.0 * PR) * PI * 0.5;
+      vec3 C = vec3(0.0, 0.0, -CAM);
+      vec3 rd = vec3(uv - 0.5, 0.0) - C;
+      vec3 ctr = vec3(0.0, 0.0, 0.5);
+      float cs = cos(th), sn = sin(th);
+      vec4 hA = planeHit(C, rd, ctr + vec3(-0.5 * sn, 0.0, -0.5 * cs), vec3(cs, 0.0, -sn), vec3(-sn, 0.0, -cs));
+      vec4 hB = planeHit(C, rd, ctr + vec3(0.5 * cs, 0.0, -0.5 * sn), vec3(sn, 0.0, cs), vec3(cs, 0.0, -sn));
+      bool okA = hA.w > 0.0 && hA.x >= 0.0 && hA.x <= 1.0 && hA.y >= 0.0 && hA.y <= 1.0;
+      bool okB = hB.w > 0.0 && hB.x >= 0.0 && hB.x <= 1.0 && hB.y >= 0.0 && hB.y <= 1.0;
+      if (okA && (!okB || hA.z <= hB.z)) return shade(A(hA.xy), 0.55 + 0.45 * cs);
+      if (okB) return shade(B(hB.xy), 0.55 + 0.45 * sn);
+      return vec4(0.0, 0.0, 0.0, 1.0);`,
+    cpu: (e, u, v, o, t) => {
+      const s = e.p * e.p * (3 - 2 * e.p)
+      const th = s * Math.PI * 0.5
+      const cs = Math.cos(th)
+      const sn = Math.sin(th)
+      const rx = u - 0.5
+      const ry = v - 0.5
+      const hA = planeHit(rx, ry, -0.5 * sn, 0.5 - 0.5 * cs, cs, -sn, -sn, -cs, t[4])
+      const hB = planeHit(rx, ry, 0.5 * cs, 0.5 - 0.5 * sn, sn, cs, cs, -sn, t[5])
+      const okA = hA[3] > 0 && hA[0] >= 0 && hA[0] <= 1 && hA[1] >= 0 && hA[1] <= 1
+      const okB = hB[3] > 0 && hB[0] >= 0 && hB[0] <= 1 && hB[1] >= 0 && hB[1] <= 1
+      if (okA && (!okB || hA[2] <= hB[2])) {
+        e.A(hA[0], hA[1], o)
+        scale4(o, 0.55 + 0.45 * cs)
+      } else if (okB) {
+        e.B(hB[0], hB[1], o)
+        scale4(o, 0.55 + 0.45 * sn)
+      } else {
+        o[0] = o[1] = o[2] = 0
+        o[3] = 1
+      }
+    }
+  },
+  // A card flip about the vertical axis: A on the front, B on the back.
+  flip: {
+    glsl: `float th = PR * PR * (3.0 - 2.0 * PR) * PI;
+      vec3 C = vec3(0.0, 0.0, -CAM);
+      vec3 rd = vec3(uv - 0.5, 0.0) - C;
+      float cs = cos(th), sn = sin(th);
+      vec4 h = planeHit(C, rd, vec3(0.0), vec3(cs, 0.0, -sn), vec3(-sn, 0.0, -cs));
+      if (h.x < 0.0 || h.x > 1.0 || h.y < 0.0 || h.y > 1.0) return vec4(0.0, 0.0, 0.0, 1.0);
+      float sh = 0.6 + 0.4 * abs(cs);
+      return shade(h.w > 0.0 ? A(h.xy) : B(vec2(1.0 - h.x, h.y)), sh);`,
+    cpu: (e, u, v, o, t) => {
+      const s = e.p * e.p * (3 - 2 * e.p)
+      const th = s * Math.PI
+      const cs = Math.cos(th)
+      const sn = Math.sin(th)
+      const h = planeHit(u - 0.5, v - 0.5, 0, 0, cs, -sn, -sn, -cs, t[4])
+      if (h[0] < 0 || h[0] > 1 || h[1] < 0 || h[1] > 1) {
+        o[0] = o[1] = o[2] = 0
+        o[3] = 1
+        return
+      }
+      if (h[3] > 0) e.A(h[0], h[1], o)
+      else e.B(1 - h[0], h[1], o)
+      scale4(o, 0.6 + 0.4 * Math.abs(cs))
+    }
+  },
+  // Double doors: A's halves swing open toward the camera, revealing B behind.
+  door: {
+    glsl: `float th = PR * PR * (3.0 - 2.0 * PR) * PI * 0.56;
+      vec3 C = vec3(0.0, 0.0, -CAM);
+      vec3 rd = vec3(uv - 0.5, 0.0) - C;
+      float cs = cos(th), sn = sin(th);
+      // Left door: hinge at x = -0.5, local x 0..0.5; right door: hinge at x = +0.5.
+      vec4 hl = planeHit(C, rd, vec3(-0.5 + 0.25 * cs, 0.0, -0.25 * sn), vec3(cs, 0.0, -sn), vec3(-sn, 0.0, -cs));
+      vec4 hr = planeHit(C, rd, vec3(0.5 - 0.25 * cs, 0.0, -0.25 * sn), vec3(cs, 0.0, sn), vec3(sn, 0.0, -cs));
+      hl.x -= 0.25;
+      hr.x -= 0.25;
+      bool okL = hl.x >= 0.0 && hl.x <= 0.5 && hl.y >= 0.0 && hl.y <= 1.0 && hl.z > -CAM;
+      bool okR = hr.x >= 0.0 && hr.x <= 0.5 && hr.y >= 0.0 && hr.y <= 1.0 && hr.z > -CAM;
+      float sh = 0.55 + 0.45 * cs;
+      if (okL && (!okR || hl.z <= hr.z)) return shade(A(vec2(hl.x, hl.y)), sh);
+      if (okR) return shade(A(vec2(hr.x + 0.5, hr.y)), sh);
+      return shade(B(uv), 1.0 - 0.35 * ENV);`,
+    cpu: (e, u, v, o, t) => {
+      const s = e.p * e.p * (3 - 2 * e.p)
+      const th = s * Math.PI * 0.56
+      const cs = Math.cos(th)
+      const sn = Math.sin(th)
+      const rx = u - 0.5
+      const ry = v - 0.5
+      const hl = planeHit(rx, ry, -0.5 + 0.25 * cs, -0.25 * sn, cs, -sn, -sn, -cs, t[4])
+      const hr = planeHit(rx, ry, 0.5 - 0.25 * cs, -0.25 * sn, cs, sn, sn, -cs, t[5])
+      const lx = hl[0] - 0.25
+      const rxx = hr[0] - 0.25
+      const okL = lx >= 0 && lx <= 0.5 && hl[1] >= 0 && hl[1] <= 1 && hl[2] > -CAM
+      const okR = rxx >= 0 && rxx <= 0.5 && hr[1] >= 0 && hr[1] <= 1 && hr[2] > -CAM
+      const sh = 0.55 + 0.45 * cs
+      if (okL && (!okR || hl[2] <= hr[2])) {
+        e.A(lx, hl[1], o)
+        scale4(o, sh)
+      } else if (okR) {
+        e.A(rxx + 0.5, hr[1], o)
+        scale4(o, sh)
+      } else {
+        e.B(u, v, o)
+        scale4(o, 1 - 0.35 * e.env)
+      }
+    }
+  },
+  // Page fold: A peels back from the bottom-right corner along a moving diagonal crease.
+  'page-curl': {
+    glsl: `vec2 q = vec2(uv.x * AR, uv.y);
+      vec2 n = vec2(0.70710678, 0.70710678);
+      float mx = (AR + 1.0) * 0.70710678;
+      float c = mix(mx + 0.05, -0.05, PR);
+      float x = dot(q, n);
+      if (x > c) {
+        vec4 b = B(uv);
+        return vec4(b.rgb * (1.0 - 0.45 * ENV * exp(-(x - c) * 25.0)), b.a);
+      }
+      vec2 p0 = q + n * 2.0 * (c - x);
+      if (p0.x >= 0.0 && p0.x <= AR && p0.y >= 0.0 && p0.y <= 1.0) {
+        vec4 back = A(vec2(p0.x / AR, p0.y));
+        float l = luma(back.rgb);
+        return vec4(mix(back.rgb, vec3(l * 0.6 + 0.4 * back.a), 0.7) * (0.75 + 0.25 * smoothstep(0.0, 0.15, c - x)), back.a);
+      }
+      vec4 a = A(uv);
+      return vec4(a.rgb * (1.0 - 0.3 * ENV * exp(-(c - x) * 18.0)), a.a);`,
+    cpu: (e, u, v, o, t) => {
+      const qx = u * e.ar
+      const qy = v
+      const n = 0.70710678
+      const mx = (e.ar + 1) * 0.70710678
+      const c = mix(mx + 0.05, -0.05, e.p)
+      const x = (qx + qy) * n
+      if (x > c) {
+        e.B(u, v, o)
+        const k = 1 - 0.45 * e.env * Math.exp(-(x - c) * 25)
+        o[0] *= k
+        o[1] *= k
+        o[2] *= k
+        return
+      }
+      const px = qx + n * 2 * (c - x)
+      const py = qy + n * 2 * (c - x)
+      if (px >= 0 && px <= e.ar && py >= 0 && py <= 1) {
+        e.A(px / e.ar, py, o)
+        const l = luma(o[0], o[1], o[2])
+        const g = l * 0.6 + 0.4 * o[3]
+        const k = 0.75 + 0.25 * smoothstep(0, 0.15, c - x)
+        o[0] = mix(o[0], g, 0.7) * k
+        o[1] = mix(o[1], g, 0.7) * k
+        o[2] = mix(o[2], g, 0.7) * k
+        return
+      }
+      e.A(u, v, o)
+      const k = 1 - 0.3 * e.env * Math.exp(-(c - x) * 18)
+      o[0] *= k
+      o[1] *= k
+      o[2] *= k
     }
   }
 }

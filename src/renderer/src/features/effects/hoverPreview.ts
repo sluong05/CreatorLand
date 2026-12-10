@@ -15,6 +15,7 @@ import type { ResolvedFrame } from '@core/composition/resolve'
 import { effectMotion } from '@core/effects/animations'
 import { clipEnd } from '@core/model/queries'
 import type { Effect, Id, Project } from '@core/model/types'
+import type { Micros } from '@core/model/time'
 import { editorStore } from '../../state/editor'
 
 export interface HoverPreview {
@@ -108,13 +109,21 @@ export function hoverPreviewAnimating(): boolean {
   return !!current?.animate || !!current?.loop
 }
 
-/** Time the viewer should show for a looping preview (null = the playhead). */
-export function hoverPreviewTime(): number | null {
-  const l = current?.loop
-  if (!l || !(l.duration > 0)) return null
-  const elapsed = (performance.now() - startedAt) * 1000
-  // Hold the last frame briefly before starting again.
-  return l.start + Math.min(l.duration - 1, Math.round(elapsed % (l.duration + 400_000)))
+/** Pause at each end of a looped window (ms), so the cut is readable. */
+const LOOP_HOLD_MS = 250
+
+/**
+ * The time the player should show: the playhead, or while a hover preview with
+ * a loop (transition cut window TR-012, animation / text template TP-024) is
+ * active and the timeline is paused, a time looping over that window.
+ */
+export function hoverLoopTime(t: Micros, playing: boolean): Micros {
+  const loop = current?.loop
+  if (!loop || playing || !(loop.duration > 0)) return t
+  const spanMs = loop.duration / 1000
+  const ms = (performance.now() - startedAt) % (spanMs + LOOP_HOLD_MS * 2)
+  const k = Math.min(1, Math.max(0, (ms - LOOP_HOLD_MS) / spanMs))
+  return Math.min(loop.start + loop.duration - 1, Math.round(loop.start + k * loop.duration))
 }
 
 /**

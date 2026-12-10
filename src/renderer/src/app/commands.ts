@@ -125,7 +125,9 @@ export const commandLabels: Record<CommandId, string> = {
   goToTime: 'Go to time (type a timecode)',
   toggleSafeZones: 'Show / hide safe zones in the player',
   ...editCommandLabels,
-  ...audioCommandLabels
+  ...audioCommandLabels,
+  toggleScopes: 'Show or hide video scopes',
+  toggleCompare: 'Before / after compare in the player'
 }
 
 /** UI-level requests that a panel handles (it knows its own size/DOM). */
@@ -305,6 +307,14 @@ export function runCommand(cmd: CommandId): void {
     case 'toggleSafeZones': {
       const ps = usePreviewSettings.getState()
       return ps.set({ showSafeAreas: !ps.showSafeAreas })
+    }
+    case 'toggleScopes': {
+      const ps = usePreviewSettings.getState()
+      return ps.set({ showScopes: !ps.showScopes })
+    }
+    case 'toggleCompare': {
+      const ps = usePreviewSettings.getState()
+      return ps.set({ compare: !ps.compare })
     }
   }
 }

@@ -6,7 +6,13 @@
  */
 import { RotateCcw } from 'lucide-react'
 import { ADJUSTMENTS } from '@core/animation/properties'
-import type { VisualClip } from '@core/model/types'
+import { Pipette } from 'lucide-react'
+import type { Project, VisualClip } from '@core/model/types'
+import { setAdjustMix, setLookOrder } from '@core/effects/operations'
+import { editorStore } from '../../state/editor'
+import { toast } from '../../state/ui'
+import { NumberField } from '../../ui/NumberField'
+import { useKeyPicker } from '../preview/KeyPicker'
 import { IconButton } from '../../ui/IconButton'
 import { AnimatedField } from './AnimatedField'
 import { applyKf } from './keyframeState'
@@ -40,6 +46,7 @@ export function AdjustSection({ clip }: { clip: VisualClip }) {
         </span>
       </div>
       <AutoAdjustRow clip={clip} />
+      {(clip.type === 'video' || clip.type === 'image') && <WhiteBalancePick clipId={clip.id} />}
       <div className="kf-list">
         {ADJUSTMENTS.map((a) => (
           <AnimatedField
@@ -55,6 +62,56 @@ export function AdjustSection({ clip }: { clip: VisualClip }) {
         ))}
       </div>
       {(clip.type === 'video' || clip.type === 'image' || clip.type === 'adjustment') && <LutSlot clip={clip} />}
+      {(clip.type === 'video' || clip.type === 'image' || clip.type === 'adjustment') && <LookStackRow clip={clip} />}
+    </div>
+  )
+}
+
+/** Arms the preview eyedropper in white-balance mode (CO-023). */
+function WhiteBalancePick({ clipId }: { clipId: string }) {
+  const armed = useKeyPicker((s) => s.clipId === clipId && s.mode === 'wb')
+  const set = useKeyPicker((s) => s.set)
+  return (
+    <div className="prop-row">
+      <button
+        type="button"
+        className={`btn btn--small${armed ? ' is-on' : ''}`}
+        data-testid="wb-pick"
+        aria-pressed={armed}
+        data-tooltip="White balance: click this, then click something white or grey in the player to set Temperature and Tint (Esc cancels)"
+        onClick={() => set(armed ? null : clipId, 'wb')}
+      >
+        <Pipette size={13} /> {armed ? 'Click a grey point…' : 'White balance picker'}
+      </button>
+    </div>
+  )
+}
+
+/** Adjust intensity and the order of the colour stages (CO-025). */
+function LookStackRow({ clip }: { clip: VisualClip }) {
+  const order = clip.visual.lookOrder === 'filter-first' ? 'filter-first' : 'adjust-first'
+  const mix = typeof clip.visual.adjustMix === 'number' ? clip.visual.adjustMix : 1
+  const run = (label: string, fn: (p: Project) => void, mergeKey?: string) => {
+    const r = editorStore.getState().apply(label, fn, mergeKey ? { mergeKey } : undefined)
+    if (!r.ok) toast(r.error, 'error')
+  }
+  return (
+    <div className="lut-slot" data-testid="look-stack">
+      <div className="lut-slot__intensity" data-testid="adjust-mix">
+        <NumberField label="Adjust intensity" value={mix} displayScale={100} suffix="%" min={0} max={1} onChange={(v, k) => run('Adjust intensity', (p) => setAdjustMix(p, [clip.id], v), k)} />
+      </div>
+      <div className="lut-slot__row">
+        <span className="lut-slot__label">Order</span>
+        <select
+          value={order}
+          aria-label="Order of Adjust and Filter"
+          data-testid="look-order"
+          onChange={(e) => run('Colour order', (p) => setLookOrder(p, [clip.id], e.target.value === 'filter-first' ? 'filter-first' : 'adjust-first'))}
+        >
+          <option value="adjust-first">Adjust, then LUT and filter</option>
+          <option value="filter-first">LUT and filter, then Adjust</option>
+        </select>
+      </div>
     </div>
   )
 }

@@ -271,10 +271,13 @@ const S = (s) => Math.round(s * 1e6)
   assert.equal(h.clip, C)
   const filters = await st((s, ids) => ids.map((id) => s.project.clips[id].visual.filter?.presetId ?? null), ids)
   assert.deepEqual(filters, [null, null, filterId], 'filter on C only')
-  // Dropping an effect on empty space does nothing.
+  // Dropping an effect on empty space makes it its own segment (FX-004, batch 2); undo removes it.
   await tab('Effects')
   await dragCard('[data-testid="effect-grayscale"]', await xAt(S(12)), y0)
-  assert.equal(await st((s) => Object.values(s.project.clips).reduce((n, c) => n + c.visual.effects.length, 0)), 1, 'no effect added off a clip')
+  const seg = await st((s) => Object.values(s.project.clips).find((c) => c.type === 'adjustment'))
+  assert.ok(seg && seg.start === S(12) && seg.visual.effects[0].type === 'grayscale', 'effect dropped off a clip becomes a segment')
+  await st((s) => s.undo())
+  assert.equal(await st((s) => Object.values(s.project.clips).reduce((n, c) => n + c.visual.effects.length, 0)), 1, 'segment undone')
   log('effect and filter drops hit the clip under the pointer', filterId)
 
   // ---- 12. Sticker onto V2 at 1 s; text onto the timeline at 5 s; template at 7 s.

@@ -15,11 +15,49 @@ import { editorStore } from '../../state/editor'
 import { toast } from '../../state/ui'
 import { FrameRenderer } from './render/frameRenderer'
 import { measureText } from './textLayout'
+import { hexToUnit, solveWhiteBalance, type WhiteBalance } from '@core/effects/whiteBalance'
+import { setAnimatable } from '@core/composition/canvasEdit'
 
-export const useKeyPicker = create<{ clipId: string | null; set(id: string | null): void }>()((set) => ({
+/**
+ * The armed eyedropper: `mode` 'key' picks the chroma-key colour, 'wb' the
+ * white-balance neutral point (CO-023: solves Adjust temperature + tint).
+ */
+export const useKeyPicker = create<{ clipId: string | null; mode: 'key' | 'wb'; set(id: string | null, mode?: 'key' | 'wb'): void }>()((set) => ({
   clipId: null,
-  set: (clipId) => set({ clipId })
+  mode: 'key',
+  set: (clipId, mode = 'key') => set({ clipId, mode })
 }))
+
+/**
+ * White balance from a neutral point (CO-023): read the clip's source colour at
+ * `pt` (same sampler as the key picker) and set temperature + tint so it comes
+ * out grey after the clip's other adjustments. One undo step.
+ */
+export async function pickWhiteBalanceAt(clipId: string, pt: Pt): Promise<WhiteBalance | null> {
+  const hex = await sampleKeyColor(clipId, pt)
+  const rgb = hex ? hexToUnit(hex) : null
+  if (!rgb) {
+    toast('Click on something white or grey in the clip itself')
+    return null
+  }
+  const st = editorStore.getState()
+  const clip = st.project.clips[clipId]
+  if (!clip || (clip.type !== 'video' && clip.type !== 'image')) return null
+  const wb = solveWhiteBalance(rgb, clip.visual.adjustments)
+  const local = Math.max(0, Math.min(clip.duration, st.playhead - clip.start))
+  const r = st.apply('White balance', (d) => {
+    const c = d.clips[clipId] as VisualClip | undefined
+    if (!c || (c.type !== 'video' && c.type !== 'image')) throw new Error('The clip is gone')
+    setAnimatable(c, 'visual.adjustments.temperature', wb.temperature, local)
+    setAnimatable(c, 'visual.adjustments.tint', wb.tint, local)
+  })
+  if (!r.ok) {
+    toast(r.error, 'error')
+    return null
+  }
+  if (!wb.exact) toast('The colour cast is stronger than the Temperature / Tint range; corrected as far as possible')
+  return wb
+}
 
 /** Source colour of `clipId` at canvas point `pt` at the playhead, or null when the point is not on the clip. */
 export async function sampleKeyColor(clipId: string, pt: Pt): Promise<string | null> {
@@ -92,11 +130,12 @@ export function KeyPickerLayer({ width, height, toCanvas }: { width: number; hei
         e.stopPropagation()
         if (e.button !== 0) return
         const pt = toCanvas(e)
+        const wb = useKeyPicker.getState().mode === 'wb'
         set(null)
-        void pickKeyColorAt(clipId, pt)
+        void (wb ? pickWhiteBalanceAt(clipId, pt) : pickKeyColorAt(clipId, pt))
       }}
     >
-      <title>Click the colour to remove (Esc cancels)</title>
+      <title>{useKeyPicker.getState().mode === 'wb' ? 'Click something that should be white or grey (Esc cancels)' : 'Click the colour to remove (Esc cancels)'}</title>
     </rect>
   )
 }

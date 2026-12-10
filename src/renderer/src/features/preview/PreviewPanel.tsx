@@ -23,12 +23,16 @@ import { usePreviewSettings, type PreviewQuality, type PreviewZoom } from './pre
 import { AudioMeter } from './AudioMeter'
 import { MixerButton } from '../audio/Mixer'
 import { onLutLoaded } from '../effects/lutStore'
-import { hoverFrameHook, hoverPreviewAnimating, hoverPreviewTime, onHoverPreviewChange, previewProject } from '../effects/hoverPreview'
+import { hoverFrameHook, hoverPreviewAnimating, hoverLoopTime, onHoverPreviewChange, previewProject } from '../effects/hoverPreview'
 import { CanvasOverlay } from './CanvasOverlay'
 import { openFollowCam } from '../motion/FollowCamDialog'
 import { useEditModes, skimTime } from '../timeline/editModes'
 import { FULLSCREEN_PREVIEW_EVENT } from '../../app/editCommands'
 import { formatCombo, getShortcuts } from '../../platform/shortcuts'
+import { compareTargets, withoutColour } from '@core/composition/compare'
+import type { Project } from '@core/model/types'
+import { ScopesPanel, measurePreview, scopesSummary } from './ScopesPanel'
+import { CompareDivider } from './CompareDivider'
 
 
 function useElementSize(ref: React.RefObject<HTMLElement | null>) {
@@ -67,7 +71,7 @@ export function PreviewPanel() {
   const project = useEditor((s) => s.project)
   const playhead = useEditor((s) => s.playhead)
   const playing = useEditor((s) => s.playing)
-  const { quality, zoom, showSafeAreas, showGrid, snapping, safeZone, set: setPreview } = usePreviewSettings()
+  const { quality, zoom, showSafeAreas, showGrid, snapping, safeZone, showScopes, compare, set: setPreview } = usePreviewSettings()
   const useProxies = useUi((s) => s.useProxies)
   const { width: W, height: H, fps, aspectPreset } = project.settings
   const duration = projectDuration(project)
@@ -113,12 +117,24 @@ export function PreviewPanel() {
     const unsubSkim = useEditModes.subscribe((m, pm) => {
       if (m.hoverT !== pm.hoverT || m.skimming !== pm.skimming) dirtyRef.current = true
     })
+    const unsubCompare = usePreviewSettings.subscribe((s, p) => {
+      if (s.compare !== p.compare || s.compareSplit !== p.compareSplit) dirtyRef.current = true
+    })
+    // Before/after compare (CO-018): the "before" picture is drawn into its own canvas.
+    const cmpCanvas = document.createElement('canvas')
+    let cmpCache: { base: Project; key: string; project: Project } | null = null
+    const beforeProject = (base: Project): Project => {
+      const ids = compareTargets(base, editorStore.getState().selection.clipIds)
+      const key = ids.join(',')
+      if (cmpCache && cmpCache.base === base && cmpCache.key === key) return cmpCache.project
+      cmpCache = { base, key, project: withoutColour(base, ids) }
+      return cmpCache.project
+    }
     let shown: number | null = null
     let raf = 0
     const loop = () => {
-      const tick = playback.tick()
-      // Skimming (hover over the timeline) wins; a looping hover preview (animation / template) shows its own stretch while paused.
-      const t = skimTime(playback.playing) ?? (playback.playing ? null : hoverPreviewTime()) ?? tick
+      // Skimming (hover over the timeline) wins; a looping hover preview (transition, animation, template) loops its window while paused.
+      const t = skimTime(playback.playing) ?? hoverLoopTime(playback.tick(), playback.playing)
       if (dirtyRef.current || playback.playing || hoverPreviewAnimating()) {
         shown = t
         dirtyRef.current = false
@@ -127,6 +143,19 @@ export function PreviewPanel() {
         // Shuttle (J/L at other rates, reverse) shows exact frames by seeking.
         const playing = playback.playing && !playback.shuttling
         renderer.drawLive(ctx, project, t, scaleRef.current, playing, (f) => hoverFrameHook(f, project, playing))
+        const ps = usePreviewSettings.getState()
+        if (ps.compare) {
+          if (cmpCanvas.width !== canvas.width || cmpCanvas.height !== canvas.height) {
+            cmpCanvas.width = canvas.width
+            cmpCanvas.height = canvas.height
+          }
+          const cc = cmpCanvas.getContext('2d', { alpha: false })
+          if (cc) {
+            renderer.drawLive(cc, beforeProject(project), t, scaleRef.current, playing)
+            const sx = Math.round(Math.min(1, Math.max(0, ps.compareSplit)) * canvas.width)
+            if (sx > 0) ctx.drawImage(cmpCanvas, 0, 0, sx, canvas.height, 0, 0, sx, canvas.height)
+          }
+        }
       }
       raf = requestAnimationFrame(loop)
     }
@@ -237,6 +266,13 @@ export function PreviewPanel() {
         while (max > 0 && !hist[max]) max--
         return { mean: sum / n, p99, max }
       },
+      /** Latest scopes measurement of the player (CO-014). */
+      scopes: () => scopesSummary(measurePreview()),
+      /** RGBA of the live player canvas at (x, y) in canvas backing px (compare view checks). */
+      livePixel(x: number, y: number) {
+        const cx = canvasRef.current?.getContext('2d')
+        return cx ? Array.from(cx.getImageData(x, y, 1, 1).data) : null
+      },
       /** How many shader-transition blends ran on each path (e2e checks the GPU one is used). */
       blendStats: () => ({ ...transitionBlendStats }),
       /** Timeline time of the frame the player last drew (the skim time while skimming). */
@@ -250,6 +286,7 @@ export function PreviewPanel() {
       unsubLut()
       unsubHover()
       unsubSkim()
+      unsubCompare()
       renderer.dispose()
       rendererRef.current = null
     }
@@ -354,6 +391,14 @@ export function PreviewPanel() {
             <input type="checkbox" checked={snapping} onChange={(e) => setPreview({ snapping: e.target.checked })} />
             Snap
           </label>
+          <label className="preview__toggle" data-tooltip="Video scopes: waveform, RGB parade, histogram, vectorscope">
+            <input type="checkbox" data-testid="toggle-scopes" checked={showScopes} onChange={(e) => setPreview({ showScopes: e.target.checked })} />
+            Scopes
+          </label>
+          <label className="preview__toggle" data-tooltip="Before / after: left of the divider shows the selected clips (or all) without Adjust, colour, LUT and filter">
+            <input type="checkbox" data-testid="toggle-compare" checked={compare} onChange={(e) => setPreview({ compare: e.target.checked })} />
+            Compare
+          </label>
           <span className="preview__res mono">
             {W}×{H} · {fps}fps
           </span>
@@ -363,7 +408,9 @@ export function PreviewPanel() {
         <div className="preview__canvas-wrap" style={{ width: cssW, height: cssH }}>
           <canvas ref={canvasRef} className="preview__canvas" width={backW} height={backH} style={{ width: cssW, height: cssH }} data-testid="preview-canvas" />
           <CanvasOverlay width={cssW} height={cssH} viewScale={viewScale} />
+          {compare && <CompareDivider width={cssW} />}
         </div>
+        <ScopesPanel />
       </div>
       <div className="transport">
         <span className="transport__time mono">

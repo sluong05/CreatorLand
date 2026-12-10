@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { EFFECTS, EFFECT_CATEGORIES, type EffectCategory, type EffectDef } from '@core/effects/catalog'
-import { addEffectRecipe, addEffectToSelection } from './apply'
+import { addEffectRecipe, addEffectToSelection, applyLayoutToSelection } from './apply'
+import { LAYOUTS, layoutCell } from '@core/timeline/layouts'
 import { effectThumb } from './thumbs'
 import { CategoryChips, Card, ChipEmpty, SearchBox, useCategory, useChipItems } from './LibraryGrid'
 import { openContextMenu } from '../../ui/ContextMenu'
@@ -44,6 +45,33 @@ function EffectCard({ def, src }: { def: EffectDef; src: ThumbSource | null }) {
   )
 }
 
+/** Split-screen layout templates (FX-012 / VE-038): select 2+ clips, click a layout. */
+function LayoutStrip() {
+  return (
+    <div className="fx-layouts" data-testid="layouts">
+      <span className="fx-layouts__label">Split screen</span>
+      {LAYOUTS.map((l) => (
+        <button
+          key={l.id}
+          type="button"
+          className="fx-layouts__btn"
+          title={`${l.name}: place the selected clips in a grid`}
+          aria-label={`Split screen ${l.name}`}
+          data-testid={`layout-${l.id}`}
+          onClick={() => applyLayoutToSelection(l.id, l.name)}
+        >
+          <svg viewBox="0 0 32 18" width="32" height="18" aria-hidden="true">
+            {Array.from({ length: l.rows * l.cols }, (_, i) => {
+              const c = layoutCell(l, i, 0.08, 16 / 9)
+              return <rect key={i} x={c.x * 32} y={c.y * 18} width={c.w * 32} height={c.h * 18} rx="1" />
+            })}
+          </svg>
+        </button>
+      ))}
+    </div>
+  )
+}
+
 export function EffectsTab() {
   const [cat, setCat] = useCategory<EffectCategory>()
   const [q, setQ] = useState('')
@@ -53,6 +81,7 @@ export function EffectsTab() {
     <div className="fx-tab">
       <SearchBox value={q} onChange={setQ} placeholder="Search effects" />
       <CategoryChips items={EFFECT_CATEGORIES} value={cat} onChange={setCat} library="effect" />
+      <LayoutStrip />
       <p className="fx-hint">Hover an effect to preview it on your clip in the player, click to add it. It goes on the selected clip, or the clip under the playhead. Or drag it onto a clip.</p>
       <ChipEmpty chip={cat} count={items.length} />
       <div className="fx-grid">
