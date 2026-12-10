@@ -167,7 +167,7 @@ export function plainBaseProblem(L: VisualLayer, frame: ResolvedFrame, placed = 
   if (L.transition) return 'transition'
   if (L.stabilize) return 'stabilized video'
   if (L.frameMix) return 'smooth slow-mo or speed blur'
-  if (L.variant) return 'noise reduction or optical-flow slow-mo'
+  if (L.variant) return 'noise reduction, optical-flow slow-mo or background removal'
   if (L.matte) return 'cutout edge refinement'
   if (L.motionBlur) return 'motion blur'
   for (const v of Object.values(L.adjustments ?? {})) if (typeof v === 'number' && Math.abs(v) > 1e-4) return 'video colour adjustments'

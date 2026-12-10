@@ -188,14 +188,14 @@ const log = (...a) => console.log('STEP', ...a)
   await P(() => window.__clPreview.editor.getState().apply('bg', (p) => { p.settings.background = { type: 'color', color: '#ffff00' } }))
   await selectVideo()
   await win.click('[data-testid="ai-remove-bg"]')
-  await win.waitForFunction((id) => {
-    const s = window.__clPreview.editor.getState()
-    return s.project.media[s.project.clips[id].mediaId].path.endsWith('.webm')
-  }, videoClipId, { timeout: 60000 })
+  // MK-012: non-destructive. The clip keeps its media (and sound); visual.cutout points at the render.
+  const mediaBefore = (await state()).clips.find((c) => c.id === videoClipId).mediaId
+  await win.waitForFunction((id) => !!window.__clPreview.editor.getState().project.clips[id].visual.cutout?.path, videoClipId, { timeout: 60000 })
   s = await state()
-  const cut = s.media[s.clips.find((c) => c.id === videoClipId).mediaId]
-  assert.ok(cut.path.includes(path.join('Generated', 'Cutouts')), 'cutout saved in Generated/Cutouts')
-  assert.ok(cut.hasAudio, 'cutout keeps the sound')
+  const cutClip = s.clips.find((c) => c.id === videoClipId)
+  assert.equal(cutClip.mediaId, mediaBefore, 'original media kept')
+  assert.ok(cutClip.visual.cutout.path.endsWith('.webm') && cutClip.visual.cutout.path.includes(path.join('Generated', 'Cutouts')), 'cutout saved in Generated/Cutouts')
+  assert.ok(s.media[mediaBefore].hasAudio, 'clip keeps the sound (original media)')
   // Project is 1920x1080, source 640x360 -> x3. At t=0 the red box spans x 40..120, y 100..260 (source px).
   const person = await P(() => window.__clPreview.pixelAt(0, 80 * 3, 180 * 3))
   const background = await P(() => window.__clPreview.pixelAt(0, 500 * 3, 50 * 3))

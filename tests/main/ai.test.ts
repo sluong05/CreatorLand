@@ -225,6 +225,23 @@ describe('person cutout (fake matte, real decode/encode)', () => {
     expect(again.path).toBe(r.path)
   }, 60_000)
 
+  it('MK-012 clip cutout: source size (2560 px stays 2560, above 4096 capped), no audio, validated flag', async () => {
+    const big = join(dir, 'big.mp4')
+    execFileSync(binaryPaths().ffmpeg!, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=2560x1440:r=10:d=0.5', '-f', 'lavfi', '-i', 'sine=d=0.5', '-shortest', '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-preset', 'ultrafast', big])
+    await registerPaths([big])
+    expect(validateSpec({ kind: 'cutout', span: { path: big, start: 0, duration: 5e5 }, sourceSize: true })).toMatchObject({ sourceSize: true })
+    expect(validateSpec({ kind: 'cutout', span: { path: big, start: 0, duration: 5e5 }, sourceSize: 'x' })).not.toHaveProperty('sourceSize')
+    const r = (await runTask({ kind: 'cutout', span: { path: big, start: 0, duration: 5e5 }, sourceSize: true }, ctx(fakeEngines()))) as { path: string; width: number; height: number }
+    expect([r.width, r.height]).toEqual([2560, 1440])
+    const pr = await probeMedia(r.path)
+    expect([pr.width, pr.height]).toEqual([2560, 1440])
+    expect(pr.hasAudio).toBe(false)
+    // The older body-effect copy stays capped at 1920.
+    const old = (await runTask({ kind: 'cutout', span: { path: big, start: 0, duration: 5e5 } }, ctx(fakeEngines()))) as { width: number }
+    expect(old.width).toBe(1920)
+    expect(workingSize(7680, 4320, 4096)).toEqual({ width: 4096, height: 2304 })
+  }, 120_000)
+
   it('cuts out a photo to a transparent PNG', async () => {
     const r = (await runTask({ kind: 'cutout', span: { path: boxImage, start: 0, duration: 0 }, image: true }, ctx(fakeEngines()))) as { path: string }
     expect(r.path.endsWith('.png')).toBe(true)

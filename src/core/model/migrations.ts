@@ -121,6 +121,18 @@ function fillClipDefaults(raw: unknown): void {
     if (ok.length) c.markers = ok
     else delete c.markers
   }
+  // Background removal (MK-012): a well-formed cutout or none.
+  for (const c of Object.values(clips) as { visual?: Record<string, unknown> }[]) {
+    const v = c?.visual
+    if (!v || v.cutout == null) continue
+    const k = v.cutout as Record<string, unknown>
+    if (typeof k !== 'object' || typeof k.enabled !== 'boolean' || !Number.isFinite(k.startUs) || !Number.isFinite(k.endUs)) {
+      delete v.cutout
+      continue
+    }
+    if (k.subject !== 'object') k.subject = 'people'
+    if (k.path !== undefined && typeof k.path !== 'string') delete k.path
+  }
 }
 
 /**

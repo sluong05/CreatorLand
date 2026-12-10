@@ -17,7 +17,8 @@ import { BODY_EFFECTS, applyBodyEffect, type BodyEffectId, type BodyEffectOption
 import { ASPECT_PRESETS, createAudioClip, createAudioProps } from '@core/model/factories'
 import { exportSourcePath } from '@core/model/mediaPaths'
 import { addClip, findOrCreateTrackFor } from '@core/timeline/operations'
-import type { AspectPreset, AudioClip, Clip, Id, MediaAsset, MediaClip, Project } from '@core/model/types'
+import type { AspectPreset, AudioClip, Clip, ClipCutout, Id, MediaAsset, MediaClip, Project } from '@core/model/types'
+import { cutoutSpanFor } from '@core/ai/cutout'
 import type { AiJob, AiJobResult, AiJobSpec, AiModelId, AiStatus, CutoutSubject, ModelVerifyResult, SourceSpan, TtsVoice, VoicePresetId } from '@shared/ai'
 import { editorStore } from '../../state/editor'
 import { toast } from '../../state/ui'
@@ -376,34 +377,68 @@ export async function applyVoiceEffect(preset: VoicePresetId | null, label: stri
 // Background removal (person cutout)
 // ---------------------------------------------------------------------------
 
-export async function removeBackground(opts: { subject?: CutoutSubject; smoothing?: number } = {}): Promise<void> {
-  const targets = selectedClips().filter((c) => (c.type === 'video' || c.type === 'image') && mediaOf(c)?.hasVideo !== false)
+/**
+ * MK-012: cut out the selected video / photo clips, non-destructively. The clip
+ * keeps its original media (full resolution, its sound, its trim handles);
+ * `visual.cutout` points at a transparent render made at the source's size
+ * (up to 4096 px) of the whole file, or of the clip's span plus 10 s handles
+ * for long videos. Switch it off and on in the clip's Cutout tab.
+ */
+export async function removeBackground(opts: { subject?: CutoutSubject; smoothing?: number; clipIds?: Id[] } = {}): Promise<void> {
+  const pool = opts.clipIds ? opts.clipIds.map((id) => project().clips[id]).filter((c): c is Clip => !!c) : selectedClips()
+  const targets = pool.filter((c) => (c.type === 'video' || c.type === 'image') && mediaOf(c)?.hasVideo !== false)
   if (!targets.length) {
     toast('Select a video or photo clip to remove its background', 'error')
     return
   }
+  const subject: 'people' | 'object' = opts.subject === 'object' ? 'object' : 'people'
   for (const clip of targets) {
     const asset = mediaOf(clip)!
     const image = clip.type === 'image'
-    const span: SourceSpan = image ? { path: exportSourcePath(asset), start: 0, duration: 0 } : spanOf(clip as MediaClip, asset)
+    const span: SourceSpan = image ? { path: exportSourcePath(asset), start: 0, duration: 0 } : { path: exportSourcePath(asset), ...cutoutSpanFor(clip as MediaClip, asset) }
+    const smoothing = opts.smoothing !== undefined && !image ? opts.smoothing : undefined
     const r = await runJob(
-      { kind: 'cutout', span, image, ...(opts.subject === 'object' ? { subject: 'object' as const } : {}), ...(opts.smoothing !== undefined && !image ? { smoothing: opts.smoothing } : {}) },
+      { kind: 'cutout', span, image, sourceSize: true, ...(subject === 'object' ? { subject: 'object' as const } : {}), ...(smoothing !== undefined ? { smoothing } : {}) },
       `Remove background: ${asset.name}`
     )
     if (!r || r.kind !== 'cutout') return
-    const out = await mediaForPath(r.path)
-    if (!out) return
+    const cutout: ClipCutout = {
+      enabled: true,
+      subject,
+      ...(smoothing !== undefined ? { smoothing } : {}),
+      path: r.path,
+      startUs: span.start,
+      endUs: span.start + span.duration,
+      ...(r.width && r.height ? { width: r.width, height: r.height } : {})
+    }
     const st = editorStore.getState()
     const res = st.apply('Remove background', (p) => {
       const c = p.clips[clip.id]
       if (!c || (c.type !== 'video' && c.type !== 'image') || c.mediaId !== asset.id) throw new Error('The clip changed while its background was being removed. Try again.')
-      c.mediaId = out.id
-      if (c.type === 'video') c.sourceIn = 0
-      c.name = `${asset.name} (cutout)`
+      c.visual.cutout = cutout
     })
-    if (res.ok) toast('Background removed. Put another clip on a lower track to show behind it.', 'success')
+    if (res.ok) toast('Background removed. Switch it off or on in the clip’s Cutout tab; put another clip on a lower track to show behind it.', 'success')
     else toast(res.error, 'error')
   }
+}
+
+/** Switch a clip's background removal off / on (MK-012); the render is kept. */
+export function setCutoutEnabled(clipId: Id, enabled: boolean): void {
+  const r = editorStore.getState().apply(enabled ? 'Background removal on' : 'Background removal off', (p) => {
+    const c = p.clips[clipId]
+    if (!c || (c.type !== 'video' && c.type !== 'image') || !c.visual.cutout) throw new Error('This clip has no background removal')
+    c.visual.cutout.enabled = enabled
+  })
+  if (!r.ok) toast(r.error, 'error')
+}
+
+/** Forget a clip's background removal (the clip shows its original picture). */
+export function clearCutout(clipId: Id): void {
+  const r = editorStore.getState().apply('Remove background removal', (p) => {
+    const c = p.clips[clipId]
+    if (c && (c.type === 'video' || c.type === 'image')) delete c.visual.cutout
+  })
+  if (!r.ok) toast(r.error, 'error')
 }
 
 // ---------------------------------------------------------------------------

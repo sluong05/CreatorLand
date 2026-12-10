@@ -169,6 +169,12 @@ export async function resolveMedia(project: Project, dir: string): Promise<{ mis
       if (note) m.conversionNote = note
     }
   }
+  // MK-012: a cutout render that is gone (cache moved, other Mac) shows the original until rendered again.
+  for (const clips of [project.clips, ...Object.values(project.sequences ?? {}).map((s) => s.clips)])
+    for (const c of Object.values(clips)) {
+      const cut = c.type !== 'audio' ? c.visual.cutout : null
+      if (cut?.path && !(await exists(cut.path))) delete cut.path
+    }
   // CO-011: imported LUTs referenced by file name move to their stable ids.
   await migrateLutRefs(project).catch(() => 0)
   return { missing, relinked }

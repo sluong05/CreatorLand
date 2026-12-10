@@ -32,6 +32,7 @@ import { autoKeyColor, useKeyPicker } from '../preview/KeyPicker'
 import { ColorInput } from '../../ui/ColorInput'
 import { GroupResetButton } from './GroupResetButton'
 import { PropSection } from './propTabs'
+import { CutoutSection } from '../ai/CutoutSection'
 
 /** Arms the preview eyedropper: the next click on the player picks the key colour from this clip. */
 function KeyPickButton({ clipId }: { clipId: string }) {
@@ -311,6 +312,7 @@ export function VisualStyleSections({ clip }: { clip: VisualClip }) {
 
       {isMedia && (
         <PropSection id="chroma">
+        <CutoutSection clip={clip} />
         <div className="prop-section">
           <div className="prop-title-row">
             <span className="prop-section__title">Chroma key</span>

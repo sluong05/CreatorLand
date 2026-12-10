@@ -1074,6 +1074,30 @@ export interface VisualProps {
    * grows it; `feather` softens it (Gaussian sigma). Absent = untouched.
    */
   matte?: MatteRefine | null
+  /**
+   * Background removal (MK-012), non-destructive: the clip keeps its original
+   * media; while `enabled`, preview and export decode the generated cutout
+   * (transparent WebM / PNG) for source times it covers, the original elsewhere.
+   * Absent = never cut out.
+   */
+  cutout?: ClipCutout | null
+}
+
+/** A clip's generated background-removal render (MK-012). */
+export interface ClipCutout {
+  enabled: boolean
+  /** What was kept: people, or the main subject of any kind. */
+  subject: 'people' | 'object'
+  /** Matte smoothing over time used for the render (0..0.85). */
+  smoothing?: number
+  /** The generated file (Generated/Cutouts). Absent = missing (e.g. project from another Mac): render again. */
+  path?: string
+  /** Source span the file covers (µs; its time 0 = source time `startUs`). 0/0 for photos. */
+  startUs: Micros
+  endUs: Micros
+  /** Pixel size of the render (the source's display size, capped at 4096 on the long side). */
+  width?: number
+  height?: number
 }
 
 export interface MatteRefine {

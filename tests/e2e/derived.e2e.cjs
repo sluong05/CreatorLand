@@ -338,9 +338,11 @@ const haveReal = fs.existsSync(path.join(REAL, 'u2netp.onnx'))
   await win.waitForSelector('[data-testid="ai-remove-bg"]:not([disabled])', { timeout: 20000 }).catch(() => undefined)
   assert.ok(!(await win.isDisabled('[data-testid="ai-remove-bg"]')), 'object cutout enabled with an object model installed')
   await win.click('[data-testid="ai-remove-bg"]')
-  await win.waitForFunction(([id, old]) => window.__clPreview.editor.getState().project.clips[id].mediaId !== old, [prodId, prodMedia], { timeout: 120000 })
-  const cutMedia = (await state()).media[(await state()).clips[prodId].mediaId]
-  assert.ok(cutMedia.path.endsWith('.png') && cutMedia.path.includes(path.join('Generated', 'Cutouts')), cutMedia.path)
+  // MK-012: non-destructive (the clip keeps its media; visual.cutout points at the PNG).
+  await win.waitForFunction((id) => !!window.__clPreview.editor.getState().project.clips[id].visual.cutout?.path, prodId, { timeout: 120000 })
+  const cutPath = (await state()).clips[prodId].visual.cutout.path
+  assert.equal((await state()).clips[prodId].mediaId, prodMedia, 'original media kept')
+  assert.ok(cutPath.endsWith('.png') && cutPath.includes(path.join('Generated', 'Cutouts')), cutPath)
   const grayP = async (t) => {
     const r = await P(([t]) => window.__clExport.renderFrame(t, 1), [t])
     const rgba = Buffer.from(r.rgba, 'base64')
