@@ -1372,7 +1372,20 @@ export interface Transition {
   fromClipId: Id
   toClipId: Id
   duration: Micros
+  /** Style options (TR-016): dip colour, strength. Unset = the style's defaults. */
+  params?: TransitionParams
+  /** Progress curve (TR-017). Unset = linear (each style keeps its own shape on top). */
+  easing?: TransitionEasing
 }
+
+export interface TransitionParams {
+  /** Colour of dips and flashes (Dip to Black / White, Flash). */
+  color?: string
+  /** Strength multiplier 0..2 (blur amount, zoom amount). */
+  strength?: number
+}
+
+export type TransitionEasing = 'linear' | 'ease-in' | 'ease-out' | 'ease-in-out' | 'snap'
 
 export interface Marker {
   id: Id
