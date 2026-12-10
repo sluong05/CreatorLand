@@ -818,6 +818,21 @@ Everything is bundled or generated locally; nothing is downloaded.
   `ApplyTemplateDialog` (slot rows: pick from library, drag from Media/Finder, "Add clips…" fills empty slots in
   order; placement select), `ReplaceClipDialog` (clip context menu "Replace clip…"). e2e `tests/e2e/templates.e2e.cjs`.
 
+## 5g. Export formats & project tools (stream 2f)
+- GIF / alpha / cover: `shared/export.ts` (`gif` format, `alpha`, `supportsAlpha`, `supportsCover`), `main/export/ffmpegArgs.ts`
+  (palettegen/paletteuse; ProRes 4444 `yuva444p10le`; VP9 `yuva420p` + `alpha_mode=1`; PNG `rgba`; MP4 `attached_pic`,
+  MOV/WebM get a `-cover.jpg` sidecar). Alpha/GIF/stills always take the frame path; the export canvas is created with
+  `alpha` only for alpha exports. Canvas background `{ type: 'transparent' }` = checkerboard in the preview, black in
+  opaque exports, alpha in alpha exports.
+- Cover: `Project.cover` (`core/cover/cover.ts`), drawn by `features/cover/renderCover.ts` with the export renderer, stored by
+  main as `State/Covers/<id>.jpg` (only covers main wrote are accepted as `coverImagePath`).
+- Versions: `main/persistence/versions.ts` (`State/Versions/<projectId>/<ms>.json.gz`, recorded on save/autosave, at most one
+  per interval, identical content skipped); restore = new identity, unsaved copy.
+- Projects folder: `main/persistence/locations.ts` (`State/locations.json`). Notifications + Dock progress: `main/export/notify.ts`.
+- Renderer: `match first clip` post-pass in `editorStore.apply`; source In/Out on `MediaAsset.sourceRange` (`core/media/sourceRange.ts`);
+  folder import `core/media/folderImport.ts` + `api.projectTools.openMediaFolder/expandFolders`; adaptive preview
+  `features/preview/adaptiveQuality.ts`. IPC namespace `api.projectTools` (`shared/projectTools.ts`). e2e `tests/e2e/2f-export.e2e.cjs`.
+
 ## 6. IPC contract (`src/shared/ipc.ts`)
 
 Current channels include `audio:pcmInfo`, `audio:pcmRead`, `app:getInfo`, `app:nativeEdit`, `app:setDocumentEdited`,
