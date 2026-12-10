@@ -64,7 +64,8 @@ const browserStub: CreatorLandApi = {
     analyze: async () => ({ ok: false, error: 'This feature needs the desktop app' }),
     speech: async () => ({ ok: false, error: 'This feature needs the desktop app' }),
     saveRecording: async () => ({ ok: false, error: 'This feature needs the desktop app' }),
-    micAccess: async () => 'unknown' as const
+    micAccess: async () => 'unknown' as const,
+    extract: async () => ({ ok: false, error: 'This feature needs the desktop app' })
   },
   export: {
     capabilities: async () => ({ platform: 'browser', arch: '', encoders: [], hardware: [] }),

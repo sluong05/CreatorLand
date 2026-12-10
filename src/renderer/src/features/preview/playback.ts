@@ -18,7 +18,7 @@ import { projectDuration } from '@core/model/queries'
 import type { Micros } from '@core/model/time'
 import type { Project } from '@core/model/types'
 import { editorStore } from '../../state/editor'
-import { AudioEngine, type Levels } from '../audio/audioEngine'
+import { AudioEngine, SCRUB_GRAIN, type Levels } from '../audio/audioEngine'
 
 class PlaybackController {
   private audio: AudioEngine | null = null
@@ -168,7 +168,39 @@ class PlaybackController {
   }
 
   levels(): Levels | null {
-    return this.playing && !this.perfAnchor && this.audio ? this.audio.levels() : null
+    const scrubbing = performance.now() - this.lastScrub < 400
+    return (this.playing && !this.perfAnchor) || scrubbing ? (this.audio?.levels() ?? null) : null
+  }
+
+  private lastScrub = -Infinity
+  private scrubBusy = false
+  private scrubNext: { project: Project; t: Micros } | null = null
+
+  /**
+   * Hear the audio at `t` while the playhead is dragged (AU-044): short grains,
+   * at most one at a time (the latest position wins), only while stopped.
+   */
+  scrub(project: Project, t: Micros): void {
+    if (this.playing || this.audioFailed) return
+    this.scrubNext = { project, t }
+    if (this.scrubBusy) return
+    const run = async () => {
+      this.scrubBusy = true
+      try {
+        while (this.scrubNext) {
+          const { project: p, t: at } = this.scrubNext
+          this.scrubNext = null
+          const started = performance.now()
+          if (await this.engine()?.scrubGrain(p, at)) this.lastScrub = performance.now()
+          // Rate limit: about one grain per grain length.
+          const wait = SCRUB_GRAIN / 1000 - (performance.now() - started)
+          if (wait > 0) await new Promise((r) => setTimeout(r, wait))
+        }
+      } finally {
+        this.scrubBusy = false
+      }
+    }
+    void run()
   }
 
   /** Level of one track's bus while playing (mixer meters). */

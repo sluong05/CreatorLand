@@ -10,6 +10,7 @@ import { toast, useUi } from '../state/ui'
 import type { CommandId } from '../platform/shortcuts'
 import { useAudioPrefs } from '../features/audio/audioPrefs'
 import { requestRecorderToggle } from '../features/audio/recorderBus'
+import '../features/audio/audioTestHooks'
 
 export const AUDIO_COMMANDS = ['addBeat', 'toggleAudioScrub', 'recordVoiceover'] as const satisfies readonly CommandId[]
 

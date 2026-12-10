@@ -28,6 +28,8 @@ async function loadPiece(store: PcmStore, src: PcmSource, piece: AudioPiece): Pr
   return renderPiece(piece, { channels: data, firstFrame: a }, PCM_SAMPLE_RATE)
 }
 
+/** Length of one scrub grain (µs). */
+export const SCRUB_GRAIN: Micros = 70_000
 /** How far ahead of the playhead audio is scheduled (µs). */
 const LOOKAHEAD: Micros = 1_200_000
 /** Offline mixes start rendering this much before `from` so filter state is settled (seamless chunks). */
@@ -312,6 +314,52 @@ export class AudioEngine {
 
   levels(): Levels {
     return measure(this.analysers, this.buf)
+  }
+
+  /**
+   * Audio scrubbing (AU-044): play a short grain of the mix at timeline time
+   * `t` through the same graph as playback (same gains, effects and meters),
+   * with 4 ms ramps so grains don't click. Only while stopped. Audio that
+   * isn't decoded yet is skipped (and requested). Resolves true if a grain
+   * was scheduled.
+   */
+  async scrubGrain(project: Project, t: Micros, grainUs: Micros = SCRUB_GRAIN): Promise<boolean> {
+    if (this.anchor) return false
+    if (this.ctx.state !== 'running' && !(await this.resume(150))) return false
+    const segments = resolveAudio(project)
+    const src = sourcesFor(project, false)
+    const pieces = planAudio(segments, t, t + grainUs, { framesFor: framesLookup(this.store, segments, src) })
+    const loaded: { piece: AudioPiece; data: { channels: Float32Array[]; playbackRate: number } }[] = []
+    await Promise.all(
+      pieces.map(async (piece) => {
+        const s = src(piece.segment)
+        if (!s) return
+        const info = this.store.infoNow(s.path, s.proc)
+        if (info === undefined) void this.store.info(s.path, s.proc)
+        if (!info) return
+        loaded.push({ piece, data: await loadPiece(this.store, s, piece) })
+      })
+    )
+    if (!loaded.length || this.anchor) return false
+    const at = this.ctx.currentTime + 0.005
+    const dur = grainUs / 1e6
+    const env = this.ctx.createGain()
+    env.gain.setValueAtTime(0, at)
+    env.gain.linearRampToValueAtTime(1, at + 0.004)
+    env.gain.setValueAtTime(1, at + dur - 0.004)
+    env.gain.linearRampToValueAtTime(0, at + dur)
+    env.connect(this.out)
+    const graph = new MixGraph(this.ctx, env, project.settings.masterVolume)
+    const anchor: Anchor = { ctxTime: at, timelineUs: t }
+    for (const { piece, data } of loaded) {
+      const node = schedulePiece(this.ctx, graph.clipInput(piece.segment), piece, data, anchor, at)
+      node?.stop(at + dur + 0.005)
+    }
+    setTimeout(() => {
+      graph.dispose()
+      env.disconnect()
+    }, (dur + 0.4) * 1000)
+    return true
   }
 
   /** Mono peak/RMS of one track's bus (post track fader), or null if the track isn't playing. */

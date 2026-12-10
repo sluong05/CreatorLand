@@ -86,6 +86,7 @@ export const IPC = {
   audioSpeech: 'audio:speech',
   audioSaveRecording: 'audio:saveRecording',
   audioMicAccess: 'audio:micAccess',
+  audioExtract: 'audio:extract',
   exportCapabilities: 'export:capabilities',
   exportChooseOutput: 'export:chooseOutput',
   exportStart: 'export:start',
@@ -500,6 +501,8 @@ export interface CreatorLandApi {
     saveRecording(bytes: Uint8Array, mimeType: string): Promise<Result<string>>
     /** Ask macOS for microphone access (prompts the first time). Other platforms: 'granted'. */
     micAccess(): Promise<MicAccess>
+    /** Save a video's sound as a lossless FLAC in <projects root>/Generated/Audio (MI-025). Returns the registered path. */
+    extract(path: string): Promise<Result<string>>
   }
   export: {
     capabilities(): Promise<ExportCapabilities>

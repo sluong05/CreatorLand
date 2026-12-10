@@ -12,6 +12,7 @@ import type { Id, MediaAsset, MediaFolder, MediaKind } from '@core/model/types'
 import { editorStore, useEditor } from '../../state/editor'
 import { toast, useUi } from '../../state/ui'
 import { openContextMenu, type MenuEntry } from '../../ui/ContextMenu'
+import { addAudioOnlyToTimeline, extractAudioToLibrary } from './extractAudio'
 import { api, isDesktop } from '../../platform/api'
 import { MEDIA_DRAG_TYPE } from '../timeline/TimelinePanel'
 import { LIBRARY_SELECT_ALL_EVENT } from '../../app/commands'
@@ -77,6 +78,12 @@ function MediaCard({ m, selected, renaming, onSelect, onRename, onRenameDone, ba
       .slice(0, 12)
     return [
       { label: 'Add to timeline at playhead', disabled: m.missing, onSelect: () => addMediaToTimeline(m) },
+      ...(m.kind === 'video' && m.hasAudio
+        ? ([
+            { label: 'Add audio only to timeline', disabled: m.missing, testId: 'media-menu-audio-only', onSelect: () => void addAudioOnlyToTimeline(m) },
+            { label: 'Extract audio to library', disabled: m.missing, testId: 'media-menu-extract-audio', onSelect: () => void extractAudioToLibrary(m) }
+          ] as MenuEntry[])
+        : []),
       { label: 'Preview and info', shortcut: 'Space', onSelect: () => openMediaPreview(m.id) },
       { label: 'Rename', shortcut: '↩', onSelect: onRename },
       'separator',

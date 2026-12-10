@@ -16,18 +16,45 @@ import { editorStore, useEditor } from '../../state/editor'
 import { toast } from '../../state/ui'
 import { api } from '../../platform/api'
 import { importPaths } from '../library/importMedia'
+import { MAX_RECORD_OFFSET_MS, useAudioPrefs } from './audioPrefs'
+import { onRecorderToggle, setRecorderPhase } from './recorderBus'
+
+/**
+ * Measured input delay (µs) of the microphone path: the track's reported
+ * latency when the browser has it, else the capture context's base latency.
+ */
+export function inputLatencyUs(stream: MediaStream, ctx: BaseAudioContext): number {
+  const track = stream.getAudioTracks()[0]
+  const reported = (track?.getSettings() as MediaTrackSettings & { latency?: number })?.latency
+  const s = typeof reported === 'number' && Number.isFinite(reported) && reported > 0 ? reported : (ctx as AudioContext).baseLatency || 0
+  return Math.round(Math.min(0.5, s) * 1e6)
+}
 
 type Phase = 'idle' | 'countdown' | 'recording' | 'saving'
 
 const MIME_CANDIDATES = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4']
 
-/** Place an imported recording on a voice-over track at `start`. Returns the new clip id. */
-export function placeRecording(mediaId: string, start: number): string | null {
+/**
+ * Where a recording goes so it lines up with the picture (AU-033): the
+ * recorded sound reaches the file `latencyUs` after it was made, so the clip
+ * starts that much earlier; if that is before 0 the head is trimmed instead.
+ */
+export function recordingPlacement(start: number, latencyUs: number, mediaDuration: number): { start: number; sourceIn: number } {
+  const lat = Math.max(0, Math.round(latencyUs))
+  const at = start - lat
+  if (at >= 0) return { start: at, sourceIn: 0 }
+  return { start: 0, sourceIn: Math.min(-at, Math.max(0, mediaDuration - 100_000)) }
+}
+
+/** Place an imported recording on a voice-over track at `start`, compensating `latencyUs`. Returns the new clip id. */
+export function placeRecording(mediaId: string, start: number, latencyUs = 0): string | null {
   const st = editorStore.getState()
   const media = st.project.media[mediaId]
   if (!media) return null
   const r = st.apply('Record voice-over', (p) => {
-    const probe = createAudioClip(media, { trackId: '', start })
+    const at = recordingPlacement(start, latencyUs, media.duration)
+    const base = createAudioClip(media, { trackId: '', start: at.start })
+    const probe = { ...base, sourceIn: at.sourceIn, duration: Math.max(100_000, base.duration - at.sourceIn) }
     const track = findOrCreateVoiceoverTrack(p, probe.start, probe.duration)
     return addClip(p, { ...probe, trackId: track.id, name: media.name.replace(/\.wav$/i, '') }).id
   })
@@ -49,7 +76,20 @@ export function VoiceoverRecorder() {
   const [countIn, setCountIn] = useState(true)
   const fps = useEditor((s) => s.project.settings.fps)
   const meterRef = useRef<HTMLSpanElement>(null)
-  const session = useRef<{ stream: MediaStream; rec: MediaRecorder; ctx: AudioContext; chunks: Blob[]; start: number; t0: number; raf: number; cancelled: boolean } | null>(null)
+  const session = useRef<{ stream: MediaStream; rec: MediaRecorder; ctx: AudioContext; chunks: Blob[]; start: number; t0: number; raf: number; cancelled: boolean; latencyUs: number } | null>(null)
+  const offsetMs = useAudioPrefs((s) => s.recordOffsetMs)
+  const setPrefs = useAudioPrefs((s) => s.set)
+  // Toolbar mic button / R: start when idle, stop when recording (AU-033).
+  const phaseRef = useRef(phase)
+  phaseRef.current = phase
+  const toggleRef = useRef<() => void>(() => undefined)
+  toggleRef.current = () => {
+    if (phaseRef.current === 'idle') void start()
+    else if (phaseRef.current === 'recording' || phaseRef.current === 'countdown') stop(phaseRef.current === 'countdown')
+  }
+  useEffect(() => onRecorderToggle(() => toggleRef.current()), [])
+  useEffect(() => setRecorderPhase(phase), [phase])
+  useEffect(() => () => setRecorderPhase('idle'), [])
 
   const refreshDevices = async () => {
     try {
@@ -98,7 +138,7 @@ export function VoiceoverRecorder() {
     analyser.fftSize = 1024
     ctx.createMediaStreamSource(stream).connect(analyser)
     const buf = new Float32Array(analyser.fftSize)
-    const s = { stream, rec, ctx, chunks: [] as Blob[], start: 0, t0: 0, raf: 0, cancelled: false }
+    const s = { stream, rec, ctx, chunks: [] as Blob[], start: 0, t0: 0, raf: 0, cancelled: false, latencyUs: 0 }
     session.current = s
     const meter = () => {
       analyser.getFloatTimeDomainData(buf)
@@ -115,6 +155,7 @@ export function VoiceoverRecorder() {
       const st = editorStore.getState()
       s.start = st.playhead
       s.t0 = performance.now()
+      s.latencyUs = inputLatencyUs(stream, ctx) + useAudioPrefs.getState().recordOffsetMs * 1000
       if (playAlong && !st.playing) st.setPlaying(true)
     }
     rec.onstop = () => void finish(s, rec.mimeType || mimeType)
@@ -149,6 +190,7 @@ export function VoiceoverRecorder() {
 
   async function finish(s: NonNullable<typeof session.current>, mime: string) {
     const start = s.start
+    const latencyUs = s.latencyUs
     teardown()
     if (s.cancelled) {
       setPhase('idle')
@@ -161,7 +203,7 @@ export function VoiceoverRecorder() {
       const [asset] = await importPaths([r.value])
       const media = asset ?? Object.values(editorStore.getState().project.media).find((m) => m.path === r.value)
       if (!media) throw new Error('The recording could not be imported')
-      if (placeRecording(media.id, start)) toast('Voice-over added to the timeline', 'success')
+      if (placeRecording(media.id, start, latencyUs)) toast('Voice-over added to the timeline', 'success')
     } catch (e) {
       toast(`Recording failed: ${e instanceof Error ? e.message : e}`, 'error')
     } finally {
@@ -197,6 +239,20 @@ export function VoiceoverRecorder() {
           <label className="prop-check">
             <input type="checkbox" checked={countIn} onChange={(e) => setCountIn(e.target.checked)} />
             3-second count-in
+          </label>
+          <label className="audio-props__row recorder__latency" data-tooltip="Recordings are moved earlier by the measured microphone delay plus this. Raise it if voice-overs land late, lower it if they land early.">
+            <span>Sync</span>
+            <input
+              type="number"
+              min={-MAX_RECORD_OFFSET_MS}
+              max={MAX_RECORD_OFFSET_MS}
+              step={5}
+              value={offsetMs}
+              aria-label="Recording latency compensation (ms)"
+              data-testid="record-offset"
+              onChange={(e) => setPrefs({ recordOffsetMs: Number(e.target.value) || 0 })}
+            />
+            <span className="mono">ms</span>
           </label>
           <button type="button" className="btn btn--primary recorder__btn" data-testid="record-start" onClick={() => void start()}>
             <Circle size={12} fill="currentColor" /> Record at playhead

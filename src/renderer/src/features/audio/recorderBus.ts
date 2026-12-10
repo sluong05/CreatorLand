@@ -4,6 +4,8 @@
  * yet when the request is made (the tab is switched first), so a request is
  * kept until a recorder picks it up.
  */
+import { create } from 'zustand'
+
 type Listener = () => void
 
 let pending = false
@@ -22,4 +24,18 @@ export function onRecorderToggle(l: Listener): () => void {
     queueMicrotask(l)
   }
   return () => listeners.delete(l)
+}
+
+// Recorder phase, so the toolbar mic button can show that a recording runs.
+
+export type RecorderPhase = 'idle' | 'countdown' | 'recording' | 'saving'
+
+const usePhase = create<{ phase: RecorderPhase }>()(() => ({ phase: 'idle' }))
+
+export function setRecorderPhase(phase: RecorderPhase): void {
+  usePhase.setState({ phase })
+}
+
+export function useRecorderPhase(): RecorderPhase {
+  return usePhase((s) => s.phase)
 }
