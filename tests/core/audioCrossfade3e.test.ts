@@ -209,3 +209,17 @@ describe('beat modes (AU-038)', () => {
     expect(r.strengths?.length).toBe(r.beats.length)
   })
 })
+
+describe('sound favourites and recents (AU-048, user library from batch 2B)', () => {
+  it('a starred sound is listed under Favorites after a save/load round trip; recents list newest first', async () => {
+    const { emptyUserLibrary, toggleFavorite, pushRecent, sanitizeUserLibrary, filterByChip } = await import('@core/library/userLibrary')
+    const sounds = [{ key: 'whoosh' }, { key: 'pop' }, { key: 'ding' }]
+    let lib = toggleFavorite(emptyUserLibrary(), 'sound', 'pop')
+    lib = pushRecent(pushRecent(lib, 'sound', 'ding'), 'sound', 'whoosh')
+    const reloaded = sanitizeUserLibrary(JSON.parse(JSON.stringify(lib)))
+    expect(filterByChip(sounds, (s) => s.key, 'favorites', reloaded, 'sound').map((s) => s.key)).toEqual(['pop'])
+    expect(filterByChip(sounds, (s) => s.key, 'recent', reloaded, 'sound').map((s) => s.key)).toEqual(['whoosh', 'ding'])
+    // Favourites are per kind: a starred sound is not a starred effect.
+    expect(filterByChip(sounds, (s) => s.key, 'favorites', reloaded, 'effect')).toEqual([])
+  })
+})
