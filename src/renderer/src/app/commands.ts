@@ -94,6 +94,8 @@ export const TIMELINE_ZOOM_FIT_EVENT = 'creatorland:timeline-zoom-fit'
 export const SHORTCUTS_DIALOG_EVENT = 'creatorland:shortcuts-dialog'
 /** Opens Settings (features/settings/SettingsDialog.tsx) on its General page. */
 export const SETTINGS_DIALOG_EVENT = 'creatorland:settings-dialog'
+/** Select every item in the media library (features/library/MediaBrowser.tsx). */
+export const LIBRARY_SELECT_ALL_EVENT = 'creatorland:library-select-all'
 
 /** Commands not built yet in this phase; they report clearly instead of silently doing nothing. */
 const NOT_YET: Partial<Record<CommandId, string>> = {
@@ -218,6 +220,11 @@ export function runMenuCommand(cmd: MenuCommand): void {
   const editing = isEditableTarget(document.activeElement)
   if (editing && (cmd === 'undo' || cmd === 'redo' || cmd === 'cut' || cmd === 'copy' || cmd === 'paste' || cmd === 'selectAll')) {
     void api.app.nativeEdit(cmd)
+    return
+  }
+  // ⌘A with the media library focused selects all media there, not all clips.
+  if (cmd === 'selectAll' && document.activeElement instanceof Element && document.activeElement.closest('.media-grid')) {
+    window.dispatchEvent(new Event(LIBRARY_SELECT_ALL_EVENT))
     return
   }
   switch (cmd) {

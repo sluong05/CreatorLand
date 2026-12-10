@@ -226,3 +226,40 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* Multi-select (MI-015) */
+.library-selection {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 10px 8px;
+  padding: 5px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+  border: 1px solid var(--line-strong);
+  font-size: 11.5px;
+}
+.library-selection > span {
+  flex: 1;
+}
+.library-confirm {
+  width: min(460px, calc(100vw - 32px));
+}
+.library-confirm__list {
+  margin: 8px 0;
+  padding-left: 18px;
+  color: var(--text-1);
+  max-height: 200px;
+  overflow: auto;
+}
+.library-confirm__list em {
+  color: var(--text-2);
+  font-style: normal;
+}
+.library-confirm__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--line);
+}

@@ -6,7 +6,7 @@
 import { createId } from '../model/ids'
 import type { Micros } from '../model/time'
 import type { Id, MediaAsset, MediaFolder, MediaKind, Project } from '../model/types'
-import { TimelineError } from '../timeline/operations'
+import { TimelineError, deleteClips } from '../timeline/operations'
 
 export function createFolder(p: Project, name: string, parentId: Id | null = null): MediaFolder {
   if (parentId && !p.mediaFolders[parentId]) throw new TimelineError('Parent folder not found')
@@ -201,4 +201,43 @@ export function childFolders(p: Project, parentId: Id | null): MediaFolder[] {
   return Object.values(p.mediaFolders)
     .filter((f) => f.parentId === parentId)
     .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }))
+}
+
+/**
+ * Library multi-select: the items between `anchor` and `target` in display
+ * order (inclusive), as for a Shift-click. Falls back to just `target` when
+ * the anchor is no longer listed.
+ */
+export function rangeSelection(order: readonly Id[], anchor: Id | null, target: Id): Id[] {
+  const b = order.indexOf(target)
+  if (b < 0) return []
+  const a = anchor ? order.indexOf(anchor) : -1
+  if (a < 0) return [target]
+  return a <= b ? order.slice(a, b + 1) : order.slice(b, a + 1).reverse()
+}
+
+/** Ids among `mediaIds` that clips on the timeline use. */
+export function mediaInUse(p: Project, mediaIds: readonly Id[]): Id[] {
+  const used = new Set<Id>()
+  for (const c of Object.values(p.clips)) if ('mediaId' in c && c.mediaId) used.add(c.mediaId)
+  return mediaIds.filter((id) => used.has(id))
+}
+
+/**
+ * Remove media from the project. Media used on the timeline is refused
+ * unless `withClips`, which also deletes the clips that use it.
+ */
+export function removeMediaAssets(p: Project, mediaIds: readonly Id[], opts: { withClips?: boolean } = {}): number {
+  const ids = mediaIds.filter((id) => p.media[id])
+  const used = mediaInUse(p, ids)
+  if (used.length && !opts.withClips) throw new TimelineError(`${used.length} of these files ${used.length === 1 ? 'is' : 'are'} used on the timeline`)
+  if (used.length) {
+    const set = new Set(used)
+    const clipIds = Object.values(p.clips)
+      .filter((c) => 'mediaId' in c && set.has(c.mediaId))
+      .map((c) => c.id)
+    deleteClips(p, clipIds)
+  }
+  for (const id of ids) delete p.media[id]
+  return ids.length
 }

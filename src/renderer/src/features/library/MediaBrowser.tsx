@@ -3,9 +3,9 @@
  * preview, proxies/conversions and relinking. Pure library logic lives in
  * core/media/library.ts; this file is UI only.
  */
-import { AlertTriangle, ChevronRight, Film, Folder, FolderPlus, Gauge, Image as ImageIcon, Music, Plus, Search, Upload } from 'lucide-react'
+import { AlertTriangle, ChevronRight, Film, Folder, FolderPlus, Gauge, Image as ImageIcon, Music, Plus, Search, Trash2, Upload, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { childFolders, createFolder, deleteFolder, folderPath, moveFolder, moveMediaToFolder, queryMedia, renameFolder, renameMedia, type MediaFilter, type MediaSort } from '@core/media/library'
+import { childFolders, createFolder, deleteFolder, folderPath, mediaInUse, moveFolder, moveMediaToFolder, queryMedia, rangeSelection, removeMediaAssets, renameFolder, renameMedia, type MediaFilter, type MediaSort } from '@core/media/library'
 import { formatDuration } from '@core/model/time'
 import { mediaUsageCount } from '@core/model/queries'
 import type { Id, MediaAsset, MediaFolder, MediaKind } from '@core/model/types'
@@ -14,7 +14,8 @@ import { toast, useUi } from '../../state/ui'
 import { openContextMenu, type MenuEntry } from '../../ui/ContextMenu'
 import { api, isDesktop } from '../../platform/api'
 import { MEDIA_DRAG_TYPE } from '../timeline/TimelinePanel'
-import { importDroppedFiles, importMediaFromDialog, setImportFolder } from './importMedia'
+import { LIBRARY_SELECT_ALL_EVENT } from '../../app/commands'
+import { importDroppedFiles, importMediaFromDialog, placeOnTimeline, setImportFolder } from './importMedia'
 import { addMediaToTimeline } from './addMedia'
 import { openMediaPreview } from './MediaPreviewDialog'
 import { cancelMediaJob, ensureJobSubscription, jobKey, startMediaJob, useMediaJobs } from './mediaJobs'
@@ -53,13 +54,15 @@ function InlineRename({ value, onDone }: { value: string; onDone(v: string | nul
   )
 }
 
-function MediaCard({ m, selected, renaming, onSelect, onRename, onRenameDone }: {
+function MediaCard({ m, selected, renaming, onSelect, onRename, onRenameDone, batchMenu }: {
   m: MediaAsset
   selected: boolean
   renaming: boolean
-  onSelect(): void
+  onSelect(e: { metaKey: boolean; ctrlKey: boolean; shiftKey: boolean }): void
   onRename(): void
   onRenameDone(v: string | null): void
+  /** Menu for several selected items (when this card is one of them), else null. */
+  batchMenu(): MenuEntry[] | null
 }) {
   const poster = usePoster(m)
   const convert = useMediaJobs((s) => s.jobs[jobKey('convert', m.path)])
@@ -90,7 +93,7 @@ function MediaCard({ m, selected, renaming, onSelect, onRename, onRenameDone }: 
       ...(m.missing ? ([{ label: 'Relink…', onSelect: () => void relinkOne(m) }] as MenuEntry[]) : [{ label: 'Replace file…', onSelect: () => void relinkOne(m) } as MenuEntry]),
       { label: 'Show in Finder', disabled: m.missing, onSelect: () => void api.media.reveal(m.path) },
       'separator',
-      { label: 'Remove from project', danger: true, onSelect: () => removeMedia(m) }
+      { label: 'Remove from project', danger: true, onSelect: () => requestRemove([m.id]) }
     ]
   }
   return (
@@ -100,7 +103,8 @@ function MediaCard({ m, selected, renaming, onSelect, onRename, onRenameDone }: 
       draggable={!renaming}
       tabIndex={0}
       data-media-id={m.id}
-      onClick={onSelect}
+      aria-selected={selected}
+      onClick={(e) => onSelect(e)}
       onKeyDown={(e) => {
         if (e.key === 'Enter') onRename()
         else if (e.key === ' ') {
@@ -115,8 +119,9 @@ function MediaCard({ m, selected, renaming, onSelect, onRename, onRenameDone }: 
       }}
       onDoubleClick={() => (m.missing ? void relinkOne(m) : addMediaToTimeline(m))}
       onContextMenu={(e) => {
-        onSelect()
-        openContextMenu(e, menu())
+        const batch = selected ? batchMenu() : null
+        if (!batch) onSelect({ metaKey: false, ctrlKey: false, shiftKey: false })
+        openContextMenu(e, batch ?? menu())
       }}
     >
       <div className={`media-card__thumb media-card__thumb--${m.kind}`}>
@@ -148,13 +153,35 @@ function MediaCard({ m, selected, renaming, onSelect, onRename, onRenameDone }: 
   )
 }
 
-function removeMedia(m: MediaAsset): void {
+/** Asks MediaBrowser to remove media (it confirms first when clips use any of it). */
+const REMOVE_EVENT = 'creatorland:library-remove'
+function requestRemove(ids: Id[]): void {
+  window.dispatchEvent(new CustomEvent<Id[]>(REMOVE_EVENT, { detail: ids }))
+}
+
+function removeNow(ids: Id[], withClips: boolean): void {
   const project = editorStore.getState().project
-  if (mediaUsageCount(project, m.id) > 0) {
-    toast('This media is used on the timeline. Delete those clips first.', 'error')
-    return
-  }
-  editorStore.getState().apply(`Remove ${m.name}`, (p) => void delete p.media[m.id])
+  const label = ids.length === 1 ? `Remove ${project.media[ids[0]]?.name ?? 'media'}` : `Remove ${ids.length} files`
+  report(editorStore.getState().apply(label, (p) => void removeMediaAssets(p, ids, { withClips })))
+}
+
+/** Batch actions on the library selection (in selection order). */
+function addSelectionToTimeline(ids: Id[]): void {
+  const media = editorStore.getState().project.media
+  const assets = ids.map((id) => media[id]).filter((m): m is MediaAsset => !!m)
+  const missing = assets.filter((m) => m.missing)
+  if (missing.length) toast(`${missing.length} missing file${missing.length > 1 ? 's were' : ' was'} skipped. Relink first.`, 'error')
+  const ok = assets.filter((m) => !m.missing)
+  if (ok.length) placeOnTimeline(ok, { at: 'playhead' })
+}
+
+function proxiesForSelection(ids: Id[]): number {
+  const media = editorStore.getState().project.media
+  const videos = ids.map((id) => media[id]).filter((m): m is MediaAsset => !!m && m.kind === 'video' && !m.missing && !m.proxyPath)
+  for (const m of videos) void startMediaJob('proxy', m)
+  if (!videos.length) toast('No selected video needs a proxy')
+  else toast(`Creating ${videos.length} prox${videos.length > 1 ? 'ies' : 'y'}`, 'success')
+  return videos.length
 }
 
 function FolderCard({ f, count, renaming, onOpen, onRename, onRenameDone }: { f: MediaFolder; count: number; renaming: boolean; onOpen(): void; onRename(): void; onRenameDone(v: string | null): void }) {
@@ -211,7 +238,10 @@ export function MediaBrowser({ kinds }: { kinds: MediaKind[] }) {
   const [sort, setSort] = useState<MediaSort>('date')
   const [filter, setFilter] = useState<MediaFilter>('all')
   const [folderId, setFolderId] = useState<Id | null>(null)
-  const [selected, setSelected] = useState<Id | null>(null)
+  /** Selected media, in the order it was selected. */
+  const [selected, setSelected] = useState<Id[]>([])
+  const [anchor, setAnchor] = useState<Id | null>(null)
+  const [confirmRemove, setConfirmRemove] = useState<{ ids: Id[]; used: Id[] } | null>(null)
   const [renaming, setRenaming] = useState<Id | null>(null)
   const [dragOver, setDragOver] = useState(false)
   const useProxies = useUi((s) => s.useProxies)
@@ -228,6 +258,76 @@ export function MediaBrowser({ kinds }: { kinds: MediaKind[] }) {
   const crumbs = folderPath(project, currentFolder)
   const missingCount = useMemo(() => Object.values(project.media).filter((m) => m.missing).length, [project.media])
   const countIn = (id: Id) => Object.values(project.media).filter((m) => m.folderId === id).length + Object.values(project.mediaFolders).filter((f) => f.parentId === id).length
+
+  // Forget selected media that was removed (or undone away).
+  const liveSelected = useMemo(() => selected.filter((id) => project.media[id]), [selected, project.media])
+  const selectedSet = useMemo(() => new Set(liveSelected), [liveSelected])
+  useEffect(() => {
+    const onRemove = (e: Event) => {
+      const ids = ((e as CustomEvent<Id[]>).detail ?? []).filter((id) => editorStore.getState().project.media[id])
+      if (!ids.length) return
+      const used = mediaInUse(editorStore.getState().project, ids)
+      if (used.length) setConfirmRemove({ ids, used })
+      else removeNow(ids, false)
+    }
+    window.addEventListener(REMOVE_EVENT, onRemove)
+    return () => window.removeEventListener(REMOVE_EVENT, onRemove)
+  }, [])
+  const itemsRef = useRef(items)
+  itemsRef.current = items
+  useEffect(() => {
+    const all = () => {
+      setSelected(itemsRef.current.map((m) => m.id))
+      setAnchor(itemsRef.current[0]?.id ?? null)
+    }
+    window.addEventListener(LIBRARY_SELECT_ALL_EVENT, all)
+    return () => window.removeEventListener(LIBRARY_SELECT_ALL_EVENT, all)
+  }, [])
+
+  const selectCard = (id: Id, e: { metaKey: boolean; ctrlKey: boolean; shiftKey: boolean }) => {
+    if (e.shiftKey) {
+      const range = rangeSelection(items.map((m) => m.id), anchor, id)
+      setSelected(e.metaKey || e.ctrlKey ? [...liveSelected.filter((x) => !range.includes(x)), ...range] : range)
+      return
+    }
+    setAnchor(id)
+    if (e.metaKey || e.ctrlKey) setSelected(liveSelected.includes(id) ? liveSelected.filter((x) => x !== id) : [...liveSelected, id])
+    else setSelected([id])
+  }
+
+  const batchMenu = (): MenuEntry[] | null => {
+    if (liveSelected.length < 2) return null
+    const ids = liveSelected
+    const n = ids.length
+    const project = editorStore.getState().project
+    const videos = ids.filter((id) => project.media[id]?.kind === 'video' && !project.media[id].proxyPath).length
+    const moveTargets = [{ id: null as Id | null, name: 'Media (top level)' }, ...Object.values(project.mediaFolders).map((f) => ({ id: f.id as Id | null, name: folderPath(project, f.id).map((x) => x.name).join(' / ') }))].slice(0, 12)
+    return [
+      { label: `Add ${n} to timeline at playhead`, onSelect: () => addSelectionToTimeline(ids) },
+      { label: `Create proxies (${videos} video${videos === 1 ? '' : 's'})`, disabled: videos === 0, onSelect: () => void proxiesForSelection(ids) },
+      'separator',
+      ...(kinds.length === 3 ? moveTargets.map((t) => ({ label: `Move ${n} to ${t.name}`, onSelect: () => report(editorStore.getState().apply(`Move ${n} files`, (p) => moveMediaToFolder(p, ids, t.id))) })) : []),
+      ...(kinds.length === 3 && moveTargets.length ? (['separator'] as MenuEntry[]) : []),
+      { label: `Remove ${n} from project`, danger: true, onSelect: () => requestRemove(ids) }
+    ]
+  }
+
+  const onGridKey = (e: React.KeyboardEvent) => {
+    if ((e.target as HTMLElement).tagName === 'INPUT') return
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'a') {
+      e.preventDefault()
+      e.stopPropagation()
+      setSelected(items.map((m) => m.id))
+      setAnchor(items[0]?.id ?? null)
+    } else if ((e.key === 'Delete' || e.key === 'Backspace') && liveSelected.length) {
+      e.preventDefault()
+      e.stopPropagation()
+      requestRemove(liveSelected)
+    } else if (e.key === 'Escape' && liveSelected.length) {
+      e.stopPropagation()
+      setSelected([])
+    }
+  }
 
   const newFolder = () => {
     const r = editorStore.getState().apply('New folder', (p) => createFolder(p, 'New Folder', currentFolder).id)
@@ -328,13 +428,83 @@ export function MediaBrowser({ kinds }: { kinds: MediaKind[] }) {
           ))}
         </nav>
       )}
+      {liveSelected.length > 1 && (
+        <div className="library-selection" role="status" data-testid="media-selection-bar">
+          <span>
+            <strong>{liveSelected.length}</strong> selected
+          </span>
+          <button type="button" className="btn btn--small btn--primary" onClick={() => addSelectionToTimeline(liveSelected)} data-testid="media-batch-add">
+            <Plus size={12} /> Add to timeline
+          </button>
+          <button type="button" className="btn btn--small" onClick={() => void proxiesForSelection(liveSelected)} data-testid="media-batch-proxy">
+            <Gauge size={12} /> Proxies
+          </button>
+          <button type="button" className="icon-btn" aria-label={`Remove ${liveSelected.length} from project`} data-tooltip="Remove from project" onClick={() => requestRemove(liveSelected)} data-testid="media-batch-remove">
+            <Trash2 size={13} />
+          </button>
+          <button type="button" className="icon-btn" aria-label="Clear selection" data-tooltip="Clear selection" onClick={() => setSelected([])}>
+            <X size={13} />
+          </button>
+        </div>
+      )}
+      {confirmRemove && (
+        <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && setConfirmRemove(null)}>
+          <div className="modal library-confirm" role="alertdialog" aria-modal="true" aria-label="Remove media" data-testid="media-remove-confirm" onKeyDown={(e) => e.key === 'Escape' && setConfirmRemove(null)}>
+            <header className="modal__header">
+              <AlertTriangle size={16} />
+              <h2>
+                {confirmRemove.used.length} of {confirmRemove.ids.length} file{confirmRemove.ids.length > 1 ? 's are' : ' is'} used on the timeline
+              </h2>
+            </header>
+            <div className="modal__body">
+              <ul className="library-confirm__list">
+                {confirmRemove.used.map((id) => (
+                  <li key={id}>
+                    {project.media[id]?.name} <em>({mediaUsageCount(project, id)} clip{mediaUsageCount(project, id) === 1 ? '' : 's'})</em>
+                  </li>
+                ))}
+              </ul>
+              <p>Removing them also deletes those clips. You can undo this.</p>
+            </div>
+            <footer className="library-confirm__actions">
+              <button type="button" className="btn" autoFocus onClick={() => setConfirmRemove(null)}>
+                Cancel
+              </button>
+              {confirmRemove.used.length < confirmRemove.ids.length && (
+                <button
+                  type="button"
+                  className="btn"
+                  data-testid="media-remove-unused"
+                  onClick={() => {
+                    removeNow(confirmRemove.ids.filter((id) => !confirmRemove.used.includes(id)), false)
+                    setConfirmRemove(null)
+                  }}
+                >
+                  Remove unused only
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn btn--primary"
+                data-testid="media-remove-all"
+                onClick={() => {
+                  removeNow(confirmRemove.ids, true)
+                  setConfirmRemove(null)
+                }}
+              >
+                Remove and delete clips
+              </button>
+            </footer>
+          </div>
+        </div>
+      )}
       {items.length === 0 && folders.length === 0 ? (
         <div className="empty-state">
           <Upload size={28} />
           <p>{Object.keys(project.media).length ? (searching ? 'No matching media' : 'This folder is empty') : 'Drop video, image or audio files here, or click Import.'}</p>
         </div>
       ) : (
-        <div className="media-grid" onClick={(e) => e.target === e.currentTarget && setSelected(null)}>
+        <div className="media-grid" role="listbox" aria-multiselectable="true" aria-label="Media" onKeyDown={onGridKey} onClick={(e) => e.target === e.currentTarget && setSelected([])}>
           {folders.map((f) => (
             <FolderCard
               key={f.id}
@@ -353,9 +523,10 @@ export function MediaBrowser({ kinds }: { kinds: MediaKind[] }) {
             <MediaCard
               key={m.id}
               m={m}
-              selected={selected === m.id}
+              selected={selectedSet.has(m.id)}
               renaming={renaming === m.id}
-              onSelect={() => setSelected(m.id)}
+              onSelect={(e) => selectCard(m.id, e)}
+              batchMenu={batchMenu}
               onRename={() => setRenaming(m.id)}
               onRenameDone={(v) => {
                 setRenaming(null)
