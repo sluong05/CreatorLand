@@ -41,6 +41,13 @@ export class PcmStore {
     return p
   }
 
+  /** Drop cached info and chunks whose key matches (e.g. after the neural model was installed, `|nn`). */
+  forget(match: (key: string) => boolean): void {
+    for (const k of [...this.infos.keys()]) if (match(k)) this.infos.delete(k)
+    for (const k of [...this.known.keys()]) if (match(k)) this.known.delete(k)
+    for (const k of [...this.chunks.keys()]) if (match(k.slice(k.indexOf(':') + 1))) this.chunks.delete(k)
+  }
+
   /** Info if already known (undefined = still decoding / not requested). */
   infoNow(path: string, proc?: PcmProcessing | null): PcmInfo | null | undefined {
     return this.known.get(pcmKey(path, proc))

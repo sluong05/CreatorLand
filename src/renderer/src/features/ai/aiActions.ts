@@ -22,6 +22,7 @@ import { editorStore } from '../../state/editor'
 import { toast } from '../../state/ui'
 import { api } from '../../platform/api'
 import { importPaths } from '../library/importMedia'
+import { pcmStore } from '../audio/pcmStore'
 
 interface AiState {
   status: AiStatus | null
@@ -43,7 +44,11 @@ function ensureSubscribed(): void {
       const w = waiters.get(job.id)
       waiters.delete(job.id)
       w?.(job)
-      if (job.kind === 'download') void refreshStatus()
+      if (job.kind === 'download') {
+        void refreshStatus()
+        // AI noise removal served the standard filter until now; read the neural version from here on.
+        if (job.state === 'done') pcmStore.forget((k) => k.includes('|nn'))
+      }
     }
   })
 }
