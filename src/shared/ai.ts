@@ -8,12 +8,13 @@
  */
 
 export type AiModelId = 'whisper-tiny' | 'whisper-base' | 'whisper-small' | 'modnet' | 'isnet-general' | 'u2netp' | 'deepfilternet3'
+  | 'kokoro-82m'
   | 'opus-mt-en-es' | 'opus-mt-en-fr' | 'opus-mt-en-de' | 'opus-mt-en-zh' | 'opus-mt-es-en' | 'opus-mt-fr-en' | 'opus-mt-de-en' | 'opus-mt-zh-en' | 'opus-mt-ja-en'
 
 /** What a cutout keeps: people (MODNet) or the main subject of any kind (ISNet / U²-Net). */
 export type CutoutSubject = 'people' | 'object'
 
-export type AiModelPurpose = 'speech' | 'cutout' | 'object' | 'enhance' | 'translate'
+export type AiModelPurpose = 'speech' | 'cutout' | 'object' | 'enhance' | 'translate' | 'tts'
 
 export interface AiModelInfo {
   id: AiModelId
@@ -138,14 +139,20 @@ export type AiJobResult =
   /** One translation per input text, same order. */
   | { kind: 'translate'; texts: string[] }
 
+/** Voice names starting with this are Kokoro neural voices (the AI worker reads them). */
+export const NEURAL_VOICE_PREFIX = 'kokoro:'
+
 export interface TtsVoice {
+  /** macOS voice name, or `kokoro:<id>` for a neural voice. */
   name: string
+  /** Display name (neural voices). */
+  label?: string
   locale: string
   sample: string
 }
 
 export interface AiStatus {
-  /** Text-to-speech uses the voices built into macOS (`say`). */
+  /** Text to speech is available: the voices built into macOS (`say`) or the Kokoro neural voices. */
   ttsAvailable: boolean
   models: AiModelInfo[]
   /** Where downloaded models live (shown in the UI). */

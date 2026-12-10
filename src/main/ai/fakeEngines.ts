@@ -71,6 +71,18 @@ export function fakeEngines(): Engines {
         return { mask, coefs }
       }
     },
+    async kokoro() {
+      // Test stand-in: a 0.25 s tone per word with 0.1 s gaps (never offered outside tests).
+      return {
+        async speak(text) {
+          const words = text.split(/\s+/).filter(Boolean).length
+          const rate = 24000
+          const out = new Float32Array(Math.max(1, words) * Math.round(rate * 0.35))
+          for (let w = 0; w < words; w++) for (let i = 0; i < rate * 0.25; i++) out[w * Math.round(rate * 0.35) + i] = 0.3 * Math.sin((2 * Math.PI * 220 * i) / rate)
+          return out
+        }
+      }
+    },
     async translator(id) {
       // Test stand-in: tags each text with the target language (never offered outside tests).
       const to = id.split('-').pop()

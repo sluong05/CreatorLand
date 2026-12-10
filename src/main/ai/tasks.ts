@@ -5,8 +5,9 @@
  * engines, so this file has no Electron imports.
  */
 import { createHash } from 'node:crypto'
-import { rm, stat } from 'node:fs/promises'
+import { rm, stat, writeFile } from 'node:fs/promises'
 import { basename, extname, join } from 'node:path'
+import { NEURAL_VOICE_PREFIX } from '../../shared/ai'
 import type { AiJobResult, AiJobSpec, AiModelId, CaptionSegment, ReframeSampleOut } from '../../shared/ai'
 import { produceAtomically } from '../media/cache'
 import { probeMedia } from '../media/probe'
@@ -15,6 +16,7 @@ import { installedRepo, isInstalled, markInstalled, modelSource, modelSpec, mode
 import { quietestCut } from './pcmCuts'
 import { PersonMatter } from './personMatte'
 import { enhancePcmFile } from './enhanceTask'
+import { KOKORO_RATE, KOKORO_VOICES, wavBytes } from './kokoro'
 
 export { quietestCut }
 import { CancelledError, generatedDir, readFrames, readPcm16k, workingSize, writeFrames } from './streams'
@@ -40,6 +42,8 @@ export async function runTask(spec: AiJobSpec, ctx: TaskContext): Promise<AiJobR
       return reframeTask(spec, ctx)
     case 'translate':
       return translateTask(spec, ctx)
+    case 'tts':
+      return neuralSpeechTask(spec, ctx)
     case 'enhance': {
       await requireModel('deepfilternet3')
       ctx.progress(0.01, 'Loading voice model')
@@ -62,6 +66,27 @@ async function downloadTask(modelId: AiModelId, ctx: TaskContext): Promise<AiJob
   // Updating an outdated speech model: the old export's files are no longer used.
   if (previous && previous !== spec.repo) await rm(join(modelsDir(), ...previous.split('/')), { recursive: true, force: true }).catch(() => undefined)
   return { kind: 'download', modelId: spec.id }
+}
+
+/** Kokoro neural text to speech → 24 kHz WAV in Generated/Speech (same naming as the macOS voices). */
+async function neuralSpeechTask(spec: Extract<AiJobSpec, { kind: 'tts' }>, ctx: TaskContext): Promise<AiJobResult> {
+  const voice = (spec.voice ?? '').startsWith(NEURAL_VOICE_PREFIX) ? spec.voice!.slice(NEURAL_VOICE_PREFIX.length) : ''
+  if (!KOKORO_VOICES.some((v) => v.id === voice)) throw new Error('Unknown voice')
+  const clean = spec.text.replace(/\s+/g, ' ').trim()
+  if (!clean) throw new Error('Type some text to read out')
+  if (clean.length > 20_000) throw new Error('Text is too long (20,000 characters max)')
+  await requireModel('kokoro-82m')
+  const out = join(generatedDir('Speech'), generatedName(clean.slice(0, 40), 'speech', [clean, spec.voice, spec.rate ?? 1], 'wav'))
+  return {
+    kind: 'tts',
+    path: await produceAtomically(out, async (tmp) => {
+      ctx.progress(0.02, 'Loading voice')
+      const engine = await ctx.engines.kokoro()
+      const audio = await engine.speak(clean, voice, spec.rate ?? 1, ctx.signal, (f) => ctx.progress(0.05 + 0.9 * f, 'Speaking'))
+      if (ctx.signal.aborted) throw new CancelledError()
+      await writeFile(tmp, wavBytes(audio, KOKORO_RATE))
+    })
+  }
 }
 
 /** Texts per model call: keeps progress moving and memory bounded. */

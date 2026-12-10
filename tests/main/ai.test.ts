@@ -79,6 +79,9 @@ function fakeEngines(blocks: number[] = []): Engines {
     async translator() {
       return { translate: async (texts: string[]) => texts.map((t) => t.toUpperCase()) }
     },
+    async kokoro() {
+      return { speak: async (text: string) => new Float32Array(2400 * text.length).fill(0.1) }
+    },
     async download(_id, onProgress) {
       onProgress(0.5, 'Downloading model.onnx')
     }
@@ -110,6 +113,19 @@ describe('model catalog', () => {
     expect(r).toEqual({ kind: 'translate', texts: texts.map((t) => t.replace('\n', ' ').toUpperCase()) })
     expect(steps.length).toBeGreaterThanOrEqual(3)
     await deleteModel('opus-mt-en-es')
+  })
+
+  it('neural text to speech writes a 24 kHz WAV once the voice model is installed (AI-015)', async () => {
+    await expect(runTask({ kind: 'tts', text: 'Hi there', voice: 'kokoro:af_heart' }, ctx(fakeEngines()))).rejects.toThrow(/not downloaded/)
+    await runTask({ kind: 'download', modelId: 'kokoro-82m' }, ctx(fakeEngines()))
+    const r = await runTask({ kind: 'tts', text: 'Hi there', voice: 'kokoro:af_heart', rate: 1.2 }, ctx(fakeEngines()))
+    expect(r.kind).toBe('tts')
+    const path = (r as { path: string }).path
+    expect(existsSync(path)).toBe(true)
+    const p = await probeMedia(path)
+    expect(p.hasAudio).toBe(true)
+    await expect(runTask({ kind: 'tts', text: 'x', voice: 'kokoro:nobody' }, ctx(fakeEngines()))).rejects.toThrow('Unknown voice')
+    await deleteModel('kokoro-82m')
   })
 
   it('refuses to run a job whose model is not downloaded', async () => {

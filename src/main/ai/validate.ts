@@ -3,6 +3,8 @@ import type { AiJobSpec, SourceSpan } from '../../shared/ai'
 import { isAllowed } from '../media/pathPolicy'
 import { modelSpec } from './models'
 import { isVoicePreset } from './voice'
+import { NEURAL_VOICE_PREFIX } from '../../shared/ai'
+import { KOKORO_VOICES } from './kokoro'
 import { MAX_TRANSLATE_CHARS, MAX_TRANSLATE_CUES } from '../../core/ai/translate'
 
 function num(v: unknown, min: number, max: number): number {
@@ -42,6 +44,7 @@ export function validateSpec(raw: unknown): AiJobSpec {
       return { kind: 'reframe', span: validSpan(s.span), ...(s.samplesPerSecond ? { samplesPerSecond: num(s.samplesPerSecond, 1, 10) } : {}) }
     case 'tts':
       if (typeof s.text !== 'string') throw new Error('Invalid text')
+      if (typeof s.voice === 'string' && s.voice.startsWith(NEURAL_VOICE_PREFIX) && !KOKORO_VOICES.some((v) => `${NEURAL_VOICE_PREFIX}${v.id}` === s.voice)) throw new Error('Unknown voice')
       return { kind: 'tts', text: s.text, ...(typeof s.voice === 'string' ? { voice: s.voice } : {}), ...(s.rate !== undefined ? { rate: num(s.rate, 0.5, 2) } : {}) }
     case 'voice':
       if (!isVoicePreset(s.preset)) throw new Error('Unknown voice effect')

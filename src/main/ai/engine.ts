@@ -14,6 +14,7 @@ import { downloadModelFile, type FetchLike } from './fileDownload'
 import { extractTarGz } from './tarGz'
 import type { DfnRunner } from '../../core/audio/deepFilter'
 import { loadDeepFilterRunner } from './deepFilterEngine'
+import { kokoroFiles, loadKokoro, type KokoroEngine } from './kokoro'
 
 /** Electron's net.fetch in the utility process (follows the system proxy), else Node's fetch. */
 async function netFetch(): Promise<FetchLike | undefined> {
@@ -107,6 +108,8 @@ export interface Engines {
   enhancer(): Promise<DfnRunner>
   /** An installed translation model (Opus-MT). */
   translator(id: AiModelId): Promise<TranslationEngine>
+  /** Kokoro neural text to speech. */
+  kokoro(): Promise<KokoroEngine>
 }
 
 export interface TranslationEngine {
@@ -199,6 +202,9 @@ export function transformersEngines(): Engines {
     },
     async enhancer() {
       return loadDeepFilterRunner(modelDir('deepfilternet3'))
+    },
+    async kokoro() {
+      return loadKokoro(kokoroFiles(modelDir('kokoro-82m')))
     },
     async translator(id) {
       const spec = modelSpec(id)

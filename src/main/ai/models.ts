@@ -14,6 +14,7 @@ import { join, relative, sep } from 'node:path'
 import type { AiModelId, AiModelInfo, AiModelPurpose, ModelVerifyResult } from '../../shared/ai'
 import { stateDir } from '../services/appPaths'
 import { LANGUAGE_NAMES, TRANSLATION_PAIRS } from '../../core/ai/translate'
+import { KOKORO_FILE_NAMES } from './kokoroFiles'
 
 /** A model file downloaded directly (not through transformers.js), checked against its SHA-256. */
 export interface ModelFile {
@@ -137,6 +138,42 @@ export const MODEL_SPECS: readonly ModelSpec[] = [
         sha256: 'c94d91f70911001c946e0fabb4aa9adc37045f45a03b56008cb0c8244cb63616',
         bytes: 7983136,
         extract: ['enc.onnx', 'erb_dec.onnx', 'df_dec.onnx', 'config.ini']
+      }
+    ]
+  },
+  {
+    id: 'kokoro-82m',
+    purpose: 'tts',
+    label: 'Voice: Kokoro natural text to speech (English)',
+    description: '19 natural-sounding US English voices for text to speech, generated on this computer. Pronunciation comes from a 180,000-word dictionary; unusual names may be read in pieces.',
+    sizeMb: 118,
+    license: 'Apache-2.0 (Kokoro-82M, misaki lexicon); MIT (ONNX export)',
+    repo: 'hexgrad/Kokoro-82M',
+    dtype: 'q8',
+    files: [
+      {
+        name: KOKORO_FILE_NAMES.model,
+        url: 'https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/kokoro-v1.0.int8.onnx',
+        sha256: '6e742170d309016e5891a994e1ce1559c702a2ccd0075e67ef7157974f6406cb',
+        bytes: 92361271
+      },
+      {
+        name: KOKORO_FILE_NAMES.voices,
+        url: 'https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/voices-v1.0.bin',
+        sha256: 'bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d',
+        bytes: 28214398
+      },
+      {
+        name: KOKORO_FILE_NAMES.lexicons[0],
+        url: 'https://raw.githubusercontent.com/hexgrad/misaki/fba1236595f2d2bf21d414ba6e57d25256afada3/misaki/data/us_gold.json',
+        sha256: 'dc414872a49a28ae6c141463d502fd945f3b2fde040484fdc47d00cc4612686f',
+        bytes: 3000469
+      },
+      {
+        name: KOKORO_FILE_NAMES.lexicons[1],
+        url: 'https://raw.githubusercontent.com/hexgrad/misaki/fba1236595f2d2bf21d414ba6e57d25256afada3/misaki/data/us_silver.json',
+        sha256: 'de8f67be911bb6c659187b4a65fd966b6a30e56350e0f790d763210b053ac475',
+        bytes: 3099517
       }
     ]
   },

@@ -217,7 +217,9 @@ export function AiPanel() {
   const savedStyles = useTextStyles((s) => s.styles)
   const loadSavedStyles = useTextStyles((s) => s.load)
   useEffect(() => void loadSavedStyles(), [loadSavedStyles])
-  const [voice, setVoice] = useState('')
+  const [voiceChoice, setVoice] = useState('')
+  // Without macOS voices the first natural voice is the default.
+  const voice = voiceChoice || (voices.some((v) => !v.label) ? '' : (voices[0]?.name ?? ''))
   const [rate, setRate] = useState(1)
   const [ttsText, setTtsText] = useState('')
   const [aspect, setAspect] = useState<Exclude<AspectPreset, 'custom'>>('9:16')
@@ -333,10 +335,10 @@ export function AiPanel() {
             <label className="ai-field">
               <span>Voice</span>
               <select value={voice} onChange={(e) => setVoice(e.target.value)} data-testid="ai-voice">
-                <option value="">System voice</option>
+                {voices.some((v) => !v.label) && <option value="">System voice</option>}
                 {englishVoices.map((v) => (
                   <option key={v.name} value={v.name}>
-                    {v.name} ({v.locale})
+                    {v.label ? `Natural: ${v.label}` : `${v.name} (${v.locale})`}
                   </option>
                 ))}
               </select>
@@ -354,10 +356,13 @@ export function AiPanel() {
                 Read selected text
               </button>
             </div>
-            <p className="ai-hint">Uses the voices built into macOS. Add more in System Settings › Accessibility › Spoken Content.</p>
+            <p className="ai-hint">
+              {voices.some((v) => v.label) ? 'Natural voices are generated on this computer (Kokoro). ' : 'Download “Voice: Kokoro” below for natural-sounding voices. '}
+              {voices.some((v) => !v.label) ? 'System voices are the ones built into macOS (add more in System Settings › Accessibility › Spoken Content).' : ''}
+            </p>
           </>
         ) : (
-          <p className="ai-hint">Text to speech uses the voices built into macOS, so it works on a Mac only.</p>
+          <p className="ai-hint">Download “Voice: Kokoro” below for natural voices generated on this computer (macOS also offers its built-in voices).</p>
         )}
       </Section>
 

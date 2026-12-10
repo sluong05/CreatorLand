@@ -1,13 +1,14 @@
 /** IPC for the offline AI tools (`ai:*`). See docs/ARCHITECTURE.md §5c. */
 import { join } from 'node:path'
 import { app, BrowserWindow, ipcMain, shell, utilityProcess } from 'electron'
-import { AI_IPC, type AiJob, type AiJobResult, type AiStatus } from '../../shared/ai'
+import { AI_IPC, NEURAL_VOICE_PREFIX, type AiJob, type AiJobResult, type AiStatus } from '../../shared/ai'
 import type { Result } from '../../shared/ipc'
 import { allowGeneratedRoot } from '../media/pathPolicy'
 import { cacheDir, projectsRoot } from '../services/appPaths'
 import { AiJobQueue, type HeavyRunner } from './jobs'
 import { deleteModel, isInstalled, listModels, modelSpec, modelsDir, verifyModel } from './models'
 import { setNeuralEnhancer } from '../media/audioPcm'
+import { KOKORO_VOICES } from './kokoro'
 import { generatedRoot } from './streams'
 import { listVoices, sayBinary } from './tts'
 import { validateSpec } from './validate'
@@ -62,8 +63,11 @@ export function registerAiIpc(runner: HeavyRunner = workerRunner): void {
     }
   })
 
-  ipcMain.handle(AI_IPC.status, async (): Promise<AiStatus> => ({ ttsAvailable: !!sayBinary(), models: await listModels(), modelsDir: modelsDir() }))
-  ipcMain.handle(AI_IPC.voices, async () => listVoices().catch(() => []))
+  ipcMain.handle(AI_IPC.status, async (): Promise<AiStatus> => ({ ttsAvailable: !!sayBinary() || (await isInstalled('kokoro-82m')), models: await listModels(), modelsDir: modelsDir() }))
+  ipcMain.handle(AI_IPC.voices, async () => {
+    const neural = (await isInstalled('kokoro-82m')) ? KOKORO_VOICES.map((v) => ({ name: `${NEURAL_VOICE_PREFIX}${v.id}`, label: v.label, locale: 'en_US', sample: '' })) : []
+    return [...neural, ...(await listVoices().catch(() => []))]
+  })
   ipcMain.handle(AI_IPC.deleteModel, async (_e, id: unknown): Promise<Result<true>> => {
     try {
       const spec = modelSpec(id)

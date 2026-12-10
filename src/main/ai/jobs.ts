@@ -4,10 +4,15 @@
  * responsive and a cancel can simply kill it; light jobs (text-to-speech and
  * voice effects, which are child processes already) run alongside.
  */
-import type { AiJob, AiJobKind, AiJobResult, AiJobSpec } from '../../shared/ai'
+import { NEURAL_VOICE_PREFIX, type AiJob, type AiJobKind, type AiJobResult, type AiJobSpec } from '../../shared/ai'
 import { synthesize } from './tts'
 import { renderVoice } from './voice'
 import { CancelledError } from './streams'
+
+/** Text to speech with a Kokoro voice runs in the AI worker like the other model jobs. */
+function isNeuralTts(spec: AiJobSpec): boolean {
+  return spec.kind === 'tts' && !!spec.voice?.startsWith(NEURAL_VOICE_PREFIX)
+}
 
 export type HeavyRunner = (spec: AiJobSpec, onProgress: (fraction: number, detail?: string) => void, signal: AbortSignal) => Promise<AiJobResult>
 
@@ -42,7 +47,7 @@ export class AiJobQueue {
     const entry: Entry = { job: { id: `ai_${++this.seq}`, kind: spec.kind, label, state: 'queued', progress: 0 }, spec, abort: new AbortController() }
     this.jobs.set(entry.job.id, entry)
     this.emit({ ...entry.job })
-    if (HEAVY.includes(spec.kind)) {
+    if (HEAVY.includes(spec.kind) || isNeuralTts(spec)) {
       this.heavyQueue.push(entry)
       void this.pump()
     } else void this.run(entry)
@@ -104,7 +109,7 @@ export class AiJobQueue {
     try {
       let result: AiJobResult
       const s = e.spec
-      if (s.kind === 'tts') result = { kind: 'tts', path: await synthesize(s.text, { voice: s.voice, rate: s.rate, signal: e.abort.signal }) }
+      if (s.kind === 'tts' && !isNeuralTts(s)) result = { kind: 'tts', path: await synthesize(s.text, { voice: s.voice, rate: s.rate, signal: e.abort.signal }) }
       else if (s.kind === 'voice') result = { kind: 'voice', path: await renderVoice(s.span, s.preset, e.abort.signal, (f) => progress(f, 'Applying voice effect')) }
       else result = await this.heavy(s, progress, e.abort.signal)
       if (e.abort.signal.aborted) throw new CancelledError()
