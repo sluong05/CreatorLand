@@ -81,7 +81,8 @@ export function FollowSection({ clip, project }: { clip: VisualClip; project: Pr
   const link = clip.trackingLink
   const hasMask = clip.type !== 'adjustment' && clip.visual.mask.shape !== 'none'
   const [pick, setPick] = useState<'transform' | 'mask'>('transform')
-  const target: 'transform' | 'mask' = link ? (link.target ?? 'transform') : hasMask ? pick : 'transform'
+  // Adjustment clips (blur regions) always move their mask.
+  const target: 'transform' | 'mask' = link ? (link.target ?? (clip.type === 'adjustment' ? 'mask' : 'transform')) : clip.type === 'adjustment' ? 'mask' : hasMask ? pick : 'transform'
   // The mask may follow the clip's own track; the position may not.
   const tracked = Object.values(project.clips).filter((c): c is VideoClip => c.type === 'video' && !!c.tracking && (c.id !== clip.id || target === 'mask') && overlaps(c, clip))
   if (!link && tracked.length === 0 && !(hasMask && clip.type === 'video' && clip.tracking)) return null

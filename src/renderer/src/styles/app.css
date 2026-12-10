@@ -299,13 +299,15 @@
 }
 .library-media__bar {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
   padding: 10px;
   align-items: center;
 }
 .search {
   flex: 1;
-  min-width: 0;
+  /* The bar wraps rather than squeezing the search box to nothing in a narrow library. */
+  min-width: 120px;
   display: flex;
   align-items: center;
   gap: 6px;

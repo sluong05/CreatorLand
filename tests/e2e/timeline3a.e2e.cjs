@@ -323,7 +323,7 @@ const launch = () =>
   assert.notEqual(await zoom(), 'fit', '⌥⇧+ zooms the player in')
   await press('Alt+Shift+z')
   assert.equal(await zoom(), 'fit', '⌥⇧Z fits')
-  await press('Control+Alt+r')
+  await press('Control+Alt+Shift+r')
   await win.waitForSelector('[data-testid="ruler-left"]')
   const rl = await win.locator('[data-testid="ruler-left"]').boundingBox()
   const cv = await win.locator('[data-testid="preview-canvas"]').boundingBox()
@@ -338,7 +338,7 @@ const launch = () =>
   await win.waitForSelector('[data-testid="preview-guide"]')
   await undo()
   assert.equal(await win.locator('[data-testid="preview-guide"]').count(), 0, 'undo removes the guide')
-  await press('Control+Alt+r')
+  await press('Control+Alt+Shift+r')
   log('player zoom, rulers, guides ok')
 
   // ---- 12. KB-038 F6.
