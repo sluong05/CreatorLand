@@ -735,7 +735,14 @@ export interface AudioProps {
   eqPreset?: string
   /** Duck (lower) this clip when voice-over clips play. */
   duckUnderVoice: boolean
+  /** Stereo pan -1 (left) .. 1 (right), 0 = centre. Keyframable as `audio.pan`. */
+  pan?: number
+  /** Which source channels are heard (applied before pan). Default 'stereo'. */
+  channels?: AudioChannelMode
 }
+
+/** Source channel selection of an audible clip (core/audio/envelope.ts `channelMatrix`). */
+export type AudioChannelMode = 'stereo' | 'left' | 'right' | 'mono' | 'swap'
 
 // ---------------------------------------------------------------------------
 // Text & shapes

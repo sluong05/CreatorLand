@@ -84,7 +84,8 @@ export const ANIMATABLE_PROPERTIES: AnimatablePropertyDef[] = [
       max: 1
     }))
   ),
-  { path: 'audio.volume', label: 'Volume', group: 'Audio', ...pct, min: 0, max: MAX_CLIP_GAIN }
+  { path: 'audio.volume', label: 'Volume', group: 'Audio', ...pct, min: 0, max: MAX_CLIP_GAIN },
+  { path: 'audio.pan', label: 'Pan', group: 'Audio', ...pct, min: -1, max: 1 }
 ]
 
 const BY_PATH = new Map(ANIMATABLE_PROPERTIES.map((d) => [d.path, d]))

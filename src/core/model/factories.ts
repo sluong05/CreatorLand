@@ -158,6 +158,8 @@ export function createAudioProps(overrides: Partial<AudioProps> = {}): AudioProp
     denoise: { enabled: false, strength: 0.5 },
     normalizeLufs: null,
     duckUnderVoice: false,
+    pan: 0,
+    channels: 'stereo',
     ...overrides
   }
 }
