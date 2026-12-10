@@ -2,7 +2,7 @@
  * Home dashboard: create a project (aspect presets), recover unsaved work,
  * browse projects and templates, and rename/duplicate/delete/package them.
  */
-import { ArrowLeft, Clapperboard, FolderOpen, LayoutTemplate, MonitorPlay, Plus, RotateCcw, Search, Smartphone, Square, Tv, X } from 'lucide-react'
+import { ArrowLeft, Clapperboard, FolderOpen, LayoutTemplate, MonitorPlay, Plus, RotateCcw, Search, Smartphone, Sparkles, Square, Trash2, Tv, X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { formatDuration } from '@core/model/time'
 import type { AspectPreset } from '@core/model/types'
@@ -12,7 +12,19 @@ import { editorStore } from '../../state/editor'
 import { toast } from '../../state/ui'
 import { openContextMenu } from '../../ui/ContextMenu'
 import { backToEditor, newFromTemplate, newProject, openProject, packageProject, recoverProject, refreshHome, setAutosaveEnabled, useSession } from '../../state/session'
+import { usePrefs } from '../settings/appPrefs'
+import { sortProjects, type ProjectSort } from './homeSort'
 import '../../styles/home.css'
+
+const SORT_KEY = 'creatorland.home.sort'
+const SORTS: { id: ProjectSort; label: string }[] = [
+  { id: 'updated', label: 'Last edited' },
+  { id: 'created', label: 'Date created' },
+  { id: 'name', label: 'Name' },
+  { id: 'duration', label: 'Duration' },
+  { id: 'size', label: 'File size' }
+]
+const fmtSize = (n?: number) => (n == null ? '' : n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`)
 
 const PRESETS: { preset: Exclude<AspectPreset, 'custom'>; label: string; hint: string; icon: React.ReactNode }[] = [
   { preset: '16:9', label: 'Landscape', hint: '16:9 · YouTube', icon: <MonitorPlay size={18} /> },
@@ -31,7 +43,24 @@ function timeAgo(iso: string): string {
   return new Date(iso).toLocaleDateString()
 }
 
-function ProjectCard({ p, template, renaming, onRename, onRenameDone }: { p: ProjectListing; template: boolean; renaming: boolean; onRename(): void; onRenameDone(v: string | null): void }) {
+function ProjectCard({
+  p,
+  template,
+  renaming,
+  onRename,
+  onRenameDone,
+  selected,
+  onSelect
+}: {
+  p: ProjectListing
+  template: boolean
+  renaming: boolean
+  onRename(): void
+  onRenameDone(v: string | null): void
+  selected?: boolean
+  /** ⌘/Ctrl-click toggles, Shift-click extends (projects only). Returns true when the click was a selection click. */
+  onSelect?(e: React.MouseEvent): boolean
+}) {
   const run = async (r: Promise<{ ok: boolean; error?: string }>, done?: string) => {
     const res = await r
     if (!res.ok) toast(res.error ?? 'Failed', 'error')
@@ -69,7 +98,21 @@ function ProjectCard({ p, template, renaming, onRename, onRenameDone }: { p: Pro
       }
     ])
   return (
-    <div className="project-card" tabIndex={0} data-project-path={p.path} onDoubleClick={open} onKeyDown={(e) => e.key === 'Enter' && !renaming && open()} onContextMenu={menu}>
+    <div
+      className={`project-card${selected ? ' is-selected' : ''}`}
+      tabIndex={0}
+      data-project-path={p.path}
+      aria-selected={selected || undefined}
+      onClickCapture={(e) => {
+        if (onSelect?.(e)) {
+          e.preventDefault()
+          e.stopPropagation()
+        }
+      }}
+      onDoubleClick={open}
+      onKeyDown={(e) => e.key === 'Enter' && !renaming && open()}
+      onContextMenu={menu}
+    >
       <div className="project-card__cover" onClick={open}>
         {p.coverUrl ? <img src={p.coverUrl} alt="" draggable={false} /> : <Clapperboard size={26} />}
         {p.duration > 0 && <span className="project-card__duration mono">{formatDuration(p.duration)}</span>}
@@ -96,6 +139,7 @@ function ProjectCard({ p, template, renaming, onRename, onRenameDone }: { p: Pro
       )}
       <div className="project-card__meta">
         {timeAgo(p.updatedAt)} · {p.clipCount} clip{p.clipCount === 1 ? '' : 's'}
+        {p.fileSize != null ? ` · ${fmtSize(p.fileSize)}` : ''}
         {!p.inProjectsFolder && !template ? ' · elsewhere' : ''}
       </div>
     </div>
@@ -112,6 +156,19 @@ export function HomeScreen() {
   const [recoverable, setRecoverable] = useState<RecoverySnapshot[]>([])
   const [query, setQuery] = useState('')
   const [renaming, setRenaming] = useState<string | null>(null)
+  const [sort, setSortState] = useState<ProjectSort>(() => {
+    const v = localStorage.getItem(SORT_KEY)
+    return SORTS.some((s) => s.id === v) ? (v as ProjectSort) : 'updated'
+  })
+  const setSort = (s: ProjectSort) => {
+    setSortState(s)
+    localStorage.setItem(SORT_KEY, s)
+  }
+  const [selected, setSelected] = useState<string[]>([])
+  const [anchor, setAnchor] = useState<string | null>(null)
+  const [confirmTrash, setConfirmTrash] = useState(false)
+  const defaultAspect = usePrefs((s) => s.newProjectAspect)
+  const defaultFps = usePrefs((s) => s.newProjectFps)
 
   useEffect(() => {
     let alive = true
@@ -132,8 +189,46 @@ export function HomeScreen() {
   const list = tab === 'projects' ? projects ?? [] : templates
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase()
-    return q ? list.filter((p) => p.name.toLowerCase().includes(q)) : list
-  }, [list, query])
+    return sortProjects(q ? list.filter((p) => p.name.toLowerCase().includes(q)) : list, sort)
+  }, [list, query, sort])
+  // Selection only for projects that are still listed.
+  useEffect(() => {
+    setSelected((sel) => sel.filter((s) => shown.some((p) => p.path === s)))
+    setConfirmTrash(false)
+  }, [shown, tab])
+  const selectClick = (p: ProjectListing, e: React.MouseEvent): boolean => {
+    if (tab !== 'projects') return false
+    if (e.metaKey || e.ctrlKey) {
+      setSelected((sel) => (sel.includes(p.path) ? sel.filter((x) => x !== p.path) : [...sel, p.path]))
+      setAnchor(p.path)
+      return true
+    }
+    if (e.shiftKey) {
+      const order = shown.map((x) => x.path)
+      const a = order.indexOf(anchor ?? p.path)
+      const b = order.indexOf(p.path)
+      setSelected(order.slice(Math.min(a, b), Math.max(a, b) + 1))
+      return true
+    }
+    if (selected.length) {
+      setSelected([])
+      return false
+    }
+    return false
+  }
+  const trashSelected = async () => {
+    setConfirmTrash(false)
+    let n = 0
+    for (const path of selected) {
+      if (editorStore.getState().projectPath === path) editorStore.setState({ projectPath: null })
+      const r = await api.project.delete(path)
+      if (r.ok) n++
+      else toast(r.error, 'error')
+    }
+    setSelected([])
+    if (n) toast(`Moved ${n} project${n === 1 ? '' : 's'} to the Trash`, 'success')
+    refreshHome()
+  }
 
   const renameDone = async (p: ProjectListing, v: string | null) => {
     setRenaming(null)
@@ -170,13 +265,15 @@ export function HomeScreen() {
       </header>
       <div className="home__body">
         <section className="home__create">
-          <button type="button" className="home__new" data-testid="home-new-project" onClick={() => void newProject('16:9')}>
+          <button type="button" className="home__new" data-testid="home-new-project" onClick={() => void newProject()}>
             <span className="home__new-icon">
               <Plus size={26} />
             </span>
             <span>
               <strong>New project</strong>
-              <small>16:9 landscape, change any time</small>
+              <small>
+                {defaultAspect === 'auto' ? 'Matches your first clip' : `${defaultAspect}`} · {defaultFps === 'match' ? 'frame rate of first video' : `${defaultFps} fps`} (Settings › General)
+              </small>
             </span>
           </button>
           <div className="home__presets">
@@ -187,6 +284,11 @@ export function HomeScreen() {
                 <small>{p.preset}</small>
               </button>
             ))}
+            <button type="button" className="home__preset" data-testid="home-new-auto" onClick={() => void newProject('auto')} data-tooltip="Size and frame rate follow the first video or photo you add">
+              <Sparkles size={18} />
+              <span>Auto</span>
+              <small>match first clip</small>
+            </button>
             <button type="button" className="home__preset" onClick={() => void openProject()}>
               <FolderOpen size={18} />
               <span>Open…</span>
@@ -234,11 +336,48 @@ export function HomeScreen() {
                 <LayoutTemplate size={13} /> Templates ({templates.length})
               </button>
             </nav>
+            <label className="home__sort">
+              <span>Sort</span>
+              <select value={sort} onChange={(e) => setSort(e.target.value as ProjectSort)} aria-label="Sort projects" data-testid="home-sort">
+                {SORTS.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.label}
+                  </option>
+                ))}
+              </select>
+            </label>
             <div className="search home__search">
               <Search size={13} />
               <input placeholder={`Search ${tab}`} value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search projects" />
             </div>
           </div>
+          {selected.length > 0 && (
+            <div className="home__selbar" role="status" data-testid="home-selection">
+              {confirmTrash ? (
+                <>
+                  <span>
+                    Move {selected.length} project{selected.length === 1 ? '' : 's'} to the Trash? You can put {selected.length === 1 ? 'it' : 'them'} back from the Trash in Finder.
+                  </span>
+                  <button type="button" className="btn btn--primary btn--small" data-testid="home-trash-confirm" onClick={() => void trashSelected()}>
+                    Move to Trash
+                  </button>
+                  <button type="button" className="btn btn--small" onClick={() => setConfirmTrash(false)}>
+                    Cancel
+                  </button>
+                </>
+              ) : (
+                <>
+                  <span>{selected.length} selected</span>
+                  <button type="button" className="btn btn--small" data-testid="home-trash-selected" onClick={() => setConfirmTrash(true)}>
+                    <Trash2 size={12} /> Move to Trash…
+                  </button>
+                  <button type="button" className="btn btn--small" onClick={() => setSelected([])}>
+                    Clear selection
+                  </button>
+                </>
+              )}
+            </div>
+          )}
           {projects === null ? null : shown.length === 0 ? (
             <div className="empty-state">
               <p>
@@ -252,7 +391,16 @@ export function HomeScreen() {
           ) : (
             <div className="project-grid">
               {shown.map((p) => (
-                <ProjectCard key={p.path} p={p} template={tab === 'templates'} renaming={renaming === p.path} onRename={() => setRenaming(p.path)} onRenameDone={(v) => void renameDone(p, v)} />
+                <ProjectCard
+                  key={p.path}
+                  p={p}
+                  template={tab === 'templates'}
+                  renaming={renaming === p.path}
+                  onRename={() => setRenaming(p.path)}
+                  onRenameDone={(v) => void renameDone(p, v)}
+                  selected={selected.includes(p.path)}
+                  onSelect={(e) => selectClick(p, e)}
+                />
               ))}
             </div>
           )}

@@ -118,6 +118,12 @@ export interface ProjectSettings {
    * separated audio, move with that clip (core/timeline/magnet.ts). Absent = on.
    */
   linkage?: boolean
+  /**
+   * New project "match first clip" (PR-008, core/composition/matchFirstClip.ts): the first
+   * video/photo added sets the canvas size and frame rate ('format') or only the frame
+   * rate ('fps'), then this is cleared. Absent = fixed settings.
+   */
+  matchFirstClip?: 'format' | 'fps' | null
 }
 
 export interface DuckingSettings {

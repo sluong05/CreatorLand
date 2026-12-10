@@ -19,7 +19,7 @@ import { editorStore } from './editor'
 import { toast } from './ui'
 import { api, isDesktop } from '../platform/api'
 import { isVideoPlayable, startMediaJob } from '../features/library/mediaJobs'
-import { autosaveFileMs } from '../features/settings/appPrefs'
+import { autosaveFileMs, prefs } from '../features/settings/appPrefs'
 import { animatedMimeFor, probeAnimation } from '../features/preview/render/animatedImage'
 
 export const RECOVERY_MS = 5_000
@@ -206,9 +206,20 @@ export function loadOpened(o: OpenedProject, opts: { dirty?: boolean } = {}): vo
   }
 }
 
-export async function newProject(preset: Exclude<AspectPreset, 'custom'> = '16:9'): Promise<void> {
+/**
+ * New project. `preset` 'auto' = match the first clip added (size + frame rate);
+ * omitted = the default from Settings > General (PR-008). The frame rate comes
+ * from Settings too ('match' = the first video's rate).
+ */
+export async function newProject(preset?: Exclude<AspectPreset, 'custom'> | 'auto'): Promise<void> {
   if (!(await leaveCurrent())) return
-  const project = createProject('Untitled Project', { aspectPreset: preset, ...ASPECT_PRESETS[preset] })
+  const pr = prefs()
+  const choice = preset ?? pr.newProjectAspect
+  const aspect: Exclude<AspectPreset, 'custom'> = choice === 'auto' ? '16:9' : choice
+  const fps = pr.newProjectFps === 'match' ? 30 : pr.newProjectFps
+  const project = createProject('Untitled Project', { aspectPreset: aspect, ...ASPECT_PRESETS[aspect], fps })
+  if (choice === 'auto') project.settings.matchFirstClip = 'format'
+  else if (pr.newProjectFps === 'match') project.settings.matchFirstClip = 'fps'
   project.name = await uniqueUntitledName()
   editorStore.getState().loadProject(project, null)
   useSession.setState({ view: 'editor', hasProject: true })
