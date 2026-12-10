@@ -332,6 +332,8 @@ if (haveReal) {
   await win.click('.library__tab:has-text("AI")')
   await win.waitForSelector('[data-testid="ai-cutout-subject"]')
   await win.selectOption('[data-testid="ai-cutout-subject"]', 'object')
+  // The model list loads asynchronously (slow on 2-core CI): wait for the button to enable.
+  await win.waitForSelector('[data-testid="ai-remove-bg"]:not([disabled])', { timeout: 20000 }).catch(() => undefined)
   assert.ok(!(await win.isDisabled('[data-testid="ai-remove-bg"]')), 'object cutout enabled with an object model installed')
   await win.click('[data-testid="ai-remove-bg"]')
   await win.waitForFunction(([id, old]) => window.__clPreview.editor.getState().project.clips[id].mediaId !== old, [prodId, prodMedia], { timeout: 120000 })
