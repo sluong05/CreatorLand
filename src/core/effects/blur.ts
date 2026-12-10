@@ -347,7 +347,37 @@ export const K_ZOOM: PassKernel = {
 }
 
 /** Every pass kernel (the effect chain compiles them on first use). */
-export const PASS_KERNELS = [K_DOWN, K_GAUSS, K_UP, K_BRIGHT, K_BLOOM_MIX, K_DIR, K_ZOOM]
+/**
+ * Clarity (CO-004) composite: original S0 (straight) + P0 × 2 × (luma − blurred
+ * luma S1), weighted toward midtones (1 − (2y − 1)²) so blacks and whites don't
+ * clip. Equal offset on R, G, B keeps the hue.
+ */
+export const K_CLARITY: PassKernel = {
+  key: 'clarity:mix',
+  glsl: `vec4 c = S0(uv); vec4 b = S1(uv);
+    float y = luma(clamp(c.rgb, 0.0, 1.0));
+    float m = 2.0 * y - 1.0;
+    float d = (y - luma(b.rgb)) * P0 * 2.0 * (1.0 - m * m);
+    return vec4(c.rgb + d, c.a);`,
+  cpu(e, x, y, o, tmp) {
+    const [u, v] = center(e, x, y)
+    e.S[0](u, v, o)
+    e.S[1](u, v, tmp[0])
+    const cl = (q: number) => (q < 0 ? 0 : q > 1 ? 1 : q)
+    const l = 0.2126 * cl(o[0]) + 0.7152 * cl(o[1]) + 0.0722 * cl(o[2])
+    const lb = 0.2126 * tmp[0][0] + 0.7152 * tmp[0][1] + 0.0722 * tmp[0][2]
+    const m = 2 * l - 1
+    const d = (l - lb) * e.P[0] * 2 * (1 - m * m)
+    o[0] += d
+    o[1] += d
+    o[2] += d
+  }
+}
+
+/** Blur radius of Clarity as a fraction of the layer height. */
+export const CLARITY_SIGMA = 0.02
+
+export const PASS_KERNELS = [K_DOWN, K_GAUSS, K_UP, K_BRIGHT, K_BLOOM_MIX, K_DIR, K_ZOOM, K_CLARITY]
 
 // ---------------------------------------------------------------------------
 // Pass builders (reusable)
@@ -519,6 +549,11 @@ export const MULTIPASS: Record<string, PassPlanner> = {
   'gaussian-blur': (P, w, h) => gaussianBlurPasses('in', 'out', w, h, P[0] * h).passes,
   /** P0 threshold, P1 strength, P2 radius (fraction of layer height). */
   glow: (P, w, h) => bloomPasses('in', 'out', w, h, P[0], P[1], P[2] * h).passes,
+  /** Adjust > Clarity (internal look step). P0 amount -1..1. */
+  clarity: (P, w, h) => {
+    const b = gaussianBlurPasses('in', 0, w, h, Math.max(1, CLARITY_SIGMA * h), 1)
+    return [...b.passes, { kernel: K_CLARITY, inputs: ['in', 0], out: 'out', w, h, P: [P[0]] }]
+  },
   /** P0 strength (0..0.5). */
   'zoom-blur': (P, w, h) => zoomBlurPasses('in', 'out', w, h, P[0]).passes,
   /** P0 length (fraction of width), P1 angle (deg). */

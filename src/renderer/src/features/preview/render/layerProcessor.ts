@@ -15,7 +15,8 @@
  * (export renders through this same class).
  */
 import type { ChromaKey, ColorAdjustments, Crop, Mask } from '@core/model/types'
-import { lookIsEmpty, type Look } from '@core/effects/look'
+import { baseLuts, chainIsEmpty, lookIsEmpty, type Look } from '@core/effects/look'
+import type { Lut } from '@core/effects/lut'
 import { CURVE_LUT_SIZE, GRADE_GLSL, gradeUniforms, type GradeUniforms } from '@core/effects/colorGrade'
 import { EffectChain } from './effectChain'
 import { effectiveMaskShape, rasterMaskCoverage } from './maskRaster'
@@ -33,6 +34,7 @@ void main() {
 
 const FRAG = `#version 300 es
 precision highp float;
+precision highp sampler3D;
 in vec2 v_uv;
 out vec4 outColor;
 uniform sampler2D u_tex;
@@ -47,7 +49,7 @@ uniform float u_ckSmooth;
 uniform float u_ckSpill;
 // adjustments (-1..1 unless noted)
 uniform float u_exposure, u_brightness, u_contrast, u_saturation, u_temperature, u_tint, u_highlights, u_shadows;
-uniform float u_vibrance, u_whites, u_blacks;
+uniform float u_vibrance, u_whites, u_blacks, u_brilliance;
 uniform float u_sharpen;   // 0..1
 uniform float u_vignette;  // 0..1
 // mask: 0 none, 1 rectangle, 2 ellipse, 3 linear, 4 mirror, 5 raster coverage (u_maskTex)
@@ -63,6 +65,15 @@ uniform int u_maskInvert;
 uniform float u_radius;    // corner radius px
 uniform int u_straight;    // 1: output straight alpha (an effect chain follows)
 uniform int u_gradeOn;     // HSL / curves / wheels (core/effects/colorGrade.ts)
+// Filter before Adjust (CO-025): up to two LUTs (imported slot, filter) before the adjustments.
+uniform int u_blN;
+uniform sampler3D u_bl0;   // texture unit 5
+uniform sampler3D u_bl1;   // texture unit 6
+uniform vec4 u_blP;        // size0, mix0, size1, mix1
+vec3 baseLut(sampler3D l, float n, float m, vec3 c) {
+  vec3 g = texture(l, clamp(c, 0.0, 1.0) * ((n - 1.0) / n) + 0.5 / n).rgb;
+  return mix(c, g, m);
+}
 ${GRADE_GLSL}
 
 vec2 rgbToCbCr(vec3 c) {
@@ -99,6 +110,8 @@ void main() {
     a *= m;
   }
 
+  if (u_blN > 0) c = baseLut(u_bl0, u_blP.x, u_blP.y, c);
+  if (u_blN > 1) c = baseLut(u_bl1, u_blP.z, u_blP.w, c);
   // Colour adjustments (CPU twin: core/effects/adjust.ts adjustPixel).
   c *= exp2(u_exposure * 2.0);
   c += u_brightness * 0.3;
@@ -122,6 +135,7 @@ void main() {
   float wW = smoothstep(0.6, 1.0, y);
   float wB = 1.0 - smoothstep(0.0, 0.4, y);
   c += u_whites * 0.15 * wW * wW + u_blacks * 0.15 * wB * wB;
+  c += u_brilliance * 0.6 * y * (1.0 - y) * (1.0 - 1.6 * y);
   if (u_gradeOn == 1) c = colorGrade(clamp(c, 0.0, 1.0));
   if (u_vignette > 0.0) {
     float r = length((v_uv - 0.5) * 1.4142);
@@ -182,7 +196,7 @@ export interface PixelProcessor {
   process(source: CanvasImageSource & TexImageSource, srcW: number, srcH: number, outW: number, outH: number, p: ProcessParams, isStatic: boolean): ProcessResult
 }
 
-const ADJ_KEYS = ['exposure', 'brightness', 'contrast', 'saturation', 'temperature', 'tint', 'highlights', 'shadows', 'sharpen', 'vignette', 'vibrance', 'whites', 'blacks'] as const
+const ADJ_KEYS = ['exposure', 'brightness', 'contrast', 'saturation', 'temperature', 'tint', 'highlights', 'shadows', 'sharpen', 'vignette', 'vibrance', 'whites', 'blacks', 'brilliance'] as const
 
 /** Whether a layer needs the GPU pass (otherwise the compositor draws the source directly). */
 export function needsProcessing(p: ProcessParams): boolean {
@@ -314,7 +328,7 @@ export class LayerProcessor implements PixelProcessor {
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source)
       this.lastStatic = isStatic ? source : null
     }
-    const withLook = !lookIsEmpty(p.look)
+    const withLook = !chainIsEmpty(p.look)
     if (withLook) {
       // Base pass into the chain's first buffer; the chain draws the final result.
       this.chain.beginBase(w, h)
@@ -373,6 +387,7 @@ export class LayerProcessor implements PixelProcessor {
     gl.uniform1f(this.u('u_radius'), p.radiusPx)
     gl.uniform1i(this.u('u_straight'), withLook ? 1 : 0)
     this.setGrade(p.grade ?? null)
+    this.setBaseLuts(baseLuts(p.look))
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
     if (withLook && !maskAfter) this.chain.run(p.look!, w, h, this.canvas.height)
     else if (maskAfter) {
@@ -392,12 +407,32 @@ export class LayerProcessor implements PixelProcessor {
       gl.uniform1i(this.u('u_ckOn'), 0)
       for (const k of ADJ_KEYS) gl.uniform1f(this.u(`u_${k}`), 0)
       this.setGrade(null)
+      this.setBaseLuts([])
       gl.uniform1i(this.u('u_maskShape'), shape)
       gl.uniform1f(this.u('u_radius'), 0)
       gl.uniform1i(this.u('u_straight'), 0)
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
     }
     return { canvas: this.canvas, sx: 0, sy: 0, sw: w, sh: h }
+  }
+
+  /** LUTs applied before the adjustments (Filter before Adjust), on texture units 5 and 6. */
+  private setBaseLuts(luts: { lut: Lut; mix: number }[]): void {
+    const gl = this.gl
+    const n = Math.min(2, luts.length)
+    gl.uniform1i(this.u('u_blN'), n)
+    gl.uniform1i(this.u('u_bl0'), 5)
+    gl.uniform1i(this.u('u_bl1'), 6)
+    const P = [1, 0, 1, 0]
+    for (let i = 0; i < n; i++) {
+      const tex = this.chain.lutTexture(luts[i].lut)
+      gl.activeTexture(i === 0 ? gl.TEXTURE5 : gl.TEXTURE6)
+      gl.bindTexture(gl.TEXTURE_3D, tex)
+      P[i * 2] = luts[i].lut.size
+      P[i * 2 + 1] = luts[i].mix
+    }
+    gl.activeTexture(gl.TEXTURE0)
+    gl.uniform4f(this.u('u_blP'), P[0], P[1], P[2], P[3])
   }
 
   /** Set the color-grade uniforms; uploads the curve table when it changed (texture unit 2). */

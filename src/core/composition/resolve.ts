@@ -143,6 +143,8 @@ export interface VisualLayer {
   filter: FilterRef | null
   /** Imported LUT slot (applied before `filter`); null = none. */
   lut?: FilterRef | null
+  /** LUT slot + filter before the adjustments (CO-025). */
+  filterFirst?: boolean
   effects: Effect[]
   text?: TextProps
   /** Text only: fraction (0..1) of characters visible (typewriter animation). 1 = all. */
@@ -554,6 +556,7 @@ function buildLayer(p: Project, clip: VisualClip, t: Micros, z: number, opts: Re
   const { crop, box, reveal } = layerGeometry(p, clip, local, transition, src)
   const animState = animationAt(clip, local)
   const anim = { opacity: animState.opacity, reveal, blur: animState.blur ?? 0 }
+  const adjMix = typeof v.adjustMix === 'number' && Number.isFinite(v.adjustMix) ? Math.min(1, Math.max(0, v.adjustMix)) : 1
   const layer: VisualLayer = {
     clipId: clip.id,
     trackId: clip.trackId,
@@ -584,11 +587,12 @@ function buildLayer(p: Project, clip: VisualClip, t: Micros, z: number, opts: Re
     },
     chromaKey: v.chromaKey,
     adjustments: Object.fromEntries(
-      Object.keys(v.adjustments).map((k) => [k, ev(clip, `visual.adjustments.${k}`, local) + (k === 'blur' ? anim.blur : 0)])
+      Object.keys(v.adjustments).map((k) => [k, ev(clip, `visual.adjustments.${k}`, local) * adjMix + (k === 'blur' ? anim.blur : 0)])
     ) as unknown as ColorAdjustments,
     color: resolveColorGrade(clip, local),
     filter: v.filter,
     lut: v.lut ?? null,
+    filterFirst: v.lookOrder === 'filter-first' || undefined,
     effects: v.effects
       .filter((e) => e.enabled)
       .map((e) => ({

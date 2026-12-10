@@ -4,7 +4,8 @@
  * formula for formula, so results match within rounding. Slower (JS loop over
  * the layer's on-screen pixels) but keeps every feature working.
  */
-import { applyLookCpu, lookIsEmpty } from '@core/effects/look'
+import { applyLookCpu, baseLuts, chainIsEmpty } from '@core/effects/look'
+import { sampleLut } from '@core/effects/lut'
 import { applyGradePixel } from '@core/effects/colorGrade'
 import { adjustPixel, adjustValues } from '@core/effects/adjust'
 import { MASK_SHADER_ID, type PixelProcessor, type ProcessParams, type ProcessResult } from './layerProcessor'
@@ -94,7 +95,10 @@ export class CpuProcessor implements PixelProcessor {
     const grade = p.grade ?? null
     const gpx = [0, 0, 0]
     // With a look the mask applies AFTER it (see LayerProcessor.process).
-    const maskAfter = !lookIsEmpty(p.look) && shape > 0 ? new Float32Array(w * h) : null
+    const maskAfter = !chainIsEmpty(p.look) && shape > 0 ? new Float32Array(w * h) : null
+    // Filter before Adjust (CO-025): LUTs run here, before the adjustments.
+    const preLuts = baseLuts(p.look).slice(0, 2)
+    const lo = new Float32Array(3)
     for (let y = 0; y < h; y++) {
       for (let x = 0; x < w; x++) {
         const i = (y * w + x) * 4
@@ -125,6 +129,12 @@ export class CpuProcessor implements PixelProcessor {
             b = l + (b - l) * spill
           }
           al *= mm
+        }
+        for (const { lut, mix } of preLuts) {
+          sampleLut(lut, r, g, b, lo)
+          r += (lo[0] - r) * mix
+          g += (lo[1] - g) * mix
+          b += (lo[2] - b) * mix
         }
         cpx[0] = r
         cpx[1] = g
@@ -180,7 +190,7 @@ export class CpuProcessor implements PixelProcessor {
         d[i + 3] = al * 255
       }
     }
-    if (!lookIsEmpty(p.look)) applyLookCpu(d, w, h, p.look!)
+    if (!chainIsEmpty(p.look)) applyLookCpu(d, w, h, p.look!)
     if (maskAfter) for (let j = 0; j < maskAfter.length; j++) d[j * 4 + 3] = d[j * 4 + 3] * maskAfter[j]
     c.putImageData(img, 0, 0)
     return { canvas: this.canvas, sx: 0, sy: 0, sw: w, sh: h }

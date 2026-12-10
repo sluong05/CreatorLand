@@ -60,7 +60,7 @@ export const ATTRIBUTE_GROUPS: readonly AttributeGroupDef[] = [
   { id: 'transform', label: 'Position, size & crop', clipTypes: ['video', 'image', 'text', 'shape'], fields: ['visual.fit', 'visual.transform', 'visual.crop'], keyframePrefixes: ['visual.transform', 'visual.crop'] },
   { id: 'blend', label: 'Opacity & blend', clipTypes: ['video', 'image', 'text', 'shape', 'adjustment'], fields: ['visual.opacity', 'visual.blendMode'], keyframePrefixes: ['visual.opacity'] },
   { id: 'style', label: 'Corners, border & shadow', clipTypes: ['video', 'image', 'shape'], fields: ['visual.cornerRadius', 'visual.backgroundColor', 'visual.border', 'visual.shadow'], keyframePrefixes: [] },
-  { id: 'adjust', label: 'Adjust & colour', clipTypes: [...VIS_MEDIA, 'adjustment'], fields: ['visual.adjustments', 'visual.color'], keyframePrefixes: ['visual.adjustments', 'visual.color'] },
+  { id: 'adjust', label: 'Adjust & colour', clipTypes: [...VIS_MEDIA, 'adjustment'], fields: ['visual.adjustments', 'visual.color', 'visual.adjustMix', 'visual.lookOrder'], keyframePrefixes: ['visual.adjustments', 'visual.color'] },
   { id: 'filter', label: 'Filter', clipTypes: ['video', 'image', 'text', 'shape', 'adjustment'], fields: ['visual.filter'], keyframePrefixes: [] },
   { id: 'effects', label: 'Effects', clipTypes: ['video', 'image', 'text', 'shape', 'adjustment'], fields: ['visual.effects', 'visual.motionBlur'], keyframePrefixes: ['visual.effects'] },
   { id: 'animation', label: 'Animation', clipTypes: ['video', 'image', 'text', 'shape'], fields: ['visual.animationIn', 'visual.animationOut', 'visual.animationLoop'], keyframePrefixes: [] },

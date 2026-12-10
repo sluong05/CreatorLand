@@ -50,8 +50,11 @@ export function layerLook(L: VisualLayer, withBlur = false, H = 0): Look | null 
     // Sigma as a fraction of the layer's height (the kernels work in layer units).
     if (sigma > 0.1 && Math.abs(L.box.height) > 0) effects.push({ type: 'gaussian-blur', P: [sigma / Math.abs(L.box.height)] })
   }
-  if (!lut && !preLut && !effects.length) return null
-  return { preLut, preLutMix: L.lut?.intensity ?? 0, lut, lutMix: L.filter?.intensity ?? 0, effects, time: L.time }
+  // Adjust > Clarity (CO-004): a multi-pass step of the Adjust stage, before the LUTs.
+  const clarity = L.adjustments.clarity ?? 0
+  const pre = Math.abs(clarity) > 1e-4 ? [{ type: 'clarity' as const, P: [Math.max(-1, Math.min(1, clarity))] }] : undefined
+  if (!lut && !preLut && !effects.length && !pre) return null
+  return { preLut, preLutMix: L.lut?.intensity ?? 0, lut, lutMix: L.filter?.intensity ?? 0, effects, time: L.time, pre, lutsFirst: L.filterFirst || undefined }
 }
 
 /** Media layers blur in the pixel pass; text and shapes (and no-processor renders) use a canvas filter. */

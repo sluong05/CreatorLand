@@ -116,7 +116,9 @@ export function createColorAdjustments(): ColorAdjustments {
     vignette: 0,
     vibrance: 0,
     whites: 0,
-    blacks: 0
+    blacks: 0,
+    clarity: 0,
+    brilliance: 0
   }
 }
 
@@ -155,6 +157,8 @@ export function createVisualProps(overrides: Partial<VisualProps> = {}): VisualP
     color: createColorGrade(),
     filter: null,
     lut: null,
+    lookOrder: 'adjust-first',
+    adjustMix: 1,
     effects: [],
     animationIn: null,
     animationOut: null,
@@ -329,6 +333,7 @@ export function createAdjustmentClip(at: PlaceArgs, duration = DEFAULT_TEXT_DURA
     enabled: true,
     groupId: null,
     keyframes: {},
-    visual: createVisualProps({ fit: 'stretch' })
+    visual: createVisualProps({ fit: 'stretch' }),
+    applyTo: 'below'
   }
 }

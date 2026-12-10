@@ -86,3 +86,166 @@ describe('effect / filter segments (FX-004, FX-022)', () => {
     expect(m.clips[id].type === 'adjustment' && m.clips[id].applyTo).toBe('below')
   })
 })
+
+import { adjustPixel, adjustValues } from '../../src/core/effects/adjust'
+import { MULTIPASS } from '../../src/core/effects/blur'
+import { runPassesCpu } from '../../src/core/effects/passes'
+import { applyLookCpu, baseLuts, chainIsEmpty, lookIsEmpty, type Look } from '../../src/core/effects/look'
+import { presetLut } from '../../src/core/effects/filters'
+import { sampleLut } from '../../src/core/effects/lut'
+import { solveWhiteBalance, hexToUnit } from '../../src/core/effects/whiteBalance'
+import { setAdjustMix, setLookOrder } from '../../src/core/effects/operations'
+import { createColorAdjustments } from '../../src/core/model/factories'
+
+const lum = (d: Float32Array, i: number) => 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]
+
+describe('clarity and brilliance (CO-004)', () => {
+  it('clarity raises local contrast at an edge and keeps mean luma within 1%', () => {
+    const w = 64
+    const h = 64
+    const img = new Float32Array(w * h * 4)
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        const i = (y * w + x) * 4
+        const v = x < w / 2 ? 0.35 : 0.6
+        img[i] = img[i + 1] = img[i + 2] = v
+        img[i + 3] = 1
+      }
+    const out = runPassesCpu(MULTIPASS.clarity([0.5], w, h, 0), img, w, h)
+    const row = 32
+    const at = (d: Float32Array, x: number) => lum(d, (row * w + x) * 4)
+    const before = at(img, 33) - at(img, 30)
+    const after = at(out, 33) - at(out, 30)
+    expect(after).toBeGreaterThan(before * 1.2)
+    let m0 = 0
+    let m1 = 0
+    for (let i = 0; i < w * h * 4; i += 4) {
+      m0 += lum(img, i)
+      m1 += lum(out, i)
+    }
+    expect(Math.abs(m1 - m0) / m0).toBeLessThan(0.01)
+    // Negative clarity softens the edge.
+    const soft = runPassesCpu(MULTIPASS.clarity([-0.5], w, h, 0), img, w, h)
+    expect(at(soft, 33) - at(soft, 30)).toBeLessThan(before)
+  })
+
+  it('brilliance lifts shadows/low mids and eases bright tones', () => {
+    const a = adjustValues({ ...createColorAdjustments(), brilliance: 1 })
+    const dark = [0.2, 0.2, 0.2]
+    const bright = [0.9, 0.9, 0.9]
+    adjustPixel(a, dark)
+    adjustPixel(a, bright)
+    expect(dark[0]).toBeGreaterThan(0.25)
+    expect(bright[0]).toBeLessThan(0.9)
+    expect(dark[0]).toBeCloseTo(dark[2], 6)
+    // Absent field = 0 (older projects).
+    expect(adjustValues({}).brilliance).toBe(0)
+  })
+
+  it('clarity runs in the look before the LUTs, and the look is non-empty with clarity alone', () => {
+    const look: Look = { lut: null, lutMix: 0, effects: [], time: 0, pre: [{ type: 'clarity', P: [0.6] }] }
+    expect(lookIsEmpty(look)).toBe(false)
+    expect(chainIsEmpty(look)).toBe(false)
+    const w = 16
+    const h = 16
+    const d = new Uint8ClampedArray(w * h * 4)
+    for (let i = 0; i < d.length; i += 4) {
+      const v = (i / 4) % w < 8 ? 80 : 160
+      d[i] = d[i + 1] = d[i + 2] = v
+      d[i + 3] = 255
+    }
+    const before = d[(8 * w + 9) * 4] - d[(8 * w + 6) * 4]
+    applyLookCpu(d, w, h, look)
+    expect(d[(8 * w + 9) * 4] - d[(8 * w + 6) * 4]).toBeGreaterThan(before)
+  })
+})
+
+describe('white balance eyedropper (CO-023)', () => {
+  it('neutralises a warm grey card within 2%', () => {
+    const warm = [0.62, 0.55, 0.45]
+    const wb = solveWhiteBalance(warm, createColorAdjustments())
+    expect(wb.exact).toBe(true)
+    expect(wb.temperature).toBeLessThan(0)
+    const px = [...warm]
+    adjustPixel(adjustValues({ ...createColorAdjustments(), temperature: wb.temperature, tint: wb.tint }), px)
+    const mean = (px[0] + px[1] + px[2]) / 3
+    for (const c of px) expect(Math.abs(c - mean)).toBeLessThan(0.02)
+  })
+
+  it('accounts for the other adjustments and clamps extreme casts', () => {
+    const adj = { ...createColorAdjustments(), exposure: 0.1, contrast: 0.2, saturation: 0.3 }
+    const src = [0.45, 0.5, 0.55]
+    const wb = solveWhiteBalance(src, adj)
+    expect(wb.exact).toBe(true)
+    const px = [...src]
+    adjustPixel(adjustValues({ ...adj, temperature: wb.temperature, tint: wb.tint }), px)
+    expect(Math.abs(px[0] - px[2])).toBeLessThan(0.002)
+    expect(Math.abs(px[1] - (px[0] + px[2]) / 2)).toBeLessThan(0.002)
+    const strong = solveWhiteBalance([1, 0, 0], createColorAdjustments())
+    expect(strong.exact).toBe(false)
+    expect(Math.abs(strong.temperature)).toBeLessThanOrEqual(1)
+    expect(solveWhiteBalance([NaN, 0, 0]).exact).toBe(false)
+    expect(hexToUnit('#ff8000')).toEqual([1, 128 / 255, 0])
+    expect(hexToUnit('nope')).toBeNull()
+  })
+})
+
+describe('colour stage order and Adjust intensity (CO-025)', () => {
+  it('filter-first moves the LUTs into the base pass; adjust intensity scales the sliders', () => {
+    const { p, main } = withOverlay()
+    const c = p.clips[main] as VideoClip
+    c.visual.adjustments.exposure = 0.5
+    c.visual.filter = { presetId: 'teal-orange', intensity: 0.7 }
+    let L = resolveFrame(p, S(1)).layers.find((l) => l.clipId === main)!
+    expect(L.filterFirst).toBeFalsy()
+    expect(L.adjustments.exposure).toBeCloseTo(0.5)
+    setLookOrder(p, [main], 'filter-first')
+    setAdjustMix(p, [main], 0.5)
+    L = resolveFrame(p, S(1)).layers.find((l) => l.clipId === main)!
+    expect(L.filterFirst).toBe(true)
+    expect(L.adjustments.exposure).toBeCloseTo(0.25)
+    setAdjustMix(p, [main], 7)
+    expect((p.clips[main] as VideoClip).visual.adjustMix).toBe(1)
+    expect(() => setAdjustMix(p, [main], NaN)).toThrow()
+    expect(() => setLookOrder(p, [main], 'x' as never)).toThrow()
+    const lut = presetLut('teal-orange')!
+    const look: Look = { lut, lutMix: 0.7, effects: [], time: 0, lutsFirst: true }
+    expect(baseLuts(look).length).toBe(1)
+    expect(chainIsEmpty(look)).toBe(true)
+    expect(lookIsEmpty(look)).toBe(false)
+    // The chain leaves the pixels alone (the base pass applied the LUT).
+    const d = new Uint8ClampedArray([10, 120, 200, 255])
+    applyLookCpu(d, 1, 1, look)
+    expect(Array.from(d)).toEqual([10, 120, 200, 255])
+  })
+
+  it('order matters: LUT then exposure differs from exposure then LUT', () => {
+    const lut = presetLut('teal-orange')!
+    const adj = adjustValues({ ...createColorAdjustments(), exposure: 0.4 })
+    const o = new Float32Array(3)
+    const src = [0.3, 0.4, 0.5]
+    // adjust → LUT
+    const a = [...src]
+    adjustPixel(adj, a)
+    sampleLut(lut, a[0], a[1], a[2], o)
+    const adjustFirst = Array.from(o)
+    // LUT → adjust
+    sampleLut(lut, src[0], src[1], src[2], o)
+    const b = Array.from(o)
+    adjustPixel(adj, b)
+    expect(Math.abs(adjustFirst[0] - b[0]) + Math.abs(adjustFirst[2] - b[2])).toBeGreaterThan(0.01)
+  })
+
+  it('old projects load with adjust-first and full intensity', () => {
+    const { p, main } = withOverlay()
+    const raw = JSON.parse(JSON.stringify(p))
+    delete raw.clips[main].visual.lookOrder
+    delete raw.clips[main].visual.adjustMix
+    delete raw.clips[main].visual.adjustments.clarity
+    const m = migrateProject(raw)
+    const v = (m.clips[main] as VideoClip).visual
+    expect(v.lookOrder).toBe('adjust-first')
+    expect(v.adjustMix).toBe(1)
+    expect(v.adjustments.clarity).toBe(0)
+  })
+})

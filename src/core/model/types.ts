@@ -394,6 +394,9 @@ export interface AdjustmentClip extends ClipBase {
   applyTo?: AdjustmentApplyTo
 }
 
+/** Order of the colour stages of a clip (CO-025). */
+export type LookOrder = 'adjust-first' | 'filter-first'
+
 /** Target of an adjustment layer / effect segment. */
 export type AdjustmentApplyTo = 'below' | 'main'
 
@@ -558,6 +561,10 @@ export interface ColorAdjustments {
   whites?: number
   /** Soft-knee lift/cut of the darkest tones (absent = 0). */
   blacks?: number
+  /** Local (midtone) contrast: large-radius unsharp mask on luma, -1..1 (absent = 0). CO-004. */
+  clarity?: number
+  /** "Light sensation": adaptive lift of shadows/midtones that eases off in highlights, -1..1 (absent = 0). CO-004. */
+  brilliance?: number
 }
 
 /** The eight hue ranges of the HSL tool, in hue order. */
@@ -653,6 +660,8 @@ export type EffectType =
   | 'body-outline'
   | 'body-aura'
   | 'silhouette'
+  // Internal (not in the Effects library): Adjust > Clarity runs as this multi-pass look step.
+  | 'clarity'
   /** Legacy placeholder from the first schema; renders nothing. Use `VisualProps.filter` for LUTs. */
   | 'lut'
 
@@ -745,6 +754,14 @@ export interface VisualProps {
    * with its own intensity. Absent/null = none.
    */
   lut?: FilterRef | null
+  /**
+   * Stacking order of the colour stages (CO-025): 'adjust-first' (default:
+   * Adjust → colour grade → LUT slot → filter → effects) or 'filter-first'
+   * (LUT slot → filter → Adjust → colour grade → effects).
+   */
+  lookOrder?: LookOrder
+  /** Intensity of the Adjust section 0..1 (scales every Adjust slider; absent = 1). CO-025. */
+  adjustMix?: number
   effects: Effect[]
   animationIn: ClipAnimation | null
   animationOut: ClipAnimation | null

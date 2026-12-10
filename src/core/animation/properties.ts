@@ -36,6 +36,8 @@ export const ADJUSTMENTS: { key: string; label: string; min: number; max: number
   { key: 'shadows', label: 'Shadows', min: -1, max: 1 },
   { key: 'whites', label: 'Whites', min: -1, max: 1 },
   { key: 'blacks', label: 'Blacks', min: -1, max: 1 },
+  { key: 'brilliance', label: 'Brilliance', min: -1, max: 1 },
+  { key: 'clarity', label: 'Clarity', min: -1, max: 1 },
   { key: 'blur', label: 'Blur', min: 0, max: 1 },
   { key: 'sharpen', label: 'Sharpen', min: 0, max: 1 },
   { key: 'vignette', label: 'Vignette', min: 0, max: 1 }

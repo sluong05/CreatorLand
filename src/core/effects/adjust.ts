@@ -7,8 +7,10 @@
  * colour match also use it to predict what a set of slider values does.
  *
  * Order: exposure, brightness, contrast, saturation, vibrance, temperature,
- * tint, then highlights / shadows / whites / blacks (tone offsets keyed on
- * the luma after white balance). Output is NOT clamped (the grade and the
+ * tint, then highlights / shadows / whites / blacks / brilliance (tone
+ * offsets keyed on the luma after white balance; brilliance lifts shadows and
+ * low mids and eases bright tones down). Clarity is not per pixel: it is a
+ * look step (core/effects/blur.ts `clarity`). Output is NOT clamped (the grade and the
  * final write clamp).
  */
 import type { ColorAdjustments } from '../model/types'
@@ -33,6 +35,7 @@ export interface AdjustValues {
   shadows: number
   whites: number
   blacks: number
+  brilliance: number
 }
 
 export function adjustValues(a: Partial<ColorAdjustments> | null | undefined): AdjustValues {
@@ -51,7 +54,8 @@ export function adjustValues(a: Partial<ColorAdjustments> | null | undefined): A
     highlights: v('highlights'),
     shadows: v('shadows'),
     whites: v('whites'),
-    blacks: v('blacks')
+    blacks: v('blacks'),
+    brilliance: v('brilliance')
   }
 }
 
@@ -85,7 +89,8 @@ export function adjustPixel(a: AdjustValues, px: number[] | Float32Array, expo =
   const wW = smoothstep(0.6, 1, l)
   const wB = 1 - smoothstep(0, 0.4, l)
   const tone =
-    a.highlights * 0.25 * smoothstep(0.5, 1, l) + a.shadows * 0.25 * (1 - smoothstep(0, 0.5, l)) + a.whites * 0.15 * wW * wW + a.blacks * 0.15 * wB * wB
+    a.highlights * 0.25 * smoothstep(0.5, 1, l) + a.shadows * 0.25 * (1 - smoothstep(0, 0.5, l)) + a.whites * 0.15 * wW * wW + a.blacks * 0.15 * wB * wB +
+    a.brilliance * 0.6 * l * (1 - l) * (1 - 1.6 * l)
   px[0] = r + tone
   px[1] = g + tone
   px[2] = b + tone
