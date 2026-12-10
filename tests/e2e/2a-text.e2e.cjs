@@ -267,7 +267,8 @@ const H = 360
   // ---- TP-003 template search and categories.
   await win.fill('[data-testid="template-search"]', 'score')
   assert.ok(await win.locator('[data-testid="template-builtin-tennis-scoreboard"]').count(), 'search finds the scoreboard')
-  assert.equal(await win.locator('.template-card').count(), 1, 'only matches shown')
+  const scoreNames = await win.locator('.template-card .template-card__name').allTextContents()
+  assert.ok(scoreNames.length >= 1 && scoreNames.every((n) => /score/i.test(n)), `only matches shown: ${scoreNames}`)
   await win.fill('[data-testid="template-search"]', '')
   const allCards = await win.locator('.template-card').count()
   await win.click('[data-testid="template-cat-lower-third"]')

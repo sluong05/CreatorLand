@@ -887,7 +887,16 @@ Everything is bundled or generated locally; nothing is downloaded.
   `FrameRenderer.prepare` awaits `ensureLuts(project)` so exact/export renders never miss one.
 - **Stickers** (`core/library/stickers.ts`): original SVGs, rasterized to 512 px PNG in the
   renderer once, stored via `library:storeSticker` in `<cache>/library-stickers`, then imported
-  as normal image media on a free overlay track with the sticker's default loop.
+  as normal image media on a free overlay track with the sticker's default loop. The tennis
+  pack is drawn there too. Emoji stickers (`emoji-<codepoints>` ids, list in
+  `core/library/emoji.json`) are Noto Color Emoji SVGs in `renderer/src/assets/emoji`, loaded
+  lazily as raw text for the same rasterize → storeSticker path (built by
+  `scripts/stickers/build_emoji.py`).
+- **Bundled fonts** (`features/text/bundledFonts.ts`): WOFF2 files in
+  `renderer/src/assets/fonts` (manifest + LICENSES.txt, built by `scripts/fonts/build_fonts.py`)
+  registered as `FontFace`s in every renderer window at startup (`main.tsx`). The export worker
+  awaits `loadBundledFonts()` before drawing; the preview redraws when they finish loading. The
+  font picker lists them first, grouped by style, then the installed fonts.
 - **Sound effects** (`resources/sfx`, `main/library/sfx.ts`): bundled catalog + Opus files
   (12 sounds supplied by Steven, Dec 2026). New sounds: hand-over format in `resources/sfx/README.md`,
   added with `scripts/sfx/add_sounds.py` (merges into catalog.json, rewrites LICENSES.md).

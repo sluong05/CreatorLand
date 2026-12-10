@@ -1,13 +1,16 @@
 /**
  * Built-in sticker library: original vector artwork (SVG, 512×512) drawn for
- * CreatorLand, plus a default loop animation per sticker (`animations.ts`).
+ * CreatorLand (including the tennis pack), plus a default loop animation per
+ * sticker (`animations.ts`). Emoji stickers (Noto Color Emoji, Apache-2.0) are
+ * listed in emoji.json; their SVG files live in the renderer's assets/emoji.
  * The renderer rasterizes the SVG once to a PNG in the cache and imports it as
  * an ordinary image, so stickers go through the same compositor, effects and
  * export path as photos.
  */
 import type { AnimationPreset } from '../model/types'
+import emojiManifest from './emoji.json'
 
-export type StickerCategory = 'emoji' | 'love' | 'celebrate' | 'arrows' | 'badges' | 'shapes' | 'nature' | 'doodles'
+export type StickerCategory = 'tennis' | 'emoji' | 'love' | 'celebrate' | 'arrows' | 'badges' | 'shapes' | 'nature' | 'doodles'
 
 export interface StickerDef {
   id: string
@@ -19,6 +22,7 @@ export interface StickerDef {
 }
 
 export const STICKER_CATEGORIES: { id: StickerCategory; label: string }[] = [
+  { id: 'tennis', label: 'Tennis' },
   { id: 'emoji', label: 'Faces' },
   { id: 'love', label: 'Love' },
   { id: 'celebrate', label: 'Celebrate' },
@@ -76,11 +80,190 @@ function arrow(color: string, rot: number): string {
   )
 }
 
+
+// ---------------------------------------------------------------------------
+// Tennis pack (original artwork)
+// ---------------------------------------------------------------------------
+
+const BALL = '#d7f53a'
+const SEAM = 'fill="none" stroke="#ffffff" stroke-width="8" stroke-linecap="round"'
+
+/** Tennis ball centred on (cx, cy) with radius r (in the 200-unit viewBox). */
+function ball(cx = 100, cy = 100, r = 80): string {
+  const k = r / 80
+  return (
+    `<g transform="translate(${cx} ${cy}) scale(${f(k)})">` +
+    `<circle r="80" fill="${BALL}" ${outline}/>` +
+    `<path d="M-58 -52 Q-18 0 -58 52" ${SEAM}/><path d="M58 -52 Q18 0 58 52" ${SEAM}/>` +
+    `<path d="M-40 -58 Q-30 -66 -14 -70" fill="none" stroke="#ffffff" stroke-width="6" stroke-linecap="round" opacity=".55"/>` +
+    `</g>`
+  )
+}
+
+/** Racket pointing up, head centred on (cx, cy), rotated by `rot` degrees. */
+function racket(cx: number, cy: number, rot: number, frame = '#ff3b5c', scale = 1): string {
+  const strings: string[] = []
+  for (let x = -36; x <= 36; x += 12) strings.push(`M${x} ${-Math.round(Math.sqrt(Math.max(0, 1 - (x / 44) ** 2)) * 54)} V${Math.round(Math.sqrt(Math.max(0, 1 - (x / 44) ** 2)) * 54)}`)
+  for (let y = -48; y <= 48; y += 12) strings.push(`M${-Math.round(Math.sqrt(Math.max(0, 1 - (y / 58) ** 2)) * 40)} ${y} H${Math.round(Math.sqrt(Math.max(0, 1 - (y / 58) ** 2)) * 40)}`)
+  return (
+    `<g transform="translate(${cx} ${cy}) rotate(${rot}) scale(${scale})">` +
+    `<path d="M-8 56 L-10 92 M8 56 L10 92" stroke="#1b1b1f" stroke-width="14" stroke-linecap="round"/>` +
+    `<path d="M-8 56 L-10 92 M8 56 L10 92" stroke="${frame}" stroke-width="6" stroke-linecap="round"/>` +
+    `<rect x="-11" y="88" width="22" height="58" rx="8" fill="#2b2b33" ${outline}/>` +
+    `<path d="M-11 104 L11 112 M-11 120 L11 128" stroke="#55555f" stroke-width="4"/>` +
+    `<ellipse rx="48" ry="62" fill="rgba(255,255,255,.18)" stroke="#1b1b1f" stroke-width="20"/>` +
+    `<path d="${strings.join(' ')}" stroke="#ffffff" stroke-width="2.4" opacity=".9"/>` +
+    `<ellipse rx="48" ry="62" fill="none" stroke="${frame}" stroke-width="10"/>` +
+    `</g>`
+  )
+}
+
+function banner(text: string, bg: string, fg = '#ffffff', size = 30, w = 184): string {
+  const x = (200 - w) / 2
+  return wrap(
+    `<path d="M${x - 2} 74 L${x + 14} 100 L${x - 2} 126 H${x + w + 2} L${x + w - 14} 100 L${x + w + 2} 74 Z" fill="#1b1b1f" opacity=".25" transform="translate(4 6)"/>` +
+      `<path d="M${x - 2} 74 L${x + 14} 100 L${x - 2} 126 H${x + w + 2} L${x + w - 14} 100 L${x + w + 2} 74 Z" fill="${bg}" ${outline}/>` +
+      `<text x="100" y="${100 + size * 0.36}" font-family="Helvetica, Arial, sans-serif" font-style="italic" font-weight="900" font-size="${size}" text-anchor="middle" fill="${fg}">${text}</text>`
+  )
+}
+
+const TENNIS: StickerDef[] = [
+  { id: 'tennis-ball', name: 'Tennis Ball', category: 'tennis', loop: 'bounce', svg: wrap(ball()) },
+  { id: 'tennis-racket', name: 'Racket', category: 'tennis', loop: 'swing', svg: wrap(racket(100, 76, 20, '#ff3b5c', 0.82)) },
+  {
+    id: 'tennis-rackets-crossed',
+    name: 'Crossed Rackets',
+    category: 'tennis',
+    loop: 'pulse',
+    svg: wrap(racket(70, 74, -28, '#2b7bff', 0.72) + racket(130, 74, 28, '#ff3b5c', 0.72) + ball(100, 150, 26))
+  },
+  {
+    id: 'tennis-ball-speed',
+    name: 'Fast Ball',
+    category: 'tennis',
+    loop: 'float',
+    svg: wrap(`<path d="M14 70 H86 M4 100 H76 M18 130 H86" stroke="#ffffff" stroke-width="10" stroke-linecap="round"/>` + ball(132, 100, 56))
+  },
+  {
+    id: 'tennis-ball-bounce',
+    name: 'Ball Bounce',
+    category: 'tennis',
+    loop: 'bounce',
+    svg: wrap(`<ellipse cx="100" cy="176" rx="56" ry="10" fill="#c4622d" ${outline}/><path d="M40 168 L28 150 M160 168 L172 150 M100 160 V140" stroke="#ffffff" stroke-width="7" stroke-linecap="round"/>` + ball(100, 82, 54))
+  },
+  {
+    id: 'tennis-scoreboard',
+    name: 'Scoreboard',
+    category: 'tennis',
+    loop: 'none',
+    svg: wrap(
+      `<rect x="10" y="54" width="180" height="92" rx="10" fill="#14213d" ${outline}/>` +
+        `<path d="M14 100 H186" stroke="#2f4470" stroke-width="3"/><rect x="120" y="58" width="66" height="84" fill="#203159"/>` +
+        `<circle cx="26" cy="77" r="6" fill="${BALL}"/>` +
+        `<rect x="38" y="70" width="70" height="14" rx="3" fill="#ffffff" opacity=".9"/><rect x="38" y="115" width="58" height="14" rx="3" fill="#ffffff" opacity=".9"/>` +
+        `<g font-family="Helvetica, Arial, sans-serif" font-weight="800" font-size="24" fill="#ffffff" text-anchor="middle"><text x="134" y="86">6</text><text x="134" y="131">4</text><text x="156" y="86">3</text><text x="156" y="131">2</text></g>` +
+        `<rect x="166" y="64" width="18" height="30" rx="3" fill="${BALL}"/><rect x="166" y="108" width="18" height="30" rx="3" fill="#ffffff"/>` +
+        `<g font-family="Helvetica, Arial, sans-serif" font-weight="900" font-size="15" fill="#14213d" text-anchor="middle"><text x="175" y="85">40</text><text x="175" y="129">15</text></g>`
+    )
+  },
+  {
+    id: 'tennis-ace',
+    name: 'ACE!',
+    category: 'tennis',
+    loop: 'pulse',
+    svg: wrap(burst(BALL, 14, 68) + `<text x="100" y="118" font-family="Helvetica, Arial, sans-serif" font-style="italic" font-weight="900" font-size="54" text-anchor="middle" fill="#1b1b1f">ACE!</text>`)
+  },
+  { id: 'tennis-winner', name: 'WINNER', category: 'tennis', loop: 'pulse', svg: banner('WINNER', '#16a34a', '#ffffff', 32) },
+  { id: 'tennis-match-point', name: 'MATCH POINT', category: 'tennis', loop: 'flicker', svg: banner('MATCH POINT', '#ff2d3a', '#ffffff', 20) },
+  { id: 'tennis-break-point', name: 'BREAK POINT', category: 'tennis', loop: 'pulse', svg: banner('BREAK POINT', '#ff8a00', '#1b1b1f', 20) },
+  { id: 'tennis-set-point', name: 'SET POINT', category: 'tennis', loop: 'pulse', svg: banner('SET POINT', '#2b7bff', '#ffffff', 25) },
+  { id: 'tennis-game-set-match', name: 'GAME SET MATCH', category: 'tennis', loop: 'none', svg: banner('GAME · SET · MATCH', '#14213d', BALL, 16, 188) },
+  { id: 'tennis-deuce', name: 'DEUCE', category: 'tennis', loop: 'swing', svg: badge('DEUCE', '#c86bff', '#ffffff', 160, 36, 40) },
+  {
+    id: 'tennis-love',
+    name: 'LOVE',
+    category: 'tennis',
+    loop: 'heartbeat',
+    svg: wrap(`<g transform="translate(18 14) scale(.82)"><path d="${HEART}" fill="#ff3b5c" ${outline}/></g><text x="100" y="108" font-family="Helvetica, Arial, sans-serif" font-weight="900" font-size="38" text-anchor="middle" fill="#ffffff">LOVE</text>`)
+  },
+  {
+    id: 'tennis-out',
+    name: 'OUT!',
+    category: 'tennis',
+    loop: 'wiggle',
+    svg: wrap(`<g transform="rotate(-12 100 100)"><rect x="26" y="58" width="148" height="84" rx="14" fill="none" stroke="#ff2d3a" stroke-width="12"/><text x="100" y="124" font-family="Helvetica, Arial, sans-serif" font-weight="900" font-size="58" text-anchor="middle" fill="#ff2d3a">OUT!</text></g>`)
+  },
+  {
+    id: 'tennis-in',
+    name: 'IN',
+    category: 'tennis',
+    loop: 'bounce',
+    svg: wrap(`<circle cx="100" cy="100" r="80" fill="#16a34a" ${outline}/><text x="100" y="126" font-family="Helvetica, Arial, sans-serif" font-weight="900" font-size="76" text-anchor="middle" fill="#ffffff">IN</text><path d="M136 46 L150 60 L176 30" fill="none" stroke="#ffffff" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>`)
+  },
+  {
+    id: 'tennis-court',
+    name: 'Court',
+    category: 'tennis',
+    loop: 'none',
+    svg: wrap(
+      `<rect x="34" y="8" width="132" height="184" rx="6" fill="#3a7bd5" ${outline}/>` +
+        `<g fill="none" stroke="#ffffff" stroke-width="3"><rect x="46" y="20" width="108" height="160"/><path d="M58 20 V180 M142 20 V180 M58 62 H142 M58 138 H142 M100 62 V138"/></g>` +
+        `<path d="M38 100 H162" stroke="#ffffff" stroke-width="5" stroke-dasharray="4 3"/><circle cx="34" cy="100" r="5" fill="#1b1b1f"/><circle cx="166" cy="100" r="5" fill="#1b1b1f"/>`
+    )
+  },
+  {
+    id: 'tennis-net',
+    name: 'Net',
+    category: 'tennis',
+    loop: 'none',
+    svg: wrap(
+      `<rect x="10" y="64" width="180" height="74" fill="none"/>` +
+        `<path d="${Array.from({ length: 16 }, (_, i) => `M${18 + i * 11} 72 V136`).join(' ')} ${Array.from({ length: 6 }, (_, i) => `M16 ${80 + i * 11} H184`).join(' ')}" stroke="#ffffff" stroke-width="2" opacity=".85"/>` +
+        `<rect x="12" y="62" width="176" height="12" rx="3" fill="#ffffff" ${outline}/><rect x="6" y="56" width="10" height="92" rx="3" fill="#2b2b33" ${outline}/><rect x="184" y="56" width="10" height="92" rx="3" fill="#2b2b33" ${outline}/>`
+    )
+  },
+  {
+    id: 'tennis-trophy',
+    name: 'Champion Trophy',
+    category: 'tennis',
+    loop: 'float',
+    svg: wrap(`<path d="M56 24 H144 V70 Q144 118 100 122 Q56 118 56 70 Z" fill="#ffcf33" ${outline}/><path d="M56 40 H30 Q30 84 60 90 M144 40 H170 Q170 84 140 90" fill="none" ${outline}/><path d="M88 122 H112 V146 H88 Z" fill="#ffcf33" ${outline}/><rect x="58" y="146" width="84" height="24" rx="6" fill="#8a5a2b" ${outline}/>` + ball(100, 66, 26))
+  },
+  {
+    id: 'tennis-serve-speed',
+    name: 'Serve Speed',
+    category: 'tennis',
+    loop: 'none',
+    svg: wrap(
+      `<path d="M24 138 A76 76 0 0 1 176 138" fill="none" stroke="#1b1b1f" stroke-width="26" stroke-linecap="round"/>` +
+        `<path d="M24 138 A76 76 0 0 1 176 138" fill="none" stroke="#2f3442" stroke-width="16" stroke-linecap="round"/>` +
+        `<path d="M24 138 A76 76 0 0 1 154 84" fill="none" stroke="${BALL}" stroke-width="16" stroke-linecap="round"/>` +
+        `<path d="M100 138 L150 86" stroke="#ff2d3a" stroke-width="8" stroke-linecap="round"/><circle cx="100" cy="138" r="10" fill="#1b1b1f"/>` +
+        `<text x="100" y="178" font-family="Helvetica, Arial, sans-serif" font-weight="900" font-size="30" text-anchor="middle" fill="#ffffff" stroke="#1b1b1f" stroke-width="1.5">200 km/h</text>`
+    )
+  },
+  {
+    id: 'tennis-shot-arrow',
+    name: 'Shot Path',
+    category: 'tennis',
+    loop: 'none',
+    svg: wrap(`<path d="M24 168 Q70 20 150 60" fill="none" stroke="#ffffff" stroke-width="8" stroke-linecap="round" stroke-dasharray="2 16"/><path d="M134 34 L176 64 L130 82 Z" fill="#ffffff" ${outline}/>` + ball(24, 168, 18))
+  },
+  {
+    id: 'tennis-what-a-shot',
+    name: 'WHAT A SHOT',
+    category: 'tennis',
+    loop: 'wiggle',
+    svg: wrap(burst('#ffffff', 16, 70) + `<text x="100" y="94" font-family="Helvetica, Arial, sans-serif" font-style="italic" font-weight="900" font-size="30" text-anchor="middle" fill="#ff2d3a">WHAT A</text><text x="100" y="128" font-family="Helvetica, Arial, sans-serif" font-style="italic" font-weight="900" font-size="34" text-anchor="middle" fill="#1b1b1f">SHOT!</text>`)
+  }
+]
+
 // ---------------------------------------------------------------------------
 // Catalog
 // ---------------------------------------------------------------------------
 
 export const STICKERS: StickerDef[] = [
+  ...TENNIS,
   // Faces
   { id: 'face-smile', name: 'Smile', category: 'emoji', loop: 'bounce', svg: face('#ffd23f', eyes() + `<path d="M58 116 Q100 158 142 116" fill="none" ${outline}/>`) },
   {
@@ -269,4 +452,57 @@ export const STICKERS: StickerDef[] = [
 
 export function stickerDef(id: string): StickerDef | undefined {
   return STICKERS.find((s) => s.id === id)
+}
+
+// ---------------------------------------------------------------------------
+// Emoji stickers (Noto Color Emoji artwork, Apache-2.0)
+// ---------------------------------------------------------------------------
+
+export type EmojiCategory = 'faces' | 'hearts' | 'hands' | 'people' | 'sports' | 'symbols' | 'objects' | 'animals' | 'food'
+
+export interface EmojiDef {
+  /** Lower-case hex code points joined by '-', e.g. "1f3be" (also the SVG file name). */
+  id: string
+  char: string
+  name: string
+  cat: EmojiCategory
+}
+
+export const EMOJI = emojiManifest as EmojiDef[]
+
+export const EMOJI_CATEGORIES: { id: EmojiCategory; label: string }[] = [
+  { id: 'faces', label: 'Faces' },
+  { id: 'hearts', label: 'Hearts' },
+  { id: 'hands', label: 'Hands' },
+  { id: 'people', label: 'People' },
+  { id: 'sports', label: 'Sports & party' },
+  { id: 'symbols', label: 'Symbols' },
+  { id: 'objects', label: 'Objects' },
+  { id: 'animals', label: 'Animals & nature' },
+  { id: 'food', label: 'Food & drink' }
+]
+
+/** Default loop animation for an emoji sticker, by category. */
+export const EMOJI_LOOP: Record<EmojiCategory, AnimationPreset> = {
+  faces: 'bounce',
+  hearts: 'heartbeat',
+  hands: 'wiggle',
+  people: 'bounce',
+  sports: 'float',
+  symbols: 'pulse',
+  objects: 'swing',
+  animals: 'float',
+  food: 'float'
+}
+
+/** Sticker ids of emoji are "emoji-<code points>". */
+export function emojiDef(stickerId: string): EmojiDef | undefined {
+  if (!stickerId.startsWith('emoji-')) return undefined
+  const id = stickerId.slice(6)
+  return EMOJI.find((e) => e.id === id)
+}
+
+/** Any built-in sticker id (drawn or emoji): the ids main accepts for the raster cache. */
+export function isBuiltinSticker(id: string): boolean {
+  return !!stickerDef(id) || !!emojiDef(id)
 }

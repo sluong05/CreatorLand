@@ -19,10 +19,14 @@ interface Props {
   fonts: readonly string[]
   /** Brand-kit fonts, listed first. */
   brand?: readonly string[]
+  /** Fonts bundled with the app, by style group; listed before the installed fonts. */
+  groups?: readonly { label: string; fonts: readonly string[] }[]
+  /** Licence file URL for the bundled fonts (kept on the trigger so the build ships it). */
+  license?: string
   onChange(font: string): void
 }
 
-export function FontPicker({ value, fonts, brand = [], onChange }: Props) {
+export function FontPicker({ value, fonts, brand = [], groups = [], license, onChange }: Props) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [active, setActive] = useState(0)
@@ -46,9 +50,22 @@ export function FontPicker({ value, fonts, brand = [], onChange }: Props) {
     add('Brand fonts', brand.filter((f) => !q || f.toLowerCase().includes(q)))
     add('Favourites', s.favorites)
     add('Recent', s.recent)
-    add(query ? 'Matches' : 'All fonts', s.all)
+    if (q || !groups.length) add(query ? 'Matches' : 'All fonts', s.all)
+    else {
+      const bundled = new Set(groups.flatMap((g) => g.fonts))
+      for (const g of groups) add(g.label, [...g.fonts])
+      add('Installed fonts', s.all.filter((f) => !bundled.has(f)))
+    }
     return out
-  }, [fonts, brand, query, favorites, recent, value])
+  }, [fonts, brand, groups, query, favorites, recent, value])
+  const sections = useMemo(() => {
+    const m: [string, string[]][] = []
+    for (const r of rows) {
+      if (r.kind === 'header') m.push([r.label, []])
+      else m[m.length - 1]?.[1].push(r.font)
+    }
+    return JSON.stringify(m)
+  }, [rows])
   const fontRows = rows.map((r, i) => (r.kind === 'font' ? i : -1)).filter((i) => i >= 0)
 
   useEffect(() => {
@@ -111,6 +128,7 @@ export function FontPicker({ value, fonts, brand = [], onChange }: Props) {
         aria-expanded={open}
         data-testid="font-family"
         data-value={value}
+        data-license={license}
         style={{ fontFamily: `"${value}"` }}
         onClick={() => setOpen((o) => !o)}
       >
@@ -134,6 +152,7 @@ export function FontPicker({ value, fonts, brand = [], onChange }: Props) {
             role="listbox"
             aria-label="Fonts"
             data-count={fontRows.length}
+            data-sections={sections}
             style={{ height: Math.min(rows.length, VISIBLE_ROWS) * ROW }}
             onScroll={(e) => setScroll(e.currentTarget.scrollTop)}
           >

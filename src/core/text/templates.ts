@@ -296,6 +296,143 @@ export const BUILT_IN_TEMPLATES: GraphicTemplate[] = [
   }
 ]
 
+
+// ---------------------------------------------------------------------------
+// Tennis title pack and caption styles (bundled fonts, see features/text/bundledFonts.ts)
+// ---------------------------------------------------------------------------
+
+const INK = '#0b1220'
+const STROKE = (width: number, color = '#000000') => ({ enabled: true, color, width })
+const HARD_SHADOW = { ...SHADOW, offsetX: 0.005, offsetY: 0.007, blur: 0.002, opacity: 0.85 }
+const CAPTION_TEXT = 'Captions show the spoken words like this'
+
+/** Caption-style text: wraps, sits low in the frame, words animate with `wordStyle`. */
+function caption(props: Partial<TextProps>, y = 0.8): TextClip {
+  return text(CAPTION_TEXT, { lineHeight: 1.15, wrapWidth: 0.7, ...props }, { x: 0.5, y }, S(3))
+}
+
+export const TENNIS_TEMPLATES: GraphicTemplate[] = [
+  {
+    id: 'builtin-tennis-match-title',
+    name: 'Tennis: match title',
+    category: 'title',
+    builtIn: true,
+    items: [
+      item(0, text('Final', { fontFamily: 'Anton', fontSize: 0.16, fontWeight: 400, uppercase: true, letterSpacing: 0.03, shadow: HARD_SHADOW }, { x: 0.5, y: 0.43, in: anim('zoom-in', 0.5), out: anim('fade', 0.4) }, D)),
+      item(1, shape('rectangle', TENNIS, { x: 0.5, y: 0.545, w: 0.22, h: 0.008 }, { in: anim('slide-right', 0.45), out: anim('fade', 0.4) }, S(4.8)), 0.2),
+      item(2, text('Player A  vs  Player B', { fontFamily: 'Barlow Condensed', fontSize: 0.06, fontWeight: 700, italic: true, uppercase: true, letterSpacing: 0.04, shadow: SHADOW }, { x: 0.5, y: 0.615, in: anim('rise', 0.5), out: anim('fade', 0.4) }, S(4.6)), 0.4)
+    ]
+  },
+  {
+    id: 'builtin-tennis-highlights',
+    name: 'Tennis: highlights title',
+    category: 'title',
+    builtIn: true,
+    items: [
+      item(0, text('Match highlights', { fontFamily: 'Kanit', fontSize: 0.1, fontWeight: 900, italic: true, uppercase: true, color: INK, background: { enabled: true, color: TENNIS, opacity: 1, padding: 0.3, radius: 0.12 } }, { x: 0.5, y: 0.47, rotation: -3, in: anim('pop', 0.45), out: anim('zoom-out', 0.3) }, D)),
+      item(1, text('Round of 16  ·  Set 3', { fontFamily: 'Kanit', fontSize: 0.042, fontWeight: 600, uppercase: true, letterSpacing: 0.08, shadow: SHADOW }, { x: 0.5, y: 0.6, rotation: -3, in: anim('fade', 0.5), out: anim('fade', 0.3) }, S(4.6)), 0.35)
+    ]
+  },
+  {
+    id: 'builtin-tennis-point-of-match',
+    name: 'Tennis: point of the match',
+    category: 'title',
+    builtIn: true,
+    items: [
+      item(0, text('Point of the match', { fontFamily: 'Racing Sans One', fontSize: 0.1, fontWeight: 400, uppercase: true, color: '#ffe14d', stroke: STROKE(0.12), shadow: HARD_SHADOW }, { x: 0.5, y: 0.5, rotation: -4, in: anim('pop', 0.4), out: anim('fade', 0.3) }, S(3.5)))
+    ]
+  },
+  {
+    id: 'builtin-tennis-final-score',
+    name: 'Tennis: final score',
+    category: 'scoreboard',
+    builtIn: true,
+    items: [
+      item(0, text('Final score', { fontFamily: 'Teko', fontSize: 0.055, fontWeight: 600, uppercase: true, letterSpacing: 0.12, color: TENNIS }, { x: 0.5, y: 0.38, in: anim('fade', 0.4), out: anim('fade', 0.3) }, D)),
+      item(1, text('6-4   3-6   7-5', { fontFamily: 'Teko', fontSize: 0.15, fontWeight: 700, letterSpacing: 0.02, shadow: SHADOW }, { x: 0.5, y: 0.5, in: anim('zoom-in', 0.45), out: anim('fade', 0.3) }, D), 0.15),
+      item(2, text('Player A wins', { fontFamily: 'Barlow Condensed', fontSize: 0.045, fontWeight: 600, uppercase: true, letterSpacing: 0.06, color: '#e5e7eb' }, { x: 0.5, y: 0.625, in: anim('rise', 0.4), out: anim('fade', 0.3) }, S(4.6)), 0.4),
+      item(3, shape('rectangle', INK, { x: 0.5, y: 0.5, w: 0.5, h: 0.4 }, { radius: 0.08, opacity: 0.82, in: FADE, out: FADE }, D))
+    ]
+  },
+  {
+    id: 'builtin-tennis-set-break',
+    name: 'Tennis: set break',
+    category: 'title',
+    builtIn: true,
+    items: [
+      item(0, text('Set 2', { fontFamily: 'Russo One', fontSize: 0.12, fontWeight: 400, uppercase: true, color: INK }, { x: 0.5, y: 0.5, in: anim('pop', 0.4), out: anim('zoom-out', 0.3) }, S(3))),
+      item(1, shape('ellipse', TENNIS, { x: 0.5, y: 0.5, w: 0.3, h: 0.5333 }, { in: anim('pop', 0.35), out: anim('zoom-out', 0.3) }, S(3)))
+    ]
+  },
+  {
+    id: 'builtin-tennis-player-card',
+    name: 'Tennis: player card',
+    category: 'lower-third',
+    builtIn: true,
+    items: [
+      item(0, text('Player Name', { fontFamily: 'Barlow Condensed', fontSize: 0.07, fontWeight: 800, italic: true, uppercase: true, align: 'left', anchor: 'align' }, { x: 0.085, y: 0.785, in: anim('slide-right', 0.5), out: anim('fade', 0.3) }, S(6))),
+      item(1, text('Seed 3  ·  Country', { fontFamily: 'Barlow Condensed', fontSize: 0.036, fontWeight: 600, uppercase: true, letterSpacing: 0.05, color: INK, align: 'left', anchor: 'align' }, { x: 0.085, y: 0.855, in: anim('slide-right', 0.6), out: anim('fade', 0.3) }, S(6))),
+      item(2, shape('rectangle', TENNIS, { x: 0.2, y: 0.855, w: 0.27, h: 0.05 }, { in: anim('slide-right', 0.5), out: anim('fade', 0.3) }, S(6))),
+      item(3, shape('rectangle', INK, { x: 0.2, y: 0.79, w: 0.27, h: 0.085 }, { opacity: 0.9, in: anim('slide-right', 0.45), out: anim('fade', 0.3) }, S(6)))
+    ]
+  },
+  {
+    id: 'builtin-tennis-stat',
+    name: 'Tennis: stat line',
+    category: 'lower-third',
+    builtIn: true,
+    items: [
+      item(0, text('1st serve in', { fontFamily: 'Chakra Petch', fontSize: 0.034, fontWeight: 600, uppercase: true, letterSpacing: 0.06, color: '#cbd5e1', align: 'left', anchor: 'align' }, { x: 0.07, y: 0.12, in: FADE, out: FADE }, D)),
+      item(1, text('72%', { fontFamily: 'Chakra Petch', fontSize: 0.07, fontWeight: 700, color: TENNIS, align: 'left', anchor: 'align' }, { x: 0.07, y: 0.185, in: anim('rise', 0.4), out: FADE }, D)),
+      item(2, shape('rectangle', INK, { x: 0.135, y: 0.155, w: 0.16, h: 0.15 }, { radius: 0.1, opacity: 0.85, in: FADE, out: FADE }, D))
+    ]
+  },
+  {
+    id: 'builtin-caption-bold-pop',
+    name: 'Caption: bold pop',
+    category: 'subtitle',
+    builtIn: true,
+    items: [item(0, caption({ fontFamily: 'Montserrat', fontSize: 0.065, fontWeight: 900, uppercase: true, stroke: STROKE(0.16), shadow: HARD_SHADOW, wordStyle: { animation: 'pop', color: '#ffe14d', boxColor: '#ff2d3a', scale: 1.25 } }))]
+  },
+  {
+    id: 'builtin-caption-karaoke',
+    name: 'Caption: karaoke',
+    category: 'subtitle',
+    builtIn: true,
+    items: [item(0, caption({ fontFamily: 'Poppins', fontSize: 0.06, fontWeight: 800, stroke: STROKE(0.12), wordStyle: { animation: 'karaoke', color: TENNIS, boxColor: '#000000', scale: 1 } }))]
+  },
+  {
+    id: 'builtin-caption-box',
+    name: 'Caption: highlight box',
+    category: 'subtitle',
+    builtIn: true,
+    items: [item(0, caption({ fontFamily: 'Kanit', fontSize: 0.062, fontWeight: 800, italic: true, uppercase: true, shadow: SHADOW, wordStyle: { animation: 'box', color: INK, boxColor: TENNIS, scale: 1.08 } }))]
+  },
+  {
+    id: 'builtin-caption-clean',
+    name: 'Caption: clean',
+    category: 'subtitle',
+    builtIn: true,
+    items: [item(0, caption({ fontFamily: 'Inter', fontSize: 0.05, fontWeight: 600, background: { enabled: true, color: '#000000', opacity: 0.55, padding: 0.3, radius: 0.2 }, wordStyle: { animation: 'highlight', color: '#ffe14d', boxColor: '#000000', scale: 1 } }), 0.86)]
+  },
+  {
+    id: 'builtin-caption-comic',
+    name: 'Caption: comic',
+    category: 'subtitle',
+    builtIn: true,
+    items: [item(0, caption({ fontFamily: 'Luckiest Guy', fontSize: 0.07, fontWeight: 400, uppercase: true, color: '#ffffff', stroke: STROKE(0.18), shadow: HARD_SHADOW, wordStyle: { animation: 'bounce', color: '#4fd1ff', boxColor: '#000000', scale: 1.2 } }))]
+  },
+  {
+    id: 'builtin-caption-one-word',
+    name: 'Caption: one word',
+    category: 'subtitle',
+    builtIn: true,
+    items: [item(0, caption({ fontFamily: 'Anton', fontSize: 0.12, fontWeight: 400, uppercase: true, stroke: STROKE(0.1), shadow: HARD_SHADOW, wordStyle: { animation: 'single', color: '#ffffff', boxColor: '#000000', scale: 1.15 } }, 0.7))]
+  }
+]
+
+BUILT_IN_TEMPLATES.push(...TENNIS_TEMPLATES)
+
 /** All templates for the library: built-ins first, then the user's own. */
 export function allTemplates(user: readonly GraphicTemplate[]): GraphicTemplate[] {
   return [...BUILT_IN_TEMPLATES, ...user]

@@ -73,6 +73,10 @@ describe('built-in stickers', () => {
     const p = await storeSticker('heart', PNG_1x1)
     expect(await cachedStickerPath('heart')).toBe(p)
     expect(readFileSync(p).length).toBe(PNG_1x1.length)
+    // Emoji and tennis stickers use the same raster cache.
+    expect(await storeSticker('emoji-1f3be', PNG_1x1)).toMatch(/emoji-1f3be-v\d+\.png$/)
+    expect(await cachedStickerPath('tennis-ace')).toBeNull()
+    await expect(storeSticker('emoji-nope', PNG_1x1)).rejects.toThrow(/Unknown/)
   })
 })
 

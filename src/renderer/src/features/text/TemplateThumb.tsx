@@ -3,13 +3,14 @@
  * the preview. While `playing` (the card is hovered, TP-024) it plays the
  * template's animation in a loop, so intros/outros can be seen in the card.
  */
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { resolveFrame, type ResolvedFrame } from '@core/composition/resolve'
 import { createProject } from '@core/model/factories'
 import { insertTemplate, templateDuration, type GraphicTemplate } from '@core/text/templates'
 import { secondsToUs } from '@core/model/time'
 import type { Project } from '@core/model/types'
 import { measureText } from '../preview/textLayout'
+import { loadBundledFonts } from './bundledFonts'
 import { drawShapeLayer, drawTextLayer } from './drawText'
 
 const W = 1920
@@ -55,6 +56,15 @@ function draw(canvas: HTMLCanvasElement, c: CanvasRenderingContext2D, frame: Res
 
 export function TemplateThumb({ template, width = 160, playing = false, stillAt }: { template: GraphicTemplate; width?: number; playing?: boolean; /** Time of the still frame (default: once intros settled). */ stillAt?: number }) {
   const ref = useRef<HTMLCanvasElement>(null)
+  // Redraw once the bundled fonts have loaded (templates use them).
+  const [fontsReady, setFontsReady] = useState(false)
+  useEffect(() => {
+    let alive = true
+    void loadBundledFonts().then(() => alive && setFontsReady(true))
+    return () => {
+      alive = false
+    }
+  }, [])
   useEffect(() => {
     const canvas = ref.current
     const c = canvas?.getContext('2d')
@@ -93,7 +103,7 @@ export function TemplateThumb({ template, width = 160, playing = false, stillAt 
       cancelAnimationFrame(raf)
       delete canvas.dataset.playing
     }
-  }, [template, playing, stillAt])
+  }, [template, playing, stillAt, fontsReady])
   const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1
   return <canvas ref={ref} className="template-thumb" width={Math.round(width * dpr)} height={Math.round(((width * H) / W) * dpr)} style={{ width, height: (width * H) / W }} aria-hidden data-testid="template-thumb" />
 }

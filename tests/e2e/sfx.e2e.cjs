@@ -1,5 +1,6 @@
 /**
- * End-to-end test of the bundled sound-effects library (Steven's 12 sounds):
+ * End-to-end test of the bundled sound-effects library (Steven's 12 sounds plus
+ * 107 Freesound CC0 sounds):
  *  - a project that used a sound effect which is no longer on disk (the CC0
  *    library removed in Dec 2026) opens fine: the sound is flagged as missing
  *    media, its clip stays on the timeline and the offline mix still runs;
@@ -32,7 +33,10 @@ fs.mkdirSync(OLD_DIR, { recursive: true })
 execFileSync(require('ffmpeg-static'), ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=660:duration=1', OLD])
 
 ;(async () => {
-  assert.equal(catalog.sounds.length, 12, 'bundled library has the 12 sounds')
+  const N = catalog.sounds.length
+  assert.equal(N, 119, 'bundled library has 119 sounds')
+  const searchText = (x) => `${x.name} ${x.tags.join(' ')} ${x.desc || ''} ${x.cat}`.toLowerCase()
+  const expectHits = (q) => catalog.sounds.filter((x) => q.toLowerCase().split(/\s+/).every((w) => searchText(x).includes(w))).length
   const app = await _electron.launch({
     executablePath: require('electron'),
     args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required', '.'],
@@ -78,27 +82,28 @@ execFileSync(require('ffmpeg-static'), ['-v', 'error', '-y', '-f', 'lavfi', '-i'
   const newAudio = async () => (await clips()).filter((c) => c.type === 'audio' && c.id !== oldClipId)
   const count = async () => Number((await win.textContent('[data-testid="sound-count"]')).replace(/[^\d]/g, ''))
 
-  // ---- 2. Sounds tab lists the music loops plus the 12 bundled sounds.
+  // ---- 2. Sounds tab lists the music loops plus every bundled sound.
   await win.click('.library__tab:has-text("Sounds")')
-  await win.waitForFunction((n) => Number(document.querySelector('[data-testid="sound-count"]')?.textContent.replace(/[^\d]/g, '')) === n, MUSIC_COUNT + 12)
+  await win.waitForFunction((n) => Number(document.querySelector('[data-testid="sound-count"]')?.textContent.replace(/[^\d]/g, '')) === n, MUSIC_COUNT + N)
   assert.equal(await win.locator('[data-testid="sfx-empty"]').count(), 0, 'no empty notice')
-  assert.equal(await win.locator('[data-testid^="sound-sfx-"]').count(), 12, 'all 12 bundled sounds listed')
+  assert.equal(await win.locator('[data-testid^="sound-sfx-"]').count(), N, 'all bundled sounds listed')
   log('listed', await count(), 'sounds')
 
   // ---- 3. Categories and search.
-  for (const [label, n] of [['Tennis', 2], ['Crowd', 2], ['Pops, clicks & dings', 4]]) {
+  const inCat = (c) => catalog.sounds.filter((x) => x.cat === c).length
+  for (const [label, id] of [['Tennis', 'tennis'], ['Crowd', 'crowd'], ['Pops, clicks & dings', 'ui'], ['Hits & impacts', 'impact'], ['Comedy & reactions', 'comedy'], ['Camera & tech', 'tech']]) {
     await win.click(`.fx-chip:has-text("${label}")`)
-    assert.equal(await count(), n, `${label} category`)
+    assert.equal(await count(), inCat(id), `${label} category`)
   }
   await win.click('.fx-chip:has-text("Tennis")')
-  assert.deepEqual(
-    (await win.$$eval('[data-testid^="sound-sfx-"]', (els) => els.map((e) => e.getAttribute('data-testid')))).sort(),
-    ['sound-sfx-tennis-ball-bounce', 'sound-sfx-tennis-ball-hit']
-  )
+  const tennisRows = await win.$$eval('[data-testid^="sound-sfx-"]', (els) => els.map((e) => e.getAttribute('data-testid')))
+  for (const id of ['tennis-ball-bounce', 'tennis-ball-hit', 'tennis-smash', 'tennis-referee-whistle']) assert.ok(tennisRows.includes(`sound-sfx-${id}`), id)
   await win.click('.fx-chip:has-text("All")')
-  await win.fill('.fx-tab input[type="search"]', 'racket')
+  await win.fill('.fx-tab input[type="search"]', 'referee whistle')
   await win.waitForFunction(() => document.querySelector('[data-testid="sound-count"]').textContent.trim().startsWith('1 '))
-  await win.waitForSelector('[data-testid="sound-sfx-tennis-ball-hit"]')
+  await win.waitForSelector('[data-testid="sound-sfx-tennis-referee-whistle"]')
+  await win.fill('.fx-tab input[type="search"]', 'record scratch')
+  await win.waitForFunction((n) => Number(document.querySelector('[data-testid="sound-count"]').textContent.replace(/[^\d]/g, '')) === n, expectHits('record scratch'))
   await win.fill('.fx-tab input[type="search"]', 'whoosh')
   await win.waitForSelector('[data-testid="sound-sfx-whoosh-2"]')
   log('search + categories ok')
@@ -145,11 +150,21 @@ execFileSync(require('ffmpeg-static'), ['-v', 'error', '-y', '-f', 'lavfi', '-i'
   assert.ok(clap[0] > 0.01, `applause audible in the mix: ${clap}`)
   log('drag to timeline ok', dropped.start, clap[0].toFixed(3))
 
-  // ---- 7. Credits list the source.
+  // ---- 7. Credits list the sources, and every Freesound sound with its author.
   await win.click('.fx-credits summary')
-  assert.deepEqual(await win.$$eval('.fx-credits li', (els) => els.map((e) => e.textContent)), [
-    `${catalog.sources.steven.title} by ${catalog.sources.steven.author} (${catalog.sources.steven.license})`
-  ])
+  const credits = await win.$$eval('.fx-credits > ul:first-of-type li', (els) => els.map((e) => e.textContent))
+  for (const src of Object.values(catalog.sources)) assert.ok(credits.includes(`${src.title} by ${src.author} (${src.license})`), src.title)
+  const perSound = await win.$$eval('[data-testid="sfx-credits-per-sound"] li', (els) => els.map((e) => e.textContent))
+  assert.equal(perSound.length, 107, 'every Freesound sound credited')
+  assert.ok(perSound.includes('Referee whistle: SpliceSound (freesound.org/s/218318/)'), perSound.slice(0, 3).join(' | '))
+  // A new Freesound sound plays: + adds the tennis smash and it is audible.
+  await win.fill('.fx-tab input[type="search"]', 'smash')
+  await P((t) => window.__clPreview.editor.getState().setPlayhead(t), S(40))
+  await win.click('[data-testid="add-sound-sfx-tennis-smash"]')
+  await win.waitForFunction((old) => Object.values(window.__clPreview.editor.getState().project.clips).filter((c) => c.type === 'audio' && c.id !== old).length === 3, oldClipId)
+  const smash = await P(([a, b]) => window.__clPreview.mixRms(a, b), [S(40), S(40.3)])
+  assert.ok(smash[0] > 0.01, `tennis smash audible in the mix: ${smash}`)
+  log('credits + freesound sound ok', smash[0].toFixed(3))
 
   assert.deepEqual(errors.filter((e) => !/Autoplay|play\(\) request was interrupted/.test(e)), [], 'no renderer errors')
   await app.close()

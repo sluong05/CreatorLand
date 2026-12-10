@@ -16,6 +16,7 @@ import { toast } from '../../state/ui'
 import { NumberField } from '../../ui/NumberField'
 import { IconButton } from '../../ui/IconButton'
 import { useFonts } from './fonts'
+import { BUNDLED_FONTS, BUNDLED_FONT_LICENSES_URL } from './bundledFonts'
 import { CaptionAnimationSection } from './CaptionAnimation'
 import { FontPicker } from './FontPicker'
 import { BubbleSection, ExtraStrokes, GlowSection, GradientSection, TextColorField, TextStylePresets } from './TextLooks'
@@ -105,6 +106,13 @@ const WEIGHTS: [number, string][] = [
   [900, 'Black']
 ]
 
+/** Bundled fonts by style group, for the font picker. */
+const bundledGroups = (() => {
+  const groups = new Map<string, string[]>()
+  for (const f of BUNDLED_FONTS) groups.set(f.group, [...(groups.get(f.group) ?? []), f.family])
+  return [...groups].map(([g, fonts]) => ({ label: `CreatorLand: ${g}`, fonts }))
+})()
+
 function TextStyleSection({ clip, project }: { clip: TextClip; project: Project }) {
   const t = clip.text
   const H = project.settings.height
@@ -144,7 +152,7 @@ function TextStyleSection({ clip, project }: { clip: TextClip; project: Project 
             })
           }
         />
-        <FontPicker value={t.fontFamily} fonts={fontList} brand={brandFonts} onChange={(f) => editText(clip.id, 'Font', once('font'), (tp) => void (tp.fontFamily = f))} />
+        <FontPicker value={t.fontFamily} fonts={fontList} brand={brandFonts} groups={bundledGroups} license={BUNDLED_FONT_LICENSES_URL} onChange={(f) => editText(clip.id, 'Font', once('font'), (tp) => void (tp.fontFamily = f))} />
         <div className="prop-grid">
           <AnimatedField clip={clip} path="text.fontSize" label="Size" undoLabel="Font size" displayScale={H} precision={0} min={0.002} max={2} />
           <label className="num-field">

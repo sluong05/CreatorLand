@@ -1,4 +1,5 @@
 import { ChevronLeft, ChevronRight, Crosshair, Maximize, Pause, Play, SkipBack } from 'lucide-react'
+import { onBundledFontsLoaded } from '../text/bundledFonts'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ResolvedFrame } from '@core/composition/resolve'
 import { ASPECT_MENU, applyAspect } from '@core/composition/canvasSize'
@@ -144,6 +145,7 @@ export function PreviewPanel() {
       return cmpCache.project
     }
     let shown: number | null = null
+    const unsubFonts = onBundledFontsLoaded(() => (dirtyRef.current = true))
     let raf = 0
     let lastPlayed = 0
     const adaptiveCtl = adaptiveRef.current
@@ -328,6 +330,7 @@ export function PreviewPanel() {
       unsubHover()
       unsubSkim()
       unsubCompare()
+      unsubFonts()
       renderer.dispose()
       rendererRef.current = null
     }

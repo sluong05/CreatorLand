@@ -31,6 +31,16 @@ import { textDurationPref } from '../settings/appPrefs'
 import { FindReplace, Resplit, mergeSelected, mergeWithNext, splitCueAtCaret } from './CaptionTools'
 import './text.css'
 
+/** Built-in templates are shown in these groups (anything else follows ungrouped). */
+const TEMPLATE_GROUPS: [TemplateCategory | 'other', string][] = [
+  ['title', 'Titles'],
+  ['lower-third', 'Lower thirds'],
+  ['scoreboard', 'Scoreboards'],
+  ['subtitle', 'Captions & subtitles'],
+  ['other', 'More']
+]
+const GROUPED = new Set<string>(TEMPLATE_GROUPS.map(([c]) => c))
+
 const st = () => editorStore.getState()
 
 /** "Default text": the style saved with "Set as default" (TP-025), else the built-in one. */
@@ -217,7 +227,16 @@ function TemplatesSection() {
       <CategoryChips<never> items={[]} value={chip} onChange={setChip} library="textTemplate" />
       <ChipEmpty chip={chip} count={chosen.length} />
       {isLibraryChip(chip) && <div className="template-grid">{chosen.filter((t) => shown.includes(t)).map(card)}</div>}
-      {!isLibraryChip(chip) && shownBuiltIn.length > 0 && <div className="template-grid">{shownBuiltIn.map(card)}</div>}
+      {!isLibraryChip(chip) &&
+        TEMPLATE_GROUPS.map(([cat, label]) => {
+          const list = shownBuiltIn.filter((t) => (cat === 'other' ? !GROUPED.has(t.category) : t.category === cat))
+          return list.length ? (
+            <div key={cat} data-testid={`template-group-${cat}`}>
+              {category === 'all' && <div className="text-lib__sub">{label}</div>}
+              <div className="template-grid">{list.map(card)}</div>
+            </div>
+          ) : null
+        })}
       {!isLibraryChip(chip) && shownMine.length > 0 && (
         <>
           <div className="text-lib__sub">My templates</div>

@@ -121,7 +121,7 @@ export function Card({
       onContextMenu={onContextMenu}
     >
       <span className="fx-card__thumb">
-        {thumbNode ?? (thumb ? <img src={thumb} alt="" draggable={false} /> : children)}
+        {thumbNode ?? (thumb ? <img src={thumb} alt="" draggable={false} loading="lazy" /> : children)}
         {badge && <span className="fx-card__badge">{badge}</span>}
         {fav && <FavoriteStar kind={fav.kind} id={fav.id} name={title} />}
       </span>
