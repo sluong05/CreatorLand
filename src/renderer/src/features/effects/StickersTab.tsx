@@ -16,6 +16,7 @@ import { libraryMenu } from './libraryMenu'
 import { markUsed } from '../../state/userLibrary'
 import { BrandLogosSection } from '../brand/BrandKit'
 import { PackManager, usePacks } from './packs'
+import { useMotion } from '../settings/appPrefs'
 import { assetDragProps, type DropPlace } from './assetDrag'
 
 // Shipped with the app next to the artwork (the hint below references it so the build keeps it).
@@ -111,6 +112,8 @@ type StickerSet = 'drawn' | 'emoji'
 
 export function StickersTab() {
   const [set, setSet] = useState<StickerSet>('drawn')
+  // PR-019: animated stickers stay still with reduced motion until clicked.
+  const reducedMotion = useMotion((s) => s.reduced)
   const [cat, setCat] = useCategory<StickerCategory>()
   const [ecat, setEcat] = useCategory<EmojiCategory>()
   const [q, setQ] = useState('')
@@ -171,7 +174,7 @@ export function StickersTab() {
               const isVideo = /\.(webm|mov)$/i.test(f.name)
               return (
                 <Card key={f.path} title={f.name} thumb={isVideo ? undefined : api.media.urlFor(f.path)} onClick={() => void addStickerFile(f.path, f.name)} testId={`pack-sticker-${f.name}`} drag={assetDragProps({ kind: 'stickerFile', path: f.path, name: f.name })}>
-                  {isVideo && <video src={api.media.urlFor(f.path)} muted loop autoPlay playsInline />}
+                  {isVideo && <video src={api.media.urlFor(f.path)} muted loop autoPlay={!reducedMotion} playsInline onClick={(e) => reducedMotion && void e.currentTarget.play()} />}
                 </Card>
               )
             })}

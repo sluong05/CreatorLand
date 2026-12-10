@@ -12,6 +12,7 @@
  *  3. expose it in src/preload/index.ts.
  */
 import type { ProjectToolsApi } from './projectTools'
+import type { AppSettingsApi } from './appSettings'
 import type { BeatAnalysis, MediaKind, Project, StabilizeAnalysis, TrackSample } from '../core/model/types'
 import type { GraphicTemplate } from '../core/text/templates'
 import type { SavedTextStyle } from '../core/text/textLook'
@@ -48,6 +49,10 @@ export const IPC = {
   editTemplatesRename: 'editTemplates:rename',
   editTemplatesDelete: 'editTemplates:delete',
   editTemplatesReveal: 'editTemplates:reveal',
+  editTemplatesExport: 'editTemplates:export',
+  editTemplatesImport: 'editTemplates:import',
+  presetsFileSave: 'presetsFile:save',
+  presetsFileOpen: 'presetsFile:open',
   colorPresetsList: 'colorPresets:list',
   colorPresetsSave: 'colorPresets:save',
   colorPresetsRename: 'colorPresets:rename',
@@ -145,6 +150,8 @@ export const IPC = {
   libraryListPacks: 'library:listPacks',
   libraryImportPack: 'library:importPack',
   libraryRemovePack: 'library:removePack',
+  libraryRemovePackFile: 'library:removePackFile',
+  libraryRenamePackFile: 'library:renamePackFile',
   libraryReadLut: 'library:readLut',
   /** main -> renderer: application menu command */
   menuCommand: 'menu:command'
@@ -578,7 +585,7 @@ export interface CreatorLandApi {
     /** Audio peaks (100/s). Rejects on error. */
     waveform(path: string, opts?: { decodePath?: string }): Promise<WaveformResult>
     /** Start (or join) a background proxy/conversion job. */
-    startJob(kind: MediaJobKind, path: string, opts?: { videoPlayable?: boolean; derived?: DerivedJobSpec }): Promise<Result<MediaJob>>
+    startJob(kind: MediaJobKind, path: string, opts?: { videoPlayable?: boolean; derived?: DerivedJobSpec; /** Proxy short side: 540 (default), 720 or 1080 (PF-003). */ proxyHeight?: number }): Promise<Result<MediaJob>>
     cancelJob(jobId: string): Promise<boolean>
     onJob(cb: (job: MediaJob) => void): () => void
     /** Whether originals still exist unchanged (size compared). Registers the ones found. */
@@ -708,6 +715,10 @@ export interface CreatorLandApi {
     /** Let the user pick a folder (or files) and copy them in as a pack. Null when cancelled. */
     importPack(kind: LibraryPackKind): Promise<Result<PackInfo> | null>
     removePack(kind: LibraryPackKind, name: string): Promise<boolean>
+    /** Delete one file of a pack (CO-011). */
+    removePackFile(kind: LibraryPackKind, pack: string, file: string): Promise<boolean>
+    /** Rename one file of a pack, keeping its extension; returns the new file name (CO-011). */
+    renamePackFile(kind: LibraryPackKind, pack: string, file: string, name: string): Promise<Result<string>>
     /** Text of an imported .cube LUT, by FilterRef id `user:<pack>/<file>`. */
     readLut(id: string): Promise<Result<string>>
   }
@@ -744,6 +755,17 @@ export interface CreatorLandApi {
     delete(id: string): Promise<boolean>
     /** Open the templates folder in Finder. */
     reveal(): Promise<void>
+    /** TP-023: save dialog, then write the template and copies of its media as one .cltemplatepack file. Value null = cancelled. */
+    exportPack(id: string): Promise<Result<{ path: string; files: number; missing: number } | null>>
+    /** TP-023: open dialog for .cltemplatepack / .cltemplate files; imports them (media unpacked next to the templates). Value null = cancelled. */
+    importPacks(): Promise<Result<{ imported: EditTemplate[]; failed: string[] } | null>>
+  }
+  /** TP-023: presets and text templates as a JSON file (.clpresets). */
+  presetsFile: {
+    /** Save dialog, then write `json`. Value = path, null = cancelled. */
+    save(json: string, suggestedName: string): Promise<Result<string | null>>
+    /** Open dialog; value = the file's text, null = cancelled. */
+    open(): Promise<Result<{ name: string; text: string } | null>>
   }
   /** Offline AI tools (captions, text-to-speech, voice changer, cutout, reframe). */
   ai: AiApi
@@ -751,6 +773,8 @@ export interface CreatorLandApi {
   smartCut: SmartCutApi
   /** Covers, version history, projects folder, folder import, copy media into project, UI zoom (shared/projectTools.ts). */
   projectTools: ProjectToolsApi
+  /** Main-process settings: hardware decoding, proxy folder, native theme (shared/appSettings.ts). */
+  appSettings: AppSettingsApi
   /** Saved colour presets (Adjust + grade + LUT + filter), stored in the app data folder. */
   colorPresets: {
     list(): Promise<ColorPreset[]>

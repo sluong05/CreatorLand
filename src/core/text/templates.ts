@@ -31,6 +31,8 @@ export interface GraphicTemplate {
   category: TemplateCategory
   builtIn?: boolean
   createdAt?: string
+  /** Position among the user's templates (TP-005 reorder). */
+  order?: number
   items: TemplateItem[]
 }
 
@@ -151,6 +153,7 @@ export function parseTemplate(raw: unknown): GraphicTemplate | null {
     name: raw.name.slice(0, 120),
     category: 'custom',
     createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : undefined,
+    ...(typeof raw.order === 'number' && Number.isFinite(raw.order) ? { order: Math.max(0, Math.round(raw.order)) } : {}),
     items
   }
 }

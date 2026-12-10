@@ -2,7 +2,7 @@
  * Home dashboard: create a project (aspect presets), recover unsaved work,
  * browse projects and templates, and rename/duplicate/delete/package them.
  */
-import { ArrowLeft, Clapperboard, FolderOpen, LayoutTemplate, MonitorPlay, Plus, RotateCcw, Search, Smartphone, Sparkles, Square, Trash2, Tv, X } from 'lucide-react'
+import { ArrowLeft, Clapperboard, Copy, FolderOpen, LayoutGrid, LayoutTemplate, List, MonitorPlay, Plus, RotateCcw, Search, Smartphone, Sparkles, Square, Trash2, Tv, X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { formatDuration } from '@core/model/time'
 import type { AspectPreset } from '@core/model/types'
@@ -17,6 +17,8 @@ import { sortProjects, type ProjectSort } from './homeSort'
 import '../../styles/home.css'
 
 const SORT_KEY = 'creatorland.home.sort'
+/** PM-003: grid or list (details) view. */
+const VIEW_KEY = 'creatorland.home.view'
 const SORTS: { id: ProjectSort; label: string }[] = [
   { id: 'updated', label: 'Last edited' },
   { id: 'created', label: 'Date created' },
@@ -50,7 +52,8 @@ function ProjectCard({
   onRename,
   onRenameDone,
   selected,
-  onSelect
+  onSelect,
+  list
 }: {
   p: ProjectListing
   template: boolean
@@ -60,6 +63,8 @@ function ProjectCard({
   selected?: boolean
   /** ⌘/Ctrl-click toggles, Shift-click extends (projects only). Returns true when the click was a selection click. */
   onSelect?(e: React.MouseEvent): boolean
+  /** List view: one row with details columns (PM-003). */
+  list?: boolean
 }) {
   const run = async (r: Promise<{ ok: boolean; error?: string }>, done?: string) => {
     const res = await r
@@ -137,6 +142,23 @@ function ProjectCard({
           {p.name}
         </div>
       )}
+      {list && (
+        <>
+          <span className="project-card__col mono" data-col="duration">
+            {p.duration > 0 ? formatDuration(p.duration) : '–'}
+          </span>
+          <span className="project-card__col" data-col="modified" title={new Date(p.updatedAt).toLocaleString()}>
+            {new Date(p.updatedAt).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })}{' '}
+            {new Date(p.updatedAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}
+          </span>
+          <span className="project-card__col mono" data-col="size">
+            {fmtSize(p.fileSize) || '–'}
+          </span>
+          <span className="project-card__col" data-col="clips">
+            {p.clipCount} clip{p.clipCount === 1 ? '' : 's'}
+          </span>
+        </>
+      )}
       <div className="project-card__meta">
         {timeAgo(p.updatedAt)} · {p.clipCount} clip{p.clipCount === 1 ? '' : 's'}
         {p.fileSize != null ? ` · ${fmtSize(p.fileSize)}` : ''}
@@ -163,6 +185,15 @@ export function HomeScreen() {
   const setSort = (s: ProjectSort) => {
     setSortState(s)
     localStorage.setItem(SORT_KEY, s)
+  }
+  const [view, setViewState] = useState<'grid' | 'list'>(() => (localStorage.getItem(VIEW_KEY) === 'list' ? 'list' : 'grid'))
+  const setView = (v: 'grid' | 'list') => {
+    setViewState(v)
+    try {
+      localStorage.setItem(VIEW_KEY, v)
+    } catch {
+      /* storage unavailable */
+    }
   }
   const [selected, setSelected] = useState<string[]>([])
   const [anchor, setAnchor] = useState<string | null>(null)
@@ -227,6 +258,19 @@ export function HomeScreen() {
     }
     setSelected([])
     if (n) toast(`Moved ${n} project${n === 1 ? '' : 's'} to the Trash`, 'success')
+    refreshHome()
+  }
+
+  /** PM-004: duplicate every selected project (each copy is a new file next to its original). */
+  const duplicateSelected = async () => {
+    let n = 0
+    for (const path of selected) {
+      const r = await api.project.duplicate(path)
+      if (r.ok) n++
+      else toast(r.error, 'error')
+    }
+    setSelected([])
+    if (n) toast(`Duplicated ${n} project${n === 1 ? '' : 's'}`, 'success')
     refreshHome()
   }
 
@@ -346,6 +390,14 @@ export function HomeScreen() {
                 ))}
               </select>
             </label>
+            <div className="home__view" role="group" aria-label="View">
+              <button type="button" className={`icon-btn${view === 'grid' ? ' is-active' : ''}`} aria-label="Grid view" aria-pressed={view === 'grid'} data-testid="home-view-grid" onClick={() => setView('grid')}>
+                <LayoutGrid size={14} />
+              </button>
+              <button type="button" className={`icon-btn${view === 'list' ? ' is-active' : ''}`} aria-label="List view" aria-pressed={view === 'list'} data-testid="home-view-list" onClick={() => setView('list')}>
+                <List size={14} />
+              </button>
+            </div>
             <div className="search home__search">
               <Search size={13} />
               <input placeholder={`Search ${tab}`} value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search projects" />
@@ -368,6 +420,9 @@ export function HomeScreen() {
               ) : (
                 <>
                   <span>{selected.length} selected</span>
+                  <button type="button" className="btn btn--small" data-testid="home-duplicate-selected" onClick={() => void duplicateSelected()}>
+                    <Copy size={12} /> Duplicate
+                  </button>
                   <button type="button" className="btn btn--small" data-testid="home-trash-selected" onClick={() => setConfirmTrash(true)}>
                     <Trash2 size={12} /> Move to Trash…
                   </button>
@@ -389,7 +444,17 @@ export function HomeScreen() {
               </p>
             </div>
           ) : (
-            <div className="project-grid">
+            <div className={`project-grid${view === 'list' ? ' project-grid--list' : ''}`} data-view={view} data-testid="project-grid">
+              {view === 'list' && (
+                <div className="project-list__head" aria-hidden="true">
+                  <span />
+                  <span>Name</span>
+                  <span>Duration</span>
+                  <span>Modified</span>
+                  <span>Size</span>
+                  <span>Clips</span>
+                </div>
+              )}
               {shown.map((p) => (
                 <ProjectCard
                   key={p.path}
@@ -400,6 +465,7 @@ export function HomeScreen() {
                   onRenameDone={(v) => void renameDone(p, v)}
                   selected={selected.includes(p.path)}
                   onSelect={(e) => selectClick(p, e)}
+                  list={view === 'list'}
                 />
               ))}
             </div>

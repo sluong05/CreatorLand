@@ -73,4 +73,6 @@ export async function ensureLuts(project: Project): Promise<void> {
 export function clearUserLuts(): void {
   user.clear()
   failures.clear()
+  // Redraw: clips using a removed or renamed LUT reload it (and show "LUT unavailable").
+  for (const l of listeners) l()
 }

@@ -366,7 +366,7 @@
   padding: 1px 4px;
   border-radius: 3px;
   background: rgba(0, 0, 0, 0.6);
-  color: var(--text-0);
+  color: var(--on-accent);
 }
 .media-card__add {
   position: absolute;
@@ -384,6 +384,31 @@
   cursor: pointer;
 }
 .media-card:hover .media-card__add {
+  display: flex;
+}
+/* MI-021: star toggle; always visible when starred, on hover otherwise. */
+.media-card__star {
+  position: absolute;
+  left: 4px;
+  bottom: 4px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(0, 0, 0, 0.55);
+  color: var(--on-accent);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+}
+.media-card__star.is-on {
+  display: flex;
+  color: var(--warn);
+}
+.media-card:hover .media-card__star,
+.media-card__star:focus-visible {
   display: flex;
 }
 .media-card__name {

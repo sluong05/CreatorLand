@@ -10,17 +10,22 @@ import { addEffect } from '@core/effects/operations'
 import { useDerivedThumb, useLiveThumbSource, imageToUrl, type ThumbSource } from './liveThumbs'
 import { AnimatedThumb, useHoverPreview } from './PreviewCard'
 import { assetDragProps } from './assetDrag'
+import { useCardMotion } from '../../ui/useCardMotion'
 
 function EffectCard({ def, src }: { def: EffectDef; src: ThumbSource | null }) {
   const { hovered, onHover } = useHoverPreview(`fx:${def.type}`, (p, ids) => addEffectRecipe(p, ids, def.type), !!def.animated)
+  const motion = useCardMotion(hovered)
   const thumb = useDerivedThumb(`fx:${def.type}`, src, (img) => (def.transform ? imageToUrl(img.data, img.width, img.height) : effectThumb(img, def.type)))
   return (
     <Card
       title={def.name}
       thumb={thumb}
-      thumbNode={hovered && def.animated && src ? <AnimatedThumb src={src} type={def.type} transform={!!def.transform} /> : undefined}
+      thumbNode={motion.animate && def.animated && src ? <AnimatedThumb src={src} type={def.type} transform={!!def.transform} /> : undefined}
       badge={def.animated ? 'Animated' : undefined}
-      onClick={() => addEffectToSelection(def.type)}
+      onClick={() => {
+        motion.onPointerDown()
+        addEffectToSelection(def.type)
+      }}
       onHover={onHover}
       testId={`effect-${def.type}`}
       drag={assetDragProps({ kind: 'effect', type: def.type })}

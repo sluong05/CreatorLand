@@ -1,3 +1,4 @@
+import { useCardMotion } from '../../ui/useCardMotion'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { transitionStyle } from '@core/composition/resolve'
 import { TRANSITIONS, TRANSITION_CATEGORIES, type TransitionCategory } from '@core/effects/transitions'
@@ -152,7 +153,9 @@ function previewTransitionInPlayer(type: TransitionType, duration: number): void
 
 function TransitionCard({ type, name, onPick, onAll, duration, active, tiles }: { type: TransitionType; name: string; onPick(): void; onAll(): void; duration: number; active: boolean; tiles: Tiles | null }) {
   const ref = useRef<HTMLCanvasElement>(null)
-  const [hover, setHover] = useState(false)
+  const [hovered, setHover] = useState(false)
+  const motion = useCardMotion(hovered)
+  const hover = motion.animate
   const drag = assetDragProps(() => ({ kind: 'transition', type, duration }))
   useEffect(() => () => clearHoverPreview(`tr:${type}`), [type])
   useEffect(() => {
@@ -178,6 +181,7 @@ function TransitionCard({ type, name, onPick, onAll, duration, active, tiles }: 
       className={`fx-card${active ? ' is-active' : ''}`}
       onClick={() => {
         clearHoverPreview(`tr:${type}`)
+        motion.onPointerDown()
         onPick()
       }}
       onMouseEnter={() => {

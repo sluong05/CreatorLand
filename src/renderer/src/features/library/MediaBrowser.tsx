@@ -3,9 +3,9 @@
  * preview, proxies/conversions and relinking. Pure library logic lives in
  * core/media/library.ts; this file is UI only.
  */
-import { AlertTriangle, Check, ChevronRight, Film, Folder, FolderInput, FolderPlus, Gauge, Image as ImageIcon, Music, Plus, Search, Trash2, Upload, X } from 'lucide-react'
+import { AlertTriangle, Check, ChevronRight, Eraser, Film, Folder, FolderInput, FolderPlus, Gauge, Image as ImageIcon, Music, Plus, Search, Star, Trash2, Upload, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { usedMediaIds } from '@core/media/library'
+import { setMediaFavorite, unusedMediaIds, usedMediaIds } from '@core/media/library'
 import { useMediaView, type MediaThumbSize } from './mediaView'
 import { useThumbnails } from '../timeline/clipVisuals'
 import { addLogoPath } from '../brand/BrandKit'
@@ -116,6 +116,7 @@ function MediaCard({ m, selected, used, renaming, onSelect, onRename, onRenameDo
           ] as MenuEntry[])
         : []),
       { label: 'Preview and info', shortcut: 'Space', onSelect: () => openMediaPreview(m.id) },
+      { label: m.favorite ? 'Remove from Favorites' : 'Add to Favorites', testId: 'media-menu-favorite', onSelect: () => toggleFavorite([m.id], !m.favorite) },
       { label: 'Rename', shortcut: '↩', onSelect: onRename },
       'separator',
       ...moveTargets.map((t) => ({ label: `Move to ${t.name}`, onSelect: () => report(editorStore.getState().apply('Move media', (p) => moveMediaToFolder(p, [m.id], t.id))) })),
@@ -185,6 +186,20 @@ function MediaCard({ m, selected, used, renaming, onSelect, onRename, onRenameDo
             <span style={{ width: `${Math.round(((converting ? convert?.progress : proxy?.progress) ?? 0) * 100)}%` }} />
           </div>
         )}
+        <button
+          type="button"
+          className={`media-card__star${m.favorite ? ' is-on' : ''}`}
+          aria-label={m.favorite ? `Remove ${m.name} from Favorites` : `Add ${m.name} to Favorites`}
+          aria-pressed={!!m.favorite}
+          data-tooltip={m.favorite ? 'Starred (click to unstar)' : 'Star'}
+          data-testid="media-star"
+          onClick={(e) => {
+            e.stopPropagation()
+            toggleFavorite([m.id], !m.favorite)
+          }}
+        >
+          <Star size={12} fill={m.favorite ? 'currentColor' : 'none'} />
+        </button>
         {!m.missing && (
           <button type="button" className="media-card__add" aria-label={`Add ${m.name} to timeline`} data-tooltip="Add to timeline" onClick={(e) => { e.stopPropagation(); addMediaToTimeline(m) }}>
             <Plus size={14} />
@@ -198,6 +213,27 @@ function MediaCard({ m, selected, used, renaming, onSelect, onRename, onRenameDo
       </div>
     </div>
   )
+}
+
+/** Star / unstar media (MI-021), one undo step. */
+function toggleFavorite(ids: Id[], on: boolean): void {
+  report(editorStore.getState().apply(on ? 'Star media' : 'Unstar media', (p) => setMediaFavorite(p, ids, on)))
+}
+
+/** MI-013: remove every media item nothing in the project uses (one undo step). */
+function removeAllUnused(kinds: MediaKind[]): void {
+  const st = editorStore.getState()
+  const ids = unusedMediaIds(st.project, kinds)
+  if (!ids.length) {
+    toast('Every file in the library is used in the project')
+    return
+  }
+  const r = st.apply(`Remove ${ids.length} unused file${ids.length === 1 ? '' : 's'}`, (p) => removeMediaAssets(p, ids))
+  if (!r.ok) {
+    report(r)
+    return
+  }
+  toast(`Removed ${ids.length} unused file${ids.length === 1 ? '' : 's'} from the project. Undo brings them back.`, 'success')
 }
 
 /** Asks MediaBrowser to remove media (it confirms first when clips use any of it). */
@@ -314,8 +350,9 @@ export function MediaBrowser({ kinds }: { kinds: MediaKind[] }) {
   const currentFolder = folderId && project.mediaFolders[folderId] ? folderId : null
   useEffect(() => setImportFolder(currentFolder), [currentFolder])
 
-  const searching = query.trim().length > 0 || filter === 'missing' || filter === 'used' || filter === 'unused'
-  const usedIds = useMemo(() => usedMediaIds(project), [project.clips]) // eslint-disable-line react-hooks/exhaustive-deps
+  const searching = query.trim().length > 0 || filter === 'missing' || filter === 'used' || filter === 'unused' || filter === 'favorites'
+  const usedIds = useMemo(() => usedMediaIds(project), [project])
+  const unusedCount = useMemo(() => Object.values(project.media).filter((m) => !usedIds.has(m.id) && kinds.includes(m.kind)).length, [project.media, usedIds, kinds])
   const view = useMediaView()
   const items = useMemo(() => queryMedia(project, { query, sort, filter, kinds, folderId: searching ? undefined : currentFolder }), [project, query, sort, filter, kinds, currentFolder, searching])
   const folders = useMemo(() => (searching || kinds.length < 3 ? [] : childFolders(project, currentFolder)), [project, currentFolder, searching, kinds])
@@ -368,6 +405,8 @@ export function MediaBrowser({ kinds }: { kinds: MediaKind[] }) {
     const moveTargets = [{ id: null as Id | null, name: 'Media (top level)' }, ...Object.values(project.mediaFolders).map((f) => ({ id: f.id as Id | null, name: folderPath(project, f.id).map((x) => x.name).join(' / ') }))].slice(0, 12)
     return [
       { label: `Add ${n} to timeline at playhead`, onSelect: () => addSelectionToTimeline(ids) },
+      { label: `Add ${n} to Favorites`, onSelect: () => toggleFavorite(ids, true) },
+      { label: `Remove ${n} from Favorites`, onSelect: () => toggleFavorite(ids, false) },
       { label: `Create proxies (${videos} video${videos === 1 ? '' : 's'})`, disabled: videos === 0, onSelect: () => void proxiesForSelection(ids) },
       'separator',
       ...(kinds.length === 3 ? moveTargets.map((t) => ({ label: `Move ${n} to ${t.name}`, onSelect: () => report(editorStore.getState().apply(`Move ${n} files`, (p) => moveMediaToFolder(p, ids, t.id))) })) : []),
@@ -464,6 +503,7 @@ export function MediaBrowser({ kinds }: { kinds: MediaKind[] }) {
           <option value="missing">Missing</option>
           <option value="used">Used on timeline</option>
           <option value="unused">Not used yet</option>
+          <option value="favorites">Favorites</option>
         </select>
         <select value={sort} onChange={(e) => setSort(e.target.value as MediaSort)} aria-label="Sort media">
           <option value="date">Newest</option>
@@ -472,6 +512,9 @@ export function MediaBrowser({ kinds }: { kinds: MediaKind[] }) {
           <option value="size">File size</option>
           <option value="type">Type</option>
         </select>
+        <button type="button" className="icon-btn" aria-label="Remove all unused media" data-tooltip={`Remove all unused media (${unusedCount})`} disabled={unusedCount === 0} onClick={() => removeAllUnused(kinds)} data-testid="media-remove-all-unused">
+          <Eraser size={14} />
+        </button>
         <span className="media-view-options">
           <select value={view.mode === 'list' ? 'list' : view.size} onChange={(e) => (e.target.value === 'list' ? view.set({ mode: 'list' }) : view.set({ mode: 'grid', size: e.target.value as MediaThumbSize }))} aria-label="Media view" data-testid="media-view-select" data-tooltip="Thumbnail size or list view">
             <option value="small">Small</option>

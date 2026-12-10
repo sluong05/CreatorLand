@@ -9,7 +9,7 @@
  * Packs are COPIES, so removing a pack never touches the user's originals and
  * projects keep working when the source folder moves.
  */
-import { copyFile, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, extname, join, normalize, sep } from 'node:path'
 import { encodeWav, renderSound, soundDef } from '../../core/audio/synth'
 import { isBuiltinSticker } from '../../core/library/stickers'
@@ -180,6 +180,44 @@ export async function removePack(kind: LibraryPackKind, name: string): Promise<b
   if (!(await stat(dir).catch(() => null))) return false
   await rm(dir, { recursive: true, force: true })
   return true
+}
+
+/** A file directly inside one pack of `kind` (validated), or null. */
+function packFilePath(kind: LibraryPackKind, pack: string, file: string): string | null {
+  if (!pack || !file || /[\\/\0]/.test(pack) || /[\\/\0]/.test(file) || pack.startsWith('.') || file.startsWith('.')) return null
+  const root = normalize(packKindDir(kind))
+  const p = normalize(join(root, pack, file))
+  return p.startsWith(root + sep) && hasExt(kind, p) ? p : null
+}
+
+/** Delete one file from a pack (CO-011: one imported LUT). An emptied pack folder is removed too. */
+export async function removePackFile(kind: LibraryPackKind, pack: string, file: string): Promise<boolean> {
+  const p = packFilePath(kind, pack, file)
+  if (!p || !(await stat(p).catch(() => null))) return false
+  await rm(p, { force: true })
+  const dir = join(packKindDir(kind), pack)
+  if (!(await walk(dir)).some((f) => hasExt(kind, f))) await rm(dir, { recursive: true, force: true })
+  return true
+}
+
+/**
+ * Rename one file in a pack (CO-011), keeping its extension. Returns the new
+ * file name. Refuses names that are taken or empty.
+ */
+export async function renamePackFile(kind: LibraryPackKind, pack: string, file: string, newName: string): Promise<string> {
+  const from = packFilePath(kind, pack, file)
+  if (!from || !(await stat(from).catch(() => null))) throw new Error('That file is no longer in the library')
+  const ext = extname(file)
+  const raw = newName.trim().replace(new RegExp(`\\${ext}$`, 'i'), '').trim()
+  if (!raw) throw new Error('Enter a name')
+  const stem = safeName(raw)
+  const name = `${stem}${ext}`
+  if (name === file) return name
+  const to = packFilePath(kind, pack, name)
+  if (!to) throw new Error('That name cannot be used')
+  if (name.toLowerCase() !== file.toLowerCase() && (await stat(to).catch(() => null))) throw new Error(`“${stem}” already exists in this pack`)
+  await rename(from, to)
+  return name
 }
 
 /** `user:<pack>/<file>` -> absolute path inside the LUT library (validated). */

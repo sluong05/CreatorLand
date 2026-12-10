@@ -38,6 +38,7 @@ import { clipMenu, laneMenu, rulerMenu } from './menus'
 import { useTimelineUi } from './timelineUi'
 import { MAX_ZOOM, MIN_ZOOM } from '@core/store/editorStore'
 import { editorStore, useEditor } from '../../state/editor'
+import { useRulerAria } from './rulerAria'
 import { usePrefs } from '../settings/appPrefs'
 import { TIMELINE_ZOOM_FIT_EVENT, runCommand, toastInserted } from '../../app/commands'
 import { IconButton } from '../../ui/IconButton'
@@ -174,6 +175,10 @@ export function TimelinePanel() {
   const density = usePrefs((s) => s.trackDensity ?? 'normal')
   setTrackDensityScale(TRACK_DENSITY_SCALE[density])
   const scrollRef = useRef<HTMLDivElement>(null)
+  // PR-018: the ruler is a slider for screen readers (value = playhead), with a live timecode.
+  const rulerRef = useRef<HTMLDivElement>(null)
+  const rulerLiveRef = useRef<HTMLSpanElement>(null)
+  useRulerAria(rulerRef, rulerLiveRef)
   const drag = useRef<DragState | null>(null)
   const [snapLine, setSnapLine] = useState<Micros | null>(null)
   const [newTrackHint, setNewTrackHint] = useState<'above' | 'below' | null>(null)
@@ -1072,7 +1077,19 @@ export function TimelinePanel() {
             <div className="timeline__corner" style={{ width: HEADER_W }}>
               <span className="mono">{project.tracks.length} tracks</span>
             </div>
-            <div className="timeline__ruler" style={{ width: contentWidth }} onPointerDown={onRulerDown} onContextMenu={onRulerContextMenu}>
+            <div
+              className="timeline__ruler"
+              style={{ width: contentWidth }}
+              onPointerDown={onRulerDown}
+              onContextMenu={onRulerContextMenu}
+              ref={rulerRef}
+              role="slider"
+              tabIndex={0}
+              aria-label="Playhead position"
+              aria-orientation="horizontal"
+              data-testid="timeline-ruler"
+            >
+              <span className="sr-only" aria-live="polite" ref={rulerLiveRef} data-testid="playhead-live" />
               {range && (
                 <div
                   className="ruler-range"
@@ -1095,6 +1112,8 @@ export function TimelinePanel() {
                   data-marker-id={m.id}
                   style={{ left: toX(m.time, pps), borderTopColor: m.color }}
                   title={`${m.label || 'Marker'} · ${formatTimecode(m.time, fps)}`}
+                  role="img"
+                  aria-label={`Marker ${m.label || ''} at ${formatTimecode(m.time, fps)}`.replace('  ', ' ')}
                   onPointerDown={onMarkerDown(m)}
                   onDoubleClick={() => setRenamingMarker(m.id)}
                   onContextMenu={markerMenu(m)}

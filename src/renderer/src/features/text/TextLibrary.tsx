@@ -2,6 +2,10 @@
  * Left-panel "Text" tab: quick text, templates (built-in + saved), shapes and
  * the subtitle editor with SRT import/export.
  */
+import { exportPresets, importPresets } from '../templates/templateFiles'
+import { usePrefs } from '../settings/appPrefs'
+import { captionStyleFor } from '../ai/aiActions'
+import { useCardMotion } from '../../ui/useCardMotion'
 import { Circle, Download, Merge, Minus, MoveRight, Plus, Square, Star, Trash2, Triangle, Upload } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createShapeClip, createTextClip } from '@core/model/factories'
@@ -21,7 +25,7 @@ import { toast } from '../../state/ui'
 import { api } from '../../platform/api'
 import { openContextMenu, type MenuEntry } from '../../ui/ContextMenu'
 import { TemplateThumb } from './TemplateThumb'
-import { useUserTemplates } from './userTemplates'
+import { orderedUserTemplates, useUserTemplates } from './userTemplates'
 import { assetDragProps } from '../effects/assetDrag'
 import { clearHoverPreview, setHoverPreview } from '../effects/hoverPreview'
 import { CategoryChips, ChipEmpty, FavoriteStar, isLibraryChip, useCategory, useChipItems } from '../effects/LibraryGrid'
@@ -104,7 +108,9 @@ function templatePreview(tpl: GraphicTemplate, key: string) {
 }
 
 function TemplateCard({ tpl, onInsert, onDelete }: { tpl: GraphicTemplate; onInsert(): void; onDelete?(): void }) {
-  const [hover, setHover] = useState(false)
+  const [hovered, setHover] = useState(false)
+  const [renaming, setRenaming] = useState(false)
+  const motion = useCardMotion(hovered)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const key = `tpl:${tpl.id}`
   const stop = () => {
@@ -113,13 +119,52 @@ function TemplateCard({ tpl, onInsert, onDelete }: { tpl: GraphicTemplate; onIns
     clearHoverPreview(key)
   }
   useEffect(() => stop, []) // eslint-disable-line react-hooks/exhaustive-deps
+  // TP-005: rename / duplicate / reorder the user's own templates.
+  const mine = !tpl.builtIn
+  const userItems: MenuEntry[] = mine
+    ? [
+        'separator',
+        { label: 'Rename…', testId: 'text-tpl-rename', onSelect: () => setRenaming(true) },
+        { label: 'Duplicate', testId: 'text-tpl-duplicate', onSelect: () => void useUserTemplates.getState().duplicate(tpl.id).then((r) => (r.ok ? toast(`Saved “${r.name}”`, 'success') : toast(r.error, 'error'))) },
+        { label: 'Move to front', testId: 'text-tpl-first', onSelect: () => void useUserTemplates.getState().move(tpl.id, -Infinity) },
+        { label: 'Move earlier', testId: 'text-tpl-earlier', onSelect: () => void useUserTemplates.getState().move(tpl.id, -1) },
+        { label: 'Move later', testId: 'text-tpl-later', onSelect: () => void useUserTemplates.getState().move(tpl.id, 1) }
+      ]
+    : []
+  if (renaming)
+    return (
+      <div className="template-card template-card--renaming" data-testid={`template-${tpl.id}`}>
+        <TemplateThumb template={tpl} />
+        <input
+          className="template-card__rename"
+          autoFocus
+          defaultValue={tpl.name}
+          aria-label="Template name"
+          data-testid="text-tpl-rename-input"
+          onFocus={(e) => e.target.select()}
+          onKeyDown={(e) => {
+            e.stopPropagation()
+            if (e.key === 'Enter') (e.target as HTMLInputElement).blur()
+            if (e.key === 'Escape') setRenaming(false)
+          }}
+          onBlur={(e) => {
+            setRenaming(false)
+            const v = e.target.value.trim()
+            if (v && v !== tpl.name) void useUserTemplates.getState().rename(tpl.id, v).then((r) => !r.ok && toast(r.error, 'error'))
+          }}
+        />
+      </div>
+    )
   return (
     <button
       type="button"
       className="template-card"
       data-testid={`template-${tpl.id}`}
       {...assetDragProps({ kind: 'textTemplate', id: tpl.id })}
-      onClick={onInsert}
+      onClick={() => {
+        motion.onPointerDown()
+        onInsert()
+      }}
       data-tooltip={`Add “${tpl.name}” at the playhead`}
       onMouseEnter={() => {
         setHover(true)
@@ -148,12 +193,12 @@ function TemplateCard({ tpl, onInsert, onDelete }: { tpl: GraphicTemplate; onIns
                 setTimeout(() => window.addEventListener('pointerdown', end, true), 0)
               }
             },
-            extra: onDelete ? ['separator', { label: 'Delete template', danger: true, onSelect: onDelete }] : undefined
+            extra: [...userItems, ...(onDelete ? (['separator', { label: 'Delete template', danger: true, onSelect: onDelete }] as MenuEntry[]) : [])]
           })
         )
       }
     >
-      <TemplateThumb template={tpl} playing={hover} />
+      <TemplateThumb template={tpl} playing={motion.animate} />
       <FavoriteStar kind="textTemplate" id={tpl.id} name={tpl.name} />
       <span className="template-card__name">{tpl.name}</span>
     </button>
@@ -173,7 +218,8 @@ function Section({ title, children, actions }: { title: string; children: React.
 }
 
 function TemplatesSection() {
-  const user = useUserTemplates((s) => s.templates)
+  const userRaw = useUserTemplates((s) => s.templates)
+  const user = useMemo(() => orderedUserTemplates(userRaw), [userRaw])
   const load = useUserTemplates((s) => s.load)
   const save = useUserTemplates((s) => s.save)
   const remove = useUserTemplates((s) => s.remove)
@@ -257,6 +303,14 @@ function TemplatesSection() {
           Save
         </button>
       </div>
+      <div className="text-lib__share">
+        <button type="button" className="btn btn--small" disabled={!user.length} data-testid="text-tpl-export" onClick={() => void exportPresets(['textTemplates'], 'Text templates')} data-tooltip="Save your templates to a .clpresets file">
+          Export…
+        </button>
+        <button type="button" className="btn btn--small" data-testid="text-tpl-import" onClick={() => void importPresets()} data-tooltip="Add templates and presets from a .clpresets file">
+          Import…
+        </button>
+      </div>
     </Section>
   )
 }
@@ -289,7 +343,9 @@ function SubtitlesSection() {
     const file = r.value
     const ext = file.ext || 'srt'
     const cuesIn = parseSubtitles(file.content, ext)
-    const res = st().apply(`Import ${file.name}.${ext}`, (p) => importSubtitleCues(p, cuesIn, { name: file.name }))
+    // PR-022: imported subtitles take the default caption style's look (Settings › Editing).
+    const style = captionStyleFor(usePrefs.getState().defaultCaptionStyle)
+    const res = st().apply(`Import ${file.name}.${ext}`, (p) => importSubtitleCues(p, cuesIn, { name: file.name, ...(style ? { style: style.text } : {}) }))
     if (!res.ok) return toast(res.error, 'error')
     setTrackId(res.value.trackId)
     toast(`Imported ${res.value.clipIds.length} subtitles${res.value.adjusted ? ` (${res.value.adjusted} retimed to avoid overlaps)` : ''}`, 'success')

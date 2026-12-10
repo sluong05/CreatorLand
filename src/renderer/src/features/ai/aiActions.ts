@@ -211,7 +211,7 @@ export async function generateCaptions(opts: { modelId: AiModelId; language?: st
 }
 
 /** A built-in caption style, or one the user saved (`user:<id>`, TP-013). */
-function captionStyleFor(id: string | undefined): CaptionStylePreset | null {
+export function captionStyleFor(id: string | undefined): CaptionStylePreset | null {
   if (id?.startsWith('user:')) {
     const saved = useTextStyles.getState().styles.find((s) => s.id === id.slice(5))
     if (!saved) return null

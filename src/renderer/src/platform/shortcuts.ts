@@ -280,7 +280,7 @@ export const MENU_RESERVED: Readonly<Record<string, CommandId | MenuOnlyItem>> =
 }
 
 /** Commands that still fire while a text field is focused. */
-const GLOBAL_COMMANDS: ReadonlySet<CommandId> = new Set(['save', 'export'])
+const GLOBAL_COMMANDS: ReadonlySet<CommandId> = new Set(['save', 'export', 'focusNextPanel', 'focusPrevPanel'])
 
 const STORAGE_KEY = 'creatorland.shortcuts.v1'
 

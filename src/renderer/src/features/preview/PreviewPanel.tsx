@@ -480,7 +480,7 @@ export function PreviewPanel() {
       </div>
       <div className={`preview__stage${zoom === 'fit' ? '' : ' preview__stage--scroll'}`} ref={stageRef} onMouseDown={(e) => e.target === e.currentTarget && editorStore.getState().clearSelection()}>
         <div className="preview__canvas-wrap" style={{ width: cssW, height: cssH }}>
-          <canvas ref={canvasRef} className="preview__canvas" width={backW} height={backH} style={{ width: cssW, height: cssH }} data-testid="preview-canvas" />
+          <canvas ref={canvasRef} className="preview__canvas" width={backW} height={backH} style={{ width: cssW, height: cssH }} data-testid="preview-canvas" role="img" aria-label="Video preview" />
           <CanvasOverlay width={cssW} height={cssH} viewScale={viewScale} />
           {compare && <CompareDivider width={cssW} />}
           <PreviewRulers width={cssW} height={cssH} viewScale={viewScale} />

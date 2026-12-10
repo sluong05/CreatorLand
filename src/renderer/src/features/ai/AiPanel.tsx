@@ -3,6 +3,7 @@
  * background removal and auto reframe, plus the optional model downloads.
  * Everything runs on this computer.
  */
+import { usePrefs } from '../settings/appPrefs'
 import { useEffect, useMemo, useState } from 'react'
 import { Captions, Crop, Crosshair, Download, FolderOpen, Mic, PersonStanding, RotateCw, Scissors, ShieldCheck, Trash2, Wand2, X } from 'lucide-react'
 import { CAPTION_LANGUAGES, CAPTION_LENGTHS } from '@core/ai/captions'
@@ -139,7 +140,8 @@ export function AiPanel() {
   const [speechModel, setSpeechModel] = useState<AiModelId | ''>('')
   const [language, setLanguage] = useState('')
   const [translate, setTranslate] = useState(false)
-  const [captionStyle, setCaptionStyle] = useState(CAPTION_STYLE_PRESETS[0].id)
+  // PR-022: starts with the default caption style from Settings › Editing.
+  const [captionStyle, setCaptionStyle] = useState(() => usePrefs.getState().defaultCaptionStyle)
   const [captionLength, setCaptionLength] = useState('standard')
   const [captionChars, setCaptionChars] = useState<number | null>(null)
   const [replaceCaptions, setReplaceCaptions] = useState(true)

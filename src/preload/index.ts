@@ -10,6 +10,7 @@ import { mediaUrl } from '../shared/mediaFormats'
 import { AI_IPC, type AiJob } from '../shared/ai'
 import { SMART_CUT_IPC, type SceneProgress } from '../shared/smartCut'
 import { PROJECT_TOOLS_IPC } from '../shared/projectTools'
+import { APP_SETTINGS_IPC } from '../shared/appSettings'
 
 const api: CreatorLandApi = {
   app: {
@@ -149,6 +150,8 @@ const api: CreatorLandApi = {
     listPacks: (kind) => ipcRenderer.invoke(IPC.libraryListPacks, kind),
     importPack: (kind) => ipcRenderer.invoke(IPC.libraryImportPack, kind),
     removePack: (kind, name) => ipcRenderer.invoke(IPC.libraryRemovePack, kind, name),
+    removePackFile: (kind, pack, file) => ipcRenderer.invoke(IPC.libraryRemovePackFile, kind, pack, file),
+    renamePackFile: (kind, pack, file, name) => ipcRenderer.invoke(IPC.libraryRenamePackFile, kind, pack, file, name),
     readLut: (id) => ipcRenderer.invoke(IPC.libraryReadLut, id)
   },
   menu: {
@@ -175,7 +178,13 @@ const api: CreatorLandApi = {
     save: (t) => ipcRenderer.invoke(IPC.editTemplatesSave, t),
     rename: (id, name) => ipcRenderer.invoke(IPC.editTemplatesRename, id, name),
     delete: (id) => ipcRenderer.invoke(IPC.editTemplatesDelete, id),
-    reveal: () => ipcRenderer.invoke(IPC.editTemplatesReveal)
+    reveal: () => ipcRenderer.invoke(IPC.editTemplatesReveal),
+    exportPack: (id) => ipcRenderer.invoke(IPC.editTemplatesExport, id),
+    importPacks: () => ipcRenderer.invoke(IPC.editTemplatesImport)
+  },
+  presetsFile: {
+    save: (json, name) => ipcRenderer.invoke(IPC.presetsFileSave, json, name),
+    open: () => ipcRenderer.invoke(IPC.presetsFileOpen)
   },
   colorPresets: {
     list: () => ipcRenderer.invoke(IPC.colorPresetsList),
@@ -229,6 +238,15 @@ const api: CreatorLandApi = {
       if (Number.isFinite(f)) webFrame.setZoomFactor(Math.min(1.5, Math.max(0.8, f)))
     },
     getZoom: () => webFrame.getZoomFactor()
+  },
+  appSettings: {
+    get: () => ipcRenderer.invoke(APP_SETTINGS_IPC.get),
+    setHardwareDecoding: (on) => ipcRenderer.invoke(APP_SETTINGS_IPC.setHardwareDecoding, on),
+    chooseProxyFolder: () => ipcRenderer.invoke(APP_SETTINGS_IPC.chooseProxyFolder),
+    resetProxyFolder: () => ipcRenderer.invoke(APP_SETTINGS_IPC.resetProxyFolder),
+    setTheme: (source) => ipcRenderer.invoke(APP_SETTINGS_IPC.setTheme, source),
+    relaunch: () => ipcRenderer.invoke(APP_SETTINGS_IPC.relaunch),
+    reset: () => ipcRenderer.invoke(APP_SETTINGS_IPC.reset)
   }
 }
 

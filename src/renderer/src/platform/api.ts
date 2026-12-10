@@ -10,6 +10,8 @@ import { emptyUserLibrary } from '@core/library/userLibrary'
 const NEEDS_DESKTOP = { ok: false as const, error: 'This feature needs the desktop app' }
 const unavailable = () => Promise.reject(new Error('This feature needs the desktop app'))
 
+const WEB_APP_SETTINGS = { hardwareDecoding: true, hardwareDecodingActive: true, proxyFolder: '', proxyFolderCustom: false, proxyFolderUnavailable: false }
+
 const browserStub: CreatorLandApi = {
   app: {
     getInfo: unavailable,
@@ -102,7 +104,13 @@ const browserStub: CreatorLandApi = {
     save: async () => NEEDS_DESKTOP,
     rename: async () => NEEDS_DESKTOP,
     delete: async () => false,
-    reveal: async () => undefined
+    reveal: async () => undefined,
+    exportPack: async () => NEEDS_DESKTOP,
+    importPacks: async () => NEEDS_DESKTOP
+  },
+  presetsFile: {
+    save: async () => NEEDS_DESKTOP,
+    open: async () => NEEDS_DESKTOP
   },
   colorPresets: {
     list: async () => [],
@@ -147,6 +155,15 @@ const browserStub: CreatorLandApi = {
     setZoom: () => undefined,
     getZoom: () => 1
   },
+  appSettings: {
+    get: async () => WEB_APP_SETTINGS,
+    setHardwareDecoding: async () => WEB_APP_SETTINGS,
+    chooseProxyFolder: async () => null,
+    resetProxyFolder: async () => WEB_APP_SETTINGS,
+    setTheme: async () => undefined,
+    relaunch: async () => undefined,
+    reset: async () => WEB_APP_SETTINGS
+  },
   library: {
     soundPath: async () => ({ ok: false, error: 'This feature needs the desktop app' }),
     sfxCatalog: async () => ({ version: 0, license: '', categories: [], sources: {}, sounds: [] }),
@@ -156,6 +173,8 @@ const browserStub: CreatorLandApi = {
     listPacks: async () => [],
     importPack: async () => null,
     removePack: async () => false,
+    removePackFile: async () => false,
+    renamePackFile: async () => ({ ok: false, error: 'This feature needs the desktop app' }),
     readLut: async () => ({ ok: false, error: 'This feature needs the desktop app' })
   }
 }

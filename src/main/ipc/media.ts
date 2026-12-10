@@ -62,8 +62,8 @@ export function registerMediaLibraryIpc(): void {
     try {
       if (kind !== 'proxy' && kind !== 'convert' && kind !== 'reverse' && kind !== 'derived') throw new Error('Unknown job kind')
       const p = requireAllowed(path)
-      const o = opts as { videoPlayable?: unknown; derived?: unknown } | undefined
-      const job = await mediaJobQueue().start(kind as MediaJobKind, p, { videoPlayable: o?.videoPlayable === true, ...(kind === 'derived' ? { derived: o?.derived as never } : {}) })
+      const o = opts as { videoPlayable?: unknown; derived?: unknown; proxyHeight?: unknown } | undefined
+      const job = await mediaJobQueue().start(kind as MediaJobKind, p, { videoPlayable: o?.videoPlayable === true, proxyHeight: typeof o?.proxyHeight === 'number' ? o.proxyHeight : undefined, ...(kind === 'derived' ? { derived: o?.derived as never } : {}) })
       return { ok: true, value: job }
     } catch (e) {
       return { ok: false, error: e instanceof Error ? e.message : String(e) }

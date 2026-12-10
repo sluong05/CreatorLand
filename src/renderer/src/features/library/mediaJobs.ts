@@ -12,6 +12,7 @@ import { api } from '../../platform/api'
 import { MP4_COPYABLE_VIDEO } from '@shared/mediaSupport'
 import { addDerived, derivedKey, missingDerived, type DerivedRequest } from '@core/media/derivedVideo'
 import { exportPath } from '../preview/render/mediaSource'
+import { usePrefs } from '../settings/appPrefs'
 
 interface JobsState {
   /** Latest job per `${kind}:${path}`. */
@@ -63,7 +64,8 @@ export function ensureJobSubscription(): void {
 
 export async function startMediaJob(kind: MediaJobKind, asset: Pick<MediaAsset, 'path' | 'kind' | 'videoCodec'>, opts: { videoPlayable?: boolean } = {}): Promise<void> {
   ensureJobSubscription()
-  const r = await api.media.startJob(kind, asset.path, opts)
+  // PF-003: proxies are made at the size chosen in Settings › Playback & proxies.
+  const r = await api.media.startJob(kind, asset.path, kind === 'proxy' ? { ...opts, proxyHeight: usePrefs.getState().proxyResolution } : opts)
   if (!r.ok) {
     toast(r.error, 'error')
     return

@@ -185,20 +185,9 @@ function showSpeed(curve: boolean): void {
   requestAnimationFrame(() => requestAnimationFrame(() => window.dispatchEvent(new CustomEvent(SPEED_PANEL_EVENT, { detail: curve ? 'curve' : 'normal' }))))
 }
 
-/** Main regions, in F6 order. */
-const PANELS = ['.panel.library', '.panel.preview', '.panel.properties', '.panel.timeline']
-
-/** Move keyboard focus to the next / previous visible panel (KB-038). Returns the focused panel's label. */
-export function cyclePanelFocus(dir: 1 | -1): string | null {
-  const els = PANELS.map((q) => document.querySelector<HTMLElement>(q)).filter((e): e is HTMLElement => !!e && e.offsetParent !== null)
-  if (!els.length) return null
-  const active = document.activeElement
-  const cur = els.findIndex((e) => e === active || (active instanceof Node && e.contains(active)))
-  const next = els[(cur + dir + els.length) % els.length] ?? els[0]
-  if (!next.hasAttribute('tabindex')) next.setAttribute('tabindex', '-1')
-  next.focus()
-  return next.getAttribute('aria-label')
-}
+// F6 / ⇧F6 (KB-038, PR-021) share one implementation.
+export { cyclePanelFocus } from './panelFocus'
+import { cyclePanelFocus } from './panelFocus'
 
 export function runTimeline3aCommand(cmd: Timeline3aCommandId): void {
   const st = s()

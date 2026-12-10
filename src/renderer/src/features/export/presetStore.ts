@@ -17,6 +17,8 @@ interface PresetState {
   user: ExportPreset[]
   save(name: string, settings: ExportSettings): ExportPreset
   remove(id: string): void
+  /** Add presets from a file (TP-023); ids that are taken get new ones. Returns how many were added. */
+  addMany(list: ExportPreset[]): number
 }
 
 function persist(user: ExportPreset[]): void {
@@ -37,6 +39,22 @@ export const useExportPresets = create<PresetState>()((set, get) => ({
     set({ user })
     persist(user)
     return preset
+  },
+  addMany(list) {
+    const clean = sanitizeUserPresets(list)
+    if (!clean.length) return 0
+    const taken = new Set(get().user.map((p) => p.id))
+    const added = clean.map((p) => {
+      let id = p.id
+      while (taken.has(id)) id = `user:${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
+      taken.add(id)
+      return { ...p, id }
+    })
+    const before = get().user.length
+    const user = [...get().user, ...added].slice(0, 100)
+    set({ user })
+    persist(user)
+    return user.length - before
   },
   remove(id) {
     const user = get().user.filter((p) => p.id !== id)

@@ -12,7 +12,7 @@ import { mainTrack, rippleInsertClips, type RippleInsertResult } from '@core/tim
 import { freezeDurationPref } from '../features/timeline/freezePref'
 import { editPoints, markerTimes, nextPoint, prevPoint } from '@core/timeline/navigation'
 import { projectDuration, trackAcceptsClip } from '@core/model/queries'
-import { formatTimecode, secondsToUs, snapToFrame, stepFrames } from '@core/model/time'
+import { formatTimecode, snapToFrame, stepFrames } from '@core/model/time'
 import type { MenuCommand } from '@shared/ipc'
 import { editorStore } from '../state/editor'
 import { toast, useUi } from '../state/ui'
@@ -21,7 +21,7 @@ import { api } from '../platform/api'
 import { isEditableTarget, type CommandId } from '../platform/shortcuts'
 import { importFolderFromDialog, importMediaFromDialog } from '../features/library/importMedia'
 import { usePrefs } from '../features/settings/appPrefs'
-import { UI_SCALES } from '../features/settings/prefsModel'
+import { UI_SCALES, shiftStepUs } from '../features/settings/prefsModel'
 import { useExport } from '../features/export/exportStore'
 import { deleteSelectedKeyframes } from '../features/keyframes/keyframeState'
 import { copyAttributes, requestPasteAttributes } from '../features/attributes/attributesState'
@@ -170,8 +170,8 @@ export const commandLabels: Record<CommandId, string> = {
   nextEdit: 'Next edit point',
   prevMarker: 'Previous marker',
   nextMarker: 'Next marker',
-  secondBack: 'Back one second',
-  secondForward: 'Forward one second',
+  secondBack: 'Step back (1 s, or the step set in Settings)',
+  secondForward: 'Step forward (1 s, or the step set in Settings)',
   zoomToFit: 'Zoom timeline to fit',
   toggleRipple: 'Toggle ripple editing',
   toggleSnapping: 'Toggle snapping',
@@ -224,6 +224,9 @@ export const LIBRARY_SELECT_ALL_EVENT = 'creatorland:library-select-all'
 /** Commands not built yet in this phase; they report clearly instead of silently doing nothing. */
 const NOT_YET: Partial<Record<CommandId, string>> = {
 }
+
+/** Playhead when Space last started playback (PR-012 return-to-start). */
+let playStartedAt: number | null = null
 
 export function runCommand(cmd: CommandId): void {
   const st = s()
@@ -307,8 +310,13 @@ export function runCommand(cmd: CommandId): void {
       // Space always plays at normal speed (J/K/L shuttle changes the rate).
       if (st.playing) {
         st.setPlaying(false)
-        return st.setPlayRate(1)
+        st.setPlayRate(1)
+        // PR-012: "Return to start when stopped" puts the playhead back where playing began.
+        if (usePrefs.getState().stopReturnsToStart && playStartedAt !== null) st.setPlayhead(playStartedAt)
+        playStartedAt = null
+        return
       }
+      playStartedAt = s().playhead
       st.setPlayRate(1)
       return st.setPlaying(true)
     case 'frameBack':
@@ -345,11 +353,11 @@ export function runCommand(cmd: CommandId): void {
     case 'secondBack':
     case 'secondForward': {
       st.setPlaying(false)
+      // PR-012: the step is a preference (frames or seconds, default 1 s).
+      const pr = usePrefs.getState()
       const dir = cmd === 'secondBack' ? -1 : 1
-      // Settings › Editing: ⇧ + arrow steps 1 s, 5 or 10 frames (KB-005).
-      const step = usePrefs.getState().shiftStep ?? 'second'
-      if (step !== 'second') return st.setPlayhead(Math.max(0, stepFrames(st.playhead, dir * (step === 'f5' ? 5 : 10), fps)))
-      const t = st.playhead + dir * secondsToUs(1)
+      if (pr.shiftStepUnit === 'frames') return st.setPlayhead(Math.max(0, stepFrames(st.playhead, dir * pr.shiftStepAmount, fps)))
+      const t = st.playhead + dir * shiftStepUs(pr, fps)
       return st.setPlayhead(snapToFrame(Math.max(0, t), fps))
     }
     case 'zoomToFit':

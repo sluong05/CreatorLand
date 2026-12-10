@@ -256,6 +256,8 @@ export interface MediaAsset {
   relativePath?: string
   /** Set when the original can no longer be found; UI offers relink. */
   missing?: boolean
+  /** Starred in the library (MI-021): shown under the Favorites filter. Absent = not starred. */
+  favorite?: boolean
   /** Detected beats of the audio (core/audio/beats.ts), source times. */
   beats?: BeatAnalysis | null
   /** Beats added / removed by hand (AU-037), source µs. Applied on top of `beats`. */

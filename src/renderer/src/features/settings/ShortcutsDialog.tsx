@@ -38,8 +38,9 @@ const GROUPS: { title: string; cmds: CommandId[] }[] = [
   { title: 'Player', cmds: ['toggleScopes', 'toggleCompare', 'previewZoomIn', 'previewZoomOut', 'previewZoomFit', 'toggleRulers', 'toggleGuides', 'toggleFpsMeter', 'snapshotFrame'] },
   {
     title: 'Layers, volume & panels',
-    cmds: ['bringForward', 'bringToFront', 'sendBackward', 'sendToBack', 'toggleMainTrack', 'resetAllProperties', 'volumeUp', 'volumeDown', 'volumeUpMore', 'volumeDownMore', 'showSpeed', 'showCurveSpeed', 'addMarkerNextColor', 'focusNextPanel', 'focusPrevPanel', 'historyPanel', 'gettingStarted']
-  }
+    cmds: ['bringForward', 'bringToFront', 'sendBackward', 'sendToBack', 'toggleMainTrack', 'resetAllProperties', 'volumeUp', 'volumeDown', 'volumeUpMore', 'volumeDownMore', 'showSpeed', 'showCurveSpeed', 'addMarkerNextColor', 'historyPanel', 'gettingStarted']
+  },
+  { title: 'Accessibility', cmds: ['focusNextPanel', 'focusPrevPanel'] }
 ]
 
 /**

@@ -17,15 +17,21 @@ import { usePreviewSettings, type PreviewQuality } from '../preview/previewSetti
 import { freezeDurationPref, setFreezeDurationPref } from '../timeline/freezePref'
 import { BrandKitPage, DefaultTextStyleRow } from '../brand/BrandKit'
 import { Palette } from 'lucide-react'
-import { DEFAULT_FREEZE_DURATION, MAX_FREEZE_DURATION } from '@core/timeline/freezeFrame'
+import { MAX_FREEZE_DURATION } from '@core/timeline/freezeFrame'
 import { refreshStatus, useAi } from '../ai/aiActions'
 import { useExportPresets } from '../export/presetStore'
 import { ShortcutsEditor } from './ShortcutsDialog'
 import { DEFAULT_PREFS, usePrefs, type AutoProxyMinSize } from './appPrefs'
 import { NEW_PROJECT_ASPECTS, NEW_PROJECT_FPS, TIMELINE_ZOOMS, UI_SCALES, type NewProjectAspect, type NewProjectFps } from './prefsModel'
-import type { ShiftStep, TrackDensity } from './prefsModel'
+import type { TrackDensity } from './prefsModel'
 import type { ProjectsLocation } from '@shared/projectTools'
 import { clearCacheCategories, formatBytes } from './cacheActions'
+import { resetAllPreferences } from './resetAll'
+import { exportPresets, importPresets } from '../templates/templateFiles'
+import { PROXY_RESOLUTIONS, type ProxyResolution, type ReduceMotionPref, type ThemePref } from './prefsModel'
+import { CAPTION_STYLE_PRESETS } from '@core/text/words'
+import { useTextStyles } from '../text/textStyles'
+import type { AppSettingsState } from '@shared/appSettings'
 import './settings.css'
 
 export type SettingsPage = 'general' | 'editing' | 'playback' | 'export' | 'shortcuts' | 'storage' | 'ai' | 'brand'
@@ -258,24 +264,79 @@ function GeneralPage() {
           ))}
         </select>
       </Row>
-      <Row label="Reset preferences" hint="Restore every setting on these pages to its default (shortcuts have their own reset).">
-        <button
-          type="button"
-          className="btn btn--small"
-          data-testid="pref-reset"
-          onClick={() => {
-            usePrefs.getState().reset()
-            setAutosaveEnabled(true)
-            setFreezeDurationPref(DEFAULT_FREEZE_DURATION)
-            usePreviewSettings.getState().set({ quality: 1 })
-            useUi.getState().setUseProxies(true)
-            toast('Preferences restored to defaults', 'success')
-          }}
-        >
-          <RotateCcw size={12} /> Reset
-        </button>
+      <h4>Appearance and accessibility</h4>
+      <Row label="Theme" hint="Light, dark, or follow the system appearance.">
+        <select value={p.theme} onChange={(e) => p.set({ theme: e.target.value as ThemePref })} data-testid="pref-theme" aria-label="Theme">
+          <option value="dark">Dark</option>
+          <option value="light">Light</option>
+          <option value="system">Match system</option>
+        </select>
       </Row>
+      <Row label="Reduce motion" hint="Stops interface animations; effect, transition and template cards only play when clicked.">
+        <select value={p.reduceMotion} onChange={(e) => p.set({ reduceMotion: e.target.value as ReduceMotionPref })} data-testid="pref-reduce-motion" aria-label="Reduce motion">
+          <option value="system">Match system</option>
+          <option value="on">On</option>
+          <option value="off">Off</option>
+        </select>
+      </Row>
+      <Row label="High contrast" hint="Brighter text and lines, and a dashed outline on selected clips.">
+        <input type="checkbox" checked={p.highContrast} onChange={(e) => p.set({ highContrast: e.target.checked })} data-testid="pref-high-contrast" aria-label="High contrast" />
+      </Row>
+      <ResetAllRow />
     </>
+  )
+}
+
+/** PR-014: one button resets every preference (asks once more first). */
+function ResetAllRow() {
+  const [confirming, setConfirming] = useState(false)
+  return (
+    <Row label="Reset all settings" hint="Every preference, keyboard shortcut, panel layout and preview option goes back to its default. Projects, saved presets, templates and favourites are kept.">
+      {confirming ? (
+        <>
+          <button type="button" className="btn btn--small" onClick={() => setConfirming(false)}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="btn btn--small btn--primary"
+            data-testid="pref-reset-confirm"
+            onClick={() => {
+              setConfirming(false)
+              void resetAllPreferences().then(() => toast('All settings restored to their defaults', 'success'))
+            }}
+          >
+            <RotateCcw size={12} /> Reset everything
+          </button>
+        </>
+      ) : (
+        <button type="button" className="btn btn--small" data-testid="pref-reset" onClick={() => setConfirming(true)}>
+          <RotateCcw size={12} /> Reset…
+        </button>
+      )}
+    </Row>
+  )
+}
+
+/** PR-022: the default caption style (built-in animated presets, your saved text styles, or plain). */
+function CaptionStyleSelect() {
+  const value = usePrefs((s) => s.defaultCaptionStyle)
+  const saved = useTextStyles((s) => s.styles)
+  useEffect(() => void useTextStyles.getState().load(), [])
+  return (
+    <select value={value} onChange={(e) => usePrefs.getState().set({ defaultCaptionStyle: e.target.value })} data-testid="pref-caption-style" aria-label="Default caption style">
+      {CAPTION_STYLE_PRESETS.map((c) => (
+        <option key={c.id} value={c.id}>
+          {c.label} (animated)
+        </option>
+      ))}
+      {saved.map((x) => (
+        <option key={x.id} value={`user:${x.id}`}>
+          {x.name} (mine)
+        </option>
+      ))}
+      <option value="plain">Plain subtitles</option>
+    </select>
   )
 }
 
@@ -293,6 +354,9 @@ function EditingPage() {
       </Row>
       <Row label="Default text style" hint="Style of new “Default text” clips. Select a text clip and use Set as default in its Text section.">
         <DefaultTextStyleRow />
+      </Row>
+      <Row label="Caption style" hint="Style of new auto captions and imported subtitle files.">
+        <CaptionStyleSelect />
       </Row>
       <Row label="Transition length" hint="Starting length in the Transitions tab.">
         <SecondsField label="Transition length" testId="pref-transition-duration" value={round1(p.transitionDurationUs)} min={0.2} max={3} step={0.1} onChange={(v) => p.set({ transitionDurationUs: Math.round(v * 1e6) })} />
@@ -343,13 +407,6 @@ function EditingPage() {
           <option value="large">Large</option>
         </select>
       </Row>
-      <Row label="⇧ + arrow step" hint="How far Shift + Left / Right moves the playhead.">
-        <select value={p.shiftStep ?? 'second'} onChange={(e) => p.set({ shiftStep: e.target.value as ShiftStep })} data-testid="pref-shift-step" aria-label="Shift arrow step">
-          <option value="second">1 second</option>
-          <option value="f5">5 frames</option>
-          <option value="f10">10 frames</option>
-        </select>
-      </Row>
     </>
   )
 }
@@ -375,6 +432,39 @@ function PlaybackPage() {
       <Row label="Use proxies in preview" hint="Play low-resolution proxies when they exist. Export always uses the originals.">
         <input type="checkbox" checked={useProxies} onChange={(e) => useUi.getState().setUseProxies(e.target.checked)} data-testid="pref-use-proxies" aria-label="Use proxies in preview" />
       </Row>
+      <h4>Navigation</h4>
+      <Row label="⇧← / ⇧→ step" hint="How far Shift + arrow moves the playhead.">
+        <input
+          type="number"
+          className="settings-step"
+          min={p.shiftStepUnit === 'frames' ? 1 : 0.1}
+          max={p.shiftStepUnit === 'frames' ? 600 : 60}
+          step={p.shiftStepUnit === 'frames' ? 1 : 0.5}
+          value={p.shiftStepAmount}
+          onChange={(e) => e.target.value !== '' && Number.isFinite(Number(e.target.value)) && p.set({ shiftStepAmount: Number(e.target.value) })}
+          data-testid="pref-shift-step"
+          aria-label="Shift step amount"
+        />
+        <select value={p.shiftStepUnit} onChange={(e) => p.set({ shiftStepUnit: e.target.value as 'frames' | 'seconds', shiftStepAmount: e.target.value === 'frames' ? 5 : 1 })} data-testid="pref-shift-step-unit" aria-label="Shift step unit">
+          <option value="frames">frames</option>
+          <option value="seconds">seconds</option>
+        </select>
+      </Row>
+      <Row label="Return to start when stopped" hint="Pressing Space to stop puts the playhead back where playback began.">
+        <input type="checkbox" checked={p.stopReturnsToStart} onChange={(e) => p.set({ stopReturnsToStart: e.target.checked })} data-testid="pref-stop-returns" aria-label="Return to start when stopped" />
+      </Row>
+      <HardwareDecodingRow />
+      <h4>Proxies</h4>
+      <Row label="Proxy size" hint="Height of new proxies (never larger than the original). Existing proxies are kept.">
+        <select value={p.proxyResolution} onChange={(e) => p.set({ proxyResolution: Number(e.target.value) as ProxyResolution })} data-testid="pref-proxy-resolution" aria-label="Proxy size">
+          {PROXY_RESOLUTIONS.map((r) => (
+            <option key={r} value={r}>
+              {r}p
+            </option>
+          ))}
+        </select>
+      </Row>
+      <ProxyFolderRow />
       <h4>Automatic proxies</h4>
       <Row label="Create proxies on import" hint="Queue a proxy for heavy video as soon as it is imported.">
         <input type="checkbox" checked={p.autoProxy} onChange={(e) => p.set({ autoProxy: e.target.checked })} data-testid="pref-auto-proxy" aria-label="Create proxies on import" />
@@ -397,8 +487,76 @@ function PlaybackPage() {
   )
 }
 
+function useAppSettings(): [AppSettingsState | null, (s: AppSettingsState | null) => void] {
+  const [s, set] = useState<AppSettingsState | null>(null)
+  useEffect(() => void api.appSettings.get().then(set), [])
+  return [s, (n) => n && set(n)]
+}
+
+/** PR-005: hardware video decoding (a launch switch, so a relaunch applies it). */
+function HardwareDecodingRow() {
+  const [s, set] = useAppSettings()
+  const pending = !!s && s.hardwareDecoding !== s.hardwareDecodingActive
+  return (
+    <Row label="Hardware video decoding" hint={pending ? 'Takes effect after CreatorLand restarts.' : 'Decode video on the graphics chip. Turn off if playback shows glitches; video then decodes in software.'}>
+      <input
+        type="checkbox"
+        checked={s?.hardwareDecoding ?? true}
+        disabled={!s || !isDesktop}
+        onChange={(e) => {
+          const on = e.target.checked
+          if (s) set({ ...s, hardwareDecoding: on }) // optimistic: the box follows the click at once
+          void api.appSettings.setHardwareDecoding(on).then(set)
+        }}
+        data-testid="pref-hw-decode"
+        aria-label="Hardware video decoding"
+      />
+      {pending && (
+        <button type="button" className="btn btn--small" data-testid="pref-relaunch" onClick={() => void api.appSettings.relaunch()}>
+          Restart now
+        </button>
+      )}
+    </Row>
+  )
+}
+
+/** PF-003: where new proxies are written. */
+function ProxyFolderRow() {
+  const [s, set] = useAppSettings()
+  return (
+    <Row label="Proxy folder" hint={s?.proxyFolderUnavailable ? 'The chosen folder is not available, so the app cache is used until it is back.' : 'New proxies are written here. The app cache is the default; Storage & cache clears only proxies in the cache.'}>
+      <span className="settings-path mono" title={s?.proxyFolder ?? ''} data-testid="pref-proxy-folder">
+        {s ? (s.proxyFolderCustom ? s.proxyFolder : 'App cache') : '…'}
+      </span>
+      <button
+        type="button"
+        className="btn btn--small"
+        disabled={!isDesktop}
+        data-testid="pref-proxy-folder-change"
+        onClick={() =>
+          void api.appSettings
+            .chooseProxyFolder()
+            .then((n) => {
+              set(n)
+              if (n) toast(`New proxies will be saved in ${n.proxyFolder}`, 'success')
+            })
+            .catch((e: unknown) => toast(e instanceof Error ? e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : String(e), 'error'))
+        }
+      >
+        Change…
+      </button>
+      {s?.proxyFolderCustom && (
+        <button type="button" className="btn btn--small" data-testid="pref-proxy-folder-reset" onClick={() => void api.appSettings.resetProxyFolder().then(set)}>
+          Default
+        </button>
+      )}
+    </Row>
+  )
+}
+
 function ExportPage() {
   const def = usePrefs((s) => s.exportDefaultPreset)
+  const hwEncode = usePrefs((s) => s.hardwareEncoding)
   const set = usePrefs((s) => s.set)
   const user = useExportPresets((s) => s.user)
   const remove = useExportPresets((s) => s.remove)
@@ -416,6 +574,17 @@ function ExportPage() {
             </option>
           ))}
         </select>
+      </Row>
+      <Row label="Hardware encoding" hint="Encode with the Mac's media engine (VideoToolbox) when available: much faster, slightly larger files. The export dialog's checkbox is the same setting.">
+        <input type="checkbox" checked={hwEncode} onChange={(e) => set({ hardwareEncoding: e.target.checked })} data-testid="pref-hw-encode" aria-label="Hardware encoding" />
+      </Row>
+      <Row label="Share presets" hint="Save your text templates, text and caption styles, colour presets and export presets to one file, or add the ones from a file (another Mac, a friend).">
+        <button type="button" className="btn btn--small" data-testid="presets-export" onClick={() => void exportPresets()}>
+          Export…
+        </button>
+        <button type="button" className="btn btn--small" data-testid="presets-import" onClick={() => void importPresets()}>
+          Import…
+        </button>
       </Row>
       <h4>Your presets</h4>
       {user.length === 0 ? (
