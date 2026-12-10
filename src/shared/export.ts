@@ -7,9 +7,9 @@
  * code as the preview (see docs/ARCHITECTURE.md §5 and §5.2).
  */
 
-export type ExportFormat = 'mp4' | 'mov' | 'webm' | 'mp3' | 'wav' | 'png' | 'jpg'
+export type ExportFormat = 'mp4' | 'mov' | 'webm' | 'mp3' | 'wav' | 'png' | 'jpg' | 'm4a' | 'flac'
 export type VideoCodec = 'h264' | 'hevc' | 'prores' | 'vp9'
-export type AudioCodec = 'aac' | 'opus' | 'pcm' | 'mp3'
+export type AudioCodec = 'aac' | 'opus' | 'pcm' | 'mp3' | 'flac'
 export type ProresProfile = 'proxy' | 'lt' | 'standard' | 'hq' | '4444'
 export type QualityPreset = 'best' | 'high' | 'medium' | 'low'
 export type EncoderSpeed = 'fast' | 'balanced' | 'quality'
@@ -52,7 +52,22 @@ export interface ExportSettings {
   range: ExportRange
   /** Absolute output file path, chosen by the user in a save dialog. */
   outputPath: string
+  /**
+   * Master loudness target (integrated LUFS) for the whole exported mix, with
+   * a -1 dBTP true-peak ceiling (AU-057). Null/absent = off (the mix as heard).
+   */
+  loudnessTarget?: number | null
 }
+
+/** Master loudness presets for export (AU-057). */
+export const LOUDNESS_TARGETS: { lufs: number | null; label: string }[] = [
+  { lufs: null, label: 'Off (as mixed)' },
+  { lufs: -14, label: '-14 LUFS (streaming: YouTube, TikTok, Spotify)' },
+  { lufs: -16, label: '-16 LUFS (podcasts, Apple)' },
+  { lufs: -23, label: '-23 LUFS (EBU R128 broadcast)' }
+]
+/** True-peak ceiling applied with a loudness target (dBTP). */
+export const LOUDNESS_TRUE_PEAK = -1
 
 export type ExportJobState = 'queued' | 'preparing' | 'rendering' | 'finishing' | 'done' | 'failed' | 'cancelled'
 
@@ -129,6 +144,8 @@ export const EXPORT_FORMATS: { id: ExportFormat; label: string; kind: 'video' | 
   { id: 'webm', label: 'WebM', kind: 'video', ext: 'webm' },
   { id: 'mp3', label: 'MP3 (audio only)', kind: 'audio', ext: 'mp3' },
   { id: 'wav', label: 'WAV (audio only)', kind: 'audio', ext: 'wav' },
+  { id: 'm4a', label: 'M4A / AAC (audio only)', kind: 'audio', ext: 'm4a' },
+  { id: 'flac', label: 'FLAC (audio only, lossless)', kind: 'audio', ext: 'flac' },
   { id: 'png', label: 'PNG image', kind: 'image', ext: 'png' },
   { id: 'jpg', label: 'JPG image', kind: 'image', ext: 'jpg' }
 ]
@@ -161,7 +178,8 @@ export const CODEC_LABELS: Record<VideoCodec | AudioCodec, string> = {
   aac: 'AAC',
   opus: 'Opus',
   pcm: 'PCM (uncompressed)',
-  mp3: 'MP3'
+  mp3: 'MP3',
+  flac: 'FLAC'
 }
 
 /** Resolution presets by output height (short side for portrait projects). */
@@ -265,6 +283,9 @@ export function normalizeSettings(s: ExportSettings): ExportSettings {
   }
   if (out.format === 'mp3') out.audioCodec = 'mp3'
   if (out.format === 'wav') out.audioCodec = 'pcm'
+  if (out.format === 'm4a') out.audioCodec = 'aac'
+  if (out.format === 'flac') out.audioCodec = 'flac'
+  if (out.loudnessTarget != null && !(Number.isFinite(out.loudnessTarget) && out.loudnessTarget >= -40 && out.loudnessTarget <= -5)) out.loudnessTarget = null
   const evenNeeded = out.format !== 'png' && out.format !== 'jpg'
   out.width = Math.round(out.width)
   out.height = Math.round(out.height)
@@ -292,6 +313,7 @@ export function validateExportSettings(s: ExportSettings): string[] {
   if (s.channels !== 1 && s.channels !== 2) errs.push('Channels must be mono or stereo')
   if (!Number.isFinite(s.range?.start) || !Number.isFinite(s.range?.end) || s.range.start < 0 || s.range.end <= s.range.start) errs.push('Export range is empty')
   if (typeof s.outputPath !== 'string' || !s.outputPath) errs.push('Choose where to save the export')
+  if (s.loudnessTarget != null && !(typeof s.loudnessTarget === 'number' && s.loudnessTarget >= -40 && s.loudnessTarget <= -5)) errs.push('Loudness target must be between -40 and -5 LUFS')
   return errs
 }
 

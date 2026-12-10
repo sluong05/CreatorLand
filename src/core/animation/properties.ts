@@ -97,7 +97,9 @@ export const ANIMATABLE_PROPERTIES: AnimatablePropertyDef[] = [
   { path: 'text.stroke.width', label: 'Outline width', group: 'Text', ...pct, min: 0, max: 1 },
   { path: 'text.background.opacity', label: 'Box opacity', group: 'Text', ...pct, min: 0, max: 1 },
   { path: 'text.color', label: 'Text colour', group: 'Text', displayScale: 1, suffix: '', precision: 0, color: true },
-  { path: 'text.stroke.color', label: 'Outline colour', group: 'Text', displayScale: 1, suffix: '', precision: 0, color: true }
+  { path: 'text.stroke.color', label: 'Outline colour', group: 'Text', displayScale: 1, suffix: '', precision: 0, color: true },
+  { path: 'audio.fx.filter.cutoff', label: 'Filter cutoff', group: 'Audio', displayScale: 1, suffix: ' Hz', precision: 0, min: 20, max: 20000 },
+  { path: 'audio.fx.mix', label: 'Effect mix', group: 'Audio', ...pct, min: 0, max: 1 }
 ]
 
 const BY_PATH = new Map(ANIMATABLE_PROPERTIES.map((d) => [d.path, d]))

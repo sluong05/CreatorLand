@@ -102,6 +102,10 @@ function audioEncoderFor(s: ExportSettings): string {
       return 'libmp3lame'
     case 'wav':
       return s.bitDepth === 24 ? 'pcm_s24le' : 'pcm_s16le'
+    case 'm4a':
+      return 'aac'
+    case 'flac':
+      return 'flac'
     case 'webm':
       return 'libopus'
     default:
@@ -155,6 +159,7 @@ function audioCodecArgs(s: ExportSettings, encoder: string): string[] {
   const a = ['-c:a', encoder, '-ar', String(s.sampleRate), '-ac', String(s.channels)]
   // Mono: average L and R (FFmpeg's default downmix lowers the level by 3 dB).
   if (s.channels === 1) a.unshift('-af', 'pan=mono|c0=0.5*c0+0.5*c1')
+  if (encoder === 'flac') a.push('-sample_fmt', s.bitDepth === 24 ? 's32' : 's16', ...(s.bitDepth === 24 ? ['-bits_per_raw_sample', '24'] : []), '-compression_level', '5')
   if (encoder === 'aac' || encoder === 'libopus' || encoder === 'libmp3lame') {
     let kb = s.audioBitrateKbps
     if (encoder === 'libmp3lame') kb = Math.min(320, kb)
@@ -184,7 +189,7 @@ export function buildEncodeArgs(s: ExportSettings, caps: ExportCapabilities, inp
   const args: string[] = ['-hide_banner', '-nostdin', '-loglevel', 'error', '-y']
   const notes: string[] = []
   const isImage = s.format === 'png' || s.format === 'jpg'
-  const isAudioOnly = s.format === 'mp3' || s.format === 'wav'
+  const isAudioOnly = s.format === 'mp3' || s.format === 'wav' || s.format === 'm4a' || s.format === 'flac'
   const fps = fpsRational(s.fps)
   let videoEncoder: string | undefined
   let audioEncoder: string | undefined
@@ -268,12 +273,14 @@ export function buildEncodeArgs(s: ExportSettings, caps: ExportCapabilities, inp
     args.push('-map', `${audioIn}:a`, ...audioCodecArgs(s, audioEncoder))
   }
 
-  if (s.format === 'mp4' || s.format === 'mov') args.push('-movflags', '+faststart')
+  if (s.format === 'mp4' || s.format === 'mov' || s.format === 'm4a') args.push('-movflags', '+faststart')
   if (s.format === 'mp4') args.push('-f', 'mp4')
   else if (s.format === 'mov') args.push('-f', 'mov')
   else if (s.format === 'webm') args.push('-f', 'webm')
   else if (s.format === 'mp3') args.push('-f', 'mp3', '-id3v2_version', '3')
   else if (s.format === 'wav') args.push('-f', 'wav')
+  else if (s.format === 'm4a') args.push('-f', 'ipod')
+  else if (s.format === 'flac') args.push('-f', 'flac')
   else args.push('-f', 'image2')
   args.push(outputPath)
 
@@ -299,6 +306,7 @@ export function summarize(s: ExportSettings, videoEncoder?: string, audioEncoder
   } else {
     parts.push(`${s.sampleRate / 1000} kHz`, s.channels === 2 ? 'stereo' : 'mono')
     if (s.format === 'mp3') parts.push(`${Math.min(320, s.audioBitrateKbps)} kbps`)
+    else if (s.format === 'm4a') parts.push(`AAC ${s.audioBitrateKbps} kbps`)
     else parts.push(`${s.bitDepth}-bit`)
   }
   return parts.join(' · ')

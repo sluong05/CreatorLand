@@ -32,7 +32,8 @@ const GROUPS: { title: string; cmds: CommandId[] }[] = [
   {
     title: 'Tools, selection & keyframes',
     cmds: ['toolSelect', 'toolBlade', 'toggleSkimming', 'selectLeft', 'selectRight', 'splitAll', 'nudgeLeft', 'nudgeRight', 'nudgeLeftMore', 'nudgeRightMore', 'group', 'ungroup', 'toggleEnabled', 'toggleLink', 'toggleDropMode', 'toggleKeyframe', 'prevKeyframe', 'nextKeyframe', 'fullscreenPreview']
-  }
+  },
+  { title: 'Audio', cmds: ['addBeat', 'toggleAudioScrub', 'recordVoiceover'] }
 ]
 
 /**

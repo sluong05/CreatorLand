@@ -5,7 +5,7 @@
  * only re-renders the clips that actually move.
  */
 import { memo, useEffect, useRef } from 'react'
-import { sourceTimeAt } from '@core/composition/resolve'
+import { clipGainAt, sourceTimeAt, type AudioSegment } from '@core/composition/resolve'
 import type { Micros } from '@core/model/time'
 import type { AudioClip, Clip, MediaAsset, VideoClip } from '@core/model/types'
 import { api } from '../../platform/api'
@@ -14,6 +14,7 @@ import { displayLevel, peaksForSpan, useThumbnails, useWaveform, type ThumbStrip
 import { toX } from './geometry'
 import { ClipKeyframes } from './ClipKeyframes'
 import { ClipAudioEnvelope } from './ClipAudioEnvelope'
+import { ClipBeats } from './ClipBeats'
 import { clipEnvelopeGain } from '@core/audio/envelope'
 import { findLoudness, normalizeGain } from '@core/audio/loudness'
 import { useTimelineUi } from './timelineUi'
@@ -81,6 +82,8 @@ export interface ClipViewProps {
   tabStop?: boolean
   onPointerDown(e: React.PointerEvent, clip: Clip, kind: ClipDragKind): void
   onContextMenu(e: React.MouseEvent, clip: Clip): void
+  /** The clip's resolved audio segment (ducking, crossfades) for drawing its waveform; absent = clip envelope only. */
+  segment?: AudioSegment | null
 }
 
 function VideoThumbs({ clip, media, strip, pps, view0, view1, height }: { clip: VideoClip; media: MediaAsset; strip: ThumbStrip; pps: number; view0: Micros; view1: Micros; height: number }) {
@@ -99,7 +102,7 @@ function VideoThumbs({ clip, media, strip, pps, view0, view1, height }: { clip: 
   return <div className="clip__thumbs">{tiles}</div>
 }
 
-function WaveformCanvas({ clip, media, pps, view0, view1, className }: { clip: VideoClip | AudioClip; media: MediaAsset; pps: number; view0: Micros; view1: Micros; className: string }) {
+function WaveformCanvas({ clip, media, pps, view0, view1, className, height, segment }: { clip: VideoClip | AudioClip; media: MediaAsset; pps: number; view0: Micros; view1: Micros; className: string; height: number; segment?: AudioSegment | null }) {
   const wave = useWaveform(media)
   const ref = useRef<HTMLCanvasElement>(null)
   const t0 = Math.max(clip.start, view0)
@@ -126,16 +129,18 @@ function WaveformCanvas({ clip, media, pps, view0, view1, className }: { clip: V
     const mid = h / 2
     const usPerPx = (t1 - t0) / width
     for (let x = 0; x < width; x++) {
-      const gain = Math.min(50, clipEnvelopeGain(clip, t0 + (x + 0.5) * usPerPx - clip.start) * norm)
+      const t = t0 + (x + 0.5) * usPerPx
+      // With the resolved mix segment: ducking and transition crossfades show too (AU-042).
+      const gain = Math.min(50, segment ? clipGainAt(segment, t) : clipEnvelopeGain(clip, t - clip.start) * norm)
       const a = displayLevel(cols[x] * gain) * mid
       ctx.fillRect(x, mid - a, 1, Math.max(1, a * 2))
     }
-  }, [wave, width, t0, t1, clip, media, norm])
+  }, [wave, width, t0, t1, clip, media, norm, height, segment])
   if (!wave || width <= 0) return null
   return <canvas ref={ref} className={className} style={{ left, width }} />
 }
 
-function ClipViewImpl({ clip, media, pps, view0, view1, height, selected, tabStop, onPointerDown, onContextMenu }: ClipViewProps) {
+function ClipViewImpl({ clip, media, pps, view0, view1, height, selected, tabStop, onPointerDown, onContextMenu, segment }: ClipViewProps) {
   const left = toX(clip.start, pps)
   const width = Math.max(2, toX(clip.duration, pps))
   const path = media && !media.missing ? previewSourcePath(media) : null
@@ -170,7 +175,7 @@ function ClipViewImpl({ clip, media, pps, view0, view1, height, selected, tabSto
       )}
       {clip.type === 'image' && path && <div className="clip__tiles" style={{ backgroundImage: `url("${api.media.urlFor(path)}")` }} />}
       {hasWave && media && (
-        <WaveformCanvas clip={clip as VideoClip | AudioClip} media={media} pps={pps} view0={view0} view1={view1} className={clip.type === 'audio' ? 'clip__wave' : 'clip__wave clip__wave--under'} />
+        <WaveformCanvas clip={clip as VideoClip | AudioClip} media={media} pps={pps} view0={view0} view1={view1} height={height} segment={segment} className={clip.type === 'audio' ? 'clip__wave' : 'clip__wave clip__wave--under'} />
       )}
       <div className="clip__handle clip__handle--start" onPointerDown={(e) => onPointerDown(e, clip, 'trim-start')} />
       {renaming ? <ClipRename clip={clip} /> : <span className="clip__label">{clip.type === 'text' ? clip.text.content || clip.name : clip.name}</span>}
@@ -178,6 +183,9 @@ function ClipViewImpl({ clip, media, pps, view0, view1, height, selected, tabSto
       {'reverse' in clip && clip.reverse && <span className="clip__badge">Reverse</span>}
       {media?.missing && <span className="clip__badge clip__badge--warn">Missing media</span>}
       {hasWave && <ClipAudioEnvelope clip={clip as VideoClip | AudioClip} pps={pps} view0={view0} view1={view1} under={clip.type === 'video'} />}
+      {(clip.type === 'audio' || (clip.type === 'video' && !clip.freezeFrame)) && media && (media.beats || media.beatEdits) && (
+        <ClipBeats clip={clip} media={media} pps={pps} view0={view0} view1={view1} selected={selected} />
+      )}
       {selected && <ClipKeyframes clip={clip} pps={pps} />}
       <div className="clip__handle clip__handle--end" onPointerDown={(e) => onPointerDown(e, clip, 'trim-end')} />
     </div>

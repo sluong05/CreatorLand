@@ -7,7 +7,8 @@ import { editorStore, useEditor } from '../../state/editor'
 import { toast } from '../../state/ui'
 import { IconButton } from '../../ui/IconButton'
 import { openContextMenu, type MenuEntry } from '../../ui/ContextMenu'
-import { TRACK_H } from './geometry'
+import { clampTrackHeight, trackHeight } from '@core/model/trackHeight'
+import '../../styles/audioTools.css'
 
 export function applyOrToast(label: string, recipe: Parameters<ReturnType<typeof editorStore.getState>['apply']>[1], mergeKey?: string) {
   const r = editorStore.getState().apply(label, recipe as never, mergeKey ? { mergeKey } : undefined)
@@ -44,7 +45,7 @@ function TrackHeaderImpl({ track, index, count, onReorderStart }: Props) {
   return (
     <div
       className={`track-header track-header--${track.kind}${selected ? ' is-selected' : ''}`}
-      style={{ height: TRACK_H[track.kind] }}
+      style={{ height: trackHeight(track) }}
       data-track-id={track.id}
       onMouseDown={() => editorStore.getState().selectTrack(track.id)}
       onContextMenu={(e) => openContextMenu(e, menu)}
@@ -84,8 +85,36 @@ function TrackHeaderImpl({ track, index, count, onReorderStart }: Props) {
           </>
         )}
       </span>
+      <span
+        className="track-header__resize"
+        data-testid="track-resize"
+        data-tooltip="Drag to make the track taller or shorter (double-click: default height)"
+        onPointerDown={(e) => startResize(e, track)}
+        onDoubleClick={() => applyOrToast('Track height', (p) => updateTrack(p, track.id, { height: undefined }))}
+      />
     </div>
   )
+}
+
+/** Drag the bottom edge of a track header to change the lane height (AU-043). One undo step per drag. */
+function startResize(e: React.PointerEvent, track: Track): void {
+  if (e.button !== 0) return
+  e.preventDefault()
+  e.stopPropagation()
+  const y0 = e.clientY
+  const h0 = trackHeight(track)
+  const key = `track-height-${track.id}-${Date.now()}`
+  const move = (ev: PointerEvent) => {
+    const h = clampTrackHeight(track.kind, h0 + ev.clientY - y0)
+    if ((editorStore.getState().project.tracks.find((t) => t.id === track.id)?.height ?? undefined) === h) return
+    applyOrToast('Track height', (p) => updateTrack(p, track.id, { height: h }), key)
+  }
+  const up = () => {
+    window.removeEventListener('pointermove', move)
+    window.removeEventListener('pointerup', up)
+  }
+  window.addEventListener('pointermove', move)
+  window.addEventListener('pointerup', up)
 }
 
 export const TrackHeader = memo(TrackHeaderImpl)

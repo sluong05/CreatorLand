@@ -16,6 +16,7 @@ import {
   CODEC_LABELS,
   defaultExportSettings,
   EXPORT_FORMATS,
+  LOUDNESS_TARGETS,
   formatEta,
   formatKind,
   FPS_PRESETS,
@@ -334,7 +335,7 @@ function ExportDialogBody() {
               <label className="export-row">
                 <span>Format</span>
                 <select value={settings.format} onChange={(e) => patch({ format: e.target.value as ExportFormat })} data-testid="export-format">
-                  {EXPORT_FORMATS.map((f) => (
+                  {EXPORT_FORMATS.filter((f) => f.id !== 'mp3' || !caps || caps.encoders.includes('libmp3lame')).map((f) => (
                     <option key={f.id} value={f.id}>
                       {f.label}
                     </option>
@@ -528,7 +529,7 @@ function ExportDialogBody() {
                         </select>
                       </label>
                     )}
-                    {settings.audioCodec !== 'pcm' ? (
+                    {settings.audioCodec !== 'pcm' && settings.audioCodec !== 'flac' ? (
                       <label className="export-row">
                         <span>Bitrate</span>
                         <select value={settings.audioBitrateKbps} onChange={(e) => patch({ audioBitrateKbps: Number(e.target.value) })}>
@@ -563,6 +564,16 @@ function ExportDialogBody() {
                       <select value={settings.channels} onChange={(e) => patch({ channels: Number(e.target.value) as 1 | 2 })}>
                         <option value={2}>Stereo</option>
                         <option value={1}>Mono</option>
+                      </select>
+                    </label>
+                    <label className="export-row" data-tooltip="Measure the whole mix and set it to a loudness target, with a -1 dBTP peak ceiling">
+                      <span>Loudness</span>
+                      <select value={settings.loudnessTarget ?? ''} onChange={(e) => patch({ loudnessTarget: e.target.value === '' ? null : Number(e.target.value) })} data-testid="export-loudness">
+                        {LOUDNESS_TARGETS.map((t) => (
+                          <option key={t.label} value={t.lufs ?? ''}>
+                            {t.label}
+                          </option>
+                        ))}
                       </select>
                     </label>
                   </>

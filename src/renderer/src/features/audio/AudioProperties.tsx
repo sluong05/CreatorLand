@@ -32,6 +32,7 @@ import { ApplyToAllButton } from '../attributes/ApplyToAllButton'
 import { PresetPicker } from '../properties/PresetPicker'
 import { GroupResetButton } from '../properties/GroupResetButton'
 import { PropSection } from '../properties/propTabs'
+import { AudioFxSection, VoiceChangerSection } from './AudioEffectsSections'
 
 const MIN_DB = -60
 const MAX_DB = Math.ceil(MAX_CLIP_DB) // +34 dB ≈ 50x, for very quiet recordings
@@ -428,7 +429,10 @@ export function AudioProperties({ clip, project }: { clip: AudibleClip; project:
       </div>
       </PropSection>
 
-      <PropSection id="audioVoice">
+      <PropSection id="audioVoice">,
+      {hasOwnAudio && <VoiceChangerSection clip={clip} />}
+      {hasOwnAudio && <AudioFxSection clip={clip} />}
+
       <div className="prop-section audio-props">
         <div className="prop-section__title prop-row">
           Equalizer

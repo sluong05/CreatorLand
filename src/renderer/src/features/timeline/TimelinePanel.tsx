@@ -47,7 +47,11 @@ import { SOUND_DRAG_TYPE, decodeSoundRef, mediaForPath, soundFilePath } from '..
 import { toast } from '../../state/ui'
 import { ClipView, type ClipDragKind } from './ClipView'
 import { TrackHeader, applyOrToast } from './TrackHeader'
-import { HEADER_W, RULER_H, SNAP_PX, TRACK_H, fitZoom, maxZoomFor, toT, toX, visibleTicks } from './geometry'
+import { scrubAudioAt } from './audioScrub'
+import { useAudioSegments } from './audioSegments'
+import { AudioToolbarButtons } from './AudioToolbarButtons'
+import { trackHeight } from '@core/model/trackHeight'
+import { HEADER_W, RULER_H, SNAP_PX, fitZoom, maxZoomFor, toT, toX, visibleTicks } from './geometry'
 import './timeline.css'
 import { TransitionBadges } from './TransitionBadges'
 import { ASSET_DRAG_TYPE, activeAssetDrag, assetDropTarget, clearAssetDrag, decodeAssetRef, dropAsset, type AssetDropTarget } from '../effects/assetDrag'
@@ -233,13 +237,13 @@ export function TimelinePanel() {
     window.addEventListener(TIMELINE_FOCUS_CLIP_EVENT, onFocusClip)
     return () => window.removeEventListener(TIMELINE_FOCUS_CLIP_EVENT, onFocusClip)
   }, [])
-
+  const audioSegments = useAudioSegments(project)
   const trackTops = useMemo(() => {
     let y = 0
     return project.tracks.map((t) => {
       const top = y
-      y += TRACK_H[t.kind]
-      return { id: t.id, top, height: TRACK_H[t.kind] }
+      y += trackHeight(t)
+      return { id: t.id, top, height: trackHeight(t) }
     })
   }, [project.tracks])
   const totalTracksH = trackTops.reduce((h, t) => h + t.height, 0)
@@ -368,7 +372,14 @@ export function TimelinePanel() {
     const st = editorStore.getState()
     st.setPlaying(false)
     st.setPlayhead(snapToFrame(timeAt(e.clientX), fps))
-    const move = (ev: PointerEvent) => st.setPlayhead(snapToFrame(timeAt(ev.clientX), fps))
+    scrubAudioAt(editorStore.getState().playhead)
+    let last = editorStore.getState().playhead
+    const move = (ev: PointerEvent) => {
+      st.setPlayhead(snapToFrame(timeAt(ev.clientX), fps))
+      const now = editorStore.getState().playhead
+      if (now !== last) scrubAudioAt(now)
+      last = now
+    }
     const up = () => {
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerup', up)
@@ -881,6 +892,7 @@ export function TimelinePanel() {
         <IconButton icon={<ArrowRightToLine size={15} />} label="Delete right: trim the clip from the playhead to its end" shortcut={sc('deleteRight')} className="timeline__delete-right" onClick={() => runCommand('deleteRight')} />
         <IconButton icon={<Trash2 size={15} />} label={rippleMode ? 'Delete (ripple)' : 'Delete'} shortcut={sc('delete')} onClick={() => runCommand('delete')} disabled={!selection.length} />
         <IconButton icon={<MapPin size={15} />} label="Add marker" shortcut={sc('addMarker')} onClick={() => runCommand('addMarker')} />
+        <AudioToolbarButtons />
         <span className="toolbar__divider" />
         <IconButton icon={<WrapText size={15} />} label={rippleMode ? 'Ripple editing on: trims and deletes close gaps' : 'Ripple editing off'} shortcut={sc('toggleRipple')} active={rippleMode} className="timeline__ripple" onClick={() => runCommand('toggleRipple')} />
         <IconButton icon={<Magnet size={15} />} label={snapping ? 'Snapping on (hold ⌥ to bypass)' : 'Snapping off'} shortcut={sc('toggleSnapping')} active={snapping} className="timeline__snap" onClick={() => runCommand('toggleSnapping')} />
@@ -1058,7 +1070,7 @@ export function TimelinePanel() {
                 const laneVisible = top + trackTops[ti].height >= view.top - view.height && top <= view.top + 2 * view.height
                 const [a, b] = laneVisible ? visibleRange(clips, view0, view1) : [0, -1]
                 return (
-                  <div key={t.id} className={`lane lane--${t.kind}${t.locked ? ' is-locked' : ''}${t.hidden ? ' is-hidden' : ''}${t.muted ? ' is-muted' : ''}`} style={{ height: TRACK_H[t.kind] }} data-track-id={t.id}>
+                  <div key={t.id} className={`lane lane--${t.kind}${t.locked ? ' is-locked' : ''}${t.hidden ? ' is-hidden' : ''}${t.muted ? ' is-muted' : ''}`} style={{ height: trackHeight(t) }} data-track-id={t.id}>
                     {clips.slice(a, b + 1).map((c) => (
                       <ClipView
                         key={c.id}
@@ -1067,7 +1079,8 @@ export function TimelinePanel() {
                         pps={pps}
                         view0={drawView0}
                         view1={drawView1}
-                        height={TRACK_H[t.kind]}
+                        height={trackHeight(t)}
+                        segment={audioSegments.get(c.id) ?? null}
                         selected={selectedSet.has(c.id)}
                         tabStop={c.id === tabStopId}
                         onPointerDown={onClipPointerDown}

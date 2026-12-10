@@ -7,9 +7,10 @@
  *    MediaRecorder) are converted to 48 kHz WAV, so the file has an exact
  *    duration and no encoder delay, and saved in <projects root>/Recordings.
  */
-import { mkdir, open, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, open, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
 import { detectSpeechRegions, SpeechMeter } from '../../core/audio/speech'
-import { join } from 'node:path'
+import { basename, extname, join } from 'node:path'
 import { projectsRoot } from '../services/appPaths'
 import { execFile } from 'node:child_process'
 import { binaryPaths, runTool } from '../services/ffmpeg'
@@ -85,7 +86,7 @@ export async function speechLevels(src: string): Promise<number[]> {
   return meter.levels
 }
 
-async function runToolStderr(args: string[]): Promise<string> {
+export async function runToolStderr(args: string[]): Promise<string> {
   const bin = binaryPaths().ffmpeg
   if (!bin) throw new Error('ffmpeg binary not found')
   return new Promise((resolve, reject) => {
@@ -123,6 +124,34 @@ export async function saveRecording(bytes: Uint8Array, mimeType: string): Promis
     await runTool('ffmpeg', ['-v', 'error', '-nostdin', '-y', '-i', tmp, '-vn', '-ar', '48000', '-c:a', 'pcm_s16le', out], { timeoutMs: 10 * 60_000 })
   } finally {
     await rm(tmp, { force: true })
+  }
+  allowPath(out)
+  return out
+}
+
+/**
+ * Extract a video's sound into a lossless FLAC (MI-025 / AU-013), from the
+ * decoded PCM the mix plays (so it lines up with the video exactly, late
+ * starts and gaps included). Saved in <projects root>/Generated/Audio; the
+ * same source gives the same file (reused). `src` must be allowlisted.
+ */
+export async function extractAudio(src: string): Promise<string> {
+  const st = await stat(src)
+  const { file, info } = await ensurePcm(src)
+  if (info.frames === 0) throw new Error('This file has no sound')
+  const dir = join(projectsRoot(), 'Generated', 'Audio')
+  await mkdir(dir, { recursive: true })
+  const base = basename(src, extname(src)).replace(/[\\/:*?"<>|\0]/g, '_').slice(0, 120) || 'Audio'
+  const tag = createHash('sha1').update(`${src}|${st.size}|${st.mtimeMs}`).digest('hex').slice(0, 6)
+  const out = join(dir, `${base} (audio ${tag}).flac`)
+  if (!(await stat(out).catch(() => null))) {
+    const tmp = join(dir, `.${base}.${process.pid}.${Date.now()}.flac`)
+    try {
+      await runTool('ffmpeg', ['-v', 'error', '-nostdin', '-y', '-f', 's16le', '-ar', String(PCM_SAMPLE_RATE), '-ac', String(PCM_CHANNELS), '-i', file, '-c:a', 'flac', '-compression_level', '5', tmp], { timeoutMs: 30 * 60_000 })
+      await rename(tmp, out)
+    } finally {
+      await rm(tmp, { force: true })
+    }
   }
   allowPath(out)
   return out

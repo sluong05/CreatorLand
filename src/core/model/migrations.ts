@@ -3,6 +3,9 @@
  * returns a current-schema Project (or throws). Add a step to MIGRATIONS
  * whenever PROJECT_SCHEMA_VERSION is bumped.
  */
+import { normalizeVoiceEffect } from '../audio/voiceEffects'
+import { normalizeAudioFx } from '../audio/audioFx'
+import { TRACK_HEIGHT_MAX, TRACK_HEIGHT_MIN } from './trackHeight'
 import { PROJECT_SCHEMA_VERSION, type Mask, type Project } from './types'
 import { maskWithDefaults } from '../mask/shapes'
 
@@ -27,6 +30,7 @@ export function migrateProject(raw: unknown): Project {
     doc.schemaVersion = version
   }
   fillOptionalDefaults(doc)
+  fillAudioToolDefaults(doc)
   return doc as unknown as Project
 }
 
@@ -75,4 +79,35 @@ function fillColorDefaults(clips: Record<string, { visual?: Record<string, unkno
     if (a && typeof a === 'object') for (const k of ['vibrance', 'whites', 'blacks']) if (typeof a[k] !== 'number') a[k] = 0
     if (v.lut === undefined) v.lut = null
   }
+}
+
+/**
+ * Batch 2D audio fields (all optional): manual beat edits on media, track
+ * height, voice changer and live audio effects on clips. Malformed values are
+ * dropped (they would otherwise break playback); valid ones are kept as-is.
+ */
+export function fillAudioToolDefaults(doc: Record<string, unknown>): void {
+  const nums = (v: unknown) => Array.isArray(v) && v.every((x) => typeof x === 'number' && Number.isFinite(x))
+  const media = doc.media as Record<string, Record<string, unknown>> | undefined
+  if (media && typeof media === 'object')
+    for (const m of Object.values(media)) {
+      if (!m || typeof m !== 'object' || m.beatEdits === undefined) continue
+      const e = m.beatEdits as { added?: unknown; removed?: unknown } | null
+      if (!e || typeof e !== 'object' || !nums(e.added) || !nums(e.removed)) delete m.beatEdits
+    }
+  const tracks = doc.tracks as Record<string, unknown>[] | undefined
+  if (Array.isArray(tracks))
+    for (const t of tracks) {
+      if (!t || typeof t !== 'object' || t.height === undefined) continue
+      if (typeof t.height !== 'number' || !Number.isFinite(t.height)) delete t.height
+      else t.height = Math.round(Math.max(TRACK_HEIGHT_MIN, Math.min(TRACK_HEIGHT_MAX, t.height)))
+    }
+  const clips = doc.clips as Record<string, { audio?: Record<string, unknown> }> | undefined
+  if (clips && typeof clips === 'object')
+    for (const c of Object.values(clips)) {
+      const a = c?.audio
+      if (!a || typeof a !== 'object') continue
+      if (a.voiceEffect !== undefined) a.voiceEffect = normalizeVoiceEffect(a.voiceEffect)
+      if (a.fx !== undefined) a.fx = normalizeAudioFx(a.fx)
+    }
 }

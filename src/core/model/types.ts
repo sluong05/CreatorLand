@@ -162,6 +162,8 @@ export interface MediaAsset {
   missing?: boolean
   /** Detected beats of the audio (core/audio/beats.ts), source times. */
   beats?: BeatAnalysis | null
+  /** Beats added / removed by hand (AU-037), source µs. Applied on top of `beats`. */
+  beatEdits?: BeatEdits
   /** Detected speech of the audio (core/audio/speech.ts), for speech-driven ducking. Derived data. */
   speech?: SpeechAnalysis | null
   /**
@@ -177,6 +179,14 @@ export interface SpeechAnalysis {
   regions: number[]
   /** Detection version (SPEECH_VERSION), so old results are recomputed. */
   version: number
+}
+
+/** Manual beat edits of a media file (core/beats/beatOps.ts `mediaBeats`). */
+export interface BeatEdits {
+  /** Beats added by hand, source µs, sorted. */
+  added: Micros[]
+  /** Detected beats removed by hand, source µs, sorted. */
+  removed: Micros[]
 }
 
 export interface BeatAnalysis {
@@ -230,6 +240,8 @@ export interface Track {
    * the track by the same amount (absent = on for subtitle tracks; false = off).
    */
   linkCaptionPositions?: boolean
+  /** Lane height in px when resized by the user (AU-043); absent = the default for its kind. */
+  height?: number
 }
 
 // ---------------------------------------------------------------------------
@@ -828,6 +840,43 @@ export interface AudioProps {
   pan?: number
   /** Which source channels are heard (applied before pan). Default 'stereo'. */
   channels?: AudioChannelMode
+  /**
+   * Voice changer effect (core/audio/voiceEffects.ts), baked into a processed
+   * copy of the decoded audio like denoise. Null/absent = none.
+   */
+  voiceEffect?: VoiceEffect | null
+  /**
+   * Live audio effects (filter, echo, reverb, distortion) applied in the mix
+   * graph, same for preview and export (core/audio/audioFx.ts). Null/absent = none.
+   * Keyframable: `audio.fx.filter.cutoff`, `audio.fx.mix`.
+   */
+  fx?: AudioFx | null
+}
+
+/** A voice changer setting (AU-023 / AU-024). */
+export interface VoiceEffect {
+  /** Preset id from VOICE_EFFECTS. */
+  preset: string
+  /** Extra pitch shift, semitones (-12..12). */
+  pitch: number
+  /** Formant ("timbre") shift -1..1. */
+  timbre: number
+  /** Wet/dry 0..1 (1 = effect only). */
+  intensity: number
+}
+
+/** Live audio effect chain of a clip (AU-061). Each stage is optional. */
+export interface AudioFx {
+  /** Low-pass ("muffled"), high-pass ("thin") or band-pass ("phone / radio"). */
+  filter?: { type: 'lowpass' | 'highpass' | 'bandpass'; cutoff: number; resonance: number } | null
+  /** Repeating echo: delay (s), feedback 0..0.9, wet level 0..1. */
+  echo?: { delay: number; feedback: number; mix: number } | null
+  /** Room reverb: decay time (s) 0.2..6, wet level 0..1. */
+  reverb?: { decay: number; mix: number } | null
+  /** Saturation / distortion: drive 0..1, wet level 0..1. */
+  distortion?: { drive: number; mix: number } | null
+  /** Overall wet/dry of echo, reverb and distortion 0..1 (keyframable `audio.fx.mix`). Default 1. */
+  mix?: number
 }
 
 /** Source channel selection of an audible clip (core/audio/envelope.ts `channelMatrix`). */

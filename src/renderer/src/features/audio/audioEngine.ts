@@ -16,6 +16,7 @@ import { exportAudioPath, previewPath } from '../preview/render/mediaSource'
 import type { PcmProcessing } from '@shared/ipc'
 import { MixGraph, piecePan } from './mixGraph'
 import { applyChannelMode } from '@core/audio/envelope'
+import { fxTailUs } from '@core/audio/audioFx'
 import { withMeasuredLoudness } from './normalize'
 import { withDetectedSpeech } from './speechDetect'
 import { pcmStore, rangeAcross, type PcmStore } from './pcmStore'
@@ -27,6 +28,8 @@ async function loadPiece(store: PcmStore, src: PcmSource, piece: AudioPiece): Pr
   return renderPiece(piece, { channels: data, firstFrame: a }, PCM_SAMPLE_RATE)
 }
 
+/** Length of one scrub grain (µs). */
+export const SCRUB_GRAIN: Micros = 70_000
 /** How far ahead of the playhead audio is scheduled (µs). */
 const LOOKAHEAD: Micros = 1_200_000
 /** Offline mixes start rendering this much before `from` so filter state is settled (seamless chunks). */
@@ -47,9 +50,9 @@ export interface PcmSource {
 }
 
 /** Processing baked into a segment's decoded audio (denoise, voice enhance), null when none. */
-export function segmentProcessing(seg: Pick<AudioSegment, 'denoise' | 'enhance'>): PcmProcessing | null {
-  if (seg.denoise == null && seg.enhance == null) return null
-  return { denoise: seg.denoise, enhance: seg.enhance }
+export function segmentProcessing(seg: Pick<AudioSegment, 'denoise' | 'enhance' | 'voice'>): PcmProcessing | null {
+  if (seg.denoise == null && seg.enhance == null && !seg.voice) return null
+  return seg.voice ? { denoise: seg.denoise, enhance: seg.enhance, voice: seg.voice } : { denoise: seg.denoise, enhance: seg.enhance }
 }
 
 function sourcesFor(project: Project, forExport: boolean): (seg: AudioSegment) => PcmSource | null {
@@ -229,7 +232,9 @@ export class AudioEngine {
     this.media = project.media
     this.sourceOf = sourcesFor(project, false)
     this.graph?.dispose()
-    this.graph = new MixGraph(this.ctx, this.out, project.settings.masterVolume, { analysers: true })
+    const anchor = this.anchor
+    const clock = anchor ? { ctxTime: anchor.ctxTime, timelineUs: anchor.timelineUs, minCtxTime: () => this.ctx.currentTime + 0.03 } : undefined
+    this.graph = new MixGraph(this.ctx, this.out, project.settings.masterVolume, { analysers: true, clock })
     this.scheduledUntil = this.timelineNow() ?? 0
     this.prefetch(project)
   }
@@ -311,6 +316,52 @@ export class AudioEngine {
     return measure(this.analysers, this.buf)
   }
 
+  /**
+   * Audio scrubbing (AU-044): play a short grain of the mix at timeline time
+   * `t` through the same graph as playback (same gains, effects and meters),
+   * with 4 ms ramps so grains don't click. Only while stopped. Audio that
+   * isn't decoded yet is skipped (and requested). Resolves true if a grain
+   * was scheduled.
+   */
+  async scrubGrain(project: Project, t: Micros, grainUs: Micros = SCRUB_GRAIN): Promise<boolean> {
+    if (this.anchor) return false
+    if (this.ctx.state !== 'running' && !(await this.resume(150))) return false
+    const segments = resolveAudio(project)
+    const src = sourcesFor(project, false)
+    const pieces = planAudio(segments, t, t + grainUs, { framesFor: framesLookup(this.store, segments, src) })
+    const loaded: { piece: AudioPiece; data: { channels: Float32Array[]; playbackRate: number } }[] = []
+    await Promise.all(
+      pieces.map(async (piece) => {
+        const s = src(piece.segment)
+        if (!s) return
+        const info = this.store.infoNow(s.path, s.proc)
+        if (info === undefined) void this.store.info(s.path, s.proc)
+        if (!info) return
+        loaded.push({ piece, data: await loadPiece(this.store, s, piece) })
+      })
+    )
+    if (!loaded.length || this.anchor) return false
+    const at = this.ctx.currentTime + 0.005
+    const dur = grainUs / 1e6
+    const env = this.ctx.createGain()
+    env.gain.setValueAtTime(0, at)
+    env.gain.linearRampToValueAtTime(1, at + 0.004)
+    env.gain.setValueAtTime(1, at + dur - 0.004)
+    env.gain.linearRampToValueAtTime(0, at + dur)
+    env.connect(this.out)
+    const graph = new MixGraph(this.ctx, env, project.settings.masterVolume)
+    const anchor: Anchor = { ctxTime: at, timelineUs: t }
+    for (const { piece, data } of loaded) {
+      const node = schedulePiece(this.ctx, graph.clipInput(piece.segment), piece, data, anchor, at)
+      node?.stop(at + dur + 0.005)
+    }
+    setTimeout(() => {
+      graph.dispose()
+      env.disconnect()
+    }, (dur + 0.4) * 1000)
+    return true
+  }
+
   /** Mono peak/RMS of one track's bus (post track fader), or null if the track isn't playing. */
   trackLevel(trackId: string): { peak: number; rms: number } | null {
     const a = this.graph?.analyser(trackId)
@@ -363,7 +414,13 @@ export async function mixAudioOffline(projectIn: Project, from: Micros, to: Micr
   // Pre-roll so EQ filters have settled state at `from`: an export rendered in
   // chunks is then seamless. 125 µs = exactly 6 frames at 48 kHz, so the
   // pre-roll is a whole number of frames and output sample 0 is at `from`.
-  const prerollUs = Math.floor(Math.min(from, MIX_PREROLL) / 125) * 125
+  // Echo / reverb tails reach across chunk edges: pre-roll at least that long too.
+  let tail = MIX_PREROLL
+  for (const c of Object.values(project.clips)) if ((c.type === 'audio' || c.type === 'video') && c.enabled) tail = Math.max(tail, fxTailUs(c.audio.fx))
+  // Start on the timeline's 8 ms grid (= 384 frames, three 128-frame render quanta): every
+  // render then sees the same quantum boundaries, so Chromium's quantum-granular node tails
+  // (a filter feeding a reverb) cut at the same instant whichever chunk is rendered.
+  const prerollUs = from <= tail ? from : from - Math.floor((from - tail) / 8000) * 8000
   const preFrames = Math.round((prerollUs * PCM_SAMPLE_RATE) / 1e6)
   const ctx = new OfflineAudioContext(2, frames + preFrames, PCM_SAMPLE_RATE)
   const start = from - prerollUs
@@ -375,8 +432,8 @@ export async function mixAudioOffline(projectIn: Project, from: Micros, to: Micr
       return s ? store.info(s.path, s.proc) : null
     })
   )
-  const graph = new MixGraph(ctx, ctx.destination, project.settings.masterVolume)
   const anchor: Anchor = { ctxTime: 0, timelineUs: start }
+  const graph = new MixGraph(ctx, ctx.destination, project.settings.masterVolume, { clock: { ...anchor, minCtxTime: () => 0 } })
   const pieces = planAudio(segments, start, to, { framesFor: framesLookup(store, segments, src) })
   await Promise.all(
     pieces.map(async (piece) => {

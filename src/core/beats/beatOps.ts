@@ -5,15 +5,18 @@
  */
 import { clipEnd, clipsOnTrack, getTrack } from '../model/queries'
 import type { Micros } from '../model/time'
-import type { AudibleClip, Clip, Id, Marker, Project } from '../model/types'
+import type { AudibleClip, BeatEdits, Clip, Id, MediaAsset, Marker, Project } from '../model/types'
 import { createId } from '../model/ids'
 import { curvedLocalAt } from '../speed/speedCurve'
+import { sourceTimeAt } from '../composition/resolve'
 
 export interface TimelineBeat {
   t: Micros
   downbeat: boolean
-  /** Index into the media's beat list. */
+  /** Index into the media's detected beat list (-1 = added by hand). */
   index: number
+  /** Source time of the beat (µs). */
+  src?: Micros
 }
 
 /** Timeline time at which source time `srcUs` of a media clip plays, or null if outside the clip. */
@@ -25,18 +28,131 @@ export function timelineTimeForSource(clip: AudibleClip, srcUs: Micros): Micros 
   return Math.round(clip.start + curvedLocalAt(clip, off))
 }
 
-/** Beats audible in a clip, in timeline order. */
+/** A beat of a media file in SOURCE time, after manual edits. */
+export interface SourceBeat {
+  src: Micros
+  downbeat: boolean
+  /** Index into the media's detected beat list, or -1 for a beat added by hand. */
+  index: number
+}
+
+/** Detected beats within this distance (µs) of a removed time count as removed. */
+export const BEAT_EDIT_TOLERANCE: Micros = 2000
+
+/**
+ * The beats of a media file: the detected ones (`media.beats`) minus the ones
+ * removed by hand, plus the ones added by hand (`media.beatEdits`), sorted.
+ */
+export function mediaBeats(media: MediaAsset | undefined): SourceBeat[] {
+  if (!media) return []
+  const edits = media.beatEdits
+  const removed = edits?.removed ?? []
+  const out: SourceBeat[] = []
+  const beats = media.beats
+  if (beats) {
+    const down = new Set(beats.downbeats)
+    beats.beats.forEach((src, index) => {
+      if (removed.some((r) => Math.abs(r - src) <= BEAT_EDIT_TOLERANCE)) return
+      out.push({ src, downbeat: down.has(index), index })
+    })
+  }
+  for (const src of edits?.added ?? []) out.push({ src, downbeat: false, index: -1 })
+  return out.sort((a, b) => a.src - b.src)
+}
+
+/** True when a media file has any beats (detected or added by hand). */
+export function hasBeats(media: MediaAsset | undefined): boolean {
+  return mediaBeats(media).length > 0
+}
+
+/** Beats audible in a clip, in timeline order (manual beat edits included). */
 export function clipBeats(p: Project, clip: Clip): TimelineBeat[] {
   if (clip.type !== 'audio' && clip.type !== 'video') return []
-  const beats = p.media[clip.mediaId]?.beats
-  if (!beats) return []
-  const down = new Set(beats.downbeats)
+  return beatsInClip(clip, p.media[clip.mediaId])
+}
+
+/** `clipBeats` from the clip and its media alone (timeline drawing). */
+export function beatsInClip(clip: AudibleClip, media: MediaAsset | undefined): TimelineBeat[] {
+  if (!media?.beats && !media?.beatEdits?.added.length) return []
   const out: TimelineBeat[] = []
-  beats.beats.forEach((src, index) => {
-    const t = timelineTimeForSource(clip, src)
-    if (t != null && t >= clip.start && t < clipEnd(clip)) out.push({ t, downbeat: down.has(index), index })
-  })
+  for (const b of mediaBeats(media)) {
+    const t = timelineTimeForSource(clip, b.src)
+    if (t != null && t >= clip.start && t < clipEnd(clip)) out.push({ t, downbeat: b.downbeat, index: b.index, src: b.src })
+  }
   return out.sort((a, b) => a.t - b.t)
+}
+
+function editsOf(m: MediaAsset): BeatEdits {
+  return (m.beatEdits ??= { added: [], removed: [] })
+}
+
+/**
+ * Add a beat by hand at timeline time `t` of an audible clip (AU-037). Stored on
+ * the clip's media in source time, so split / trimmed / sped-up clips of the
+ * same file all show it. Returns the source time, or throws when `t` is outside
+ * the clip.
+ */
+export function addManualBeat(p: Project, clipId: Id, t: Micros): Micros {
+  const c = p.clips[clipId]
+  if (!c || (c.type !== 'audio' && c.type !== 'video')) throw new Error('Select an audio or video clip with sound')
+  if (t < c.start || t >= clipEnd(c)) throw new Error('The playhead is not over that clip')
+  if (c.type === 'video' && c.freezeFrame) throw new Error('A freeze frame has no beats')
+  const m = p.media[c.mediaId]
+  if (!m) throw new Error('Media not found')
+  const src = sourceTimeAt(c, t, m)
+  const e = editsOf(m)
+  // Putting back a detected beat that was removed: just un-remove it.
+  const wasRemoved = e.removed.findIndex((r) => Math.abs(r - src) <= 20_000)
+  if (wasRemoved >= 0) {
+    e.removed.splice(wasRemoved, 1)
+    return src
+  }
+  if (mediaBeats(m).some((b) => Math.abs(b.src - src) <= BEAT_EDIT_TOLERANCE)) throw new Error('There is already a beat here')
+  e.added.push(src)
+  e.added.sort((a, b) => a - b)
+  return src
+}
+
+/** Remove one beat (detected or added by hand) of a clip's media, given its source time. */
+export function removeBeat(p: Project, clipId: Id, src: Micros): void {
+  const c = p.clips[clipId]
+  if (!c || (c.type !== 'audio' && c.type !== 'video')) throw new Error('Clip not found')
+  const m = p.media[c.mediaId]
+  if (!m) throw new Error('Media not found')
+  const e = editsOf(m)
+  const added = e.added.findIndex((a) => Math.abs(a - src) <= BEAT_EDIT_TOLERANCE)
+  if (added >= 0) {
+    e.added.splice(added, 1)
+    return
+  }
+  if (!m.beats?.beats.some((b) => Math.abs(b - src) <= BEAT_EDIT_TOLERANCE)) throw new Error('No beat there')
+  e.removed.push(src)
+  e.removed.sort((a, b) => a - b)
+}
+
+/** Forget every manual beat edit of a clip's media. Returns the number of edits dropped. */
+export function clearBeatEdits(p: Project, clipId: Id): number {
+  const c = p.clips[clipId]
+  if (!c || (c.type !== 'audio' && c.type !== 'video')) return 0
+  const m = p.media[c.mediaId]
+  const n = (m?.beatEdits?.added.length ?? 0) + (m?.beatEdits?.removed.length ?? 0)
+  if (m) delete m.beatEdits
+  return n
+}
+
+/**
+ * The clip to put a manual beat on at timeline time `t`: a selected audible
+ * clip under `t`, else one on an audio track (music), else any audible clip.
+ */
+export function beatTargetAt(p: Project, t: Micros, selected: readonly Id[]): AudibleClip | null {
+  const audible = (c: Clip | undefined): c is AudibleClip =>
+    !!c && (c.type === 'audio' || (c.type === 'video' && !c.freezeFrame && !c.audioDetached)) && c.start <= t && t < clipEnd(c) && !!p.media[c.mediaId]?.hasAudio
+  const sel = selected.map((id) => p.clips[id]).find(audible)
+  if (sel) return sel
+  const under = Object.values(p.clips).filter(audible)
+  const withBeats = under.filter((c) => hasBeats(p.media[c.mediaId]))
+  const pick = (list: AudibleClip[]) => list.find((c) => c.type === 'audio') ?? list[0] ?? null
+  return pick(withBeats) ?? pick(under)
 }
 
 /** All beats on the timeline from enabled clips whose media has been analysed. */

@@ -30,6 +30,7 @@ import { deleteSelectedGap, isTimelineCommand, runTimelineCommand, timelineComma
 import { editCommandLabels, isEditCommand, runEditCommand } from './editCommands'
 import { copySelectedKeyframes, noteClipsCopied, pasteKeyframesIfCopied } from '../features/keyframes/keyframeKeys'
 import { useEditModes } from '../features/timeline/editModes'
+import { audioCommandLabels, isAudioCommand, runAudioCommand } from './audioCommands'
 
 const s = () => editorStore.getState()
 
@@ -123,7 +124,8 @@ export const commandLabels: Record<CommandId, string> = {
   resetLayout: 'Reset layout (sizes and hidden panels)',
   goToTime: 'Go to time (type a timecode)',
   toggleSafeZones: 'Show / hide safe zones in the player',
-  ...editCommandLabels
+  ...editCommandLabels,
+  ...audioCommandLabels
 }
 
 /** UI-level requests that a panel handles (it knows its own size/DOM). */
@@ -149,6 +151,7 @@ export function runCommand(cmd: CommandId): void {
   }
   if (isTimelineCommand(cmd)) return runTimelineCommand(cmd)
   if (isEditCommand(cmd)) return runEditCommand(cmd)
+  if (isAudioCommand(cmd)) return runAudioCommand(cmd)
   switch (cmd) {
     case 'save':
       return void saveProject()

@@ -30,6 +30,8 @@ const FILTER_NAMES: Record<ExportFormat, string> = {
   webm: 'WebM video',
   mp3: 'MP3 audio',
   wav: 'WAV audio',
+  m4a: 'M4A audio',
+  flac: 'FLAC audio',
   png: 'PNG image',
   jpg: 'JPEG image'
 }

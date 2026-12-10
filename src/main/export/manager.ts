@@ -20,6 +20,7 @@
  * stored as a short lossless file) and spliced in by the same FFmpeg graph. Originals are never written: an
  * output path that is an imported media file is refused.
  */
+import { applyLoudnessTarget } from './loudness'
 import type { ChildProcess } from 'node:child_process'
 import { once } from 'node:events'
 import { closeSync, existsSync, mkdirSync, openSync, readdirSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync, writeSync } from 'node:fs'
@@ -70,6 +71,8 @@ interface Runtime {
   audioPath: string | null
   audioFd: number | null
   audioFramesWritten: number
+  /** The loudness target was applied to the audio file (once per job, even if the encode restarts). */
+  loudnessDone?: boolean
   cancelled: boolean
   eta: EtaEstimator
   lastEmit: number
@@ -388,7 +391,7 @@ export class ExportManager {
   async workerBegin(sender: WebContents, jobId: unknown, size: unknown): Promise<boolean> {
     const rt = this.workerJob(sender, jobId)
     if (!rt) return false
-    this.closeAudio(rt)
+    await this.finishAudio(rt)
     let renderWidth: number | undefined
     let renderHeight: number | undefined
     if (rt.plan.hasVideo) {
@@ -457,7 +460,7 @@ export class ExportManager {
     if (!info || (info.codec !== 'h264' && info.codec !== 'hevc') || !c || !code(c.primaries) || !code(c.transfer) || !code(c.matrix)) throw new Error('Invalid encoded video')
     if (info.width !== rt.job.settings.width || info.height !== rt.job.settings.height) throw new Error('Invalid frame size')
     if (rt.job.settings.format !== 'mp4' && rt.job.settings.format !== 'mov') throw new Error('Encoded video needs MP4 or MOV')
-    this.closeAudio(rt)
+    await this.finishAudio(rt)
     const encoded: EncodedVideo = { codec: info.codec, hardware: !!info.hardware, color: { primaries: c.primaries, transfer: c.transfer, matrix: c.matrix, fullRange: !!c.fullRange } }
     const plan = buildEncodeArgs(rt.job.settings, await exportCapabilities(), { renderWidth: rt.job.settings.width, renderHeight: rt.job.settings.height, audioRawPath: rt.audioPath ?? undefined, encoded }, rt.target)
     rt.job.videoEncoder = plan.videoEncoder
@@ -526,6 +529,17 @@ export class ExportManager {
     this.resetRun(rt, rt.runNotes)
     this.emit(rt, true)
     return !rt.cancelled
+  }
+
+  /** Close the temp audio file, then bring it to the loudness target if one is set (AU-057). */
+  private async finishAudio(rt: Runtime): Promise<void> {
+    this.closeAudio(rt)
+    const target = rt.job.settings.loudnessTarget
+    if (target == null || !rt.audioPath || rt.loudnessDone) return
+    rt.loudnessDone = true
+    const r = await applyLoudnessTarget(rt.audioPath, target)
+    const note = r.before == null ? 'Loudness target skipped: the mix is silent' : `Loudness ${r.before.toFixed(1)} → ${r.after?.toFixed(1) ?? '?'} LUFS (peak ${r.truePeakDb.toFixed(1)} dBTP)`
+    if (rt.job.notes.length < 12) rt.job.notes.push(note)
   }
 
   /** Finish the temp audio file (pad with silence if the worker sent fewer samples than planned). */
@@ -812,7 +826,7 @@ export class ExportManager {
       if (!existsSync(file)) writeFileSync(file, hlgLutCube(lut.size, lut.data))
       hlgLuts[mediaId] = { file, smoothChroma: lut.smoothChroma === true }
     }
-    this.closeAudio(rt)
+    await this.finishAudio(rt)
     let graph: ReturnType<typeof buildDirectGraph>
     try {
       graph = buildDirectGraph(

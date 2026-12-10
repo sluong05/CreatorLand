@@ -44,7 +44,23 @@ export const VOICE_PRESETS = [
   { id: 'telephone', label: 'Telephone' },
   { id: 'megaphone', label: 'Megaphone' },
   { id: 'whisper', label: 'Whisper' },
-  { id: 'vibrato', label: 'Shaky' }
+  { id: 'vibrato', label: 'Shaky' },
+  { id: 'higher', label: 'Higher' },
+  { id: 'lower', label: 'Lower' },
+  { id: 'giant', label: 'Giant' },
+  { id: 'vinyl', label: 'Old record' },
+  { id: 'lofi', label: 'Lo-fi' },
+  { id: 'underwater', label: 'Underwater' },
+  { id: 'radio', label: 'Pocket radio' },
+  { id: 'cave', label: 'Cave' },
+  { id: 'stadium', label: 'Stadium' },
+  { id: 'battery', label: 'Low battery' },
+  { id: 'distorted', label: 'Distorted' },
+  { id: 'electronic', label: 'Electronic' },
+  { id: 'tremble', label: 'Tremble' },
+  { id: 'ghost', label: 'Ghost' },
+  { id: 'choir', label: 'Choir' },
+  { id: 'jet', label: 'Jet' }
 ] as const
 
 export type VoicePresetId = (typeof VOICE_PRESETS)[number]['id']

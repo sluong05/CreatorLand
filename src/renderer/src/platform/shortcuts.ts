@@ -86,6 +86,9 @@ export type CommandId =
   | 'prevKeyframe'
   | 'nextKeyframe'
   | 'fullscreenPreview'
+  | 'addBeat'
+  | 'toggleAudioScrub'
+  | 'recordVoiceover'
 
 export type ShortcutMap = Record<CommandId, string[]>
 
@@ -169,7 +172,10 @@ export const DEFAULT_SHORTCUTS: ShortcutMap = {
   prevKeyframe: ['Alt+['],
   nextKeyframe: ['Alt+]'],
   // ⌘⇧F is Freeze frame (app menu) and ⌃⌘F is the window's own full screen, so the preview gets ⌘⌥F.
-  fullscreenPreview: ['Mod+Alt+F']
+  fullscreenPreview: ['Mod+Alt+F'],
+  addBeat: ['Shift+B'],
+  toggleAudioScrub: ['Shift+S'],
+  recordVoiceover: ['R']
 }
 
 /** Native-menu items that are not editor commands (shown by name). */

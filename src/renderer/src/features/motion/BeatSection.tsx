@@ -1,6 +1,10 @@
 /** Beat detection on music clips: markers on beats/bars and cutting clips to the beat. */
 import { useState } from 'react'
-import { addBeatMarkers, clearBeatMarkers, clipBeats, cutToBeats } from '@core/beats/beatOps'
+import { addBeatMarkers, clearBeatEdits, clearBeatMarkers, clipBeats, cutToBeats } from '@core/beats/beatOps'
+import { fitMusicToLength, videoEnd } from '@core/beats/fitMusic'
+import { formatTimecode } from '@core/model/time'
+import { addBeatAtPlayhead } from '../../app/audioCommands'
+import { shortcutLabel } from '../timeline/menus'
 import { exportSourcePath } from '@core/model/mediaPaths'
 import { isVisualTrackKind } from '@core/model/queries'
 import type { AudibleClip, Project } from '@core/model/types'
@@ -35,7 +39,24 @@ export function BeatSection({ clip, project }: { clip: AudibleClip; project: Pro
   const [trackId, setTrackId] = useState('')
   if (!media?.hasAudio) return null
   const beats = media.beats
-  const inClip = beats ? clipBeats(project, clip).length : 0
+  const inClip = clipBeats(project, clip).length
+  const edits = (media.beatEdits?.added.length ?? 0) + (media.beatEdits?.removed.length ?? 0)
+  const fitTarget = videoEnd(project) - clip.start
+  const fit = () => {
+    const st = editorStore.getState()
+    st.setPlaying(false)
+    const r = st.apply('Fit music to video', (p) => fitMusicToLength(p, clip.id))
+    if (!r.ok) return toast(r.error, 'error')
+    const { plan, ids } = r.value
+    st.select(ids)
+    const fps = project.settings.fps
+    toast(
+      plan.mode === 'trim'
+        ? `Music ends with the video (${formatTimecode(fitTarget, fps)}) with a fade-out`
+        : `Music ${plan.mode === 'shorten' ? 'shortened' : 'lengthened'} on the bars to ${formatTimecode(fitTarget, fps)} (${ids.length} parts, crossfaded)`,
+      'success'
+    )
+  }
   const cut = () => {
     const tid = trackId || tracks[0]?.id
     if (!tid) return
@@ -49,7 +70,7 @@ export function BeatSection({ clip, project }: { clip: AudibleClip; project: Pro
       <div className="prop-section__title">Beats</div>
       {beats ? (
         <p className="library-note" data-testid="beat-summary">
-          {beats.bpm} BPM · {inClip} beats in this clip
+          {beats.bpm} BPM · {inClip} beats in this clip{edits ? ` · ${edits} edited by hand` : ''}
         </p>
       ) : (
         <p className="library-note">Find the beats of this music to cut and place clips in time with it.</p>
@@ -67,7 +88,36 @@ export function BeatSection({ clip, project }: { clip: AudibleClip; project: Pro
         >
           {busy ? 'Detecting…' : beats ? 'Detect again' : 'Detect beats'}
         </button>
+        <button
+          type="button"
+          className="btn btn--small"
+          data-testid="beat-add"
+          data-tooltip={`Add a beat at the playhead (${shortcutLabel('addBeat') || 'B'}; press it in time while playing). Click a beat mark on the selected clip to remove it.`}
+          onClick={() => addBeatAtPlayhead()}
+        >
+          Add beat
+        </button>
+        {edits > 0 && (
+          <button type="button" className="btn btn--small" data-testid="beat-reset" onClick={() => run('Reset hand-edited beats', (p) => clearBeatEdits(p, clip.id))}>
+            Reset edits
+          </button>
+        )}
       </div>
+      {!beats && inClip > 0 && <p className="library-note">{inClip} beats added by hand.</p>}
+      {clip.type === 'audio' && (beats || inClip > 0) && (
+        <div className="prop-row">
+          <button
+            type="button"
+            className="btn btn--small"
+            data-testid="fit-music"
+            disabled={fitTarget < 500_000}
+            data-tooltip="Shorten or lengthen the music to end with the video, cutting on bar lines with short crossfades and keeping the song's real ending when it can"
+            onClick={fit}
+          >
+            Fit to video{fitTarget >= 500_000 ? ` (${formatTimecode(fitTarget, project.settings.fps)})` : ''}
+          </button>
+        </div>
+      )}
       {beats && (
         <>
           <div className="prop-row">
