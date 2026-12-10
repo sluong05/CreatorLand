@@ -180,6 +180,7 @@ export const AI_IPC = {
   listJobs: 'ai:listJobs',
   revealModels: 'ai:revealModels',
   verifyModel: 'ai:verifyModel',
+  importModel: 'ai:importModel',
   /** main -> renderer: job progress/state */
   job: 'ai:job'
 } as const
@@ -196,6 +197,17 @@ export interface AiApi {
   revealModels(): Promise<void>
   /** Check an installed model's files against their recorded SHA-256 checksums. */
   verifyModel(id: AiModelId): Promise<{ ok: true; value: ModelVerifyResult } | { ok: false; error: string }>
+  /**
+   * AI-040: pick a folder and install the model from it without the network
+   * (files checked against the published / listed checksums). value null = cancelled.
+   */
+  importModel(id: AiModelId): Promise<{ ok: true; value: ModelImportResult | null } | { ok: false; error: string }>
+}
+
+export interface ModelImportResult {
+  files: number
+  /** 'pinned': published checksums matched; 'manifest': the folder's checksum list matched; 'recorded': nothing to check against, checksums recorded now. */
+  checked: 'pinned' | 'manifest' | 'recorded'
 }
 
 export interface ModelVerifyResult {

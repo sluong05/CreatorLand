@@ -1,6 +1,6 @@
 /** IPC for the offline AI tools (`ai:*`). See docs/ARCHITECTURE.md §5c. */
 import { join } from 'node:path'
-import { app, BrowserWindow, ipcMain, shell, utilityProcess } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, shell, utilityProcess } from 'electron'
 import { AI_IPC, NEURAL_VOICE_PREFIX, type AiJob, type AiJobResult, type AiStatus } from '../../shared/ai'
 import type { Result } from '../../shared/ipc'
 import { allowGeneratedRoot } from '../media/pathPolicy'
@@ -12,6 +12,7 @@ import { KOKORO_VOICES } from './kokoro'
 import { generatedRoot } from './streams'
 import { listVoices, sayBinary } from './tts'
 import { validateSpec } from './validate'
+import { importModelFromFolder } from './modelImport'
 
 /** Run one heavy job in a fresh utility process (killed on cancel). */
 const workerRunner: HeavyRunner = (spec, onProgress, signal) =>
@@ -89,6 +90,20 @@ export function registerAiIpc(runner: HeavyRunner = workerRunner): void {
   ipcMain.handle(AI_IPC.cancelJob, (_e, id: unknown) => (typeof id === 'string' ? q.cancel(id) : false))
   ipcMain.handle(AI_IPC.listJobs, () => q.list())
   ipcMain.handle(AI_IPC.revealModels, () => shell.openPath(modelsDir()))
+  ipcMain.handle(AI_IPC.importModel, async (e, id: unknown) => {
+    try {
+      const spec = modelSpec(id)
+      if (q.list().some((j) => j.state === 'running' || j.state === 'queued')) throw new Error('Wait for running AI jobs to finish first')
+      const win = BrowserWindow.fromWebContents(e.sender)
+      const opts: Electron.OpenDialogOptions = { title: `Install ${spec.label} from a folder`, buttonLabel: 'Install', properties: ['openDirectory'] }
+      const r = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts)
+      if (r.canceled || !r.filePaths[0]) return { ok: true, value: null }
+      const res = await importModelFromFolder(spec.id, r.filePaths[0])
+      return { ok: true, value: { files: res.files, checked: res.checked } }
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    }
+  })
   ipcMain.handle(AI_IPC.verifyModel, async (_e, id: unknown) => {
     try {
       return { ok: true, value: await verifyModel(modelSpec(id).id) }

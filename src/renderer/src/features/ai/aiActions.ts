@@ -117,6 +117,21 @@ export async function verifyModel(id: AiModelId): Promise<ModelVerifyResult | nu
   return r.value
 }
 
+/** AI-040: install a model from a folder (offline); files are checked against their checksums. */
+export async function importModelFolder(id: AiModelId): Promise<boolean> {
+  const model = useAi.getState().status?.models.find((m) => m.id === id)
+  const r = await api.ai.importModel(id)
+  if (!r.ok) {
+    toast(`Could not install ${model?.label ?? id}: ${r.error}`, 'error')
+    return false
+  }
+  if (!r.value) return false
+  await refreshStatus()
+  const how = r.value.checked === 'pinned' ? 'checksums match the published files' : r.value.checked === 'manifest' ? "checksums match the folder's list" : 'checksums recorded for Verify'
+  toast(`${model?.label ?? id} installed from the folder (${r.value.files} file${r.value.files === 1 ? '' : 's'}; ${how})`, 'success')
+  return true
+}
+
 /** Delete and download a model again (repairs a damaged install). */
 export async function redownloadModel(id: AiModelId): Promise<void> {
   const r = await api.ai.deleteModel(id)

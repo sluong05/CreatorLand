@@ -28,6 +28,7 @@ import {
   refreshStatus,
   removeBackground,
   verifyModel,
+  importModelFolder,
   speak,
   translateCaptions,
   useAi
@@ -193,9 +194,14 @@ function ModelRow({ m, busy }: { m: AiModelInfo; busy: boolean }) {
           <Trash2 size={15} />
         </button>
       ) : (
-        <button type="button" className="ai-btn" disabled={busy} onClick={() => void downloadModel(m.id)}>
-          <Download size={14} /> {busy ? 'Downloading' : 'Download'}
-        </button>
+        <div className="ai-model__get">
+          <button type="button" className="ai-btn" disabled={busy} onClick={() => void downloadModel(m.id)}>
+            <Download size={14} /> {busy ? 'Downloading' : 'Download'}
+          </button>
+          <button type="button" className="ai-link" disabled={busy} data-testid={`ai-model-import-${m.id}`} data-tooltip="Install from a folder of model files (no internet needed)" onClick={() => void importModelFolder(m.id)}>
+            <FolderOpen size={12} /> From folder…
+          </button>
+        </div>
       )}
     </div>
   )
