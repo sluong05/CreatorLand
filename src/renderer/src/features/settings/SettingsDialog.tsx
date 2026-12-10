@@ -26,6 +26,7 @@ import { NEW_PROJECT_ASPECTS, NEW_PROJECT_FPS, TIMELINE_ZOOMS, UI_SCALES, type N
 import type { ProjectsLocation } from '@shared/projectTools'
 import { clearCacheCategories, formatBytes } from './cacheActions'
 import { resetAllPreferences } from './resetAll'
+import { exportPresets, importPresets } from '../templates/templateFiles'
 import { PROXY_RESOLUTIONS, type ProxyResolution, type ReduceMotionPref, type ThemePref } from './prefsModel'
 import { CAPTION_STYLE_PRESETS } from '@core/text/words'
 import { useTextStyles } from '../text/textStyles'
@@ -564,6 +565,14 @@ function ExportPage() {
       </Row>
       <Row label="Hardware encoding" hint="Encode with the Mac's media engine (VideoToolbox) when available: much faster, slightly larger files. The export dialog's checkbox is the same setting.">
         <input type="checkbox" checked={hwEncode} onChange={(e) => set({ hardwareEncoding: e.target.checked })} data-testid="pref-hw-encode" aria-label="Hardware encoding" />
+      </Row>
+      <Row label="Share presets" hint="Save your text templates, text and caption styles, colour presets and export presets to one file, or add the ones from a file (another Mac, a friend).">
+        <button type="button" className="btn btn--small" data-testid="presets-export" onClick={() => void exportPresets()}>
+          Export…
+        </button>
+        <button type="button" className="btn btn--small" data-testid="presets-import" onClick={() => void importPresets()}>
+          Import…
+        </button>
       </Row>
       <h4>Your presets</h4>
       {user.length === 0 ? (

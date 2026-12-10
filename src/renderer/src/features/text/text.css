@@ -521,3 +521,13 @@
   border-color: currentColor;
   font-weight: 700;
 }
+/* TP-005: inline rename of a saved template. */
+.template-card__rename {
+  width: 100%;
+  margin-top: 4px;
+}
+.text-lib__share {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+}

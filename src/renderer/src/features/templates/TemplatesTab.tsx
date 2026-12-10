@@ -3,7 +3,9 @@
  * reusable edit template, and browse saved templates. Clicking a template opens
  * the "Use template" dialog where new clips go into its placeholders.
  */
-import { Film, FolderOpen, Image as ImageIcon, LayoutTemplate, Music, Save } from 'lucide-react'
+import { exportEditTemplate, importEditTemplates } from './templateFiles'
+import { orderedEditTemplates } from './editTemplatesState'
+import { Download, Film, FolderOpen, Image as ImageIcon, LayoutTemplate, Music, Save } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { formatDuration } from '@core/model/time'
 import {
@@ -123,12 +125,19 @@ function TemplateCard({ tpl }: { tpl: EditTemplate }) {
   const openApply = useEditTemplates((s) => s.openApply)
   const remove = useEditTemplates((s) => s.remove)
   const rename = useEditTemplates((s) => s.rename)
+  const duplicate = useEditTemplates((s) => s.duplicate)
+  const move = useEditTemplates((s) => s.move)
   const [renaming, setRenaming] = useState(false)
   const n = tpl.slots.length
   const menu = (e: React.MouseEvent) =>
     openContextMenu(e, [
       { label: 'Use template…', onSelect: () => openApply(tpl) },
-      { label: 'Rename', onSelect: () => setRenaming(true) },
+      { label: 'Rename', testId: 'tpl-menu-rename', onSelect: () => setRenaming(true) },
+      { label: 'Duplicate', testId: 'tpl-menu-duplicate', onSelect: () => void duplicate(tpl.id).then((r) => (r.ok ? toast(`Saved “${r.value.name}”`, 'success') : toast(r.error, 'error'))) },
+      { label: 'Move to front', testId: 'tpl-menu-first', onSelect: () => void move(tpl.id, -Infinity) },
+      { label: 'Move earlier', testId: 'tpl-menu-earlier', onSelect: () => void move(tpl.id, -1) },
+      { label: 'Move later', testId: 'tpl-menu-later', onSelect: () => void move(tpl.id, 1) },
+      { label: 'Export template…', testId: 'tpl-menu-export', onSelect: () => void exportEditTemplate(tpl) },
       { label: 'Show in Finder', onSelect: () => void api.editTemplates.reveal() },
       'separator',
       { label: 'Delete template', danger: true, onSelect: () => void remove(tpl.id) }
@@ -174,13 +183,16 @@ export function TemplatesTab() {
       <SaveSection />
       <header className="tpl-list__head">
         <span>My templates</span>
+        <button type="button" className="tpl-link" onClick={() => void importEditTemplates()} data-testid="tpl-import" data-tooltip="Import .cltemplatepack or .cltemplate files">
+          <Download size={12} /> Import…
+        </button>
         <button type="button" className="tpl-link" onClick={() => void api.editTemplates.reveal()} data-tooltip="Templates are files in Movies › CreatorLand › Templates › Edit Templates">
           <FolderOpen size={12} /> Folder
         </button>
       </header>
       {loaded && !templates.length && <p className="fx-hint">No templates yet. Finish an intro, outro or a whole edit, select it (or nothing for everything) and save it above. Then click it here to reuse it with new clips.</p>}
       <div className="tpl-grid">
-        {templates.map((t) => (
+        {orderedEditTemplates(templates).map((t) => (
           <TemplateCard key={t.id} tpl={t} />
         ))}
       </div>

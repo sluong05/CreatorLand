@@ -103,7 +103,13 @@ const browserStub: CreatorLandApi = {
     save: async () => NEEDS_DESKTOP,
     rename: async () => NEEDS_DESKTOP,
     delete: async () => false,
-    reveal: async () => undefined
+    reveal: async () => undefined,
+    exportPack: async () => NEEDS_DESKTOP,
+    importPacks: async () => NEEDS_DESKTOP
+  },
+  presetsFile: {
+    save: async () => NEEDS_DESKTOP,
+    open: async () => NEEDS_DESKTOP
   },
   colorPresets: {
     list: async () => [],

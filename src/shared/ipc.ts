@@ -48,6 +48,10 @@ export const IPC = {
   editTemplatesRename: 'editTemplates:rename',
   editTemplatesDelete: 'editTemplates:delete',
   editTemplatesReveal: 'editTemplates:reveal',
+  editTemplatesExport: 'editTemplates:export',
+  editTemplatesImport: 'editTemplates:import',
+  presetsFileSave: 'presetsFile:save',
+  presetsFileOpen: 'presetsFile:open',
   colorPresetsList: 'colorPresets:list',
   colorPresetsSave: 'colorPresets:save',
   colorPresetsRename: 'colorPresets:rename',
@@ -685,6 +689,17 @@ export interface CreatorLandApi {
     delete(id: string): Promise<boolean>
     /** Open the templates folder in Finder. */
     reveal(): Promise<void>
+    /** TP-023: save dialog, then write the template and copies of its media as one .cltemplatepack file. Value null = cancelled. */
+    exportPack(id: string): Promise<Result<{ path: string; files: number; missing: number } | null>>
+    /** TP-023: open dialog for .cltemplatepack / .cltemplate files; imports them (media unpacked next to the templates). Value null = cancelled. */
+    importPacks(): Promise<Result<{ imported: EditTemplate[]; failed: string[] } | null>>
+  }
+  /** TP-023: presets and text templates as a JSON file (.clpresets). */
+  presetsFile: {
+    /** Save dialog, then write `json`. Value = path, null = cancelled. */
+    save(json: string, suggestedName: string): Promise<Result<string | null>>
+    /** Open dialog; value = the file's text, null = cancelled. */
+    open(): Promise<Result<{ name: string; text: string } | null>>
   }
   /** Offline AI tools (captions, text-to-speech, voice changer, cutout, reframe). */
   ai: AiApi

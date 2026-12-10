@@ -29,6 +29,7 @@ import { TimelineError, addTrack, pruneTransitions } from '../timeline/operation
 import { insertPointFor, mainTrack } from '../timeline/rippleInsert'
 import { assertCanPlaceSequence, sequencesFor } from '../timeline/compound'
 import { canReplaceWith, replaceClipMedia } from '../timeline/replaceMedia'
+import { setTextContent } from '../text/words'
 
 export const EDIT_TEMPLATE_FORMAT = 'creatorland-edit-template'
 export const EDIT_TEMPLATE_VERSION = 1
@@ -54,6 +55,23 @@ export interface EditTemplate {
   project: Project
   /** Clip ids in `project` that are placeholders to fill with new footage. */
   slots: Id[]
+  /**
+   * Text clips whose words are asked for in "Use template" (TP-007). Absent
+   * (older templates) = every text clip that isn't a subtitle.
+   */
+  textSlots?: Id[]
+  /** Position in the user's list (TP-005 reorder); lower first. Absent = by date. */
+  order?: number
+}
+
+export interface TemplateTextField {
+  clipId: Id
+  /** 1-based, in time order. */
+  index: number
+  label: string
+  /** The template's own words (the default). */
+  text: string
+  offset: Micros
 }
 
 export interface TemplateSlot {
@@ -161,8 +179,35 @@ export function createEditTemplate(p: Project, ids: readonly Id[], opts: SaveTem
     kind: opts.kind ?? 'edit',
     createdAt: new Date().toISOString(),
     project: mini,
-    slots: [...slotSet].filter((id) => mini.clips[id])
+    slots: [...slotSet].filter((id) => mini.clips[id]),
+    textSlots: defaultTextSlots(mini)
   }
+}
+
+/** Text clips on non-subtitle tracks: the editable text fields of a template (TP-007). */
+export function defaultTextSlots(p: Project): Id[] {
+  return Object.values(p.clips)
+    .filter((c) => c.type === 'text' && !getTrack(p, c.trackId)?.subtitles)
+    .map((c) => c.id)
+}
+
+/** Editable text fields in time order (TP-007). */
+export function templateTextFields(t: EditTemplate): TemplateTextField[] {
+  const p = t.project
+  const ids = t.textSlots ?? defaultTextSlots(p)
+  const clips = ids.map((id) => p.clips[id]).filter((c): c is Extract<Clip, { type: 'text' }> => c?.type === 'text')
+  clips.sort((a, b) => a.start - b.start || trackIndex(p, a.trackId) - trackIndex(p, b.trackId))
+  return clips.map((c, i) => ({ clipId: c.id, index: i + 1, label: clips.length === 1 ? 'Title' : `Text ${i + 1}`, text: c.text.content, offset: c.start }))
+}
+
+/** A copy with a new id and name (TP-005 duplicate). */
+export function duplicateEditTemplate(t: EditTemplate, name?: string): EditTemplate {
+  const copy = cloneModel(t)
+  copy.id = createId('etp')
+  copy.name = (name ?? `${t.name} copy`).slice(0, 120)
+  copy.createdAt = new Date().toISOString()
+  delete copy.order
+  return copy
 }
 
 // ---------------------------------------------------------------------------
@@ -226,6 +271,8 @@ export function parseEditTemplate(raw: unknown): EditTemplate | null {
   for (const m of Object.values(project.media)) if (!m || typeof m.path !== 'string' || !m.path.startsWith('/')) return null
   const kind = EDIT_TEMPLATE_KINDS.some((k) => k.id === raw.kind) ? (raw.kind as EditTemplateKind) : 'edit'
   const slots = Array.isArray(raw.slots) ? raw.slots.filter((id): id is string => typeof id === 'string' && !!project.clips[id] && 'mediaId' in project.clips[id]) : []
+  const textSlots = Array.isArray(raw.textSlots) ? raw.textSlots.filter((id): id is string => typeof id === 'string' && project.clips[id]?.type === 'text') : null
+  const order = typeof raw.order === 'number' && Number.isFinite(raw.order) ? Math.max(0, Math.round(raw.order)) : null
   return {
     format: EDIT_TEMPLATE_FORMAT,
     version: EDIT_TEMPLATE_VERSION,
@@ -234,7 +281,9 @@ export function parseEditTemplate(raw: unknown): EditTemplate | null {
     kind,
     createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : new Date(0).toISOString(),
     project,
-    slots: [...new Set(slots)]
+    slots: [...new Set(slots)],
+    ...(textSlots ? { textSlots: [...new Set(textSlots)] } : {}),
+    ...(order !== null ? { order } : {})
   }
 }
 
@@ -249,6 +298,8 @@ export interface ApplyTemplateOptions {
   ripple: boolean
   /** Slot clip id (template) → project media id to put in it. */
   fills?: Record<Id, Id>
+  /** Text field clip id (template) → the words to show (TP-007). Empty / absent keeps the template's text. */
+  texts?: Record<Id, string>
 }
 
 export interface ApplyTemplateResult {
@@ -409,6 +460,13 @@ export function applyEditTemplate(p: Project, tpl: EditTemplate, opts: ApplyTemp
     if (!mediaId) continue
     const r = replaceClipMedia(p, slotClips[slot.clipId], mediaId)
     if (r.warning) warnings.push(`${slot.label}: ${r.warning}`)
+  }
+  // 6. Text fields (TP-007): the words typed in "Use template".
+  const fields = new Set(templateTextFields(tpl).map((f) => f.clipId))
+  for (const [tplId, text] of Object.entries(opts.texts ?? {})) {
+    if (!fields.has(tplId)) throw new TimelineError('Unknown template text field')
+    const c = p.clips[idMap.get(tplId) ?? '']
+    if (c?.type === 'text' && typeof text === 'string' && text.trim()) setTextContent(c, text.slice(0, 2000))
   }
   // Sample footage that every placeholder replaced isn't needed in the library.
   for (const id of addedMedia) if (!Object.values(p.clips).some((c) => 'mediaId' in c && c.mediaId === id)) delete p.media[id]

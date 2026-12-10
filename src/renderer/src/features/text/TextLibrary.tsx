@@ -2,6 +2,7 @@
  * Left-panel "Text" tab: quick text, templates (built-in + saved), shapes and
  * the subtitle editor with SRT import/export.
  */
+import { exportPresets, importPresets } from '../templates/templateFiles'
 import { usePrefs } from '../settings/appPrefs'
 import { captionStyleFor } from '../ai/aiActions'
 import { useCardMotion } from '../../ui/useCardMotion'
@@ -24,7 +25,7 @@ import { toast } from '../../state/ui'
 import { api } from '../../platform/api'
 import { openContextMenu, type MenuEntry } from '../../ui/ContextMenu'
 import { TemplateThumb } from './TemplateThumb'
-import { useUserTemplates } from './userTemplates'
+import { orderedUserTemplates, useUserTemplates } from './userTemplates'
 import { assetDragProps } from '../effects/assetDrag'
 import { clearHoverPreview, setHoverPreview } from '../effects/hoverPreview'
 import { CategoryChips, ChipEmpty, FavoriteStar, isLibraryChip, useCategory, useChipItems } from '../effects/LibraryGrid'
@@ -98,6 +99,7 @@ function templatePreview(tpl: GraphicTemplate, key: string) {
 
 function TemplateCard({ tpl, onInsert, onDelete }: { tpl: GraphicTemplate; onInsert(): void; onDelete?(): void }) {
   const [hovered, setHover] = useState(false)
+  const [renaming, setRenaming] = useState(false)
   const motion = useCardMotion(hovered)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const key = `tpl:${tpl.id}`
@@ -107,6 +109,42 @@ function TemplateCard({ tpl, onInsert, onDelete }: { tpl: GraphicTemplate; onIns
     clearHoverPreview(key)
   }
   useEffect(() => stop, []) // eslint-disable-line react-hooks/exhaustive-deps
+  // TP-005: rename / duplicate / reorder the user's own templates.
+  const mine = !tpl.builtIn
+  const userItems: MenuEntry[] = mine
+    ? [
+        'separator',
+        { label: 'Rename…', testId: 'text-tpl-rename', onSelect: () => setRenaming(true) },
+        { label: 'Duplicate', testId: 'text-tpl-duplicate', onSelect: () => void useUserTemplates.getState().duplicate(tpl.id).then((r) => (r.ok ? toast(`Saved “${r.name}”`, 'success') : toast(r.error, 'error'))) },
+        { label: 'Move to front', testId: 'text-tpl-first', onSelect: () => void useUserTemplates.getState().move(tpl.id, -Infinity) },
+        { label: 'Move earlier', testId: 'text-tpl-earlier', onSelect: () => void useUserTemplates.getState().move(tpl.id, -1) },
+        { label: 'Move later', testId: 'text-tpl-later', onSelect: () => void useUserTemplates.getState().move(tpl.id, 1) }
+      ]
+    : []
+  if (renaming)
+    return (
+      <div className="template-card template-card--renaming" data-testid={`template-${tpl.id}`}>
+        <TemplateThumb template={tpl} />
+        <input
+          className="template-card__rename"
+          autoFocus
+          defaultValue={tpl.name}
+          aria-label="Template name"
+          data-testid="text-tpl-rename-input"
+          onFocus={(e) => e.target.select()}
+          onKeyDown={(e) => {
+            e.stopPropagation()
+            if (e.key === 'Enter') (e.target as HTMLInputElement).blur()
+            if (e.key === 'Escape') setRenaming(false)
+          }}
+          onBlur={(e) => {
+            setRenaming(false)
+            const v = e.target.value.trim()
+            if (v && v !== tpl.name) void useUserTemplates.getState().rename(tpl.id, v).then((r) => !r.ok && toast(r.error, 'error'))
+          }}
+        />
+      </div>
+    )
   return (
     <button
       type="button"
@@ -145,7 +183,7 @@ function TemplateCard({ tpl, onInsert, onDelete }: { tpl: GraphicTemplate; onIns
                 setTimeout(() => window.addEventListener('pointerdown', end, true), 0)
               }
             },
-            extra: onDelete ? ['separator', { label: 'Delete template', danger: true, onSelect: onDelete }] : undefined
+            extra: [...userItems, ...(onDelete ? (['separator', { label: 'Delete template', danger: true, onSelect: onDelete }] as MenuEntry[]) : [])]
           })
         )
       }
@@ -170,7 +208,8 @@ function Section({ title, children, actions }: { title: string; children: React.
 }
 
 function TemplatesSection() {
-  const user = useUserTemplates((s) => s.templates)
+  const userRaw = useUserTemplates((s) => s.templates)
+  const user = useMemo(() => orderedUserTemplates(userRaw), [userRaw])
   const load = useUserTemplates((s) => s.load)
   const save = useUserTemplates((s) => s.save)
   const remove = useUserTemplates((s) => s.remove)
@@ -243,6 +282,14 @@ function TemplatesSection() {
         />
         <button type="button" className="btn" disabled={!savable.length} onClick={() => void saveSelection()} data-tooltip="Save the selected text and shape clips as a reusable template">
           Save
+        </button>
+      </div>
+      <div className="text-lib__share">
+        <button type="button" className="btn btn--small" disabled={!user.length} data-testid="text-tpl-export" onClick={() => void exportPresets(['textTemplates'], 'Text templates')} data-tooltip="Save your templates to a .clpresets file">
+          Export…
+        </button>
+        <button type="button" className="btn btn--small" data-testid="text-tpl-import" onClick={() => void importPresets()} data-tooltip="Add templates and presets from a .clpresets file">
+          Import…
         </button>
       </div>
     </Section>

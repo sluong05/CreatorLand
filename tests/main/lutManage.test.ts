@@ -15,7 +15,7 @@ describe('LUT management (CO-011)', () => {
   it('renames one LUT (keeps the extension, refuses clashes and bad names) and deletes one', async () => {
     const src = join(dir, 'Looks')
     mkdirSync(src)
-    for (const n of ['Warm.cube', 'Cool.cube']) writeFileSync(join(src, n), serializeCube(identityLut(2), n))
+    for (const n of ['Warm.cube', 'Cool.cube']) writeFileSync(join(src, n), serializeCube(identityLut(2)))
     const pack = await importPack('luts', [src])
     expect(pack.files.map((f) => f.name).sort()).toEqual(['Cool.cube', 'Warm.cube'])
 
