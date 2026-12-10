@@ -377,7 +377,8 @@ interface ClipBase {
   /** Per-property keyframe tracks. Keys are `AnimatableProperty` paths. */
   keyframes: KeyframeMap
   /** Follows a motion track (visual clips); the generated keyframes are the source of truth for rendering. */
-  trackingLink?: TrackingLink | null
+  trackingLink?: TrackingLink | null  /** Clip markers (TL-034): times are clip-local µs, so they move with the clip. Absent = none. */
+  markers?: Marker[]
 }
 
 /** Fields shared by clips that play a slice of a media file. */

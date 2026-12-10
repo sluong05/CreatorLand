@@ -9,6 +9,7 @@ import { usedMediaIds } from '@core/media/library'
 import { useMediaView, type MediaThumbSize } from './mediaView'
 import { useThumbnails } from '../timeline/clipVisuals'
 import { addLogoPath } from '../brand/BrandKit'
+import { withUndoToast } from '../../app/undoToast'
 import { childFolders, createFolder, deleteFolder, folderPath, mediaInUse, moveFolder, moveMediaToFolder, queryMedia, rangeSelection, removeMediaAssets, renameFolder, renameMedia, type MediaFilter, type MediaSort } from '@core/media/library'
 import { formatDuration } from '@core/model/time'
 import { mediaUsageCount } from '@core/model/queries'
@@ -208,7 +209,7 @@ function requestRemove(ids: Id[]): void {
 function removeNow(ids: Id[], withClips: boolean): void {
   const project = editorStore.getState().project
   const label = ids.length === 1 ? `Remove ${project.media[ids[0]]?.name ?? 'media'}` : `Remove ${ids.length} files`
-  report(editorStore.getState().apply(label, (p) => void removeMediaAssets(p, ids, { withClips })))
+  report(withUndoToast(editorStore.getState().apply(label, (p) => void removeMediaAssets(p, ids, { withClips })), `${label.replace(/^Remove /, 'Removed ')}`))
 }
 
 /** Batch actions on the library selection (in selection order). */
@@ -264,7 +265,7 @@ function FolderCard({ f, count, renaming, onOpen, onRename, onRenameDone }: { f:
           { label: 'Open', onSelect: onOpen },
           { label: 'Rename', onSelect: onRename },
           'separator',
-          { label: 'Delete folder (keeps its media)', danger: true, onSelect: () => report(editorStore.getState().apply('Delete folder', (p) => deleteFolder(p, f.id))) }
+          { label: 'Delete folder (keeps its media)', danger: true, onSelect: () => report(withUndoToast(editorStore.getState().apply('Delete folder', (p) => deleteFolder(p, f.id)), `Deleted folder ${f.name}`)) }
         ])
       }
     >

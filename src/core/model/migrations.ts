@@ -86,6 +86,17 @@ function fillClipDefaults(raw: unknown): void {
     if (typeof a.pan !== 'number') a.pan = 0
     if (typeof a.channels !== 'string') a.channels = 'stereo'
   }
+  // Clip markers (TL-034): drop anything that is not a list of {id, time, label, color}.
+  for (const c of Object.values(clips) as { markers?: unknown }[]) {
+    if (!c || c.markers === undefined) continue
+    const ok = Array.isArray(c.markers) ? c.markers.filter((m) => m && typeof m === 'object' && typeof m.id === 'string' && Number.isFinite(m.time)) : []
+    for (const m of ok) {
+      if (typeof m.label !== 'string') m.label = ''
+      if (typeof m.color !== 'string') m.color = '#f5a524'
+    }
+    if (ok.length) c.markers = ok
+    else delete c.markers
+  }
 }
 
 /**

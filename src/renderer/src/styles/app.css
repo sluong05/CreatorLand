@@ -1310,6 +1310,23 @@
 .toast--success {
   border-color: var(--accent);
 }
+.toast--action {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.toast__action {
+  background: none;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  color: var(--accent);
+  font-weight: 600;
+  padding: 2px 10px;
+  cursor: pointer;
+}
+.toast__action:hover {
+  background: var(--bg-3);
+}
 
 .prop-inline {
   display: flex;

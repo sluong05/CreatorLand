@@ -12,6 +12,8 @@ import '../../styles/audioTools.css'
 import { TRACK_H } from './geometry'
 import { mainTrack } from '@core/timeline/rippleInsert'
 import { CoverTile } from '../cover/CoverTile'
+import { withUndoToast } from '../../app/undoToast'
+import { usePrefs } from '../settings/appPrefs'
 
 export function applyOrToast(label: string, recipe: Parameters<ReturnType<typeof editorStore.getState>['apply']>[1], mergeKey?: string) {
   const r = editorStore.getState().apply(label, recipe as never, mergeKey ? { mergeKey } : undefined)
@@ -33,6 +35,8 @@ interface Props {
 
 function TrackHeaderImpl({ track, index, count, onReorderStart }: Props) {
   const [renaming, setRenaming] = useState(false)
+  // Re-render when the track height preset changes (TL-050; trackHeight reads it).
+  usePrefs((s) => s.trackDensity)
   const selected = useEditor((s) => s.selection.trackId === track.id)
   const isMain = useEditor((s) => mainTrack(s.project)?.id === track.id)
   const set = (label: string, patch: Partial<Track>) => applyOrToast(label, (p) => updateTrack(p, track.id, patch))
@@ -44,7 +48,15 @@ function TrackHeaderImpl({ track, index, count, onReorderStart }: Props) {
     { label: 'Add track below', onSelect: () => applyOrToast('Add track', (p) => void addTrack(p, track.kind, index + 1)) },
     { label: 'Select all clips on track', onSelect: () => editorStore.getState().select(Object.values(editorStore.getState().project.clips).filter((c) => c.trackId === track.id).map((c) => c.id)) },
     'separator',
-    { label: 'Delete track', danger: true, onSelect: () => applyOrToast('Delete track', (p) => removeTrack(p, track.id)) }
+    {
+      label: 'Delete track',
+      danger: true,
+      testId: 'track-menu-delete',
+      onSelect: () => {
+        const n = Object.values(editorStore.getState().project.clips).filter((c) => c.trackId === track.id).length
+        withUndoToast(applyOrToast('Delete track', (p) => removeTrack(p, track.id)), n ? `Deleted ${track.name} and its ${n} clip${n === 1 ? '' : 's'}` : `Deleted ${track.name}`)
+      }
+    }
   ]
   return (
     <div

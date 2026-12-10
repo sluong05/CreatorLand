@@ -53,7 +53,7 @@ describe('customizable shortcuts', () => {
     expect(bindingProblem(DEFAULT_SHORTCUTS, 'addMarker', 'Mod+D')).toEqual({ reason: 'menu', owner: 'duplicate' })
     expect(bindingProblem(DEFAULT_SHORTCUTS, 'addMarker', 'Space')).toEqual({ reason: 'taken', owner: 'playPause' })
     expect(bindingProblem(DEFAULT_SHORTCUTS, 'duplicate', 'Mod+D')).toBeNull()
-    expect(bindingProblem(DEFAULT_SHORTCUTS, 'addMarker', 'Shift+M')).toBeNull()
+    expect(bindingProblem(DEFAULT_SHORTCUTS, 'addMarker', 'Shift+Q')).toBeNull()
     expect(bindingProblem(DEFAULT_SHORTCUTS, 'addMarker', 'Mod+N')).toEqual({ reason: 'menu', owner: 'New project' })
   })
   it('sanitizes stored maps and applies changes live', async () => {

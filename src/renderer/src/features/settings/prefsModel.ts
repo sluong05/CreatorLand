@@ -50,7 +50,16 @@ export interface AppPrefs {
   timelineThumbnails: boolean
   /** Waveforms on audio clips. */
   timelineWaveforms: boolean
+  /** ⇧← / ⇧→ step (KB-005): one second, or 5 / 10 frames. */
+  shiftStep?: ShiftStep
+  /** Timeline track heights (TL-050). */
+  trackDensity?: TrackDensity
 }
+
+export type ShiftStep = 'second' | 'f5' | 'f10'
+export const SHIFT_STEPS: ShiftStep[] = ['second', 'f5', 'f10']
+export type TrackDensity = 'compact' | 'normal' | 'large'
+export const TRACK_DENSITIES: TrackDensity[] = ['compact', 'normal', 'large']
 
 export type NewProjectAspect = '16:9' | '9:16' | '1:1' | '4:5' | '4:3' | '21:9' | 'auto'
 export type NewProjectFps = 24 | 25 | 30 | 50 | 60 | 23.976 | 29.97 | 59.94 | 'match'
@@ -81,7 +90,9 @@ export const DEFAULT_PREFS: AppPrefs = {
   timelineFollowPlayhead: true,
   timelineDefaultZoom: -1,
   timelineThumbnails: true,
-  timelineWaveforms: true
+  timelineWaveforms: true,
+  shiftStep: 'second',
+  trackDensity: 'normal'
 }
 
 export const PREFS_KEY = 'creatorland.prefs.v1'
@@ -114,7 +125,9 @@ export function sanitizePrefs(raw: unknown): AppPrefs {
     timelineFollowPlayhead: bool(r.timelineFollowPlayhead, d.timelineFollowPlayhead),
     timelineDefaultZoom: TIMELINE_ZOOMS.find((z) => z === r.timelineDefaultZoom) ?? d.timelineDefaultZoom,
     timelineThumbnails: bool(r.timelineThumbnails, d.timelineThumbnails),
-    timelineWaveforms: bool(r.timelineWaveforms, d.timelineWaveforms)
+    timelineWaveforms: bool(r.timelineWaveforms, d.timelineWaveforms),
+    shiftStep: SHIFT_STEPS.find((x) => x === r.shiftStep) ?? d.shiftStep,
+    trackDensity: TRACK_DENSITIES.find((x) => x === r.trackDensity) ?? d.trackDensity
   }
 }
 

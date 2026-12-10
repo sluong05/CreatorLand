@@ -19,6 +19,7 @@ import { shiftWords, splitCaptionWords } from '../text/words'
 import { createTrack } from '../model/factories'
 import { adjustmentTrackFor } from './adjustment'
 import { retimeCurvedClip } from '../speed/speedOps'
+import { shiftClipMarkers, splitClipMarkers } from './clipMarkers'
 import {
   clipEnd,
   clipsOnTrack,
@@ -221,6 +222,7 @@ export function trimClipStart(p: Project, id: Id, newStart: Micros, opts: TrimOp
     if (delta === 0) return
     c.keyframes = sliceKeyframes(c.keyframes, delta, c.duration)
     if (c.type === 'text') shiftWords(c.text, delta)
+    shiftClipMarkers(c, delta)
     if (isMediaClip(c) && c.speedCurve) retimeCurvedClip(c, delta, c.duration)
     else {
       if (media) c.sourceIn = Math.max(0, c.sourceIn + Math.round(delta * c.speed))
@@ -247,6 +249,7 @@ export function trimClipStart(p: Project, id: Id, newStart: Micros, opts: TrimOp
   else if (isTimedClip(c)) c.sourceIn = Math.max(0, c.sourceIn + Math.round(delta * c.speed))
   c.keyframes = sliceKeyframes(c.keyframes, delta, c.duration)
   if (c.type === 'text') shiftWords(c.text, delta)
+  shiftClipMarkers(c, delta)
   c.start = start
   c.duration = end - start
   pruneTransitions(p)
@@ -314,6 +317,7 @@ export function splitClip(p: Project, id: Id, t: Micros): [Id, Id] | null {
     right.visual.animationIn = null
   }
   if (c.type === 'text' && right.type === 'text') splitCaptionWords(c, right, offset)
+  splitClipMarkers(c, right, offset)
   c.keyframes = sliceKeyframes(c.keyframes, 0, offset)
   c.duration = offset
   p.clips[right.id] = right

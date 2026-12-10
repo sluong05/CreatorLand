@@ -52,7 +52,7 @@ import { TrackHeader, applyOrToast } from './TrackHeader'
 import { scrubAudioAt } from './audioScrub'
 import { useAudioSegments } from './audioSegments'
 import { AudioToolbarButtons } from './AudioToolbarButtons'
-import { trackHeight } from '@core/model/trackHeight'
+import { TRACK_DENSITY_SCALE, setTrackDensityScale, trackHeight } from '@core/model/trackHeight'
 import { HEADER_W, RULER_H, SNAP_PX, fitZoom, maxZoomFor, toT, toX, visibleTicks } from './geometry'
 import './timeline.css'
 import { TransitionBadges } from './TransitionBadges'
@@ -166,6 +166,9 @@ export function TimelinePanel() {
   const linkage = useEditor((s) => s.project.settings.linkage !== false)
   const range = useEditor((s) => timelineRange(s.project))
   const gapSel = useTimelineUi((s) => s.gap)
+  // Track height preset (TL-050): applied before any lane is measured in this render.
+  const density = usePrefs((s) => s.trackDensity ?? 'normal')
+  setTrackDensityScale(TRACK_DENSITY_SCALE[density])
   const scrollRef = useRef<HTMLDivElement>(null)
   const drag = useRef<DragState | null>(null)
   const [snapLine, setSnapLine] = useState<Micros | null>(null)
@@ -247,7 +250,7 @@ export function TimelinePanel() {
       y += trackHeight(t)
       return { id: t.id, top, height: trackHeight(t) }
     })
-  }, [project.tracks])
+  }, [project.tracks, density])
   const totalTracksH = trackTops.reduce((h, t) => h + t.height, 0)
 
   // --- viewport tracking (virtualization) ---
