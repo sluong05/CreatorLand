@@ -144,7 +144,14 @@ export const IPC = {
   libraryRemovePack: 'library:removePack',
   libraryReadLut: 'library:readLut',
   /** main -> renderer: application menu command */
-  menuCommand: 'menu:command'
+  menuCommand: 'menu:command',
+  recordSources: 'record:sources',
+  recordSelectSource: 'record:selectSource',
+  recordAccess: 'record:access',
+  recordBegin: 'record:begin',
+  recordChunk: 'record:chunk',
+  recordFinish: 'record:finish',
+  recordCancel: 'record:cancel'
 } as const
 
 /** App cache categories (generated files the app can make again). */
@@ -201,6 +208,8 @@ export type MenuCommand =
   | 'resetLayout'
   | 'createCompound'
   | 'breakApartCompound'
+  | 'recordScreen'
+  | 'recordCamera'
   | 'delete'
   | 'save'
   | 'saveAs'
@@ -386,6 +395,16 @@ export interface LoudnessResult {
 }
 
 export type MicAccess = 'granted' | 'denied' | 'restricted' | 'not-determined' | 'unknown'
+
+/** Screen / camera recording (MI-023 / MI-024, main/media/capture.ts). */
+export type CaptureKind = 'screen' | 'camera'
+export interface CaptureSource {
+  id: string
+  name: string
+  kind: 'screen' | 'window'
+  /** PNG data URL ('' when unavailable). */
+  thumbnail: string
+}
 /** Audio-sync result for one camera angle relative to the first: A time = this time + offsetSec. */
 export interface AngleSyncResult {
   offsetSec: number
@@ -602,6 +621,20 @@ export interface CreatorLandApi {
       /** Add a diagnostic note to the job (shown in the export queue). */
       note(jobId: string, note: string): Promise<void>
     }
+  }
+  record: {
+    /** Screens and windows that can be recorded. */
+    sources(): Promise<Result<CaptureSource[]>>
+    /** The source the next getDisplayMedia call records. */
+    selectSource(id: string): Promise<boolean>
+    /** macOS privacy status (asks for camera / microphone the first time). */
+    access(kind: CaptureKind | 'microphone'): Promise<MicAccess>
+    /** Start streaming a take to disk; returns its id. */
+    begin(kind: CaptureKind): Promise<Result<string>>
+    chunk(id: string, bytes: Uint8Array): Promise<Result<true>>
+    /** Convert the take to MP4 in <projects root>/Recordings; returns the registered path. */
+    finish(id: string): Promise<Result<string>>
+    cancel(id: string): Promise<void>
   }
   analysis: {
     /** Detect tempo and beats of a file's audio (cached). Beat times are source µs. */

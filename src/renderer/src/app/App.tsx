@@ -12,6 +12,7 @@ import { ContextMenuLayer } from '../ui/ContextMenu'
 import { Toasts } from '../ui/Toasts'
 import { SettingsDialog } from '../features/settings/SettingsDialog'
 import { CoverDialog } from '../features/cover/CoverDialog'
+import { RecordVideoDialog } from '../features/library/RecordVideoDialog'
 import { VersionsDialog } from '../features/versions/VersionsDialog'
 import { applyPrefsAtStartup } from '../features/settings/appPrefs'
 import { loadUserLibrary } from '../state/userLibrary'
@@ -130,6 +131,7 @@ export function App() {
       <SettingsDialog />
       <CoverDialog />
       <VersionsDialog />
+      <RecordVideoDialog />
     </div>
   )
 }

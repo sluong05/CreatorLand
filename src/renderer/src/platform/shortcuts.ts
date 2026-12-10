@@ -103,6 +103,9 @@ export type CommandId =
   | 'closeCompound'
   | 'crossfadeAudio'
   | 'syncAudioToVideo'
+  | 'recordScreen'
+  | 'recordCamera'
+  | 'addColorMatte'
 
 export type ShortcutMap = Record<CommandId, string[]>
 
@@ -203,7 +206,10 @@ export const DEFAULT_SHORTCUTS: ShortcutMap = {
   openCompound: [],
   closeCompound: [],
   crossfadeAudio: ['Alt+Shift+X'],
-  syncAudioToVideo: []
+  syncAudioToVideo: [],
+  recordScreen: [],
+  recordCamera: [],
+  addColorMatte: []
 }
 
 /** Native-menu items that are not editor commands (shown by name). */

@@ -116,6 +116,15 @@ const api: CreatorLandApi = {
       note: (id, note) => ipcRenderer.invoke(IPC.exportWorkerNote, id, note)
     }
   },
+  record: {
+    sources: () => ipcRenderer.invoke(IPC.recordSources),
+    selectSource: (id) => ipcRenderer.invoke(IPC.recordSelectSource, id),
+    access: (kind) => ipcRenderer.invoke(IPC.recordAccess, kind),
+    begin: (kind) => ipcRenderer.invoke(IPC.recordBegin, kind),
+    chunk: (id, bytes) => ipcRenderer.invoke(IPC.recordChunk, id, bytes),
+    finish: (id) => ipcRenderer.invoke(IPC.recordFinish, id),
+    cancel: (id) => ipcRenderer.invoke(IPC.recordCancel, id)
+  },
   analysis: {
     beats: (path) => ipcRenderer.invoke(IPC.analysisBeats, path),
     syncAngles: (paths) => ipcRenderer.invoke(IPC.analysisSyncAngles, paths)

@@ -35,6 +35,8 @@ import { editCommandLabels, isEditCommand, runEditCommand } from './editCommands
 import { copySelectedKeyframes, noteClipsCopied, pasteKeyframesIfCopied } from '../features/keyframes/keyframeKeys'
 import { useEditModes } from '../features/timeline/editModes'
 import { audioCommandLabels, isAudioCommand, runAudioCommand } from './audioCommands'
+import { openVideoRecorder } from '../features/library/RecordVideoDialog'
+import { addColorMatteAtPlayhead } from '../features/text/TextLibrary'
 
 const s = () => editorStore.getState()
 
@@ -199,7 +201,10 @@ export const commandLabels: Record<CommandId, string> = {
   createCompound: 'Create compound clip',
   breakApartCompound: 'Break apart compound clip',
   openCompound: 'Edit compound clip contents',
-  closeCompound: 'Leave compound clip (back to parent timeline)'
+  closeCompound: 'Leave compound clip (back to parent timeline)',
+  recordScreen: 'Record screen…',
+  recordCamera: 'Record camera…',
+  addColorMatte: 'Add colour matte at playhead'
 }
 
 /** Opens the cover designer (features/cover/CoverDialog.tsx). */
@@ -414,6 +419,12 @@ export function runCommand(cmd: CommandId): void {
     }
     case 'closeCompound':
       return closeCompoundLevels(1)
+    case 'recordScreen':
+      return openVideoRecorder('screen')
+    case 'recordCamera':
+      return openVideoRecorder('camera')
+    case 'addColorMatte':
+      return addColorMatteAtPlayhead()
   }
 }
 
