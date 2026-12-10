@@ -29,6 +29,9 @@ import { pcmStore } from './pcmStore'
 import { detectMediaSpeech } from './speechDetect'
 import { segmentProcessing } from './audioEngine'
 import { ApplyToAllButton } from '../attributes/ApplyToAllButton'
+import { PresetPicker } from '../properties/PresetPicker'
+import { GroupResetButton } from '../properties/GroupResetButton'
+import { PropSection } from '../properties/propTabs'
 
 const MIN_DB = -60
 const MAX_DB = Math.ceil(MAX_CLIP_DB) // +34 dB ≈ 50x, for very quiet recordings
@@ -120,6 +123,7 @@ export function AudioProperties({ clip, project }: { clip: AudibleClip; project:
 
   if (clip.type === 'video' && !hasOwnAudio) {
     return (
+      <PropSection id="audio">
       <div className="prop-section audio-props">
         <div className="prop-section__title">Audio</div>
         {clip.audioDetached && media?.hasAudio ? (
@@ -133,6 +137,7 @@ export function AudioProperties({ clip, project }: { clip: AudibleClip; project:
           <p className="library-note">This clip has no audio.</p>
         )}
       </div>
+      </PropSection>
     )
   }
 
@@ -141,9 +146,12 @@ export function AudioProperties({ clip, project }: { clip: AudibleClip; project:
 
   return (
     <>
+      <PropSection id="audio">
       <div className="prop-section audio-props" data-testid="audio-props">
         <div className="prop-title-row">
           <span className="prop-section__title">Audio</span>
+          <PresetPicker clipId={clip.id} kind="audio" />
+          <GroupResetButton clipId={clip.id} group="audio" />
           <ApplyToAllButton clipId={clip.id} group="audio" />
         </div>
         <div className="kf-field">
@@ -194,7 +202,9 @@ export function AudioProperties({ clip, project }: { clip: AudibleClip; project:
           </button>
         )}
       </div>
+      </PropSection>
 
+      <PropSection id="audio">
       <div className="prop-section audio-props" data-testid="audio-pan">
         <div className="prop-section__title">Pan and channels</div>
         <div className="kf-field">
@@ -239,7 +249,9 @@ export function AudioProperties({ clip, project }: { clip: AudibleClip; project:
           </select>
         </label>
       </div>
+      </PropSection>
 
+      <PropSection id="audioVoice">
       <div className="prop-section audio-props" data-testid="audio-cleanup">
         <div className="prop-section__title">Clean up</div>
         <button
@@ -258,7 +270,9 @@ export function AudioProperties({ clip, project }: { clip: AudibleClip; project:
         </button>
         <span className="library-note">Noise removal, voice enhance, loudness and auto-ducking in one click. Fine-tune each one below.</span>
       </div>
+      </PropSection>
 
+      <PropSection id="audioVoice">
       <div className="prop-section audio-props">
         <div className="prop-section__title">Voice-over and ducking</div>
         <label className="prop-check" data-tooltip="Clips with ducking on dip while someone talks in this clip">
@@ -314,7 +328,9 @@ export function AudioProperties({ clip, project }: { clip: AudibleClip; project:
           Lower automatically while someone talks
         </label>
       </div>
+      </PropSection>
 
+      <PropSection id="audioVoice">
       <div className="prop-section audio-props">
         <div className="prop-section__title">Enhance</div>
         <label className="prop-check">
@@ -410,7 +426,9 @@ export function AudioProperties({ clip, project }: { clip: AudibleClip; project:
           </label>
         )}
       </div>
+      </PropSection>
 
+      <PropSection id="audioVoice">
       <div className="prop-section audio-props">
         <div className="prop-section__title prop-row">
           Equalizer
@@ -466,6 +484,7 @@ export function AudioProperties({ clip, project }: { clip: AudibleClip; project:
           ))}
         </div>
       </div>
+      </PropSection>
     </>
   )
 }

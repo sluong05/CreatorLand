@@ -17,10 +17,12 @@ type Row = { kind: 'header'; label: string } | { kind: 'font'; font: string; sec
 interface Props {
   value: string
   fonts: readonly string[]
+  /** Brand-kit fonts, listed first. */
+  brand?: readonly string[]
   onChange(font: string): void
 }
 
-export function FontPicker({ value, fonts, onChange }: Props) {
+export function FontPicker({ value, fonts, brand = [], onChange }: Props) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [active, setActive] = useState(0)
@@ -40,11 +42,13 @@ export function FontPicker({ value, fonts, onChange }: Props) {
       out.push({ kind: 'header', label })
       for (const font of items) out.push({ kind: 'font', font, section: label })
     }
+    const q = query.trim().toLowerCase()
+    add('Brand fonts', brand.filter((f) => !q || f.toLowerCase().includes(q)))
     add('Favourites', s.favorites)
     add('Recent', s.recent)
     add(query ? 'Matches' : 'All fonts', s.all)
     return out
-  }, [fonts, query, favorites, recent, value])
+  }, [fonts, brand, query, favorites, recent, value])
   const fontRows = rows.map((r, i) => (r.kind === 'font' ? i : -1)).filter((i) => i >= 0)
 
   useEffect(() => {

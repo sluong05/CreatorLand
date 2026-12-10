@@ -72,6 +72,11 @@ export function buildMenu(getWindow: () => BrowserWindow | null): void {
       submenu: [
         { role: 'togglefullscreen' },
         { type: 'separator' },
+        { label: 'Show/Hide Library', click: send('toggleLibraryPanel') },
+        { label: 'Show/Hide Properties', click: send('togglePropertiesPanel') },
+        { label: 'Show/Hide Timeline', click: send('toggleTimelinePanel') },
+        { label: 'Reset Layout', click: send('resetLayout') },
+        { type: 'separator' },
         ...(app.isPackaged ? [] : ([{ role: 'reload' }, { role: 'toggleDevTools' }] as MenuItemConstructorOptions[]))
       ]
     },

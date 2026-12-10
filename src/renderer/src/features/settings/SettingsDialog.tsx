@@ -15,6 +15,8 @@ import { setAutosaveEnabled, useSession } from '../../state/session'
 import { toast, useUi } from '../../state/ui'
 import { usePreviewSettings, type PreviewQuality } from '../preview/previewSettings'
 import { freezeDurationPref, setFreezeDurationPref } from '../timeline/freezePref'
+import { BrandKitPage, DefaultTextStyleRow } from '../brand/BrandKit'
+import { Palette } from 'lucide-react'
 import { DEFAULT_FREEZE_DURATION, MAX_FREEZE_DURATION } from '@core/timeline/freezeFrame'
 import { refreshStatus, useAi } from '../ai/aiActions'
 import { useExportPresets } from '../export/presetStore'
@@ -23,7 +25,7 @@ import { DEFAULT_PREFS, usePrefs, type AutoProxyMinSize } from './appPrefs'
 import { clearCacheCategories, formatBytes } from './cacheActions'
 import './settings.css'
 
-export type SettingsPage = 'general' | 'editing' | 'playback' | 'export' | 'shortcuts' | 'storage' | 'ai'
+export type SettingsPage = 'general' | 'editing' | 'playback' | 'export' | 'shortcuts' | 'storage' | 'ai' | 'brand'
 
 const PAGES: { id: SettingsPage; label: string; icon: React.ReactNode }[] = [
   { id: 'general', label: 'General', icon: <SettingsIcon size={14} /> },
@@ -32,7 +34,8 @@ const PAGES: { id: SettingsPage; label: string; icon: React.ReactNode }[] = [
   { id: 'export', label: 'Export', icon: <Download size={14} /> },
   { id: 'shortcuts', label: 'Shortcuts', icon: <Keyboard size={14} /> },
   { id: 'storage', label: 'Storage & cache', icon: <HardDrive size={14} /> },
-  { id: 'ai', label: 'AI models', icon: <Bot size={14} /> }
+  { id: 'ai', label: 'AI models', icon: <Bot size={14} /> },
+  { id: 'brand', label: 'Brand kit', icon: <Palette size={14} /> }
 ]
 
 export const useSettingsDialog = create<{ open: boolean; page: SettingsPage }>()(() => ({ open: false, page: 'general' }))
@@ -109,6 +112,7 @@ export function SettingsDialog() {
             {page === 'shortcuts' && <ShortcutsEditor onClose={close} />}
             {page === 'storage' && <StoragePage />}
             {page === 'ai' && <AiPage />}
+            {page === 'brand' && <BrandKitPage />}
           </div>
         </div>
       </div>
@@ -210,6 +214,12 @@ function EditingPage() {
       <h3>Editing</h3>
       <Row label="Photo length" hint="Length of new photo and sticker clips.">
         <SecondsField label="Photo length" testId="pref-photo-duration" value={round1(p.photoDurationUs)} min={0.1} max={600} step={0.5} onChange={(v) => p.set({ photoDurationUs: Math.round(v * 1e6) })} />
+      </Row>
+      <Row label="Text length" hint="Length of new text clips added from the Text tab.">
+        <SecondsField label="Text length" testId="pref-text-duration" value={round1(p.textDurationUs)} min={0.1} max={600} step={0.5} onChange={(v) => p.set({ textDurationUs: Math.round(v * 1e6) })} />
+      </Row>
+      <Row label="Default text style" hint="Style of new “Default text” clips. Select a text clip and use Set as default in its Text section.">
+        <DefaultTextStyleRow />
       </Row>
       <Row label="Transition length" hint="Starting length in the Transitions tab.">
         <SecondsField label="Transition length" testId="pref-transition-duration" value={round1(p.transitionDurationUs)} min={0.2} max={3} step={0.1} onChange={(v) => p.set({ transitionDurationUs: Math.round(v * 1e6) })} />

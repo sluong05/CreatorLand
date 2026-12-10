@@ -5,6 +5,7 @@
  */
 import type { CreatorLandApi } from '@shared/ipc'
 import { mediaUrl } from '@shared/mediaFormats'
+import { emptyUserLibrary } from '@core/library/userLibrary'
 
 const NEEDS_DESKTOP = { ok: false as const, error: 'This feature needs the desktop app' }
 const unavailable = () => Promise.reject(new Error('This feature needs the desktop app'))
@@ -106,6 +107,11 @@ const browserStub: CreatorLandApi = {
     save: async () => NEEDS_DESKTOP,
     rename: async () => NEEDS_DESKTOP,
     delete: async () => false
+  },
+  userLibrary: {
+    get: async () => emptyUserLibrary(),
+    set: async (lib) => ({ ok: true, value: lib }),
+    pickLogos: async () => []
   },
   ai: {
     status: unavailable,

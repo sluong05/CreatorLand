@@ -79,3 +79,8 @@ export function autosaveFileMs(): number {
 export function autoProxyReason(m: Parameters<typeof autoProxyFor>[0]): string | null {
   return autoProxyFor(m, prefs())
 }
+
+/** Length of new text clips (Settings > Editing > Text length). */
+export function textDurationPref(): number {
+  return usePrefs.getState().textDurationUs
+}

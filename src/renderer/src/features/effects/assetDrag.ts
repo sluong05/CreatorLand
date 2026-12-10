@@ -14,6 +14,8 @@ import { addClip, setTransition } from '@core/timeline/operations'
 import { clampTransitionDuration, nearestCut } from '@core/timeline/transitions'
 import { textTrackForDrop, visualClipAt } from '@core/timeline/assetDrop'
 import { createTextClip } from '@core/model/factories'
+import { markUsed } from '../../state/userLibrary'
+import { textDurationPref } from '../settings/appPrefs'
 import { BUILT_IN_TEMPLATES, insertTemplate } from '@core/text/templates'
 import type { Cut } from '@core/effects/operations'
 import type { Micros } from '@core/model/time'
@@ -116,7 +118,7 @@ function templateById(id: string) {
 }
 
 /** Apply a dropped library item. Returns false (after telling the user) when there is nothing to drop on. */
-export async function dropAsset(ref: AssetRef, target: AssetDropTarget | null): Promise<boolean> {
+async function dropAssetInner(ref: AssetRef, target: AssetDropTarget | null): Promise<boolean> {
   const st = editorStore.getState()
   const fail = (msg: string) => {
     toast(msg, 'error')
@@ -167,7 +169,7 @@ export async function dropAsset(ref: AssetRef, target: AssetDropTarget | null): 
     case 'text': {
       if (target.kind !== 'spot') return false
       const r = st.apply(ref.label, (p) => {
-        const draft = createTextClip({ trackId: '', start: target.at }, ref.text)
+        const draft = createTextClip({ trackId: '', start: target.at }, ref.text, textDurationPref())
         const trackId = textTrackForDrop(p, draft.start, draft.duration, target.trackId)
         return addClip(p, { ...draft, trackId }).id
       })
@@ -187,3 +189,16 @@ export async function dropAsset(ref: AssetRef, target: AssetDropTarget | null): 
   }
 }
 
+
+/** Apply a dropped library item; a successful drop counts as using it (Recent). */
+export async function dropAsset(ref: AssetRef, target: AssetDropTarget | null): Promise<boolean> {
+  const ok = await dropAssetInner(ref, target)
+  if (ok) {
+    if (ref.kind === 'transition') markUsed('transition', ref.type)
+    else if (ref.kind === 'effect') markUsed('effect', ref.type)
+    else if (ref.kind === 'filter') markUsed('filter', ref.id)
+    else if (ref.kind === 'sticker') markUsed('sticker', ref.id)
+    else if (ref.kind === 'textTemplate') markUsed('textTemplate', ref.id)
+  }
+  return ok
+}

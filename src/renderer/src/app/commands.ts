@@ -14,7 +14,8 @@ import { projectDuration, trackAcceptsClip } from '@core/model/queries'
 import { formatTimecode, secondsToUs, snapToFrame, stepFrames } from '@core/model/time'
 import type { MenuCommand } from '@shared/ipc'
 import { editorStore } from '../state/editor'
-import { toast } from '../state/ui'
+import { toast, useUi } from '../state/ui'
+import { usePreviewSettings } from '../features/preview/previewSettings'
 import { api } from '../platform/api'
 import { isEditableTarget, type CommandId } from '../platform/shortcuts'
 import { importMediaFromDialog } from '../features/library/importMedia'
@@ -112,7 +113,13 @@ export const commandLabels: Record<CommandId, string> = {
   removeSilences: 'Remove silences from selected clip',
   splitScenes: 'Split selected clip by scene',
   autoAdjust: 'Auto adjust colour of the selected clip',
-  reverseClip: 'Reverse clip (play backwards)'
+  reverseClip: 'Reverse clip (play backwards)',
+  toggleLibraryPanel: 'Show / hide the library panel',
+  togglePropertiesPanel: 'Show / hide the properties panel',
+  toggleTimelinePanel: 'Show / hide the timeline',
+  resetLayout: 'Reset layout (sizes and hidden panels)',
+  goToTime: 'Go to time (type a timecode)',
+  toggleSafeZones: 'Show / hide safe zones in the player'
 }
 
 /** UI-level requests that a panel handles (it knows its own size/DOM). */
@@ -265,8 +272,26 @@ export function runCommand(cmd: CommandId): void {
     }
     case 'reverseClip':
       return toggleReverseSelection()
+    case 'toggleLibraryPanel':
+      return useUi.getState().togglePanel('library')
+    case 'togglePropertiesPanel':
+      return useUi.getState().togglePanel('properties')
+    case 'toggleTimelinePanel':
+      return useUi.getState().togglePanel('timeline')
+    case 'resetLayout':
+      useUi.getState().resetLayout()
+      return toast('Layout reset')
+    case 'goToTime':
+      return void window.dispatchEvent(new Event(GO_TO_TIME_EVENT))
+    case 'toggleSafeZones': {
+      const ps = usePreviewSettings.getState()
+      return ps.set({ showSafeAreas: !ps.showSafeAreas })
+    }
   }
 }
+
+/** Asks the player timecode to switch to typing mode (UI-018). */
+export const GO_TO_TIME_EVENT = 'creatorland:go-to-time'
 
 /** Native menu items arrive here. Edit commands go to a focused text field first. */
 export function runMenuCommand(cmd: MenuCommand): void {

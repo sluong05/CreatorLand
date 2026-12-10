@@ -12,6 +12,8 @@ import { ContextMenuLayer } from '../ui/ContextMenu'
 import { Toasts } from '../ui/Toasts'
 import { SettingsDialog } from '../features/settings/SettingsDialog'
 import { applyPrefsAtStartup } from '../features/settings/appPrefs'
+import { loadUserLibrary } from '../state/userLibrary'
+import '../styles/userLibrary.css'
 import { ExportDialog } from '../features/export/ExportDialog'
 import { subscribeExportUpdates } from '../features/export/exportStore'
 import { installExportTestHooks } from '../features/export/testHooks'
@@ -47,6 +49,7 @@ export function App() {
   }, [])
   useEffect(startSessionServices, [])
   useEffect(applyPrefsAtStartup, [])
+  useEffect(loadUserLibrary, [])
   // Project files opened from Finder / the Dock (queued by main until we are ready).
   useEffect(() => {
     const take = async () => {
@@ -93,9 +96,16 @@ export function App() {
       </>
     )
   return (
-    <div className="app" style={{ gridTemplateRows: `44px minmax(220px, 1fr) 4px ${layout.timelineHeight}px` }} onContextMenu={(e) => e.preventDefault()}>
+    <div
+      className={`app${layout.hideLibrary ? ' app--hide-library' : ''}${layout.hideProperties ? ' app--hide-properties' : ''}${layout.hideTimeline ? ' app--hide-timeline' : ''}`}
+      style={{ gridTemplateRows: layout.hideTimeline ? '44px minmax(220px, 1fr) 0px 0px' : `44px minmax(220px, 1fr) 4px ${layout.timelineHeight}px` }}
+      onContextMenu={(e) => e.preventDefault()}
+    >
       <Toolbar />
-      <div className="workspace" style={{ gridTemplateColumns: `${layout.leftWidth}px 4px minmax(320px, 1fr) 4px ${layout.rightWidth}px` }}>
+      <div
+        className="workspace"
+        style={{ gridTemplateColumns: `${layout.hideLibrary ? '0px 0px' : `${layout.leftWidth}px 4px`} minmax(320px, 1fr) ${layout.hideProperties ? '0px 0px' : `4px ${layout.rightWidth}px`}` }}
+      >
         <LibraryPanel />
         <Resizer direction="vertical" label="Resize library" size={layout.leftWidth} min={220} max={maxSide} sign={1} onResize={(leftWidth) => setLayout({ leftWidth })} />
         <PreviewPanel />

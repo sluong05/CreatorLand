@@ -6,7 +6,9 @@ import type { TransitionType } from '@core/model/types'
 import { useEditor } from '../../state/editor'
 import { shapeRevealPath } from '../preview/render/compositor'
 import { applyTransitionHere } from './apply'
-import { CategoryChips, useCategory } from './LibraryGrid'
+import { CategoryChips, ChipEmpty, FavoriteStar, useCategory, useChipItems } from './LibraryGrid'
+import { libraryMenu } from './libraryMenu'
+import { markUsed } from '../../state/userLibrary'
 import { useTransitionFrames } from './liveThumbs'
 import { assetDragProps } from './assetDrag'
 import { openContextMenu } from '../../ui/ContextMenu'
@@ -153,14 +155,22 @@ function TransitionCard({ type, name, onPick, onAll, duration, active, tiles }: 
       title={`${name}: click to add at the cut, or drag onto a cut`}
       {...assetDragProps(() => ({ kind: 'transition', type, duration }))}
       onContextMenu={(e) =>
-        openContextMenu(e, [
-          { label: 'Add at the cut near the playhead', onSelect: onPick },
-          { label: 'Apply to all cuts', onSelect: onAll }
-        ])
+        openContextMenu(
+          e,
+          libraryMenu({
+            kind: 'transition',
+            id: type,
+            name,
+            apply: { label: 'Add at the cut near the playhead', run: onPick },
+            applyToAll: { label: 'Apply to all cuts', run: onAll },
+            preview: { label: 'Preview', run: () => setHover(true) }
+          })
+        )
       }
     >
       <span className="fx-card__thumb">
         <canvas ref={ref} width={TW} height={TH} />
+        <FavoriteStar kind="transition" id={type} name={name} />
       </span>
       <span className="fx-card__name">{name}</span>
     </button>
@@ -177,9 +187,11 @@ export function TransitionsTab() {
     if (!id) return null
     return Object.values(s.project.transitions).find((t) => t.fromClipId === id || t.toClipId === id)?.type ?? null
   })
+  const items = useChipItems(TRANSITIONS, cat, 'transition', (t) => t.type, (t) => cat === 'all' || t.category === cat)
   return (
     <div className="fx-tab">
-      <CategoryChips items={TRANSITION_CATEGORIES} value={cat} onChange={setCat} />
+      <CategoryChips items={TRANSITION_CATEGORIES} value={cat} onChange={setCat} library="transition" />
+      <ChipEmpty chip={cat} count={items.length} />
       <label className="fx-duration">
         Duration
         <input type="range" min={0.2} max={3} step={0.1} value={dur} onChange={(e) => setDur(Number(e.target.value))} aria-label="Transition duration" />
@@ -187,7 +199,7 @@ export function TransitionsTab() {
       </label>
       <p className="fx-hint">Drag a transition onto a cut, or put the playhead near a cut (or select one of the clips) and click it. Right-click for Apply to all cuts. Hover to preview it between your two clips.</p>
       <div className="fx-grid">
-        {TRANSITIONS.filter((t) => cat === 'all' || t.category === cat).map((t) => (
+        {items.map((t) => (
           <TransitionCard
             key={t.type}
             type={t.type}
@@ -199,7 +211,7 @@ export function TransitionsTab() {
             onAll={() => {
               const track = libraryTargetTrack()
               if (!track) return toast('Add clips to a video track first', 'error')
-              applyToAllCuts(track, t.type, Math.round(dur * 1e6))
+              if (applyToAllCuts(track, t.type, Math.round(dur * 1e6))) markUsed('transition', t.type)
             }}
           />
         ))}

@@ -7,7 +7,15 @@ export interface Layout {
   leftWidth: number
   rightWidth: number
   timelineHeight: number
+  /** Hidden panels (UI-003); absent = shown. */
+  hideLibrary?: boolean
+  hideProperties?: boolean
+  hideTimeline?: boolean
 }
+
+/** Panels that can be hidden (View menu, toolbar toggles). */
+export type LayoutPanel = 'library' | 'properties' | 'timeline'
+const HIDE_KEY: Record<LayoutPanel, 'hideLibrary' | 'hideProperties' | 'hideTimeline'> = { library: 'hideLibrary', properties: 'hideProperties', timeline: 'hideTimeline' }
 
 export interface Toast {
   id: number
@@ -23,18 +31,31 @@ interface UiState {
   useProxies: boolean
   setUseProxies(on: boolean): void
   setLayout(patch: Partial<Layout>): void
+  /** Show or hide a panel (toggles when `show` is omitted). */
+  togglePanel(panel: LayoutPanel, show?: boolean): void
+  /** Default sizes, every panel shown. */
+  resetLayout(): void
   setLibraryTab(tab: LibraryTab): void
   toast(message: string, kind?: Toast['kind']): void
   dismissToast(id: number): void
 }
 
 const LAYOUT_KEY = 'creatorland.layout.v1'
-const DEFAULT_LAYOUT: Layout = { leftWidth: 320, rightWidth: 320, timelineHeight: 300 }
+export const DEFAULT_LAYOUT: Layout = { leftWidth: 320, rightWidth: 320, timelineHeight: 300 }
+
+/** Stored layout -> valid layout (bad sizes fall back to the defaults). */
+export function sanitizeLayout(raw: unknown): Layout {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+  const size = (v: unknown, d: number) => (typeof v === 'number' && Number.isFinite(v) && v >= 100 && v <= 5000 ? Math.round(v) : d)
+  const out: Layout = { leftWidth: size(r.leftWidth, DEFAULT_LAYOUT.leftWidth), rightWidth: size(r.rightWidth, DEFAULT_LAYOUT.rightWidth), timelineHeight: size(r.timelineHeight, DEFAULT_LAYOUT.timelineHeight) }
+  for (const k of ['hideLibrary', 'hideProperties', 'hideTimeline'] as const) if (r[k] === true) out[k] = true
+  return out
+}
 
 function loadLayout(): Layout {
   try {
     const raw = localStorage.getItem(LAYOUT_KEY)
-    if (raw) return { ...DEFAULT_LAYOUT, ...(JSON.parse(raw) as Partial<Layout>) }
+    if (raw) return sanitizeLayout(JSON.parse(raw))
   } catch {
     /* ignore corrupt layout */
   }
@@ -69,6 +90,28 @@ export const useUi = create<UiState>()((set, get) => ({
   },
   setLayout(patch) {
     const layout = { ...get().layout, ...patch }
+    set({ layout })
+    try {
+      localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout))
+    } catch {
+      /* storage unavailable */
+    }
+  },
+  togglePanel(panel, show) {
+    const k = HIDE_KEY[panel]
+    const hidden = show === undefined ? !get().layout[k] : !show
+    const layout = { ...get().layout }
+    if (hidden) layout[k] = true
+    else delete layout[k]
+    set({ layout })
+    try {
+      localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout))
+    } catch {
+      /* storage unavailable */
+    }
+  },
+  resetLayout() {
+    const layout = { ...DEFAULT_LAYOUT }
     set({ layout })
     try {
       localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout))

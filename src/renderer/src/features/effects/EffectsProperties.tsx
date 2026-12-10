@@ -14,6 +14,8 @@ import { IconButton } from '../../ui/IconButton'
 import { lutError } from './lutStore'
 import { AnimatedField } from '../keyframes/AnimatedField'
 import { ApplyToAllButton } from '../attributes/ApplyToAllButton'
+import { PresetPicker } from '../properties/PresetPicker'
+import { GroupResetButton } from '../properties/GroupResetButton'
 
 let gesture = 0
 
@@ -54,6 +56,7 @@ export function EffectsProperties({ clip }: { clip: VisualClip }) {
     <div className="prop-section" data-testid="effects-properties">
       <div className="prop-title-row">
         <span className="prop-section__title">Filter</span>
+        <GroupResetButton clipId={clip.id} group="filter" />
         <ApplyToAllButton clipId={clip.id} group="filter" />
       </div>
       {v.filter ? (
@@ -81,6 +84,8 @@ export function EffectsProperties({ clip }: { clip: VisualClip }) {
 
       <div className="prop-title-row">
         <span className="prop-section__title">Effects</span>
+        <PresetPicker clipId={clip.id} kind="effects" />
+        <GroupResetButton clipId={clip.id} group="effects" />
         <ApplyToAllButton clipId={clip.id} group="effects" />
       </div>
       {!v.effects.length && (

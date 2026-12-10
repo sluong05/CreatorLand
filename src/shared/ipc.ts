@@ -16,6 +16,7 @@ import type { GraphicTemplate } from '../core/text/templates'
 import type { SavedTextStyle } from '../core/text/textLook'
 import type { EditTemplate } from '../core/templates/editTemplates'
 import type { ColorPreset } from '../core/effects/colorPresets'
+import type { UserLibrary } from '../core/library/userLibrary'
 import type { ExportCapabilities, ExportJob, ExportSettings, ExportWorkerInit } from './export'
 import type { AiApi } from './ai'
 import type { SmartCutApi } from './smartCut'
@@ -49,6 +50,9 @@ export const IPC = {
   colorPresetsSave: 'colorPresets:save',
   colorPresetsRename: 'colorPresets:rename',
   colorPresetsDelete: 'colorPresets:delete',
+  userLibraryGet: 'userLibrary:get',
+  userLibrarySet: 'userLibrary:set',
+  userLibraryPickLogos: 'userLibrary:pickLogos',
   subtitlesOpen: 'subtitles:open',
   subtitlesSave: 'subtitles:save',
   mediaPoster: 'media:poster',
@@ -189,6 +193,10 @@ export type MenuCommand =
   | 'pasteAttributes'
   | 'removeSilences'
   | 'splitScenes'
+  | 'toggleLibraryPanel'
+  | 'togglePropertiesPanel'
+  | 'toggleTimelinePanel'
+  | 'resetLayout'
   | 'delete'
   | 'save'
   | 'saveAs'
@@ -650,6 +658,18 @@ export interface CreatorLandApi {
     save(preset: ColorPreset): Promise<Result<ColorPreset>>
     rename(id: string, name: string): Promise<Result<ColorPreset>>
     delete(id: string): Promise<boolean>
+  }
+  /**
+   * The user's library data (favourites, recents, saved presets, brand kit,
+   * default text style): one JSON file in the app data folder, validated on
+   * read and write. Brand logo files are registered for reading on get.
+   */
+  userLibrary: {
+    get(): Promise<UserLibrary>
+    /** Replace the stored library; returns the validated copy that was saved. */
+    set(lib: UserLibrary): Promise<Result<UserLibrary>>
+    /** Choose image files for the brand kit (registered for reading). Empty when cancelled. */
+    pickLogos(): Promise<string[]>
   }
 }
 

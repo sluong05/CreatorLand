@@ -1,4 +1,5 @@
 import { Download, Home, Redo2, Save, Settings, Undo2 } from 'lucide-react'
+import { LayoutToggles } from './LayoutToggles'
 import { useState } from 'react'
 import { isDirty } from '@core/store/editorStore'
 import { editorStore, useEditor } from '../../state/editor'
@@ -60,6 +61,7 @@ export function Toolbar() {
         <IconButton icon={<Redo2 size={16} />} label={redoLabel ? `Redo ${redoLabel}` : 'Redo'} shortcut={formatCombo('Mod+Shift+Z')} onClick={() => runCommand('redo')} disabled={!canRedo} />
         <span className="toolbar__divider" />
         <IconButton icon={<Save size={16} />} label={saving ? 'Saving…' : dirty ? 'Save project' : saved ? 'All changes saved' : 'Save project'} shortcut={formatCombo('Mod+S')} onClick={() => runCommand('save')} disabled={saving} />
+        <LayoutToggles />
         <IconButton icon={<Settings size={16} />} label="Settings" shortcut={formatCombo('Mod+,')} onClick={() => runMenuCommand('settings')} />
         <ExportChip />
         <IconButton icon={<Download size={15} />} label="Export" shortcut={formatCombo('Mod+E')} variant="primary" onClick={() => runCommand('export')}>

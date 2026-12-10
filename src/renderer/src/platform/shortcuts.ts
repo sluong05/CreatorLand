@@ -61,6 +61,12 @@ export type CommandId =
   | 'splitScenes'
   | 'autoAdjust'
   | 'reverseClip'
+  | 'toggleLibraryPanel'
+  | 'togglePropertiesPanel'
+  | 'toggleTimelinePanel'
+  | 'resetLayout'
+  | 'goToTime'
+  | 'toggleSafeZones'
 
 export type ShortcutMap = Record<CommandId, string[]>
 
@@ -118,7 +124,13 @@ export const DEFAULT_SHORTCUTS: ShortcutMap = {
   removeSilences: ['Mod+Alt+S'],
   splitScenes: ['Mod+Alt+D'],
   autoAdjust: [],
-  reverseClip: ['Alt+Shift+R']
+  reverseClip: ['Alt+Shift+R'],
+  toggleLibraryPanel: ['Mod+1'],
+  togglePropertiesPanel: ['Mod+2'],
+  toggleTimelinePanel: ['Mod+3'],
+  resetLayout: [],
+  goToTime: ['Mod+G'],
+  toggleSafeZones: []
 }
 
 /** Native-menu items that are not editor commands (shown by name). */

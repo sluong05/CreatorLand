@@ -3,7 +3,7 @@
  * the subtitle editor with SRT import/export.
  */
 import { Circle, Download, Merge, Minus, MoveRight, Plus, Square, Star, Trash2, Triangle, Upload } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { createShapeClip, createTextClip } from '@core/model/factories'
 import { formatTimecode } from '@core/model/time'
 import { clipEnd, clipsOnTrack } from '@core/model/queries'
@@ -14,8 +14,8 @@ import type { TemplateCategory } from '@core/text/templates'
 import { CaptionTrackTools, CueTimes } from './CaptionTrackTools'
 import { addSubtitleCue, applySubtitleStyleToTrack, importSubtitleCues, subtitleCuesFromTrack, subtitleTracks } from '@core/text/subtitles'
 import { setTextContent } from '@core/text/words'
-import { BUILT_IN_TEMPLATES, insertTemplate, templateFromClips, type GraphicTemplate } from '@core/text/templates'
-import type { Id, ShapeKind, TextClip, TextProps } from '@core/model/types'
+import { BUILT_IN_TEMPLATES, insertTemplate, templateDuration, templateFromClips, type GraphicTemplate } from '@core/text/templates'
+import type { Id, Project, ShapeKind, TextClip, TextProps } from '@core/model/types'
 import { editorStore, useEditor } from '../../state/editor'
 import { toast } from '../../state/ui'
 import { api } from '../../platform/api'
@@ -23,15 +23,25 @@ import { openContextMenu, type MenuEntry } from '../../ui/ContextMenu'
 import { TemplateThumb } from './TemplateThumb'
 import { useUserTemplates } from './userTemplates'
 import { assetDragProps } from '../effects/assetDrag'
+import { clearHoverPreview, setHoverPreview } from '../effects/hoverPreview'
+import { CategoryChips, ChipEmpty, FavoriteStar, isLibraryChip, useCategory, useChipItems } from '../effects/LibraryGrid'
+import { libraryMenu } from '../effects/libraryMenu'
+import { markUsed, userLib, useUserLibrary } from '../../state/userLibrary'
+import { textDurationPref } from '../settings/appPrefs'
 import { FindReplace, Resplit, mergeSelected, mergeWithNext, splitCueAtCaret } from './CaptionTools'
 import './text.css'
 
 const st = () => editorStore.getState()
 
+/** "Default text": the style saved with "Set as default" (TP-025), else the built-in one. */
+export function defaultTextProps(): Partial<TextProps> {
+  return { fontSize: 0.07, ...(userLib().defaultTextStyle ?? {}), content: 'Default text' }
+}
+
 export function addTextAtPlayhead(text: Partial<TextProps>, label = 'Add text'): void {
   const s = st()
   const r = s.apply(label, (p) => {
-    const draft = createTextClip({ trackId: '', start: s.playhead }, text)
+    const draft = createTextClip({ trackId: '', start: s.playhead }, text, textDurationPref())
     const track = findOrCreateTrackFor(p, 'text', draft.start, draft.duration)
     return addClip(p, { ...draft, trackId: track.id }).id
   })
@@ -67,11 +77,77 @@ function addShapeAtPlayhead(kind: ShapeKind, rounded = false): void {
 
 function useInsertTemplate() {
   return (tpl: GraphicTemplate) => {
+    clearHoverPreview()
     const s = st()
     const r = s.apply(`Add ${tpl.name}`, (p) => insertTemplate(p, tpl, s.playhead))
-    if (r.ok) s.select(r.value)
-    else toast(r.error, 'error')
+    if (r.ok) {
+      s.select(r.value)
+      markUsed('textTemplate', tpl.id)
+    } else toast(r.error, 'error')
   }
+}
+
+/** Player preview of a template at the playhead (TP-024): loops its first seconds, no undo step. */
+function templatePreview(tpl: GraphicTemplate, key: string) {
+  const at = st().playhead
+  return { key, clipIds: [], animate: false, loop: { start: at, duration: Math.max(1, Math.min(templateDuration(tpl), 3_000_000)) }, recipe: (p: Project) => void insertTemplate(p, tpl, at) }
+}
+
+function TemplateCard({ tpl, onInsert, onDelete }: { tpl: GraphicTemplate; onInsert(): void; onDelete?(): void }) {
+  const [hover, setHover] = useState(false)
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const key = `tpl:${tpl.id}`
+  const stop = () => {
+    if (timer.current) clearTimeout(timer.current)
+    timer.current = null
+    clearHoverPreview(key)
+  }
+  useEffect(() => stop, []) // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <button
+      type="button"
+      className="template-card"
+      data-testid={`template-${tpl.id}`}
+      {...assetDragProps({ kind: 'textTemplate', id: tpl.id })}
+      onClick={onInsert}
+      data-tooltip={`Add “${tpl.name}” at the playhead`}
+      onMouseEnter={() => {
+        setHover(true)
+        timer.current = setTimeout(() => setHoverPreview(templatePreview(tpl, key)), 150)
+      }}
+      onMouseLeave={() => {
+        setHover(false)
+        stop()
+      }}
+      onContextMenu={(e) =>
+        openContextMenu(
+          e,
+          libraryMenu({
+            kind: 'textTemplate',
+            id: tpl.id,
+            name: tpl.name,
+            addToTimeline: { run: onInsert },
+            preview: {
+              run: () => {
+                const p = templatePreview(tpl, `menu:${key}`)
+                setHoverPreview(p)
+                const end = () => {
+                  clearHoverPreview(p.key)
+                  window.removeEventListener('pointerdown', end, true)
+                }
+                setTimeout(() => window.addEventListener('pointerdown', end, true), 0)
+              }
+            },
+            extra: onDelete ? ['separator', { label: 'Delete template', danger: true, onSelect: onDelete }] : undefined
+          })
+        )
+      }
+    >
+      <TemplateThumb template={tpl} playing={hover} />
+      <FavoriteStar kind="textTemplate" id={tpl.id} name={tpl.name} />
+      <span className="template-card__name">{tpl.name}</span>
+    </button>
+  )
 }
 
 function Section({ title, children, actions }: { title: string; children: React.ReactNode; actions?: React.ReactNode }) {
@@ -101,6 +177,7 @@ function TemplatesSection() {
   const shown = useMemo(() => filterTemplates(everything, query, category), [everything, query, category])
   const shownBuiltIn = shown.filter((t) => t.builtIn)
   const shownMine = shown.filter((t) => !t.builtIn)
+  const [chip, setChip] = useCategory<never>()
   useEffect(() => void load(), [load])
 
   const savable = selection.filter((id) => {
@@ -121,25 +198,9 @@ function TemplatesSection() {
     }
   }
 
-  const card = (tpl: GraphicTemplate) => (
-    <button
-      key={tpl.id}
-      type="button"
-      className="template-card"
-      data-testid={`template-${tpl.id}`}
-      {...assetDragProps({ kind: 'textTemplate', id: tpl.id })}
-      onClick={() => insert(tpl)}
-      data-tooltip={`Add “${tpl.name}” at the playhead`}
-      onContextMenu={(e) => {
-        const items: MenuEntry[] = [{ label: 'Add at playhead', onSelect: () => insert(tpl) }]
-        if (!tpl.builtIn) items.push('separator', { label: 'Delete template', danger: true, onSelect: () => void remove(tpl.id) })
-        openContextMenu(e, items)
-      }}
-    >
-      <TemplateThumb template={tpl} />
-      <span className="template-card__name">{tpl.name}</span>
-    </button>
-  )
+  const card = (tpl: GraphicTemplate) => <TemplateCard key={tpl.id} tpl={tpl} onInsert={() => insert(tpl)} onDelete={tpl.builtIn ? undefined : () => void remove(tpl.id)} />
+  const all = useMemo(() => [...BUILT_IN_TEMPLATES, ...user], [user])
+  const chosen = useChipItems(all, chip, 'textTemplate', (t) => t.id, () => true)
 
   return (
     <Section title="Templates">
@@ -153,8 +214,11 @@ function TemplatesSection() {
           ))}
         </div>
       </div>
-      {shownBuiltIn.length > 0 && <div className="template-grid">{shownBuiltIn.map(card)}</div>}
-      {shownMine.length > 0 && (
+      <CategoryChips<never> items={[]} value={chip} onChange={setChip} library="textTemplate" />
+      <ChipEmpty chip={chip} count={chosen.length} />
+      {isLibraryChip(chip) && <div className="template-grid">{chosen.filter((t) => shown.includes(t)).map(card)}</div>}
+      {!isLibraryChip(chip) && shownBuiltIn.length > 0 && <div className="template-grid">{shownBuiltIn.map(card)}</div>}
+      {!isLibraryChip(chip) && shownMine.length > 0 && (
         <>
           <div className="text-lib__sub">My templates</div>
           <div className="template-grid">{shownMine.map(card)}</div>
@@ -381,12 +445,13 @@ function SubtitlesSection() {
 }
 
 export function TextLibrary() {
+  const defaultStyle = useUserLibrary((s) => s.lib.defaultTextStyle)
   return (
     <div className="text-lib">
       <Section title="Text">
         <div className="library-presets library-presets--flush">
-          <button type="button" className="preset-card" data-testid="text-preset-default" {...assetDragProps({ kind: 'text', text: { content: 'Default text', fontSize: 0.07 }, label: 'Add text' })} onClick={() => addTextAtPlayhead({ content: 'Default text', fontSize: 0.07 })}>
-            <span className="preset-card__preview" style={{ fontSize: 18, fontWeight: 700 }}>
+          <button type="button" className="preset-card" data-testid="text-preset-default" {...assetDragProps(() => ({ kind: 'text', text: defaultTextProps(), label: 'Add text' }))} onClick={() => addTextAtPlayhead(defaultTextProps())}>
+            <span className="preset-card__preview" style={{ fontSize: 18, fontWeight: 700, fontFamily: defaultStyle?.fontFamily, color: defaultStyle?.color }}>
               Default text
             </span>
             <span>Add text</span>

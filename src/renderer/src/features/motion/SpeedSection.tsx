@@ -12,6 +12,7 @@ import type { AudibleClip, Project, SpeedPoint } from '@core/model/types'
 import { editorStore } from '../../state/editor'
 import { toast } from '../../state/ui'
 import { NumberField } from '../../ui/NumberField'
+import { GroupResetButton } from '../properties/GroupResetButton'
 
 const W = 232
 const H = 110
@@ -170,7 +171,10 @@ export function SpeedSection({ clip, project }: { clip: AudibleClip; project: Pr
   const fps = project.settings.fps
   return (
     <div className="prop-section" data-testid="speed-section">
-      <div className="prop-section__title">Speed</div>
+      <div className="prop-title-row">
+        <span className="prop-section__title">Speed</span>
+        <GroupResetButton clipId={clip.id} group="speed" />
+      </div>
       <div className="seg-toggle" role="tablist">
         <button type="button" role="tab" aria-selected={mode === 'normal'} className={mode === 'normal' ? 'is-on' : ''} onClick={() => setMode('normal')}>
           Normal

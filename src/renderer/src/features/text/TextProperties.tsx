@@ -23,6 +23,13 @@ import { AnimatedField } from '../keyframes/AnimatedField'
 import { CHAR_PRESETS, isCharPreset } from '@core/text/charAnim'
 import './text.css'
 import { ApplyToAllButton } from '../attributes/ApplyToAllButton'
+import { ColorInput } from '../../ui/ColorInput'
+import { fontsWithBrandFirst, setDefaultTextStyle, textStyleOf } from '@core/library/userLibrary'
+import { useUserLibrary } from '../../state/userLibrary'
+import { GroupResetButton } from '../properties/GroupResetButton'
+import { PresetPicker } from '../properties/PresetPicker'
+import { PropSection } from '../properties/propTabs'
+import { AnimationGallery } from '../keyframes/AnimationGallery'
 
 let seq = 0
 const once = (prefix: string) => `${prefix}-${++seq}`
@@ -44,7 +51,7 @@ function Color({ label, value, onChange }: { label: string; value: string; onCha
   return (
     <label className="num-field">
       <span className="num-field__label">{label}</span>
-      <input type="color" value={/^#[0-9a-f]{6}$/i.test(value) ? value : '#ffffff'} onChange={(e) => onChange(e.target.value)} aria-label={label} />
+      <ColorInput value={/^#[0-9a-f]{6}$/i.test(value) ? value : '#ffffff'} onChange={(v: string) => onChange(v)} aria-label={label} />
     </label>
   )
 }
@@ -103,12 +110,26 @@ function TextStyleSection({ clip, project }: { clip: TextClip; project: Project 
   const H = project.settings.height
   const fonts = useFonts()
   const fontList = fonts.includes(t.fontFamily) ? fonts : [t.fontFamily, ...fonts]
+  const brandFonts = fontsWithBrandFirst(fonts, useUserLibrary((s) => s.lib.brand.fonts)).brand
   const set = (label: string, fn: (t: TextProps) => void) => (_v: unknown, key: string) => editText(clip.id, label, key, fn)
   return (
     <>
       <div className="prop-section">
         <div className="prop-title-row">
           <span className="prop-section__title">Text</span>
+          <button
+            type="button"
+            className="btn btn--small"
+            data-testid="text-set-default"
+            data-tooltip="Use this font, size, colour and outline for new “Default text” clips"
+            onClick={() => {
+              useUserLibrary.getState().update((l) => setDefaultTextStyle(l, textStyleOf(t)))
+              toast('New “Default text” clips will use this style')
+            }}
+          >
+            Set as default
+          </button>
+          <GroupResetButton clipId={clip.id} group="textStyle" />
           <ApplyToAllButton clipId={clip.id} group="textStyle" />
         </div>
         <textarea
@@ -123,7 +144,7 @@ function TextStyleSection({ clip, project }: { clip: TextClip; project: Project 
             })
           }
         />
-        <FontPicker value={t.fontFamily} fonts={fontList} onChange={(f) => editText(clip.id, 'Font', once('font'), (tp) => void (tp.fontFamily = f))} />
+        <FontPicker value={t.fontFamily} fonts={fontList} brand={brandFonts} onChange={(f) => editText(clip.id, 'Font', once('font'), (tp) => void (tp.fontFamily = f))} />
         <div className="prop-grid">
           <AnimatedField clip={clip} path="text.fontSize" label="Size" undoLabel="Font size" displayScale={H} precision={0} min={0.002} max={2} />
           <label className="num-field">
@@ -325,17 +346,32 @@ export function TextProperties({ clip, project }: { clip: VisualClip; project: P
   if (clip.type !== 'text' && clip.type !== 'shape') return null
   return (
     <>
-      {clip.type === 'text' ? <TextStyleSection clip={clip} project={project} /> : <ShapeSection clip={clip} project={project} />}
+      {clip.type === 'text' ? (
+        <PropSection id="textStyle">
+          <TextStyleSection clip={clip} project={project} />
+        </PropSection>
+      ) : (
+        <PropSection id="shape">
+          <ShapeSection clip={clip} project={project} />
+        </PropSection>
+      )}
+      <PropSection id="textAnim">
       <div className="prop-section">
         <div className="prop-title-row">
           <span className="prop-section__title">Animation</span>
+          <PresetPicker clipId={clip.id} kind="animation" />
+          <GroupResetButton clipId={clip.id} group="animation" />
           <ApplyToAllButton clipId={clip.id} group="animation" />
         </div>
         <AnimationRow clip={clip} which="animationIn" />
         <AnimationRow clip={clip} which="animationOut" />
+        <AnimationGallery clip={clip} />
       </div>
-      {clip.type === 'text' && <CaptionAnimationSection clip={clip} project={project} />}
-      {clip.type === 'text' && <SubtitleTools clip={clip} project={project} />}
+      </PropSection>
+      <PropSection id="captions">
+        {clip.type === 'text' && <CaptionAnimationSection clip={clip} project={project} />}
+        {clip.type === 'text' && <SubtitleTools clip={clip} project={project} />}
+      </PropSection>
     </>
   )
 }

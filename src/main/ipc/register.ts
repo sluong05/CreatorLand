@@ -19,6 +19,7 @@ import { registerLibraryIpc } from '../library/ipc'
 import { registerEditTemplateIpc } from '../templates/ipc'
 import { registerSmartCutIpc } from '../media/smartCutIpc'
 import { registerColorIpc } from '../color/ipc'
+import { registerUserLibraryIpc } from '../library/userLibraryIpc'
 
 const NATIVE_EDIT: readonly NativeEditCommand[] = ['undo', 'redo', 'cut', 'copy', 'paste', 'selectAll', 'delete']
 
@@ -109,4 +110,5 @@ export function registerAllIpc(): void {
   registerEditTemplateIpc()
   registerSmartCutIpc()
   registerColorIpc()
+  registerUserLibraryIpc()
 }
