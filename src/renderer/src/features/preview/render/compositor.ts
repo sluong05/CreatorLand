@@ -23,6 +23,7 @@ import type { BlendMode, Shadow } from '@core/model/types'
 import { LayerProcessor, needsProcessing, type PixelProcessor, type ProcessParams } from './layerProcessor'
 import { CpuProcessor } from './cpuProcessor'
 import { drawShapeLayer, drawTextLayer } from './drawText'
+import { lookOverflow } from '@core/text/textLook'
 import { pixelEffects, type Look } from '@core/effects/look'
 import { getLut } from '../../effects/lutStore'
 import { Scratch } from './temporalDraw'
@@ -408,6 +409,11 @@ function layerBounds(L: VisualLayer, frame: ResolvedFrame, scale: number): { x0:
   let pad = 0.03 * H + (L.border.enabled ? L.border.width * H : 0)
   if (L.shadow.enabled) pad += (L.shadow.blur * 2.5 + Math.max(Math.abs(L.shadow.offsetX), Math.abs(L.shadow.offsetY))) * H
   pad += ((L.transition?.blur ?? 0) * H + (L.adjustments.blur ?? 0) * 0.02 * H) * 3
+  if (L.text) {
+    // Outlines, glow and bubbles reach past the measured text box.
+    const o = lookOverflow(L.text, L.text.fontSize * H, Math.abs(b.width), Math.abs(b.height))
+    pad += Math.max(o.x, o.y)
+  }
   return { x0: (b.cx - ex - pad) * scale, y0: (b.cy - ey - pad) * scale, x1: (b.cx + ex + pad) * scale, y1: (b.cy + ey + pad) * scale }
 }
 

@@ -52,6 +52,33 @@ export function interpolateKeyframes(keys: readonly Keyframe[], t: Micros): numb
   return a.value + (b.value - a.value) * p
 }
 
+/**
+ * Colour properties ('#rrggbb' strings, e.g. 'text.color') are keyframed as a
+ * packed 0xRRGGBB number and interpolated per channel. Only these paths are
+ * treated as colours, so other string fields never become numbers.
+ */
+export const COLOR_KEYFRAME_PATHS: ReadonlySet<string> = new Set(['text.color', 'text.stroke.color'])
+
+export function hexToPacked(v: string): number | undefined {
+  const m = /^#([0-9a-f]{3}|[0-9a-f]{6})([0-9a-f]{2})?$/i.exec(v.trim())
+  if (!m) return undefined
+  const hex = m[1].length === 3 ? [...m[1]].map((c) => c + c).join('') : m[1]
+  return parseInt(hex, 16)
+}
+
+export function packedToHex(n: number): string {
+  const v = Math.max(0, Math.min(0xffffff, Math.round(n)))
+  return `#${v.toString(16).padStart(6, '0')}`
+}
+
+/** Per-channel interpolation of packed colours (the easing curve is shared by the three channels). */
+function interpolateColorKeys(keys: readonly Keyframe[], t: Micros): number | undefined {
+  const ch = (shift: number) => interpolateKeyframes(keys.map((k) => ({ ...k, value: (Math.round(k.value) >> shift) & 0xff })), t) ?? 0
+  if (!keys.length) return undefined
+  const c = (shift: number) => Math.max(0, Math.min(255, Math.round(ch(shift))))
+  return (c(16) << 16) | (c(8) << 8) | c(0)
+}
+
 /** Read a numeric property by dot path ('visual.transform.x'). Supports 'visual.effects.<id>.<param>'. */
 export function getPath(obj: unknown, path: string): number | undefined {
   const parts = path.split('.')
@@ -70,6 +97,7 @@ export function getPath(obj: unknown, path: string): number | undefined {
       cur = (cur as Record<string, unknown>)[key]
     }
   }
+  if (typeof cur === 'string' && COLOR_KEYFRAME_PATHS.has(path)) return hexToPacked(cur)
   return typeof cur === 'number' ? cur : undefined
 }
 
@@ -92,6 +120,10 @@ export function setPath(obj: unknown, path: string, value: number): boolean {
   }
   if (cur == null || typeof cur !== 'object') return false
   const last = parts[parts.length - 1]
+  if (typeof (cur as Record<string, unknown>)[last] === 'string' && COLOR_KEYFRAME_PATHS.has(path)) {
+    ;(cur as Record<string, string>)[last] = packedToHex(value)
+    return true
+  }
   if (typeof (cur as Record<string, unknown>)[last] !== 'number') return false
   ;(cur as Record<string, number>)[last] = value
   return true
@@ -100,7 +132,7 @@ export function setPath(obj: unknown, path: string, value: number): boolean {
 /** Value of a numeric clip property at clip-local time, honoring keyframes. */
 export function evaluateProperty(clip: Clip, path: string, localTime: Micros): number | undefined {
   const keys = clip.keyframes[path]
-  if (keys && keys.length > 0) return interpolateKeyframes(keys, localTime)
+  if (keys && keys.length > 0) return COLOR_KEYFRAME_PATHS.has(path) ? interpolateColorKeys(keys, localTime) : interpolateKeyframes(keys, localTime)
   return getPath(clip, path)
 }
 

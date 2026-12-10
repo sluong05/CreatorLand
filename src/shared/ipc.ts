@@ -13,6 +13,7 @@
  */
 import type { BeatAnalysis, MediaKind, Project, StabilizeAnalysis, TrackSample } from '../core/model/types'
 import type { GraphicTemplate } from '../core/text/templates'
+import type { SavedTextStyle } from '../core/text/textLook'
 import type { EditTemplate } from '../core/templates/editTemplates'
 import type { ColorPreset } from '../core/effects/colorPresets'
 import type { ExportCapabilities, ExportJob, ExportSettings, ExportWorkerInit } from './export'
@@ -35,6 +36,10 @@ export const IPC = {
   textTemplatesList: 'textTemplates:list',
   textTemplatesSave: 'textTemplates:save',
   textTemplatesDelete: 'textTemplates:delete',
+  textStylesList: 'textStyles:list',
+  textStylesSave: 'textStyles:save',
+  textStylesDelete: 'textStyles:delete',
+  subtitlesWriteSidecar: 'subtitles:writeSidecar',
   editTemplatesList: 'editTemplates:list',
   editTemplatesSave: 'editTemplates:save',
   editTemplatesRename: 'editTemplates:rename',
@@ -314,8 +319,9 @@ export interface RelinkMatch {
   path: string
 }
 
-/** A subtitle file the user picked: base name (no extension) and decoded text. */
+/** A subtitle file the user picked: base name (no extension), extension (lower case, no dot) and decoded text. */
 export interface SubtitleFile {
+  ext?: string
   name: string
   content: string
 }
@@ -610,10 +616,16 @@ export interface CreatorLandApi {
     listTemplates(): Promise<GraphicTemplate[]>
     saveTemplate(template: GraphicTemplate): Promise<Result<GraphicTemplate>>
     deleteTemplate(id: string): Promise<boolean>
-    /** Pick and read an .srt file. value null = cancelled. */
+    /** Pick and read a subtitle file (.srt, .vtt, .ass, .ssa, .lrc, .txt). value null = cancelled. */
     openSubtitleFile(): Promise<Result<SubtitleFile | null>>
-    /** Save dialog + write an .srt. value = written path, null = cancelled. */
-    saveSubtitleFile(content: string, suggestedName: string): Promise<Result<string | null>>
+    /** Save dialog + write captions (format = file extension, default srt). value = written path, null = cancelled. */
+    saveSubtitleFile(content: string, suggestedName: string, format?: 'srt' | 'vtt' | 'txt'): Promise<Result<string | null>>
+    /** Write captions next to an exported file: `<video path without extension>.<format>`. value = written path. */
+    writeCaptionSidecar(videoPath: string, format: 'srt' | 'vtt' | 'txt', content: string): Promise<Result<string>>
+    /** The user's saved text / caption styles (stored in the app data folder). */
+    listStyles(): Promise<SavedTextStyle[]>
+    saveStyle(style: SavedTextStyle): Promise<Result<SavedTextStyle>>
+    deleteStyle(id: string): Promise<boolean>
   }
   /**
    * Edit templates: saved edits (intro, outro, a whole edit, an overlay) with

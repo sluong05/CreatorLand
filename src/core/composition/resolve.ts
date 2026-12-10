@@ -53,6 +53,8 @@ import type {
 } from '../model/types'
 import { stabilizeAt, type StabilizeTransform } from '../stabilize/stabilize'
 import { wordAnimState, type WordAnimState } from '../text/words'
+import { isCharPreset, type TextCharAnim } from '../text/charAnim'
+import { textPropsAt } from '../text/textKeyframes'
 
 // ---------------------------------------------------------------------------
 // Types
@@ -151,6 +153,8 @@ export interface VisualLayer {
   wordAnim?: WordAnimState
   /** Text only: canvas width (px) the text was laid out against (wrapWidth is a fraction of it). */
   textCanvasWidth?: number
+  /** Text only: running per-character / per-word In or Out animation (core/text/charAnim.ts). */
+  textCharAnim?: TextCharAnim
   shape?: ShapeProps
   transition?: TransitionStyle
   /** Clip-local time in seconds (drives animated effects). */
@@ -237,7 +241,7 @@ export function fittedSize(fit: VisualClip['visual']['fit'], visW: number, visH:
   }
 }
 
-function intrinsicSize(p: Project, clip: VisualClip, opts: ResolveOptions): { w: number; h: number } {
+function intrinsicSize(p: Project, clip: VisualClip, opts: ResolveOptions, local: Micros = 0): { w: number; h: number } {
   const W = p.settings.width
   const H = p.settings.height
   if (clip.type === 'video' || clip.type === 'image') {
@@ -248,7 +252,7 @@ function intrinsicSize(p: Project, clip: VisualClip, opts: ResolveOptions): { w:
     return { w, h }
   }
   if (clip.type === 'text') {
-    const s = (opts.measureText ?? estimateTextSize)(clip.text, H, W)
+    const s = (opts.measureText ?? estimateTextSize)(textPropsAt(clip, local), H, W)
     return { w: s.width, h: s.height }
   }
   return { w: W, h: H }
@@ -299,6 +303,8 @@ function presetAt(preset: AnimationPreset, p: number, entering: boolean): AnimSt
   const k = entering ? 1 - p : p // amount "away" from rest
   const q = 1 - k // amount "present"
   const base: AnimState = { opacity: 1, dx: 0, dy: 0, scale: 1, reveal: 1, rotation: 0 }
+  // Per-character presets move the glyphs, not the layer (see textCharAnimAt).
+  if (isCharPreset(preset)) return base
   switch (preset) {
     case 'fade':
       return { ...base, opacity: q }
@@ -325,6 +331,20 @@ function presetAt(preset: AnimationPreset, p: number, entering: boolean): AnimSt
       return m ? { ...m, reveal: 1 } : base
     }
   }
+}
+
+/** The per-character In / Out animation running at `local`, if any (linear progress; glyphs ease themselves). */
+export function textCharAnimAt(clip: VisualClip, local: Micros): TextCharAnim | undefined {
+  if (clip.type !== 'text') return undefined
+  const v = clip.visual
+  const a = v.animationIn
+  if (a && isCharPreset(a.preset) && a.duration > 0 && local < a.duration) return { preset: a.preset, progress: clamp(local / a.duration, 0, 1), entering: true }
+  const o = v.animationOut
+  if (o && isCharPreset(o.preset) && o.duration > 0) {
+    const outStart = clip.duration - o.duration
+    if (local >= outStart) return { preset: o.preset, progress: clamp((local - outStart) / o.duration, 0, 1), entering: false }
+  }
+  return undefined
 }
 
 function animationAt(clip: VisualClip, local: Micros): AnimState {
@@ -550,7 +570,7 @@ function buildLayer(p: Project, clip: VisualClip, t: Micros, z: number, opts: Re
   // Clip-local time; inside a transition window it eases instead of holding the edge frame.
   const local = active ? active.clock.local : clamp(t - clip.start, 0, Math.max(0, clip.duration - 1))
   const v = clip.visual
-  const src = intrinsicSize(p, clip, opts)
+  const src = intrinsicSize(p, clip, opts, local)
   const { crop, box, reveal } = layerGeometry(p, clip, local, transition, src)
   const animState = animationAt(clip, local)
   const anim = { opacity: animState.opacity, reveal, blur: animState.blur ?? 0 }
@@ -625,8 +645,10 @@ function buildLayer(p: Project, clip: VisualClip, t: Micros, z: number, opts: Re
     const animated = p.media[clip.mediaId]?.animation
     if (animated && animated.frames > 1 && animated.duration > 0) layer.imageTime = animatedImageTime(local, animated.duration)
   } else if (clip.type === 'text') {
-    layer.text = clip.text
+    layer.text = textPropsAt(clip, local)
     layer.textReveal = anim.reveal
+    const ca = textCharAnimAt(clip, local)
+    if (ca) layer.textCharAnim = ca
     const wa = wordAnimState(clip.text, local, clip.duration)
     if (wa) layer.wordAnim = wa
     layer.textCanvasWidth = W

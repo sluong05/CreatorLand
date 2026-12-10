@@ -225,6 +225,11 @@ export interface Track {
   subtitles?: boolean
   /** Visual track created for adjustment layers (label/icon only; any visual track may hold them). */
   adjustment?: boolean
+  /**
+   * Subtitle tracks: moving one caption on the canvas moves every caption on
+   * the track by the same amount (absent = on for subtitle tracks; false = off).
+   */
+  linkCaptionPositions?: boolean
 }
 
 // ---------------------------------------------------------------------------
@@ -690,6 +695,17 @@ export type AnimationPreset =
   | 'swing'
   | 'heartbeat'
   | 'flicker'
+  // Text only: per-character / per-word In / Out presets (core/text/charAnim.ts)
+  | 'chars-fade'
+  | 'chars-rise'
+  | 'chars-pop'
+  | 'chars-blur'
+  | 'chars-wave'
+  | 'chars-drop'
+  | 'chars-spin'
+  | 'typewriter-cursor'
+  | 'scramble'
+  | 'words-slide'
   // More In / Out presets (core/effects/animations.ts inOutMotion)
   | 'turn'
   | 'spin-zoom'
@@ -866,12 +882,60 @@ export interface TextProps {
   words?: CaptionWord[]
   /** Animated caption style (the spoken word highlights / pops). Needs `words` (estimated if missing). */
   wordStyle?: WordStyle
+  /** Linear gradient fill of the glyphs; replaces `color` when set (core/text/textLook.ts). */
+  gradient?: TextGradient | null
+  /** More outlines outside the main stroke (double / triple outline), innermost first. */
+  extraStrokes?: TextStrokeLayer[]
+  /** Soft coloured glow around the glyphs (neon). */
+  glow?: TextGlow | null
+  /** Speech bubble / frame drawn behind the text that follows the text box. */
+  bubble?: TextBubble | null
+  /** Colour of caption words marked `emphasis` (keyword highlight). Default #FFD43B. */
+  emphasisColor?: string
+}
+
+export interface TextGradient {
+  /** 2..4 colours spread evenly along the gradient. */
+  colors: string[]
+  /** Degrees; 0 = left to right, 90 = top to bottom. */
+  angle: number
+}
+
+export interface TextStrokeLayer {
+  color: string
+  /** Extra thickness beyond the layer inside it, fraction of the font size (like `stroke.width`). */
+  width: number
+}
+
+export interface TextGlow {
+  color: string
+  /** Glow radius, fraction of the font size. */
+  radius: number
+  /** 0..1 */
+  strength: number
+}
+
+export type TextBubbleKind = 'speech' | 'thought' | 'shout' | 'tag' | 'frame' | 'ribbon'
+
+export interface TextBubble {
+  kind: TextBubbleKind
+  fill: string
+  /** Outline colour; width 0 = no outline. */
+  stroke: string
+  /** Outline width, fraction of the font size. */
+  strokeWidth: number
+  /** Space around the text, fraction of the font size. */
+  padding: number
+  /** Where the tail points: -1 (left) .. 1 (right) along the bottom edge (speech / thought). */
+  tail: number
 }
 
 export interface CaptionWord {
   text: string
   start: Micros
   end: Micros
+  /** Keyword: drawn in `TextProps.emphasisColor` for the whole caption. */
+  emphasis?: boolean
 }
 
 export type WordAnimation = 'none' | 'highlight' | 'pop' | 'box' | 'karaoke' | 'reveal' | 'bounce' | 'single'

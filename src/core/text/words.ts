@@ -52,7 +52,7 @@ export function sanitizeWords(words: readonly CaptionWord[]): CaptionWord[] {
     const s = Math.round(w.start)
     const e = Math.max(s, Math.round(w.end))
     const step = (e - s) / parts.length
-    parts.forEach((t, i) => out.push({ text: t, start: Math.round(s + step * i), end: Math.round(s + step * (i + 1)) }))
+    parts.forEach((t, i) => out.push({ text: t, start: Math.round(s + step * i), end: Math.round(s + step * (i + 1)), ...(w.emphasis ? { emphasis: true } : {}) }))
   }
   for (let i = 1; i < out.length; i++) {
     if (out[i].start < out[i - 1].start) out[i].start = out[i - 1].start
@@ -95,7 +95,7 @@ export function retimeWords(old: readonly CaptionWord[], content: string, fallba
     else j++
   }
   const out: (CaptionWord | null)[] = next.map(() => null)
-  for (const [i, j] of anchors) out[j] = { text: next[j], start: old[i].start, end: old[i].end }
+  for (const [i, j] of anchors) out[j] = { text: next[j], start: old[i].start, end: old[i].end, ...(old[i].emphasis ? { emphasis: true } : {}) }
   // Fill each gap between anchors (and before the first / after the last).
   const bounds: [number, number][] = [[-1, -1], ...anchors, [n, m]]
   for (let k = 0; k < bounds.length - 1; k++) {

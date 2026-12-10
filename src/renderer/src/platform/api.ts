@@ -88,7 +88,11 @@ const browserStub: CreatorLandApi = {
     saveTemplate: async () => ({ ok: false, error: 'This feature needs the desktop app' }),
     deleteTemplate: async () => false,
     openSubtitleFile: async () => ({ ok: false, error: 'This feature needs the desktop app' }),
-    saveSubtitleFile: async () => ({ ok: false, error: 'This feature needs the desktop app' })
+    saveSubtitleFile: async () => ({ ok: false, error: 'This feature needs the desktop app' }),
+    writeCaptionSidecar: async () => ({ ok: false, error: 'This feature needs the desktop app' }),
+    listStyles: async () => [],
+    saveStyle: async () => ({ ok: false, error: 'This feature needs the desktop app' }),
+    deleteStyle: async () => false
   },
   editTemplates: {
     list: async () => ({ ok: true, value: [] }),

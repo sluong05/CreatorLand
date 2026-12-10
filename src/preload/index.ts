@@ -161,7 +161,11 @@ const api: CreatorLandApi = {
     saveTemplate: (t) => ipcRenderer.invoke(IPC.textTemplatesSave, t),
     deleteTemplate: (id) => ipcRenderer.invoke(IPC.textTemplatesDelete, id),
     openSubtitleFile: () => ipcRenderer.invoke(IPC.subtitlesOpen),
-    saveSubtitleFile: (content, name) => ipcRenderer.invoke(IPC.subtitlesSave, content, name)
+    saveSubtitleFile: (content, name, format) => ipcRenderer.invoke(IPC.subtitlesSave, content, name, format),
+    writeCaptionSidecar: (videoPath, format, content) => ipcRenderer.invoke(IPC.subtitlesWriteSidecar, videoPath, format, content),
+    listStyles: () => ipcRenderer.invoke(IPC.textStylesList),
+    saveStyle: (s) => ipcRenderer.invoke(IPC.textStylesSave, s),
+    deleteStyle: (id) => ipcRenderer.invoke(IPC.textStylesDelete, id)
   },
   editTemplates: {
     list: () => ipcRenderer.invoke(IPC.editTemplatesList),
