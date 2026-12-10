@@ -31,7 +31,7 @@ import { applySelectedTransitionToAll, removeSelectedTransition } from '../featu
 import { removeSilencesCommand, splitScenesCommand } from '../features/smartcut/smartCutActions'
 import { photo3dSelection, upscaleSelection } from '../features/ai/aiActions'
 import { openRemoveObject } from '../features/ai/RemoveObjectDialog'
-import { isColorClip, runAutoAdjust } from '../features/color/colorTools'
+import { isColorClip, runAutoAdjust } from '../features/color/colorActions'
 import { goHome, newProject, openProject, packageProject, saveAsTemplate, saveProject, saveProjectAs, useSession } from '../state/session'
 import { deleteSelectedGap, isTimelineCommand, runTimelineCommand, timelineCommandLabels } from './timelineCommands'
 import { editCommandLabels, isEditCommand, runEditCommand } from './editCommands'

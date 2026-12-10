@@ -9,7 +9,7 @@ import type { Id, VisualClip } from '@core/model/types'
 import { useEditor } from '../../state/editor'
 import { NumberField } from '../../ui/NumberField'
 import { clipLocal } from '../keyframes/keyframeState'
-import { isColorClip, runAutoAdjust, runColorMatch, setSolvedStrength, useColorTools, type SolvedResult } from './colorTools'
+import { isColorClip, runAutoAdjust, runColorMatch, setSolvedStrength, useColorTools, type SolvedResult } from './colorActions'
 
 /** Whether the clip still holds the values of `r` (not edited or undone since). */
 function isLive(clip: VisualClip, r: SolvedResult | null): r is SolvedResult {
