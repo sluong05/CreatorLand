@@ -100,7 +100,7 @@ export function TimelineToolbarExtras() {
       />
       <IconButton
         icon={dropMode === 'insert' ? <BetweenHorizontalStart size={15} /> : <Replace size={15} />}
-        label={dropMode === 'insert' ? 'Main track drops insert: the rest moves right (hold ⇧ to overwrite)' : 'Main track drops overwrite what is there (hold ⇧ to insert)'}
+        label={dropMode === 'insert' ? 'Main track drops insert: the rest moves right (hold ⇧ to overwrite, ⌥ onto a clip to replace it)' : 'Main track drops overwrite what is there (hold ⇧ to insert, ⌥ onto a clip to replace it)'}
         shortcut={sc('toggleDropMode')}
         active={dropMode === 'overwrite'}
         className="timeline__drop-mode"

@@ -80,3 +80,18 @@
   background: var(--accent-soft);
   pointer-events: none;
 }
+
+/* ⌥-drag of library media over a main-track clip: the drop replaces its footage (TL-047). */
+.drop-replace {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.drop-replace__label {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 11px;
+  font-weight: 600;
+}

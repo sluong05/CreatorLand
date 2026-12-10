@@ -61,6 +61,8 @@ import './timeline.css'
 import { TransitionBadges } from './TransitionBadges'
 import { ASSET_DRAG_TYPE, activeAssetDrag, assetDropTarget, clearAssetDrag, decodeAssetRef, dropAsset, type AssetDropTarget } from '../effects/assetDrag'
 import { bladeAt, dropMediaOnTrack, mediaDropCollides, moveToNewTrackAbove, overwriteClips } from '@core/timeline/editTools'
+import { replaceDropTarget } from '@core/timeline/replaceMedia'
+import { replaceClipWith } from '../templates/ReplaceClipDialog'
 import { TimelineToolbarExtras } from './TimelineToolbarExtras'
 import { HoverLine } from './HoverLine'
 import { effectiveDropMode, useEditModes } from './editModes'
@@ -190,6 +192,8 @@ export function TimelinePanel() {
   const [renamingMarker, setRenamingMarker] = useState<Id | null>(null)
   const [reorder, setReorder] = useState<{ id: Id; y: number; target: number } | null>(null)
   const [assetHint, setAssetHint] = useState<AssetDropTarget | null>(null)
+  /** Main-track clip a media drag with ⌥ held would replace (TL-047). */
+  const [replaceHint, setReplaceHint] = useState<string | null>(null)
   /** Move/trim readout next to the pointer while dragging (TL-012). */
   const [readout, setReadout] = useState<{ x: number; y: number; text: string; start: Micros; duration: Micros } | null>(null)
   const tool = useEditModes((s) => s.tool)
@@ -917,6 +921,13 @@ export function TimelinePanel() {
     }
     const media = project.media[mediaId]
     if (!media) return
+    setReplaceHint(null)
+    // ⌥ held over a main-track clip: Replace its footage, keeping its length, effects and transitions (TL-047).
+    const target = e.altKey ? replaceDropTarget(project, place.preferTrackId, start) : null
+    if (target) {
+      if (replaceClipWith(target.id, media.id)) toast(`Replaced with ${media.name}`)
+      return
+    }
     // Onto a taken spot of the main track: insert (push the rest right) or overwrite (TL-047; ⇧ flips the mode).
     const main = mainTrack(project)
     if (main && place.preferTrackId === main.id && !main.locked && media.kind !== 'audio' && mediaDropCollides(project, media, main.id, start)) {
@@ -1051,6 +1062,8 @@ export function TimelinePanel() {
           if (e.dataTransfer.types.includes(MEDIA_DRAG_TYPE) || e.dataTransfer.types.includes(SOUND_DRAG_TYPE) || e.dataTransfer.types.includes('Files')) {
             e.preventDefault()
             e.dataTransfer.dropEffect = 'copy'
+            const rid = e.altKey && e.dataTransfer.types.includes(MEDIA_DRAG_TYPE) ? (replaceDropTarget(project, project.tracks[rawTrackIndexAt(e.clientY)]?.id, snapToFrame(timeAt(e.clientX), fps))?.id ?? null) : null
+            if (rid !== replaceHint) setReplaceHint(rid)
           }
         }}
         onDrop={onDrop}
@@ -1066,6 +1079,7 @@ export function TimelinePanel() {
         onPointerLeave={() => useEditModes.getState().setHover(null)}
         onDragLeave={(e) => {
           if (assetHint && !e.currentTarget.contains(e.relatedTarget as Node | null)) setAssetHint(null)
+          if (replaceHint && !e.currentTarget.contains(e.relatedTarget as Node | null)) setReplaceHint(null)
         }}
         onWheel={(e) => {
           if (e.ctrlKey || e.metaKey) {
@@ -1204,6 +1218,16 @@ export function TimelinePanel() {
               })()}
               {range && <div className="lanes-range" style={{ left: toX(range.in, pps), width: Math.max(1, toX(range.out - range.in, pps)), height: totalTracksH }} />}
               {newTrackHint && <div className="new-track-hint" style={{ top: newTrackHint === 'above' ? 0 : totalTracksH }} />}
+              {replaceHint && project.clips[replaceHint] && (() => {
+                const c = project.clips[replaceHint]
+                const ti = project.tracks.findIndex((t) => t.id === c.trackId)
+                if (ti < 0) return null
+                return (
+                  <div className="drop-clip drop-replace" data-testid="drop-replace" data-clip-id={c.id} style={{ left: toX(c.start, pps), width: Math.max(4, toX(c.duration, pps)), top: trackTops[ti].top + 2, height: trackTops[ti].height - 4 }}>
+                    <span className="drop-replace__label">Replace</span>
+                  </div>
+                )
+              })()}
               {assetHint && (() => {
                 const trackOf = (id: Id | null | undefined) => project.tracks.findIndex((t) => t.id === id)
                 if (assetHint.kind === 'cut') {
