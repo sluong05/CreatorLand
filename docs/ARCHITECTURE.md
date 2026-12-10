@@ -1177,3 +1177,19 @@ Planned additions per work stream (names are suggestions; keep them in this file
 - **Safe zones** `core/composition/safeZones.ts`, drawn by `CanvasOverlay`; **timecode entry** `ui/TimecodeField.tsx`
   using `parseTimecode` (`core/model/time.ts`); **hover preview** (`hoverPreview.ts`) gains a looping window
   used by animation cards and text templates.
+
+### Batch 3C: compositing, photo tools (later items)
+- **Tracking rotation (KF-020)**: `RegionTracker` (core/tracking/tracker.ts) estimates in-plane angle by sampling the frame
+  patch at trial angles (template kept in the target's own orientation; re-matches position in the target frame once
+  turned). `TrackSample.rot` (deg); `TrackingLink.followRotation/refRotation/baseRotation` write rotation keys and turn the offset.
+- **Canvas background pattern / photo (VE-024)**: `CanvasBackground` += `pattern` / `image`; `paintPattern`
+  (core/composition/canvasBackground.ts) and a cover-fit photo drawn by `renderFrame`; `FrameRenderer.prepare` loads the
+  photo; background photos count as used media; direct export renders those frames in-app.
+- **Deflicker (VE-030)**: `VideoClip.deflicker` adds `deflicker` to the derived-video spec (FFmpeg `deflicker`, before denoise).
+- **EXIF orientation (PH-026)**: core/media/exif.ts parses the tag; probe sets `rotation`/`orientation` for stills; posters
+  and AI frame reads turn stills with explicit transpose filters (`-noautorotate`).
+- **Image sequences / Live Photos (PH-023)**: core/media/imageSequence.ts detects numbered runs; import asks, then
+  main/media/imageSequence.ts encodes one video (WebM VP9 alpha when the stills have alpha) under Generated/Sequences.
+  `MediaAsset.livePhotoMotion` = sibling .MOV; "Play the movie" replaces the photo clip's media (replaceClipMedia).
+- **Slideshow (PH-022)**: core/timeline/slideshow.ts + `slideshow` command / SlideshowDialog.
+- **Photo frames (PH-018)**: `VisualProps.photoFrame` drawn behind the picture in the layer transform (core/composition/photoFrame.ts).
