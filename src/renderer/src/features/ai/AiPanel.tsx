@@ -5,13 +5,13 @@
  */
 import { usePrefs } from '../settings/appPrefs'
 import { useEffect, useMemo, useState } from 'react'
-import { Captions, Crop, Languages, Crosshair, Download, FolderOpen, Mic, PersonStanding, RotateCw, Scissors, ShieldCheck, Trash2, Wand2, X } from 'lucide-react'
+import { Captions, Crop, Languages, Crosshair, Download, Eraser, FolderOpen, Mic, PersonStanding, RotateCw, Scissors, ShieldCheck, Sparkles, Trash2, Wand2, X } from 'lucide-react'
 import { CAPTION_LANGUAGES, CAPTION_LENGTHS } from '@core/ai/captions'
 import { CAPTION_STYLE_PRESETS } from '@core/text/words'
 import { BODY_EFFECTS } from '@core/effects/bodyEffects'
 import type { AspectPreset } from '@core/model/types'
 import type { TranslationLayout } from '@core/ai/translate'
-import { VOICE_PRESETS, type AiJob, type AiModelId, type AiModelInfo, type CutoutSubject } from '@shared/ai'
+import { VOICE_PRESETS, type AiJob, type AiModelId, type AiModelInfo, type CutoutSubject, type UpscaleFactor } from '@shared/ai'
 import { useEditor } from '../../state/editor'
 import { api } from '../../platform/api'
 import {
@@ -30,8 +30,10 @@ import {
   verifyModel,
   speak,
   translateCaptions,
+  upscaleSelection,
   useAi
 } from './aiActions'
+import { openRemoveObject } from './RemoveObjectDialog'
 import './ai.css'
 import { useTextStyles } from '../text/textStyles'
 import { openFollowCam } from '../motion/FollowCamDialog'
@@ -227,6 +229,7 @@ export function AiPanel() {
   const [aspect, setAspect] = useState<Exclude<AspectPreset, 'custom'>>('9:16')
   const [smoothing, setSmoothing] = useState(0.6)
   const [bodyHue, setBodyHue] = useState(190)
+  const [upFactor, setUpFactor] = useState<UpscaleFactor>(2)
 
   useEffect(() => {
     void refreshStatus()
@@ -236,6 +239,8 @@ export function AiPanel() {
   const speechModels = models.filter((m) => m.purpose === 'speech' && m.installed)
   const cutoutReady = models.some((m) => m.id === 'modnet' && m.installed)
   const objectReady = models.some((m) => m.purpose === 'object' && m.installed)
+  const upscaleReady = models.some((m) => m.purpose === 'upscale' && m.installed)
+  const inpaintReady = models.some((m) => m.purpose === 'inpaint' && m.installed)
   const [subject, setSubject] = useState<CutoutSubject>('people')
   const [matteSmoothing, setMatteSmoothing] = useState(0.25)
   const subjectReady = subject === 'object' ? objectReady : cutoutReady
@@ -406,6 +411,35 @@ export function AiPanel() {
               ? 'Keeps the main subject of a video or photo (any kind) and makes the rest transparent. Clips below it on the timeline show through.'
               : 'Keeps the people in a video or photo and makes the rest transparent. Clips below it on the timeline show through.'}{' '}
           Refine the edge afterwards in the clip’s Cutout edge settings.
+        </p>
+      </Section>
+
+      <Section icon={<Sparkles size={16} />} title="Enhance quality (upscale)" testId="ai-upscale">
+        <label className="ai-field">
+          <span>Size</span>
+          <select value={upFactor} onChange={(e) => setUpFactor(Number(e.target.value) as UpscaleFactor)} data-testid="ai-upscale-factor">
+            <option value={2}>2× (e.g. 540p → 1080p)</option>
+            <option value={4}>4× (e.g. 480p → 4K, small photos)</option>
+          </select>
+        </label>
+        <button type="button" className="ai-btn ai-btn--primary" data-testid="ai-upscale-run" disabled={!upscaleReady} onClick={() => void upscaleSelection(upFactor)}>
+          Upscale selected clip
+        </button>
+        <p className="ai-hint">
+          {upscaleReady
+            ? 'Makes a sharper, higher-resolution copy of the selected photo or video (Real-ESRGAN) and swaps it in; undo puts the original back. Video goes up to 4K and is slow: expect a second or more per frame.'
+            : 'Download the Real-ESRGAN upscaler below (5 MB) to use this.'}
+        </p>
+      </Section>
+
+      <Section icon={<Eraser size={16} />} title="Remove object" testId="ai-inpaint">
+        <button type="button" className="ai-btn ai-btn--primary" data-testid="ai-inpaint-open" disabled={!inpaintReady} onClick={() => openRemoveObject()}>
+          Remove an object…
+        </button>
+        <p className="ai-hint">
+          {inpaintReady
+            ? 'Paint over an unwanted object, logo or person in the selected photo (or a fixed area of a video) and it is filled in from its surroundings.'
+            : 'Download the LaMa inpainting model below (88 MB) to use this.'}
         </p>
       </Section>
 

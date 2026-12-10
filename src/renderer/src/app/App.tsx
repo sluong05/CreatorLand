@@ -30,6 +30,7 @@ import { TrackingDialog } from '../features/motion/TrackingDialog'
 import { ApplyTemplateDialog } from '../features/templates/ApplyTemplateDialog'
 import { ReplaceClipDialog } from '../features/templates/ReplaceClipDialog'
 import { FollowCamDialog } from '../features/motion/FollowCamDialog'
+import { RemoveObjectDialog } from '../features/ai/RemoveObjectDialog'
 import { PasteAttributesDialog } from '../features/attributes/PasteAttributesDialog'
 import { MissingFontsWatcher } from '../features/text/MissingFonts'
 import { registerUserFonts } from '../features/text/userFonts'
@@ -141,6 +142,7 @@ export function App() {
       <ApplyTemplateDialog />
       <ReplaceClipDialog />
       <FollowCamDialog />
+      <RemoveObjectDialog />
       <UnsavedDialog />
       <Toasts />
       <PasteAttributesDialog />

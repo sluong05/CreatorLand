@@ -29,6 +29,8 @@ import { deleteSelectedKeyframes } from '../features/keyframes/keyframeState'
 import { copyAttributes, requestPasteAttributes } from '../features/attributes/attributesState'
 import { applySelectedTransitionToAll, removeSelectedTransition } from '../features/timeline/transitionActions'
 import { removeSilencesCommand, splitScenesCommand } from '../features/smartcut/smartCutActions'
+import { upscaleSelection } from '../features/ai/aiActions'
+import { openRemoveObject } from '../features/ai/RemoveObjectDialog'
 import { isColorClip, runAutoAdjust } from '../features/color/colorTools'
 import { goHome, newProject, openProject, packageProject, saveAsTemplate, saveProject, saveProjectAs, useSession } from '../state/session'
 import { deleteSelectedGap, isTimelineCommand, runTimelineCommand, timelineCommandLabels } from './timelineCommands'
@@ -216,7 +218,9 @@ export const commandLabels: Record<CommandId, string> = {
   recordCamera: 'Record camera…',
   addColorMatte: 'Add colour matte at playhead',
   renderPreview: 'Render preview (In/Out range, selection or heavy sections)',
-  cancelRender: 'Cancel render preview'
+  cancelRender: 'Cancel render preview',
+  upscaleClip: 'Upscale selected clip 2× (AI)',
+  removeObject: 'Remove object from selected clip (AI)…'
 }
 
 /** Opens the cover designer (features/cover/CoverDialog.tsx). */
@@ -461,6 +465,10 @@ export function runCommand(cmd: CommandId): void {
       return runRenderPreview()
     case 'cancelRender':
       return runCancelRender()
+    case 'upscaleClip':
+      return void upscaleSelection(2)
+    case 'removeObject':
+      return openRemoveObject()
   }
 }
 

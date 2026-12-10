@@ -134,6 +134,8 @@ export type CommandId =
   | 'addColorMatte'
   | 'renderPreview'
   | 'cancelRender'
+  | 'upscaleClip'
+  | 'removeObject'
 
 export type ShortcutMap = Record<CommandId, string[]>
 
@@ -265,7 +267,9 @@ export const DEFAULT_SHORTCUTS: ShortcutMap = {
   recordCamera: [],
   addColorMatte: [],
   renderPreview: ['Mod+Alt+R'],
-  cancelRender: []
+  cancelRender: [],
+  upscaleClip: [],
+  removeObject: []
 }
 
 /** Native-menu items that are not editor commands (shown by name). */

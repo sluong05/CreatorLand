@@ -226,3 +226,24 @@
 .ai-model__problem {
   color: var(--danger);
 }
+
+/* Remove object brush (RemoveObjectDialog.tsx) */
+.remove-object-dialog__stage {
+  cursor: none;
+}
+.remove-object-dialog__paint {
+  fill: var(--accent);
+  opacity: 0.5;
+}
+.remove-object-dialog__stroke {
+  fill: none;
+  stroke: var(--accent);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.5;
+}
+.remove-object-dialog__cursor {
+  fill: none;
+  stroke: var(--text-0);
+  stroke-width: 1.5;
+}
