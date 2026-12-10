@@ -27,6 +27,13 @@ fs.writeFileSync(F('cues.srt'), '1\n00:00:00,500 --> 00:00:02,000\nI love pizza\
 const fakeSay = F('say')
 fs.writeFileSync(fakeSay, `#!/bin/sh\nif [ "$1" = "-v" ] && [ "$2" = "?" ]; then echo "Samantha            en_US    # Hello"; exit 0; fi\nout=""; txt=""; while [ $# -gt 0 ]; do [ "$1" = "-o" ] && out="$2"; [ "$1" = "-f" ] && txt="$2"; shift; done\nn=$(wc -c < "$txt"); d=$(awk "BEGIN{print 0.5+$n/10}")\n"${ff}" -v error -y -f lavfi -i sine=frequency=500:duration=$d -f wav "$out"\n`)
 fs.chmodSync(fakeSay, 0o755)
+// Media for the transition, speed-curve and AutoCut sections.
+const runFF = (args) => execFileSync(ff, ['-v', 'error', '-y', ...args])
+runFF(['-f', 'lavfi', '-i', 'color=c=0x00c000:s=320x180:r=30:d=4', '-pix_fmt', 'yuv420p', F('green.mp4')])
+runFF(['-f', 'lavfi', '-i', 'color=c=0x0000ff:s=320x180:r=30:d=4', '-pix_fmt', 'yuv420p', F('blue.mp4')])
+runFF(['-f', 'lavfi', '-i', "color=c=black:s=320x180:r=30:d=4,format=rgb24,geq=r='mod(N*2,256)':g='128':b='0'", '-pix_fmt', 'yuv444p', '-c:v', 'libx264', '-qp', '0', F('frames.mp4')])
+// 120 BPM clicks, first beat at 0.25 s.
+runFF(['-f', 'lavfi', '-i', "aevalsrc='0.8*sin(2*PI*1000*t)*exp(-mod(t-0.25+0.5,0.5)*60)*gte(t,0.25)':s=44100:d=12", F('music.wav')])
 const send = (app, cmd) => app.evaluate(({ BrowserWindow }, cmd) => BrowserWindow.getAllWindows()[0].webContents.send('menu:command', cmd), cmd)
 
 /** A copy of a monospace system font renamed so it can't be an installed family (same-length name patch). */
@@ -369,6 +376,179 @@ function makeTestFont() {
   const live = (await frameCounts(1_000_000, { white: WHITE })).white.total
   assert.ok(live > 50, 'the editor still shows the caption')
   log('soft subtitles ok', sub.codec_name)
+
+  // ---- Media for the rest: import through the Media tab.
+  if (await win.locator('[data-testid="export-dialog"]').count()) await win.click('[data-testid="export-dialog"] .export-close')
+  await win.waitForSelector('[data-testid="export-dialog"]', { state: 'detached' })
+  await P(() => window.__clPreview.editor.getState().apply('clear', (p) => { p.clips = {}; p.transitions = {}; p.markers = [] }))
+  await P(() => window.__clPreview.editor.getState().setPlayhead(0))
+  await win.click('.library__tab:has-text("Media")')
+  const mediaFiles = ['green.mp4', 'blue.mp4', 'frames.mp4', 'music.wav'].map(F)
+  await app.evaluate(({ dialog }, files) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: files }) }, mediaFiles)
+  await win.click('.library-media__bar button:has-text("Import")')
+  await win.waitForSelector('.media-card >> nth=3', { timeout: 30000 })
+  const project = () => P(() => window.__clPreview.editor.getState().project)
+  const clipsOf = async (name) => Object.values((await project()).clips).filter((c) => c.name && c.name.startsWith(name))
+  const waitFor = async (fn, msg, timeout = 30000) => {
+    const t0 = Date.now()
+    for (;;) {
+      const v = await fn()
+      if (v) return v
+      if (Date.now() - t0 > timeout) throw new Error('timeout: ' + msg)
+      await win.waitForTimeout(150)
+    }
+  }
+  const clearTimeline = () => P(() => window.__clPreview.editor.getState().apply('clear', (p) => { p.clips = {}; p.transitions = {}; p.markers = [] }))
+  const addMedia = async (name, n = 1) => {
+    const before = (await clipsOf(name)).length
+    for (let i = 0; i < n; i++) await win.dblclick(`.media-card:has-text("${name}")`)
+    return waitFor(async () => { const c = await clipsOf(name); return c.length === before + n ? c : null }, name + ' clips')
+  }
+  /** Put clips back to back on the first one's track from `start` (µs). */
+  const lineUp = async (ids, start = 0) => {
+    const r = await P(([ids, start]) => {
+      const r = window.__clPreview.editor.getState().apply('line up', (p) => {
+        const tid = p.clips[ids[0]].trackId
+        let t = start
+        for (const id of ids) { Object.assign(p.clips[id], { trackId: tid, start: t }); t += p.clips[id].duration }
+      }, { linkage: false }) // the shots are placed by hand: overlays must not follow the moved main clip
+      return { ok: r.ok, error: r.error }
+    }, [ids, start])
+    assert.ok(r.ok, 'line up: ' + r.error)
+  }
+  const selectClip = async (id) => {
+    const ph = await P(() => window.__clPreview.editor.getState().playhead)
+    await win.click(`.clip[data-clip-id="${id}"]`)
+    await P((t) => window.__clPreview.editor.getState().setPlayhead(t), ph)
+  }
+  const centerPx = (t) => P(async (t) => {
+    const f = await window.__clExport.renderFrame(t, 0.5)
+    const bin = atob(f.rgba)
+    const i = (Math.floor(f.height / 2) * f.width + Math.floor(f.width / 2)) * 4
+    return [bin.charCodeAt(i), bin.charCodeAt(i + 1), bin.charCodeAt(i + 2)]
+  }, t)
+
+  // ---- TP-001 new original templates: insert the subscribe end card from its category.
+  await win.click('.library__tab:has-text("Text")')
+  await tap('[data-testid="template-cat-end-card"]')
+  const endCards = await win.locator('.template-card').count()
+  assert.ok(endCards >= 4, `end-card category lists the new templates (${endCards})`)
+  const hT = await historyLen()
+  await tap('[data-testid="template-builtin-end-subscribe"]')
+  await waitFor(async () => Object.values((await project()).clips).some((c) => c.type === 'text' && c.text.content === 'SUBSCRIBE'), 'template inserted')
+  assert.equal(await historyLen(), hT + 1, 'template insert is one undo step')
+  const subscribe = Object.values((await project()).clips).find((c) => c.type === 'text' && c.text.content === 'SUBSCRIBE')
+  k = await frameCounts(subscribe.start + 2_000_000, { red: 'r > 180 && g < 80 && b < 80', white: WHITE })
+  assert.ok(k.red.total > 100 && k.white.total > 100, `end card renders (${JSON.stringify({ red: k.red.total, white: k.white.total })})`)
+  await undo()
+  await tap('[data-testid="template-cat-all"]')
+  log('templates ok', endCards)
+
+  // ---- TR-016 / TR-017 transition colour and easing: green → blue with a dip, through the properties panel.
+  await win.click('.library__tab:has-text("Media")')
+  await clearTimeline()
+  const [g] = await addMedia('green.mp4')
+  const [b] = await addMedia('blue.mp4')
+  await lineUp([g.id, b.id])
+  await P(([a, b]) => window.__clPreview.editor.getState().apply('tr', (p) => {
+    p.transitions = { trd: { id: 'trd', type: 'fade-black', trackId: p.clips[a].trackId, fromClipId: a, toClipId: b, duration: 1_000_000 } }
+  }), [g.id, b.id])
+  await P(() => window.__clPreview.editor.getState().selectTransition('trd'))
+  await win.waitForSelector('[data-testid="transition-options"]')
+  const cut = (await clip(b.id)).start
+  const mid = await centerPx(cut)
+  assert.ok(mid[0] < 30 && mid[1] < 30 && mid[2] < 30, `dip to black at the cut by default (${mid})`)
+  await win.fill('[data-testid="transition-color"]', '#ff0000')
+  const trd = () => P(() => window.__clPreview.editor.getState().project.transitions.trd)
+  assert.equal((await trd()).params.color, '#ff0000')
+  const red = await centerPx(cut)
+  assert.ok(red[0] > 200 && red[1] < 40 && red[2] < 40, `dip to red at the cut (${red})`)
+  const early = cut - 300_000 // progress 0.2
+  const linearPx = await centerPx(early)
+  await win.selectOption('[data-testid="transition-easing"]', 'snap')
+  assert.equal((await trd()).easing, 'snap')
+  const snapPx = await centerPx(early)
+  assert.ok(linearPx[0] - snapPx[0] > 40, `snap easing holds the outgoing clip longer (linear r=${linearPx[0]}, snap r=${snapPx[0]})`)
+  await undo()
+  assert.equal((await trd()).easing, undefined, 'easing change undoes')
+  await tap('[data-testid="transition-options-reset"]')
+  assert.equal((await trd()).params, undefined, 'reset clears the colour')
+  log('transition options ok', { linear: linearPx, snap: snapPx, red })
+
+  // ---- KF-016 custom speed curve: drag a point, add / delete a point at the playhead.
+  await clearTimeline()
+  await P(() => window.__clPreview.editor.getState().setPlayhead(0))
+  const [fr] = await addMedia('frames.mp4')
+  await selectClip(fr.id)
+  await tap('[data-testid="speed-section"] [role="tab"]:has-text("Curve")')
+  await tap('[aria-label="Speed curve Hero"]')
+  await win.waitForSelector('[data-testid="speed-curve-graph"] circle')
+  const hero = await clip(fr.id)
+  const sampleT = hero.start + Math.round(hero.duration * 0.5)
+  const before = (await centerPx(sampleT))[0]
+  const h1 = await historyLen()
+  // Drag point 1 (u 0.3, 1×) down to the bottom of the graph (0.1×) in several moves: one gesture.
+  await win.locator('[data-testid="speed-curve-graph"]').scrollIntoViewIfNeeded()
+  const pt = await win.locator('[data-testid="speed-curve-graph"] circle').nth(1).boundingBox()
+  const graph = await win.locator('[data-testid="speed-curve-graph"]').boundingBox()
+  await win.mouse.move(pt.x + pt.width / 2, pt.y + pt.height / 2)
+  await win.mouse.down()
+  for (let i = 1; i <= 5; i++) await win.mouse.move(pt.x + pt.width / 2, pt.y + pt.height / 2 + ((graph.y + graph.height - 1 - (pt.y + pt.height / 2)) * i) / 5)
+  await win.mouse.up()
+  const dragged = await clip(fr.id)
+  assert.equal(dragged.speedCurve.preset, 'custom')
+  assert.ok(dragged.speedCurve.points[1].speed < 0.3, `point dragged to slow motion (${dragged.speedCurve.points[1].speed})`)
+  assert.ok(dragged.duration > hero.duration, `slower curve lengthens the clip (${hero.duration} → ${dragged.duration})`)
+  assert.equal(await historyLen(), h1 + 1, 'the drag is one undo step')
+  const after = (await centerPx(dragged.start + Math.round(dragged.duration * 0.5)))[0]
+  assert.notEqual(after, before, `frames follow the new curve (${before} → ${after})`)
+  await P((t) => window.__clPreview.editor.getState().setPlayhead(t), dragged.start + Math.round(dragged.duration * 0.9))
+  await win.waitForSelector('[data-testid="speed-curve-playhead"]', { state: 'attached' }) // a vertical line has a zero-width box
+  const n0 = dragged.speedCurve.points.length
+  await tap('[data-testid="speed-point-at-playhead"]')
+  assert.equal((await clip(fr.id)).speedCurve.points.length, n0 + 1, 'point added at the playhead')
+  await win.waitForSelector('[data-testid="speed-point-at-playhead"]:has-text("Delete")')
+  await tap('[data-testid="speed-point-at-playhead"]')
+  assert.equal((await clip(fr.id)).speedCurve.points.length, n0, 'point at the playhead deleted')
+  await undo()
+  await undo()
+  await undo()
+  assert.equal((await clip(fr.id)).speedCurve.preset, 'hero', 'undo back to the preset')
+  log('speed curve editor ok', { before, after })
+
+  // ---- AI-020 AutoCut: six clips cut to a 120 BPM track with the Energetic style, one undo step.
+  await clearTimeline()
+  await P(() => window.__clPreview.editor.getState().setPlayhead(0))
+  const [music] = await addMedia('music.wav')
+  const shots = [...(await addMedia('green.mp4', 3)), ...(await addMedia('blue.mp4', 3))]
+  await lineUp(shots.map((c) => c.id))
+  await selectClip(music.id)
+  await tap('[data-testid="beat-section"] button:has-text("Detect beats")')
+  const summary = await win.waitForSelector('[data-testid="beat-summary"]', { timeout: 30000 })
+  const bpm = Number((await summary.textContent()).match(/([\d.]+) BPM/)[1])
+  assert.ok(Math.abs(bpm - 120) < 2, `detected tempo ${bpm}`)
+  await tap('[data-testid="auto-cut-open"]')
+  await win.waitForSelector('[data-testid="auto-cut-dialog"]')
+  await tap('[data-testid="auto-cut-style-energetic"]')
+  const h2 = await historyLen()
+  await tap('[data-testid="auto-cut-run"]')
+  await win.waitForSelector('[data-testid="auto-cut-dialog"]', { state: 'detached' })
+  assert.equal(await historyLen(), h2 + 1, 'AutoCut is one undo step')
+  const pr = await project()
+  const cutClips = shots.map((c) => pr.clips[c.id]).sort((a, b) => a.start - b.start)
+  const m = pr.clips[music.id]
+  assert.ok(Math.abs(cutClips[0].start - (m.start + 250_000)) < 40_000, `starts on the first beat (${cutClips[0].start - m.start})`)
+  for (let i = 0; i < cutClips.length; i++) {
+    assert.ok(Math.abs(cutClips[i].duration - 1_000_000) < 40_000, `clip ${i} lasts 2 beats (${cutClips[i].duration})`)
+    if (i) assert.equal(cutClips[i].start, cutClips[i - 1].start + cutClips[i - 1].duration, 'back to back')
+  }
+  const trs = Object.values(pr.transitions)
+  assert.equal(trs.length, 5, 'a transition on every cut')
+  assert.ok(trs.every((t) => t.type === 'flash'), 'style transition')
+  assert.ok(cutClips.some((c) => c.keyframes && Object.keys(c.keyframes).some((p) => p.includes('scale'))), 'zoom kicks on downbeats')
+  await undo()
+  assert.equal(Object.keys((await project()).transitions).length, 0, 'undo removes the AutoCut')
+  log('autocut ok', { bpm })
 
   // @@MORE@@
 
