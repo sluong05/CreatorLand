@@ -1474,9 +1474,11 @@ export type TransitionType =
 /**
  * A transition between two ADJACENT clips on the same visual track
  * (`fromClipId` ends exactly where `toClipId` starts). It is centered on the
- * cut and spans `duration` (half before, half after), CapCut-style: no media
- * handles are consumed; the outgoing clip's last frame / incoming clip's first
- * frame are held if needed.
+ * cut and spans `duration` (half before, half after). Both pictures play at
+ * 1x into the source footage beyond the cut ("handles") where it exists, like
+ * the audio crossfade, so sound and picture stay in sync; where there is none
+ * the clip eases to a stop on its last available frame (see
+ * core/composition/resolve.ts transitionClock).
  */
 export interface Transition {
   id: Id

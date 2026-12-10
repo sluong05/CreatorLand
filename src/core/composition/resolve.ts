@@ -60,6 +60,7 @@ import type {
   Transition,
   TransitionType,
   VisualClip,
+  VideoClip,
   VoiceEffect
 } from '../model/types'
 import { stabilizeAt, type StabilizeTransform } from '../stabilize/stabilize'
@@ -586,40 +587,108 @@ export function transitionWindow(tr: Transition, p: Project): TransitionWindow |
 export interface ClipClock {
   local: Micros
   rate: number
+  /**
+   * Clip-local time of the media frame to show, when it differs from `local`:
+   * inside a transition the picture may play into the source footage beyond
+   * the cut (handles), i.e. below 0 or past the clip's duration. `local`
+   * stays within the clip (keyframes, effects, animations).
+   */
+  source?: Micros
+}
+
+/**
+ * Local µs advanced after `e` µs of a `D` µs window when only `A` µs of
+ * footage is available: 1x while it lasts, then ease to a stop exactly on the
+ * last available frame at the window's end (rate continuous). Returns the
+ * position and the rate.
+ */
+function handleEase(e: number, D: number, A: number): { pos: number; rate: number } {
+  if (A >= D) return { pos: e, rate: 1 }
+  if (A >= D / 2) {
+    // 1x for `s` µs, then decelerate linearly to 0 over the remaining T = D - s (covers T / 2).
+    const s = 2 * A - D
+    if (e <= s) return { pos: e, rate: 1 }
+    const T = Math.max(1, D - s)
+    const x = e - s
+    return { pos: s + x - (x * x) / (2 * T), rate: Math.max(0, 1 - x / T) }
+  }
+  // Less than half the window: start below 1x and ease to a stop (f(0)=0, f(D)=A, f'(D)=0).
+  const v = e / D
+  const k = 2 * Math.max(0, A)
+  return { pos: k * v - (A > 0 ? A * v * v : 0), rate: Math.max(0, (k - 2 * A * v) / D) }
 }
 
 /**
  * Clip-local time while a transition overlaps the clip's edge.
  *
- * A transition is centered on the cut, so the outgoing clip runs out of
- * footage halfway through and the incoming clip has no footage for the first
- * half. Holding the edge frame there made the picture freeze mid-transition
- * (very visible on spin and circle). Instead, across the whole window the
- * outgoing clip eases out (1x at the window start, slowing to a stop on its
- * last frame at the window end) and the incoming clip eases in (from its
- * first frame at rest to 1x at the window end). Playback speed is continuous
- * at both window edges and the footage never leaves the clip's own range.
+ * A transition is centered on the cut. Where the source has footage beyond
+ * the cut ("handles": `handle` timeline µs of unused media after the
+ * outgoing clip / before the incoming clip, see `videoHandle`), the picture
+ * plays on at 1x into it, exactly like the audio crossfade
+ * (`applyTransitionCrossfades`), so picture and sound stay in sync through
+ * the transition (TR-014, AU-006). Without (enough) handle footage, holding
+ * the edge frame would freeze the picture mid-transition (very visible on
+ * spin and circle), so the clip plays at 1x as long as its footage allows and
+ * then eases to a stop on its last available frame at the window's far end
+ * (incoming: mirrored, starting from rest). Playback speed is continuous and
+ * the footage never leaves the source's available range.
  *
  * `role` is the clip's side of the transition; `w` its window.
  */
-export function transitionClock(clip: Pick<VisualClip, 'start' | 'duration'>, t: Micros, role: 'from' | 'to', w: TransitionWindow): ClipClock {
+export function transitionClock(clip: Pick<VisualClip, 'start' | 'duration'>, t: Micros, role: 'from' | 'to', w: TransitionWindow, handle: Micros = 0): ClipClock {
   const D = Math.max(1, w.end - w.start)
-  const u = clamp((t - w.start) / D, 0, 1)
   const last = Math.max(0, clip.duration - 1)
-  // f(v): local µs advanced after a fraction v of the window, easing to a stop at v = 1.
-  // f(0) = 0, f(1) = avail, f'(0) = k (1x when there is enough footage), f'(1) >= 0.
-  const ease = (avail: number) => {
-    const k = Math.min(D, 2 * avail)
-    return { at: (v: number) => k * v + (avail - k) * v * v, slope: (v: number) => (k + 2 * (avail - k) * v) / D }
-  }
+  const h = Math.max(0, Number.isFinite(handle) ? handle : 0)
   if (role === 'from') {
     const l0 = clamp(w.start - clip.start, 0, last)
-    const f = ease(last - l0)
-    return { local: Math.round(clamp(l0 + f.at(u), 0, last)), rate: Math.max(0, f.slope(u)) }
+    const e = clamp(t - w.start, 0, D)
+    const r = handleEase(e, D, clip.duration - l0 + h)
+    const src = Math.round(clamp(l0 + r.pos, 0, last + h))
+    const local = Math.min(src, last)
+    return src === local ? { local, rate: r.rate } : { local, rate: r.rate, source: src }
   }
   const lEnd = clamp(w.end - clip.start, 0, last)
-  const f = ease(lEnd)
-  return { local: Math.round(clamp(lEnd - f.at(1 - u), 0, last)), rate: Math.max(0, f.slope(1 - u)) }
+  const e = clamp(w.end - t, 0, D)
+  const r = handleEase(e, D, lEnd + h)
+  const src = Math.round(clamp(lEnd - r.pos, -h, last))
+  const local = Math.max(src, 0)
+  return src === local ? { local, rate: r.rate } : { local, rate: r.rate, source: src }
+}
+
+/**
+ * Timeline µs of unused source footage a video clip's PICTURE can use beyond
+ * its cut in a transition (after it when `after`, else before it). 0 when the
+ * clip isn't plain forward footage (reverse, speed ramp, freeze frame, a
+ * derived render that only covers the clip) or isn't adjacent to the cut.
+ * Mirrors `sourceHandle` (audio), so both sides of a transition stay in sync.
+ */
+export function videoHandle(p: Project, clip: Clip, after: boolean, w?: TransitionWindow): Micros {
+  if (clip.type !== 'video') return 0
+  if (w && Math.abs((after ? clipEnd(clip) : clip.start) - w.cut) > XFADE_ADJACENT_TOLERANCE) return 0
+  if (clip.noiseReduction || clip.slowMo === 'flow' || clip.deflicker) return 0
+  const h = sourceHandle(p, clip, after)
+  return Number.isFinite(h) ? h : 0
+}
+
+function clockFor(p: Project, clip: VisualClip, t: Micros, role: 'from' | 'to', w: TransitionWindow): ClipClock {
+  return transitionClock(clip, t, role, w, videoHandle(p, clip, role === 'from', w))
+}
+
+/**
+ * Source time of a video clip's picture at clip-local time `src` (may lie in
+ * the handles, outside 0..duration; only for plain forward clips, see
+ * `videoHandle`).
+ */
+function sourceTimeAtLocal(clip: AudibleClip, src: Micros, media?: MediaAsset): Micros {
+  if (src >= 0 && src <= clip.duration) return sourceTimeAt(clip, clip.start + src, media)
+  const max = media ? Math.max(0, media.duration - 1) : Number.MAX_SAFE_INTEGER
+  return Math.round(clamp(clip.sourceIn + src * clip.speed, 0, max))
+}
+
+/** Source time a video clip's picture shows at timeline time `t`, counting transitions (and their handles). */
+export function videoSourceTimeAt(p: Project, clip: VideoClip, t: Micros): Micros {
+  const c = clockAt(clip, t, transitionAt(p, clip, t))
+  return sourceTimeAtLocal(clip, c.source ?? c.local, p.media[clip.mediaId])
 }
 
 /** The timeline time a clip first appears, counting a transition into it. */
@@ -646,7 +715,7 @@ function transitionAt(p: Project, clip: VisualClip, t: Micros): ActiveTransition
     if (!w || t < w.start || t >= w.end) continue
     const role = tr.fromClipId === clip.id ? 'from' : 'to'
     const progress = (t - w.start) / Math.max(1, w.end - w.start)
-    return { style: styleForTransition(tr, progress, role), clock: transitionClock(clip, t, role, w) }
+    return { style: styleForTransition(tr, progress, role), clock: clockFor(p, clip, t, role, w) }
   }
   return undefined
 }
@@ -799,14 +868,16 @@ function buildLayer(p: Project, clip: VisualClip, t: Micros, z: number, opts: Re
   if (clip.type === 'video') {
     const media = p.media[clip.mediaId]
     layer.mediaId = clip.mediaId
-    layer.sourceTime = sourceTimeAt(clip, clip.start + local, media)
+    // Inside a transition the picture may play into the footage beyond the cut (handles; TR-014).
+    const srcLocal = active?.clock.source
+    layer.sourceTime = srcLocal != null ? sourceTimeAtLocal(clip, srcLocal, media) : sourceTimeAt(clip, clip.start + local, media)
     const stab = stabilizeAt(clip.stabilization, layer.sourceTime, media?.fps)
     if (stab) layer.stabilize = stab
     const derived = clipDerivedVideo(p, clip)
     // Optical flow: the interpolated file already has a frame for every output frame (no blending).
     const flowReady = !!derived?.flowFps
     if (!clip.freezeFrame && (shutter > 0 || (clip.slowMo ?? 'off') !== 'off')) {
-      const ahead = shutter > 0 ? sourceTimeAt(clip, clip.start + clockAt(clip, t + shutter, transitionAt(p, clip, t + shutter)).local, media) : null
+      const ahead = shutter > 0 ? videoSourceTimeAt(p, clip, t + shutter) : null
       const mix = frameMix({
         sourceTime: layer.sourceTime,
         sourceAhead: ahead,
@@ -896,7 +967,7 @@ export function resolveFrame(p: Project, t: Micros, opts: ResolveOptions = {}): 
       const id = role === 'from' ? tr.fromClipId : tr.toClipId
       const c = p.clips[id]
       if (!c) continue
-      active.set(id, { style: styleForTransition(tr, progress, role), clock: transitionClock(c, t, role, w) })
+      active.set(id, { style: styleForTransition(tr, progress, role), clock: clockFor(p, c as VisualClip, t, role, w) })
     }
   }
   let z = 0

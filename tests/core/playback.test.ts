@@ -122,9 +122,21 @@ describe('videoRequests', () => {
     const b = addClip(p, { ...createClipForMedia(p.media.med_v, { trackId: videoTrack(p), start: S(4) }), duration: S(2), sourceIn: S(5) } as never)
     setTransition(p, a.id, b.id, 'spin', S(1)) // window 3.5 .. 4.5 s
     const early = videoRequests(p, resolveFrame(p, S(3)), S(3), S(1))
-    expect(early.find((r) => r.clipId === b.id)).toMatchObject({ upcoming: true, sourceTime: S(5) })
+    // Both clips have footage beyond the cut (handles): the incoming one starts 0.5 s before its in point, at 1x (TR-014).
+    expect(early.find((r) => r.clipId === b.id)).toMatchObject({ upcoming: true, sourceTime: S(4.5) })
     const mid = videoRequests(p, resolveFrame(p, S(4)), S(4))
     expect(mid.map((r) => r.clipId).sort()).toEqual([a.id, b.id].sort())
+    for (const r of mid) expect(r.speed).toBeCloseTo(1, 2)
+  })
+
+  it('eases decoders through a transition when there is no footage beyond the cut', () => {
+    const p = baseProject() // med_v is 10 s long
+    const a = addClip(p, { ...createClipForMedia(p.media.med_v, { trackId: videoTrack(p), start: 0 }), duration: S(4), sourceIn: S(6) } as never)
+    const b = addClip(p, { ...createClipForMedia(p.media.med_v, { trackId: videoTrack(p), start: S(4) }), duration: S(2), sourceIn: 0 } as never)
+    setTransition(p, a.id, b.id, 'spin', S(1))
+    const early = videoRequests(p, resolveFrame(p, S(3)), S(3), S(1))
+    expect(early.find((r) => r.clipId === b.id)).toMatchObject({ upcoming: true, sourceTime: 0 })
+    const mid = videoRequests(p, resolveFrame(p, S(4)), S(4))
     for (const r of mid) expect(r.speed).toBeCloseTo(0.5, 2)
   })
 })

@@ -13,7 +13,7 @@
  *    stalls or a jump of the playhead).
  */
 import type { ResolvedFrame } from '../composition/resolve'
-import { flattenLayers, layerClip, sourceTimeAt, visibleStart } from '../composition/resolve'
+import { flattenLayers, layerClip, sourceTimeAt, videoSourceTimeAt, visibleStart } from '../composition/resolve'
 import { clipDerivedVideo } from '../media/derivedVideo'
 import { isVisualTrackKind } from '../model/queries'
 import { instantSpeed } from '../speed/speedCurve'
@@ -136,7 +136,8 @@ export function videoRequests(project: Project, frame: ResolvedFrame, t: Micros,
       const shown = visibleStart(project, c)
       if (shown > t && shown <= t + lookahead) {
         const dv = clipDerivedVideo(project, c)
-        const st0 = sourceTimeAt(c, c.start, project.media[c.mediaId])
+        // Where the picture starts: before the clip's source in point when a transition plays into its handle (TR-014).
+        const st0 = shown < c.start ? videoSourceTimeAt(project, c, shown) : sourceTimeAt(c, c.start, project.media[c.mediaId])
         out.push({
           clipId: c.id,
           mediaId: c.mediaId,
