@@ -4,6 +4,7 @@
  * voice cleanup, voice-over / speech-driven auto-ducking, loudness
  * normalization, noise reduction, voice enhance and a 5-band EQ.
  */
+import { DEFAULT_DUCKING } from '@core/audio/ducking'
 import '../../styles/audio.css'
 import { Loader2, Sparkles, Unlink, Undo2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
@@ -328,6 +329,36 @@ export function AudioProperties({ clip, project }: { clip: AudibleClip; project:
           />
           Lower automatically while someone talks
         </label>
+        {a.duckUnderVoice && !track?.voiceover && !a.speech && (
+          <label className="prop-check" data-testid="duck-clip-amount">
+            <input
+              type="checkbox"
+              checked={a.duckDb !== undefined}
+              onChange={(e) =>
+                update(clip.id, e.target.checked ? 'Own ducking depth' : 'Project ducking depth', once(), (c) => {
+                  if (e.target.checked) c.audio.duckDb = project.settings.ducking?.amountDb ?? DEFAULT_DUCKING.amountDb
+                  else delete c.audio.duckDb
+                })
+              }
+            />
+            Own depth
+            {a.duckDb !== undefined && (
+              <>
+                <input
+                  type="range"
+                  min={-40}
+                  max={-1}
+                  step={1}
+                  value={a.duckDb}
+                  aria-label="Clip ducking depth"
+                  data-testid="duck-clip-db"
+                  onChange={(e) => update(clip.id, 'Clip ducking depth', `duckdb-${clip.id}`, (c) => void (c.audio.duckDb = Number(e.target.value)))}
+                />
+                <span className="mono">{a.duckDb} dB</span>
+              </>
+            )}
+          </label>
+        )}
       </div>
       </PropSection>
 

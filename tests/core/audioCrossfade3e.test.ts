@@ -97,3 +97,40 @@ describe('sync audio to video (AU-060)', () => {
     expect(() => syncClipToReference(p, a.id, v.id, 0)).toThrow()
   })
 })
+
+describe('ducking attack / release and per-clip depth (AU-022)', () => {
+  async function setup() {
+    const { addTrack } = await import('@core/index')
+    const p = baseProject()
+    const music = addClip(p, createClipForMedia(p.media.med_a, { trackId: audioTrack(p), start: 0 })) as AudioClip
+    music.audio.duckUnderVoice = true
+    const vo = addTrack(p, 'audio')
+    vo.voiceover = true
+    p.media.med_b = { ...audioMedia('med_b', 30) }
+    addClip(p, { ...createClipForMedia(p.media.med_b, { trackId: vo.id, start: S(5) }), duration: S(5) } as AudioClip)
+    const gain = (t: number) => clipGainAt(resolveAudio(p).find((s) => s.clipId === music.id)!, t)
+    return { p, music, gain }
+  }
+  it('a longer release lengthens the ramp back up', async () => {
+    const { p, gain } = await setup()
+    p.settings.ducking = { amountDb: -12, attack: 250_000, release: 500_000 }
+    expect(gain(S(10.6))).toBeCloseTo(1, 5)
+    p.settings.ducking = { amountDb: -12, attack: 250_000, release: 1_000_000 }
+    expect(gain(S(10.6))).toBeLessThan(0.9)
+    expect(gain(S(11.01))).toBeCloseTo(1, 5)
+    p.settings.ducking = { amountDb: -12, attack: 1_000_000, release: 500_000 }
+    expect(gain(S(4.2))).toBeLessThan(0.9)
+  })
+  it('a clip depth overrides the project depth; bad settings are sanitized', async () => {
+    const { p, music, gain } = await setup()
+    expect(gain(S(7))).toBeCloseTo(10 ** (-12 / 20), 4)
+    music.audio.duckDb = -24
+    expect(gain(S(7))).toBeCloseTo(10 ** (-24 / 20), 4)
+    music.audio.duckDb = -400
+    expect(gain(S(7))).toBeCloseTo(10 ** (-40 / 20), 4)
+    delete music.audio.duckDb
+    p.settings.ducking = { amountDb: Number.NaN, attack: -5, release: 1e12 }
+    expect(gain(S(7))).toBeCloseTo(10 ** (-12 / 20), 4)
+    expect(Number.isFinite(gain(S(20)))).toBe(true)
+  })
+})

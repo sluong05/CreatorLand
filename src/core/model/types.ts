@@ -1020,6 +1020,8 @@ export interface AudioProps {
   eqPreset?: string
   /** Duck (lower) this clip when voice-over clips play. */
   duckUnderVoice: boolean
+  /** Per-clip ducking depth in dB (negative) overriding `settings.ducking.amountDb`; absent = project default (AU-022). */
+  duckDb?: number
   /** Stereo pan -1 (left) .. 1 (right), 0 = centre. Keyframable as `audio.pan`. */
   pan?: number
   /** Which source channels are heard (applied before pan). Default 'stereo'. */

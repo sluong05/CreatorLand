@@ -13,7 +13,7 @@
 import { maskWithDefaults } from '../mask/shapes'
 import { pointsAt } from '../mask/penOps'
 import { applyEasing, evaluateProperty } from '../model/keyframes'
-import { createDuckEnvelope, DEFAULT_DUCKING, duckGain, type DuckEnvelope } from '../audio/ducking'
+import { clipDuckEnvelope, createDuckEnvelope, DEFAULT_DUCKING, duckGain, sanitizeDucking, type DuckEnvelope } from '../audio/ducking'
 import { clipSpeechSpans } from '../audio/speech'
 import { activeBands } from '../audio/eq'
 import { findLoudness, normalizeGain } from '../audio/loudness'
@@ -935,7 +935,7 @@ export function resolveAudio(p: Project, opts: { sequenceChain?: readonly Id[] }
       else voiceSpans.push([c.start, c.start + c.duration])
     }
   }
-  const duckEnv = createDuckEnvelope(voiceSpans, p.settings.ducking ?? DEFAULT_DUCKING)
+  const duckEnv = createDuckEnvelope(voiceSpans, sanitizeDucking(p.settings.ducking ?? DEFAULT_DUCKING))
   const out: AudioSegment[] = []
   for (const track of p.tracks) {
     if (track.muted || (anySolo && !track.solo)) continue
@@ -959,7 +959,7 @@ export function resolveAudio(p: Project, opts: { sequenceChain?: readonly Id[] }
         normalizeGain: normalize,
         fadeIn: c.audio.fadeIn,
         fadeOut: c.audio.fadeOut,
-        duck: c.audio.duckUnderVoice && !track.voiceover && !c.audio.speech ? duckEnv : null,
+        duck: c.audio.duckUnderVoice && !track.voiceover && !c.audio.speech ? clipDuckEnvelope(duckEnv, c.audio.duckDb) : null,
         eq: activeBands(c.audio.eq ?? []),
         denoise: c.audio.denoise?.enabled ? clamp(c.audio.denoise.strength, 0, 1) : null,
         enhance: c.audio.voiceEnhance?.enabled ? clamp(c.audio.voiceEnhance.amount, 0, 1) : null,
@@ -997,7 +997,7 @@ export function resolveAudio(p: Project, opts: { sequenceChain?: readonly Id[] }
         normalizeGain: 1,
         fadeIn: c.audio.fadeIn,
         fadeOut: c.audio.fadeOut,
-        duck: c.audio.duckUnderVoice && !track.voiceover ? duckEnv : null,
+        duck: c.audio.duckUnderVoice && !track.voiceover ? clipDuckEnvelope(duckEnv, c.audio.duckDb) : null,
         eq: [],
         denoise: null,
         enhance: null,
