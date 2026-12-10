@@ -222,6 +222,7 @@ export function buildMenu(getWindow: () => BrowserWindow | null): void {
       submenu: [
         item('Play / Pause', 'playPause'),
         item('Play In to Out', 'playRange'),
+        check('Loop Playback', 'toggleLoop', 'loop'),
         item('Previous Frame', 'frameBack'),
         item('Next Frame', 'frameForward'),
         item('Go to Start', 'jumpStart'),

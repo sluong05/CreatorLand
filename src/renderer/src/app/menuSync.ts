@@ -38,7 +38,8 @@ function currentChecked(): Record<string, boolean> {
     guides: ps.showGuides !== false,
     safeZones: ps.showSafeAreas,
     scopes: ps.showScopes,
-    fps: ps.showFps === true
+    fps: ps.showFps === true,
+    loop: ps.loop === true
   }
 }
 

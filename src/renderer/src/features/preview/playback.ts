@@ -12,13 +12,18 @@
  * Shuttle (J/K/L, `playRate` in the editor store): any rate other than 1×
  * runs on the performance clock scaled by the rate, with audio muted, and the
  * preview seeks frame by frame (forward or backward). "Play range" stops at
- * the range's Out point (`stopAt`).
+ * the range's Out point (`stopAt`). With loop on (previewSettings.loop,
+ * UI-019) playback restarts at the In point / timeline start instead of
+ * stopping (core/playback/loop.ts).
  */
 import { projectDuration } from '@core/model/queries'
 import type { Micros } from '@core/model/time'
 import type { Project } from '@core/model/types'
 import { editorStore } from '../../state/editor'
 import { AudioEngine, SCRUB_GRAIN, type Levels } from '../audio/audioEngine'
+import { playbackBoundary } from '@core/playback/loop'
+import { timelineRange } from '@core/timeline/range'
+import { usePreviewSettings } from './previewSettings'
 
 class PlaybackController {
   private audio: AudioEngine | null = null
@@ -153,7 +158,14 @@ class PlaybackController {
     }
     const now = this.now()
     if (now == null) return st.playhead
-    const end = Math.min(projectDuration(st.project), this.stopAt ?? Infinity)
+    const loop = this.rate > 0 && usePreviewSettings.getState().loop === true
+    const prev = this.lastSet >= 0 ? this.lastSet : st.playhead
+    const { end, restart } = playbackBoundary({ duration: projectDuration(st.project), range: timelineRange(st.project), loop, stopAt: this.stopAt, prev })
+    if (restart != null && now >= end) {
+      // Loop playback (UI-019): jump back and keep playing; re-anchor the clock (and audio) there.
+      this.restartAt(restart)
+      return restart
+    }
     if (now >= end || (this.rate < 0 && now <= 0)) {
       const at = this.rate < 0 && now <= 0 ? 0 : end
       st.setPlayhead(at)
@@ -166,6 +178,19 @@ class PlaybackController {
     this.lastSet = editorStore.getState().playhead
     return t
   }
+
+  /** Continue playing from `t` (loop restart): same clock, new anchor. */
+  private restartAt(t: Micros): void {
+    const st = editorStore.getState()
+    if (this.perfAnchor) this.perfAnchor = { perf: performance.now(), t }
+    else this.audio?.start(st.project, t)
+    this.loops++
+    st.setPlayhead(t)
+    this.lastSet = editorStore.getState().playhead
+  }
+
+  /** Times playback looped back (tests). */
+  loops = 0
 
   levels(): Levels | null {
     const scrubbing = performance.now() - this.lastScrub < 400

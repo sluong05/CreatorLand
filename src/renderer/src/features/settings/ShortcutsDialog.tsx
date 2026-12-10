@@ -26,7 +26,7 @@ const GROUPS: { title: string; cmds: CommandId[] }[] = [
   { title: 'Editing', cmds: ['split', 'freezeFrame', 'insertAtPlayhead', 'delete', 'rippleDelete', 'duplicate', 'copy', 'cut', 'paste', 'selectAll', 'deselect', 'addMarker', 'undo', 'redo'] },
   { title: 'Timeline', cmds: ['zoomIn', 'zoomOut', 'zoomToFit', 'toggleRipple', 'toggleSnapping'] },
   { title: 'Project', cmds: ['import', 'save', 'export', 'shortcutsDialog', 'importFolder', 'editCover', 'projectVersions', 'uiZoomIn', 'uiZoomOut', 'uiZoomReset'] },
-  { title: 'Trim, range, shuttle & main track', cmds: ['deleteLeft', 'deleteRight', 'markIn', 'markOut', 'clearRange', 'playRange', 'shuttleReverse', 'shuttleStop', 'shuttleForward', 'toggleMagnet', 'toggleLinkage', 'renameClip', 'separateAudio'] },
+  { title: 'Trim, range, shuttle & main track', cmds: ['deleteLeft', 'deleteRight', 'markIn', 'markOut', 'clearRange', 'playRange', 'toggleLoop', 'shuttleReverse', 'shuttleStop', 'shuttleForward', 'toggleMagnet', 'toggleLinkage', 'renameClip', 'separateAudio'] },
   { title: 'Transitions', cmds: ['applyTransitionToAll'] },
   { title: 'Clip tools', cmds: ['copyAttributes', 'pasteAttributes', 'reverseClip', 'autoAdjust', 'removeSilences', 'splitScenes', 'createCompound', 'breakApartCompound', 'openCompound', 'closeCompound'] },
   { title: 'Window & player', cmds: ['toggleLibraryPanel', 'togglePropertiesPanel', 'toggleTimelinePanel', 'resetLayout', 'goToTime', 'toggleSafeZones'] },

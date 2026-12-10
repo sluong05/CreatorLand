@@ -32,6 +32,8 @@ export interface PreviewSettings {
   showGuides?: boolean
   /** Playback fps / dropped-frames meter over the player (PF-016). */
   showFps?: boolean
+  /** Loop playback (UI-019): the In/Out range when set, else the whole timeline. */
+  loop?: boolean
   set(patch: Partial<Omit<PreviewSettings, 'set'>>): void
 }
 
@@ -60,9 +62,9 @@ export const usePreviewSettings = create<PreviewSettings>()((set, get) => ({
   compareSplit: 0.5,
   set(patch) {
     set(patch)
-    const { quality, zoom, showSafeAreas, showGrid, snapping, safeZone, showScopes, scopeMode, adaptive, showRulers, showGuides, showFps } = get()
+    const { quality, zoom, showSafeAreas, showGrid, snapping, safeZone, showScopes, scopeMode, adaptive, showRulers, showGuides, showFps, loop } = get()
     try {
-      localStorage.setItem(KEY, JSON.stringify({ quality, zoom, showSafeAreas, showGrid, snapping, safeZone, showScopes, scopeMode, adaptive, showRulers, showGuides, showFps }))
+      localStorage.setItem(KEY, JSON.stringify({ quality, zoom, showSafeAreas, showGrid, snapping, safeZone, showScopes, scopeMode, adaptive, showRulers, showGuides, showFps, loop }))
     } catch {
       /* storage unavailable */
     }

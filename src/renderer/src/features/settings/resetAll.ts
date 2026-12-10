@@ -55,7 +55,7 @@ export async function resetAllPreferences(): Promise<void> {
   const ui = useUi.getState()
   ui.resetLayout()
   ui.setUseProxies(true)
-  usePreviewSettings.getState().set({ quality: 1, zoom: 'fit', showSafeAreas: false, safeZone: 'standard', showGrid: false, snapping: true, showScopes: false, scopeMode: 'waveform', adaptive: false })
+  usePreviewSettings.getState().set({ quality: 1, zoom: 'fit', showSafeAreas: false, safeZone: 'standard', showGrid: false, snapping: true, showScopes: false, scopeMode: 'waveform', adaptive: false, loop: false })
   const modes = useEditModes.getState()
   modes.setSkimming(false)
   modes.setDropMode('insert')

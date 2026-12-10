@@ -20,7 +20,7 @@ function layerSource(p: Project, id: string, t: number): number | undefined {
 describe('transition handles (TR-014 / AU-006)', () => {
   it('plays both pictures at 1x into the footage beyond the cut', () => {
     const { p, a, b } = twoClips(S(1), S(5))
-    setTransition(p, a.id, b.id, 'dissolve', S(1)) // 3.5 .. 4.5 s
+    setTransition(p, a.id, b.id, 'cross-dissolve', S(1)) // 3.5 .. 4.5 s
     for (let t = S(3.5); t < S(4.5); t += S(0.05)) {
       expect(layerSource(p, a.id, t)).toBe(S(1) + t) // past its out point (5 s) after the cut
       expect(layerSource(p, b.id, t)).toBe(S(5) + (t - S(4))) // before its in point before the cut
@@ -30,7 +30,7 @@ describe('transition handles (TR-014 / AU-006)', () => {
 
   it('keeps picture and sound on the same source time through the whole window', () => {
     const { p, a, b } = twoClips(S(1), S(5))
-    setTransition(p, a.id, b.id, 'dissolve', S(1))
+    setTransition(p, a.id, b.id, 'cross-dissolve', S(1))
     const segs = resolveAudio(p)
     for (let t = S(3.5); t < S(4.5); t += S(0.01)) {
       for (const c of [a, b]) {
@@ -44,7 +44,7 @@ describe('transition handles (TR-014 / AU-006)', () => {
 
   it('counts speed: handles are in timeline time, footage advances at the clip speed', () => {
     const { p, a, b } = twoClips(S(0), S(6), { speed: 0.5 } as Partial<VideoClip>) // a uses 0..2 s of source
-    setTransition(p, a.id, b.id, 'dissolve', S(1))
+    setTransition(p, a.id, b.id, 'cross-dissolve', S(1))
     expect(layerSource(p, a.id, S(4.25))).toBe(S(4.25) * 0.5)
     expect(layerSource(p, b.id, S(3.75))).toBe(S(6) - S(0.25) * 0.5)
   })
@@ -52,7 +52,7 @@ describe('transition handles (TR-014 / AU-006)', () => {
   it('falls back to the eased clock with no footage beyond the cut', () => {
     // a ends at the media end, b starts at the media start.
     const { p, a, b } = twoClips(S(6), 0)
-    setTransition(p, a.id, b.id, 'dissolve', S(1))
+    setTransition(p, a.id, b.id, 'cross-dissolve', S(1))
     expect(videoHandle(p, a, true)).toBe(0)
     expect(videoHandle(p, b, false)).toBe(0)
     const f = resolveFrame(p, S(4))
@@ -63,7 +63,7 @@ describe('transition handles (TR-014 / AU-006)', () => {
 
   it('reverse, freeze-frame and non-adjacent clips use no handles', () => {
     const { p, a, b } = twoClips(S(1), S(5), { reverse: true } as Partial<VideoClip>)
-    setTransition(p, a.id, b.id, 'dissolve', S(1))
+    setTransition(p, a.id, b.id, 'cross-dissolve', S(1))
     expect(videoHandle(p, a, true)).toBe(0)
     const w = transitionWindow(Object.values(p.transitions)[0], p)!
     expect(videoHandle(p, { ...b, reverse: false }, false, { ...w, cut: w.cut + S(1) })).toBe(0)
@@ -100,7 +100,7 @@ describe('transition handles (TR-014 / AU-006)', () => {
 
   it('preview pre-roll and motion-blur lookups use the handle source time', () => {
     const { p, a, b } = twoClips(S(1), S(5))
-    setTransition(p, a.id, b.id, 'dissolve', S(1))
+    setTransition(p, a.id, b.id, 'cross-dissolve', S(1))
     expect(videoSourceTimeAt(p, b, S(3.5))).toBe(S(4.5))
     expect(videoSourceTimeAt(p, a, S(4.4))).toBe(S(5.4))
     expect(videoSourceTimeAt(p, a, S(2))).toBe(S(3))
@@ -108,7 +108,7 @@ describe('transition handles (TR-014 / AU-006)', () => {
 
   it('direct export: the rendered transition window and the cuts around it continue at 1x', () => {
     const { p, a, b } = twoClips(S(1), S(5))
-    setTransition(p, a.id, b.id, 'dissolve', S(0.4)) // 3.8 .. 4.2 s
+    setTransition(p, a.id, b.id, 'cross-dissolve', S(0.4)) // 3.8 .. 4.2 s
     const fps = p.settings.fps
     const n = Math.round(6 * fps)
     const at = (i: number) => frameOffsetUs(i, fps)

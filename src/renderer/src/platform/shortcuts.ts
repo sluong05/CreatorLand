@@ -134,6 +134,7 @@ export type CommandId =
   | 'addColorMatte'
   | 'renderPreview'
   | 'cancelRender'
+  | 'toggleLoop'
 
 export type ShortcutMap = Record<CommandId, string[]>
 
@@ -265,7 +266,8 @@ export const DEFAULT_SHORTCUTS: ShortcutMap = {
   recordCamera: [],
   addColorMatte: [],
   renderPreview: ['Mod+Alt+R'],
-  cancelRender: []
+  cancelRender: [],
+  toggleLoop: ['Mod+Shift+L']
 }
 
 /** Native-menu items that are not editor commands (shown by name). */

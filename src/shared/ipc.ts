@@ -294,6 +294,7 @@ export type MenuCommand =
   | 'jumpEnd'
   | 'goToTime'
   | 'playRange'
+  | 'toggleLoop'
   | 'fullscreenPreview'
   | 'snapshotFrame'
   | 'previewZoomIn'

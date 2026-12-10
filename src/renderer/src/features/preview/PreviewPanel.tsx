@@ -1,6 +1,7 @@
 import { ChevronLeft, ChevronRight, Crosshair, Maximize, Pause, Play, SkipBack } from 'lucide-react'
 import { onBundledFontsLoaded } from '../text/bundledFonts'
 import { FpsMeter, PreviewRulers, SnapshotButton } from './PlayerExtras'
+import { LoopButton } from './LoopButton'
 import { playerFrameStats } from './frameStats'
 import { previewFit, stepPreviewZoom } from '../../app/timeline3aCommands'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
@@ -522,6 +523,7 @@ export function PreviewPanel() {
             disabled={duration === 0}
           />
           <IconButton icon={<ChevronRight size={16} />} label="Next frame" shortcut="→" onClick={() => runCommand('frameForward')} />
+          <LoopButton />
         </div>
         <div className="transport__right">
           <SnapshotButton />

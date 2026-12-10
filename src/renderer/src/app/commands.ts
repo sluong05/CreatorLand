@@ -40,6 +40,7 @@ import { withUndoToast } from './undoToast'
 import { GETTING_STARTED_EVENT } from './events3a'
 import { isEchoOfKey } from './menuSync'
 import { addMarkerAtPlayhead, isTimeline3aCommand, runTimeline3aCommand, timeline3aCommandLabels } from './timeline3aCommands'
+import { isTimeline4aCommand, runTimeline4aCommand, timeline4aCommandLabels } from './timeline4aCommands'
 import { openVideoRecorder } from '../features/library/RecordVideoDialog'
 import { addColorMatteAtPlayhead } from '../features/text/TextLibrary'
 
@@ -216,7 +217,8 @@ export const commandLabels: Record<CommandId, string> = {
   recordCamera: 'Record camera…',
   addColorMatte: 'Add colour matte at playhead',
   renderPreview: 'Render preview (In/Out range, selection or heavy sections)',
-  cancelRender: 'Cancel render preview'
+  cancelRender: 'Cancel render preview',
+  ...timeline4aCommandLabels
 }
 
 /** Opens the cover designer (features/cover/CoverDialog.tsx). */
@@ -254,6 +256,7 @@ export function runCommand(cmd: CommandId): void {
   if (isEditCommand(cmd)) return runEditCommand(cmd)
   if (isAudioCommand(cmd)) return runAudioCommand(cmd)
   if (isTimeline3aCommand(cmd)) return runTimeline3aCommand(cmd)
+  if (isTimeline4aCommand(cmd)) return runTimeline4aCommand(cmd)
   switch (cmd) {
     case 'save':
       return void saveProject()
