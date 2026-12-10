@@ -244,13 +244,16 @@ export function AiPanel() {
 
       <Section icon={<Wand2 size={16} />} title="Voice changer" testId="ai-voice-changer">
         <div className="ai-grid">
+          <button type="button" className="ai-chip" data-testid="ai-voice-none" onClick={() => void applyVoiceEffect(null, 'None')}>
+            None
+          </button>
           {VOICE_PRESETS.map((p) => (
             <button key={p.id} type="button" className="ai-chip" data-testid={`ai-voice-${p.id}`} onClick={() => void applyVoiceEffect(p.id, p.label)}>
               {p.label}
             </button>
           ))}
         </div>
-        <p className="ai-hint">Select a clip with sound, then pick an effect. Undo puts the original voice back.</p>
+        <p className="ai-hint">Select a clip with sound, then pick an effect. It plays right away; pick None to get the original voice back. Pitch, timbre and intensity are in the clip's Audio properties.</p>
       </Section>
 
       <Section icon={<Scissors size={16} />} title="Remove background" testId="ai-cutout">

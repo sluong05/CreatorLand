@@ -29,6 +29,7 @@ import { pcmStore } from './pcmStore'
 import { detectMediaSpeech } from './speechDetect'
 import { segmentProcessing } from './audioEngine'
 import { ApplyToAllButton } from '../attributes/ApplyToAllButton'
+import { AudioFxSection, VoiceChangerSection } from './AudioEffectsSections'
 
 const MIN_DB = -60
 const MAX_DB = Math.ceil(MAX_CLIP_DB) // +34 dB ≈ 50x, for very quiet recordings
@@ -410,6 +411,9 @@ export function AudioProperties({ clip, project }: { clip: AudibleClip; project:
           </label>
         )}
       </div>
+
+      {hasOwnAudio && <VoiceChangerSection clip={clip} />}
+      {hasOwnAudio && <AudioFxSection clip={clip} />}
 
       <div className="prop-section audio-props">
         <div className="prop-section__title prop-row">

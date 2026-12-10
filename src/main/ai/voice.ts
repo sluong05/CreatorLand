@@ -7,6 +7,7 @@ import { stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { VOICE_PRESETS, type SourceSpan, type VoicePresetId } from '../../shared/ai'
 import { produceAtomically } from '../media/cache'
+import { voiceChain } from '../../core/audio/voiceEffects'
 import { timedAudioFilter } from '../media/audioTiming'
 import { spawnFfmpeg } from '../services/ffmpeg'
 import { CancelledError, generatedDir } from './streams'
@@ -32,37 +33,10 @@ export function pitchFilter(semitones: number): string {
   return [`asetrate=${Math.round(RATE * r)}`, `aresample=${RATE}`, ...tempo.map((x) => `atempo=${x.toFixed(6)}`)].join(',')
 }
 
+/** Filter for the (legacy, destructive) voice job: the same chain the clip voice effect uses, at full intensity. */
 export function voiceFilter(preset: VoicePresetId): string {
-  const chain = ((): string[] => {
-    switch (preset) {
-      case 'chipmunk':
-        return [pitchFilter(7), 'highpass=f=120']
-      case 'deep':
-        return [pitchFilter(-5), 'bass=g=3']
-      case 'monster':
-        return [pitchFilter(-9), 'bass=g=5', 'aecho=0.8:0.6:40:0.3', 'acrusher=bits=10:mix=0.15']
-      case 'robot':
-        // Zero the phase of every FFT bin: the classic flat "robot" voice.
-        return ["afftfilt=real='hypot(re,im)':imag='0':win_size=512:overlap=0.75", 'aecho=0.8:0.5:12:0.4']
-      case 'alien':
-        return [pitchFilter(3), 'vibrato=f=7:d=0.35', 'aphaser=type=t:speed=0.6']
-      case 'echo':
-        return ['aecho=0.8:0.85:150|300:0.4|0.22']
-      case 'hall':
-        return ['aecho=0.8:0.88:60|120|240|480|780:0.3|0.25|0.2|0.15|0.1']
-      case 'telephone':
-        return ['highpass=f=300', 'lowpass=f=3400', 'acompressor=threshold=0.1:ratio=4', 'volume=1.6']
-      case 'megaphone':
-        return ['highpass=f=500', 'lowpass=f=3800', 'acrusher=bits=8:mix=0.25', 'volume=2.2']
-      case 'whisper':
-        // Randomize the phase of each bin: keeps the words, removes the pitch.
-        return ["afftfilt=real='hypot(re,im)*cos((random(0)*2-1)*2*3.14)':imag='hypot(re,im)*sin((random(1)*2-1)*2*3.14)':win_size=128:overlap=0.8", 'volume=1.5']
-      case 'vibrato':
-        return ['vibrato=f=5:d=0.6', 'tremolo=f=4:d=0.3']
-    }
-  })()
   // apad + the output -t keep the result exactly as long as the source span (echoes don't run over).
-  return [`aresample=${RATE}`, ...chain, 'alimiter=limit=0.95:level=disabled', 'apad'].join(',')
+  return [`aresample=${RATE}`, voiceChain({ preset, pitch: 0, timbre: 0, intensity: 1 }, { rubberband: false }), 'apad'].join(',')
 }
 
 export function isVoicePreset(v: unknown): v is VoicePresetId {

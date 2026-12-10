@@ -4,6 +4,7 @@
  * project as normal undoable edits (captions track, speech clip, processed
  * voice, cutout media swap, reframe keyframes).
  */
+import { setVoiceEffect } from '../audio/AudioEffectsSections'
 import { create } from 'zustand'
 import { cueOptionsFor, cuesForClip, insertCaptionTrack, segmentsToCues, type CaptionCue } from '@core/ai/captions'
 import { CAPTION_STYLE_PRESETS } from '@core/text/words'
@@ -233,54 +234,26 @@ export async function speak(text: string, opts: { voice?: string; rate?: number;
 // Voice changer
 // ---------------------------------------------------------------------------
 
-export async function applyVoiceEffect(preset: VoicePresetId, label: string): Promise<void> {
-  const targets = selectedClips()
+/**
+ * Voice changer from the AI tab: sets the effect on the selected clips with
+ * sound (non-destructive, AU-023; see features/audio/AudioEffectsSections.tsx).
+ * A video whose sound was separated changes its separated audio clip.
+ */
+export async function applyVoiceEffect(preset: VoicePresetId | null, label: string): Promise<void> {
+  const ids = selectedClips()
     .map((c) => {
       if (c.type === 'audio') return c
-      // A video whose sound was separated: change the separated audio clip instead.
       if (c.type === 'video') return c.audioDetached ? Object.values(project().clips).find((a) => a.type === 'audio' && a.linkedClipId === c.id) ?? null : c
       return null
     })
     .filter((c): c is MediaClip => !!c && !!mediaOf(c)?.hasAudio)
-  if (!targets.length) {
+    .map((c) => c.id)
+  if (!ids.length) {
     toast('Select a clip with sound to change its voice', 'error')
     return
   }
-  for (const clip of targets) {
-    const asset = mediaOf(clip)!
-    const r = await runJob({ kind: 'voice', span: spanOf(clip, asset), preset }, `${label} voice on ${asset.name}`)
-    if (!r || r.kind !== 'voice') return
-    const out = await mediaForPath(r.path)
-    if (!out) return
-    const st = editorStore.getState()
-    const res = st.apply(`${label} voice`, (p) => {
-      const c = p.clips[clip.id]
-      if (!c || (c.type !== 'audio' && c.type !== 'video') || c.mediaId !== clip.mediaId) throw new Error('The clip changed while the effect was being made. Try again.')
-      if (c.type === 'audio') {
-        c.mediaId = out.id
-        c.sourceIn = 0
-        c.name = `${c.name.replace(/ \(.*voice\)$/, '')} (${label.toLowerCase()} voice)`
-        return c.id
-      }
-      // Video: put the processed sound on an audio track and silence the original.
-      const audio: AudioClip = {
-        ...createAudioClip(out, { trackId: '', start: c.start }),
-        duration: c.duration,
-        speed: c.speed,
-        reverse: c.reverse,
-        sourceIn: 0,
-        audio: { ...createAudioProps(), ...c.audio },
-        linkedClipId: c.id,
-        name: `${asset.name} (${label.toLowerCase()} voice)`
-      }
-      const track = findOrCreateTrackFor(p, 'audio', audio.start, audio.duration)
-      addClip(p, { ...audio, trackId: track.id })
-      c.audioDetached = true
-      return audio.id
-    })
-    if (res.ok) toast(`${label} voice applied`, 'success')
-    else toast(res.error, 'error')
-  }
+  const ok = setVoiceEffect(ids, preset ? { preset, pitch: 0, timbre: 0, intensity: 1 } : null, preset ? `${label} voice` : 'Remove voice effect')
+  if (ok) toast(preset ? `${label} voice on. Fine-tune it or pick None in the clip's Audio properties.` : 'Original voice back', 'success')
 }
 
 // ---------------------------------------------------------------------------

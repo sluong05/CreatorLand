@@ -85,7 +85,7 @@ export async function speechLevels(src: string): Promise<number[]> {
   return meter.levels
 }
 
-async function runToolStderr(args: string[]): Promise<string> {
+export async function runToolStderr(args: string[]): Promise<string> {
   const bin = binaryPaths().ffmpeg
   if (!bin) throw new Error('ffmpeg binary not found')
   return new Promise((resolve, reject) => {
