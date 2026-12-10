@@ -386,7 +386,16 @@ export interface AdjustmentClip extends ClipBase {
    * Blur or Pixelate effect. Absent on ordinary adjustment layers.
    */
   blurRegion?: { style: BlurRegionStyle } | null
+  /**
+   * What the layer grades (FX-004): 'below' = every layer composited below it
+   * (default; absent in older projects), 'main' = only the main track (it is
+   * composited right above the main track's layers, so overlays stay untouched).
+   */
+  applyTo?: AdjustmentApplyTo
 }
+
+/** Target of an adjustment layer / effect segment. */
+export type AdjustmentApplyTo = 'below' | 'main'
 
 /** How a blur region hides what is under it. */
 export type BlurRegionStyle = 'blur' | 'pixelate'

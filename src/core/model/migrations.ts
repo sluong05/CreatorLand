@@ -75,4 +75,8 @@ function fillColorDefaults(clips: Record<string, { visual?: Record<string, unkno
     if (a && typeof a === 'object') for (const k of ['vibrance', 'whites', 'blacks']) if (typeof a[k] !== 'number') a[k] = 0
     if (v.lut === undefined) v.lut = null
   }
+  // Adjustment layers / effect segments (FX-004): absent target = layers below.
+  for (const c of Object.values(clips) as Record<string, unknown>[]) {
+    if (c?.type === 'adjustment' && c.applyTo !== 'main' && c.applyTo !== 'below') c.applyTo = 'below'
+  }
 }

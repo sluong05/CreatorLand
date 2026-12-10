@@ -6,6 +6,7 @@ import type { EffectType, Id, Project, TransitionType } from '@core/model/types'
 import { editorStore } from '../../state/editor'
 import { toast } from '../../state/ui'
 import { clearHoverPreview, targetClipIds } from './hoverPreview'
+import { addSegmentAt } from './assetDrag'
 
 /** Selected clips that can take effects (not audio). */
 export function selectedVisualClipIds(): string[] {
@@ -41,6 +42,12 @@ export function setFilterRecipe(p: Project, ids: Id[], presetId: string | null, 
 }
 
 export function addEffectToSelection(type: EffectType): void {
+  // Nothing selected and no clip under the playhead: add the effect as its own segment (FX-004).
+  if (!targetClipIds().length) {
+    clearHoverPreview()
+    addSegmentAt(editorStore.getState().playhead, { kind: 'effect', type })
+    return
+  }
   const ids = needSelection('an effect')
   if (!ids) return
   const name = effectDef(type)?.name ?? type
@@ -50,6 +57,11 @@ export function addEffectToSelection(type: EffectType): void {
 }
 
 export function setFilterOnSelection(presetId: string | null, name: string, intensity = 0.8): void {
+  if (presetId && !targetClipIds().length) {
+    clearHoverPreview()
+    addSegmentAt(editorStore.getState().playhead, { kind: 'filter', presetId, name, intensity })
+    return
+  }
   const ids = needSelection('a filter')
   if (!ids) return
   const r = editorStore.getState().apply(presetId ? `Filter: ${name}` : 'Remove filter', (p) => setFilterRecipe(p, ids, presetId, intensity))
