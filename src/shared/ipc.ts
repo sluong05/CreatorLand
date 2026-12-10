@@ -35,6 +35,9 @@ export const IPC = {
   mediaRegister: 'media:register',
   mediaProbe: 'media:probe',
   textListFonts: 'text:listFonts',
+  textImportFont: 'text:importFont',
+  textUserFonts: 'text:userFonts',
+  textReadUserFont: 'text:readUserFont',
   textTemplatesList: 'textTemplates:list',
   textTemplatesSave: 'textTemplates:save',
   textTemplatesDelete: 'textTemplates:delete',
@@ -649,8 +652,14 @@ export interface CreatorLandApi {
     onCommand(cb: (cmd: MenuCommand) => void): () => void
   }
   text: {
-    /** Installed font family names (scanned locally, cached). */
+    /** Installed font family names (scanned locally, cached) plus the user's imported fonts. */
     listFonts(): Promise<string[]>
+    /** TX-006: pick .ttf/.otf files and copy them into Library/Fonts. value null = cancelled. */
+    importFont(): Promise<Result<UserFont[] | null>>
+    /** Imported fonts (family + file name in Library/Fonts). */
+    listUserFonts(): Promise<UserFont[]>
+    /** Bytes of an imported font file (for FontFace). */
+    readUserFont(file: string): Promise<Result<Uint8Array>>
     /** The user's saved text/graphic templates (stored in the app data folder). */
     listTemplates(): Promise<GraphicTemplate[]>
     saveTemplate(template: GraphicTemplate): Promise<Result<GraphicTemplate>>
@@ -712,4 +721,10 @@ export type LibraryPackKind = 'stickers' | 'sounds' | 'luts'
 export interface PackInfo {
   name: string
   files: { name: string; path: string }[]
+}
+
+/** A font the user imported (TX-006). */
+export interface UserFont {
+  family: string
+  file: string
 }

@@ -5,6 +5,7 @@
  * a transparent textarea, so what you see is what exports; the textarea only
  * provides the caret and selection. The whole editing session is one undo step.
  */
+import { textCaseOf } from '@core/text/layout'
 import { useEffect, useRef } from 'react'
 import { create } from 'zustand'
 import type { VisualLayer } from '@core/composition/resolve'
@@ -82,7 +83,7 @@ export function InlineTextEditor({ layer, canvasHeight }: { layer: VisualLayer; 
           letterSpacing: `${t.letterSpacing * px}px`,
           lineHeight: `${px * t.lineHeight}px`,
           textAlign: t.align,
-          textTransform: t.uppercase ? 'uppercase' : 'none',
+          textTransform: ({ upper: 'uppercase', lower: 'lowercase', title: 'capitalize', none: 'none' } as const)[textCaseOf(t)],
           color: 'transparent',
           whiteSpace: t.wrapWidth ? 'pre-wrap' : 'pre'
         }}

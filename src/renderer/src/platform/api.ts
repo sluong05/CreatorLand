@@ -86,6 +86,9 @@ const browserStub: CreatorLandApi = {
   menu: { onCommand: () => () => undefined },
   text: {
     listFonts: async () => [],
+    importFont: async () => ({ ok: false, error: 'This feature needs the desktop app' }),
+    listUserFonts: async () => [],
+    readUserFont: async () => ({ ok: false, error: 'This feature needs the desktop app' }),
     listTemplates: async () => [],
     saveTemplate: async () => ({ ok: false, error: 'This feature needs the desktop app' }),
     deleteTemplate: async () => false,

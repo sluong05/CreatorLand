@@ -4,8 +4,8 @@
  * subtitle-track helpers. All edits go through the store (undoable; a scrub or
  * typing burst merges into one undo step).
  */
-import { useRef } from 'react'
-import { AlignCenter, AlignLeft, AlignRight, CaseUpper, Italic, Underline } from 'lucide-react'
+import { useRef, useState } from 'react'
+import { AlignCenter, AlignLeft, AlignRight, ArrowDownToLine, Italic, Underline } from 'lucide-react'
 import { secondsToUs, usToSeconds } from '@core/model/time'
 import { getTrack } from '@core/model/queries'
 import { applySubtitleStyleToTrack, isSubtitleTrack } from '@core/text/subtitles'
@@ -18,7 +18,12 @@ import { IconButton } from '../../ui/IconButton'
 import { useFonts } from './fonts'
 import { CaptionAnimationSection } from './CaptionAnimation'
 import { FontPicker } from './FontPicker'
-import { BubbleSection, ExtraStrokes, GlowSection, GradientSection, TextColorField, TextStylePresets } from './TextLooks'
+import { BubbleSection, ExtraStrokes, GlowSection, GradientSection, TextColorField, TextStylePresets, WordArtSection } from './TextLooks'
+import { RunStyleBar } from './RunStyleBar'
+import { MissingFontNotice } from './MissingFonts'
+import { importFonts } from './userFonts'
+import { textCaseOf } from '@core/text/layout'
+import type { TextCase } from '@core/model/types'
 import { AnimatedField } from '../keyframes/AnimatedField'
 import { CHAR_PRESETS, isCharPreset } from '@core/text/charAnim'
 import './text.css'
@@ -112,6 +117,7 @@ function TextStyleSection({ clip, project }: { clip: TextClip; project: Project 
   const fontList = fonts.includes(t.fontFamily) ? fonts : [t.fontFamily, ...fonts]
   const brandFonts = fontsWithBrandFirst(fonts, useUserLibrary((s) => s.lib.brand.fonts)).brand
   const set = (label: string, fn: (t: TextProps) => void) => (_v: unknown, key: string) => editText(clip.id, label, key, fn)
+  const [sel, setSel] = useState<[number, number]>([0, 0])
   return (
     <>
       <div className="prop-section">
@@ -137,6 +143,8 @@ function TextStyleSection({ clip, project }: { clip: TextClip; project: Project 
           value={t.content}
           rows={3}
           data-testid="text-content"
+          spellCheck
+          onSelect={(e) => setSel([e.currentTarget.selectionStart, e.currentTarget.selectionEnd])}
           onChange={(e) =>
             editText(clip.id, 'Edit text', `text-${clip.id}`, (tp, c) => {
               setTextContent(c, e.target.value)
@@ -144,7 +152,27 @@ function TextStyleSection({ clip, project }: { clip: TextClip; project: Project 
             })
           }
         />
-        <FontPicker value={t.fontFamily} fonts={fontList} brand={brandFonts} onChange={(f) => editText(clip.id, 'Font', once('font'), (tp) => void (tp.fontFamily = f))} />
+        <RunStyleBar clip={clip} sel={sel} fonts={fontList} />
+        <MissingFontNotice clip={clip} />
+        <div className="text-font-row">
+          <FontPicker value={t.fontFamily} fonts={fontList} brand={brandFonts} onChange={(f) => editText(clip.id, 'Font', once('font'), (tp) => void (tp.fontFamily = f))} />
+          <button
+            type="button"
+            className="btn btn--small"
+            data-testid="text-import-font"
+            data-tooltip="Add .ttf or .otf font files (copied into the CreatorLand library)"
+            onClick={async () => {
+              const r = await importFonts()
+              if (!r) return
+              if (!r.ok) return toast(r.error, 'error')
+              const fam = r.families[0]
+              if (fam) editText(clip.id, 'Font', once('font'), (tp) => void (tp.fontFamily = fam))
+              toast(`Imported ${r.families.join(', ')}`, 'success')
+            }}
+          >
+            Import…
+          </button>
+        </div>
         <div className="prop-grid">
           <AnimatedField clip={clip} path="text.fontSize" label="Size" undoLabel="Font size" displayScale={H} precision={0} min={0.002} max={2} />
           <label className="num-field">
@@ -166,7 +194,24 @@ function TextStyleSection({ clip, project }: { clip: TextClip; project: Project 
         <div className="prop-row">
           <IconButton icon={<Italic size={14} />} label="Italic" active={t.italic} onClick={() => editText(clip.id, 'Italic', once('i'), (tp) => void (tp.italic = !t.italic))} />
           <IconButton icon={<Underline size={14} />} label="Underline" active={t.underline} onClick={() => editText(clip.id, 'Underline', once('u'), (tp) => void (tp.underline = !t.underline))} />
-          <IconButton icon={<CaseUpper size={14} />} label="All caps" active={!!t.uppercase} onClick={() => editText(clip.id, 'All caps', once('caps'), (tp) => void (tp.uppercase = !t.uppercase))} />
+          <select
+            className="text-case-select"
+            value={textCaseOf(t)}
+            aria-label="Letter case"
+            data-testid="text-case"
+            onChange={(e) =>
+              editText(clip.id, 'Letter case', once('case'), (tp) => {
+                tp.textCase = e.target.value as TextCase
+                delete tp.uppercase
+              })
+            }
+          >
+            <option value="none">Aa As typed</option>
+            <option value="upper">AA Upper</option>
+            <option value="lower">aa Lower</option>
+            <option value="title">Aa Title</option>
+          </select>
+          <IconButton icon={<ArrowDownToLine size={14} />} label="Vertical text" active={t.direction === 'vertical'} onClick={() => editText(clip.id, 'Vertical text', once('dir'), (tp) => void (tp.direction = t.direction === 'vertical' ? 'horizontal' : 'vertical'))} />
           <span className="prop-row__gap" />
           {(
             [
@@ -222,6 +267,7 @@ function TextStyleSection({ clip, project }: { clip: TextClip; project: Project 
 
       <GradientSection clip={clip} />
       <GlowSection clip={clip} />
+      <WordArtSection clip={clip} />
       <BubbleSection clip={clip} />
     </>
   )

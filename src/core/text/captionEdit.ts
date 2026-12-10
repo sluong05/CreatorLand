@@ -9,10 +9,11 @@ import { cueOptionsFor, wordsToCues, type CueOptions, type SpeechWord } from '..
 import { cloneModel } from '../model/ids'
 import { clipEnd, clipsOnTrack, getTrack } from '../model/queries'
 import type { Micros } from '../model/time'
-import type { CaptionWord, Id, Project, TextClip } from '../model/types'
+import type { CaptionWord, Id, Project, TextClip, TextRun } from '../model/types'
 import { MIN_CLIP_DURATION, TimelineError, addClip, deleteClips, splitClip } from '../timeline/operations'
 import { createTextClip } from '../model/factories'
 import { contentWords, sanitizeWords, setTextContent, wordsForText } from './words'
+import { projectWordRuns } from './runs'
 
 export interface FindOptions {
   caseSensitive?: boolean
@@ -111,8 +112,18 @@ export function splitCaptionAtWord(p: Project, clipId: Id, wordIndex: number): [
   // Exact text halves (splitCaptionWords keeps words; make sure the content matches even with line breaks).
   const all = contentWords(c.text.content)
   if (contentWords(left.text.content).length !== wordIndex) {
+    const src = right.text.content
+    const runs = right.text.runs
     left.text.content = all.slice(0, wordIndex).join(' ')
     right.text.content = all.slice(wordIndex).join(' ')
+    if (runs?.length) {
+      const l = projectWordRuns(src, runs, 0, wordIndex, left.text.content)
+      const r = projectWordRuns(src, runs, wordIndex, all.length - wordIndex, right.text.content)
+      if (l.length) left.text.runs = l
+      else delete left.text.runs
+      if (r.length) right.text.runs = r
+      else delete right.text.runs
+    }
   }
   left.name = left.text.content.slice(0, 40) || left.name
   right.name = right.text.content.slice(0, 40) || right.name
@@ -136,6 +147,7 @@ export function mergeCaptions(p: Project, ids: readonly Id[]): Id {
   const first = clips[0]
   const words: CaptionWord[] = []
   const texts: string[] = []
+  const sources = clips.map((c) => ({ content: c.text.content, runs: c.text.runs, words: contentWords(c.text.content).length }))
   for (const c of clips) {
     const off = c.start - first.start
     for (const w of wordsForText(c.text, c.duration)) words.push({ text: w.text, start: w.start + off, end: w.end + off })
@@ -147,6 +159,15 @@ export function mergeCaptions(p: Project, ids: readonly Id[]): Id {
   // Keyframes past the old end just hold their last value; drop out-animation timing issues by keeping the last caption's.
   first.visual.animationOut = clips[clips.length - 1].visual.animationOut
   first.text.content = texts.filter(Boolean).join(' ')
+  // Style runs of every merged caption, word by word.
+  const runs: TextRun[] = []
+  let w0 = 0
+  for (const s of sources) {
+    runs.push(...projectWordRuns(s.content, s.runs, 0, s.words, first.text.content, w0))
+    w0 += s.words
+  }
+  if (runs.length) first.text.runs = runs
+  else delete first.text.runs
   first.text.words = sanitizeWords(words)
   if (contentWords(first.text.content).length !== first.text.words.length) delete first.text.words
   first.name = first.text.content.slice(0, 40) || first.name

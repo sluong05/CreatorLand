@@ -159,6 +159,9 @@ const api: CreatorLandApi = {
   },
   text: {
     listFonts: () => ipcRenderer.invoke(IPC.textListFonts),
+    importFont: () => ipcRenderer.invoke(IPC.textImportFont),
+    listUserFonts: () => ipcRenderer.invoke(IPC.textUserFonts),
+    readUserFont: (file) => ipcRenderer.invoke(IPC.textReadUserFont, file),
     listTemplates: () => ipcRenderer.invoke(IPC.textTemplatesList),
     saveTemplate: (t) => ipcRenderer.invoke(IPC.textTemplatesSave, t),
     deleteTemplate: (id) => ipcRenderer.invoke(IPC.textTemplatesDelete, id),

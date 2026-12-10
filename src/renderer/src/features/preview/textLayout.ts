@@ -3,7 +3,8 @@
  * and the exporter must use the same function (it renders text with the same
  * canvas code), so text boxes and line breaks are identical in both.
  */
-import { layoutText, type MeasureLine, type TextBlockLayout } from '@core/text/layout'
+import { layoutText, type MeasureLine, type MeasureStyled, type TextBlockLayout } from '@core/text/layout'
+import { styledProps } from '@core/text/runs'
 import type { TextProps } from '@core/model/types'
 
 let ctx: CanvasRenderingContext2D | null = null
@@ -26,8 +27,14 @@ export function canvasMeasure(t: TextProps, px: number): MeasureLine {
   }
 }
 
+/** Measurer for style-run pieces: the run's font, weight, italic and size scale. */
+export function canvasMeasureStyled(t: TextProps, px: number): MeasureStyled {
+  return (text, style) => canvasMeasure(styledProps(t, style), px * (style.scale ?? 1))(text)
+}
+
 export function layoutTextCanvas(t: TextProps, canvasWidth: number, canvasHeight: number): TextBlockLayout {
-  return layoutText(t, canvasWidth, canvasHeight, canvasMeasure(t, t.fontSize * canvasHeight))
+  const px = t.fontSize * canvasHeight
+  return layoutText(t, canvasWidth, canvasHeight, canvasMeasure(t, px), t.runs?.length ? canvasMeasureStyled(t, px) : undefined)
 }
 
 export function measureText(t: TextProps, canvasHeight: number, canvasWidth = (canvasHeight * 16) / 9): { width: number; height: number } {

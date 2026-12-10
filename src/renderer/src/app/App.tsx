@@ -25,6 +25,8 @@ import { ApplyTemplateDialog } from '../features/templates/ApplyTemplateDialog'
 import { ReplaceClipDialog } from '../features/templates/ReplaceClipDialog'
 import { FollowCamDialog } from '../features/motion/FollowCamDialog'
 import { PasteAttributesDialog } from '../features/attributes/PasteAttributesDialog'
+import { MissingFontsWatcher } from '../features/text/MissingFonts'
+import { registerUserFonts } from '../features/text/userFonts'
 import { HomeScreen } from '../features/home/HomeScreen'
 import { UnsavedDialog } from '../features/home/UnsavedDialog'
 import { openProject, startSessionServices, useSession } from '../state/session'
@@ -52,6 +54,7 @@ export function App() {
   useEffect(startSessionServices, [])
   useEffect(applyPrefsAtStartup, [])
   useEffect(loadUserLibrary, [])
+  useEffect(() => void registerUserFonts(), [])
   // Project files opened from Finder / the Dock (queued by main until we are ready).
   useEffect(() => {
     const take = async () => {
@@ -116,6 +119,7 @@ export function App() {
       </div>
       <Resizer direction="horizontal" label="Resize timeline" size={layout.timelineHeight} min={160} max={Math.max(200, window.innerHeight - 320)} sign={-1} onResize={(timelineHeight) => setLayout({ timelineHeight })} />
       <TimelinePanel />
+      <MissingFontsWatcher />
       <TooltipLayer />
       <ContextMenuLayer />
       <ExportDialog />

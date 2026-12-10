@@ -15,6 +15,7 @@
  * touch: the clip's track, the tracks of its separated audio (or of the video
  * the audio came from), of clips grouped with it, and the subtitle tracks.
  */
+import { runsAfterWordRemoval } from '../text/runs'
 import { createId } from '../model/ids'
 import { sliceKeyframes } from '../model/keyframes'
 import { clipEnd, clipsOnTrack, getTrack, isMediaClip } from '../model/queries'
@@ -135,7 +136,15 @@ function collapseClip(c: Clip, la: Micros, lb: Micros): boolean {
         else kept.push({ text: w.text, start: Math.max(w.start, lb) - cut, end: w.end - cut })
       })
       if (remove.size === words.length) return false
-      if (remove.size) t.content = removeContentWords(t.content, remove)
+      if (remove.size) {
+        const before = t.content
+        t.content = removeContentWords(t.content, remove)
+        if (t.runs?.length) {
+          const runs = runsAfterWordRemoval(before, t.runs, remove, t.content)
+          if (runs.length) t.runs = runs
+          else delete t.runs
+        }
+      }
       // Only clips that had (or animate) word timing keep it; plain text stays plain.
       if (hadWords || remove.size) t.words = kept.map((w) => ({ ...w, start: Math.max(0, Math.min(dur, w.start)), end: Math.max(0, Math.min(dur, w.end)) }))
       if (!hadWords && !t.wordStyle) delete t.words

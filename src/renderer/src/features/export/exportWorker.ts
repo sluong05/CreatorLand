@@ -10,6 +10,7 @@
  * see preview/render/sequentialVideo.ts) and up to FRAMES_IN_FLIGHT frames are
  * on their way to FFmpeg while the next one renders.
  */
+import { registerUserFonts } from '../text/userFonts'
 import { sampleHlgLutFromFile } from './hdrLut'
 import { HLG_LUT_SIZE } from '@core/export/hlgProbe'
 import { mediaUrlFor } from '../preview/render/mediaSource'
@@ -296,6 +297,7 @@ export async function runExportWorker(jobId: string): Promise<void> {
     if (!init) return
     const project = init.project as Project
     // Text is measured/drawn with the same fonts as the preview; wait until they're loaded.
+    await registerUserFonts()
     await document.fonts?.ready
     if (init.plan.hasAudio && !(await mixAudio(init, project))) return
     if (!init.plan.hasVideo) {
