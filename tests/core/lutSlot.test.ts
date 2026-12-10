@@ -65,6 +65,11 @@ describe('LUT formats (CO-010)', () => {
   it('dispatches by extension', () => {
     expect(parseLutFile(make3dl(3, (r, g, b) => [r, g, b]), 'user:P/x.3DL').size).toBe(3)
     expect(parseLutFile('LUT_3D_SIZE 2\n0 0 0\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1\n1 1 1\n', 'user:P/x.cube').size).toBe(2)
+    // Stable ids (CO-011) carry no extension: the format comes from the content.
+    const sid = 'user:#123e4567-e89b-12d3-a456-426614174000'
+    expect(parseLutFile(make3dl(3, (r, g, b) => [r, g, b]), sid).size).toBe(3)
+    expect(parseLutFile('TITLE "a"\nLUT_1D_SIZE 2\n0 0 0\n1 1 1\n', sid).size).toBeGreaterThan(1)
+    expect(parseLutFile('LUT_3D_SIZE 2\n0 0 0\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1\n1 1 1\n', sid).size).toBe(2)
   })
 })
 

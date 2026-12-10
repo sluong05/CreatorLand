@@ -290,12 +290,15 @@ async function launch() {
   const clipId = Object.keys((await st()).project.clips)[0]
   await P((id) => window.__clPreview.editor.getState().select([id]), clipId)
   await win.click('[data-testid="lut-Warm"]')
-  await waitFor(async () => ((await st()).project.clips[clipId].visual.filter || {}).presetId === 'user:Looks/Warm.cube', 'LUT applied')
+  // Imported LUTs are referenced by a stable id (CO-011 batch 4), which a rename keeps.
+  await waitFor(async () => /^user:#/.test(((await st()).project.clips[clipId].visual.filter || {}).presetId || ''), 'LUT applied')
+  const warmId = (await st()).project.clips[clipId].visual.filter.presetId
   await h.menu('[data-testid="lut-Warm"]', 'lut-menu-rename')
   await win.fill('[data-testid="lut-rename-input"]', 'Golden hour')
   await win.press('[data-testid="lut-rename-input"]', 'Enter')
   await win.waitForSelector('[data-testid="lut-Golden hour"]')
-  await waitFor(async () => ((await st()).project.clips[clipId].visual.filter || {}).presetId === 'user:Looks/Golden hour.cube', 'clip follows the rename')
+  await waitFor(async () => (await P(() => window.creatorland.library.listPacks('luts')))[0].files.some((f) => f.name === 'Golden hour.cube'), 'renamed on disk')
+  assert.equal((await st()).project.clips[clipId].visual.filter.presetId, warmId, 'clip keeps the LUT through the rename (stable id)')
   await h.menu('[data-testid="lut-Dim"]', 'lut-menu-delete')
   await win.waitForSelector('[data-testid="lut-Dim"]', { state: 'detached' })
   assert.equal(await win.locator('[data-testid="lut-Golden hour"]').count(), 1, 'other LUT kept')

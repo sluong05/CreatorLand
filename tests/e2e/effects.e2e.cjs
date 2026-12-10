@@ -150,7 +150,7 @@ const S = (s) => Math.round(s * 1e6)
   await win.waitForSelector('[data-testid="lut-Invert"]')
   await win.click('[data-testid="lut-Invert"]')
   const f = (await state()).clips.find((x) => x.id === imageId).visual.filter
-  assert.equal(f.presetId, 'user:Imported/Invert.cube')
+  assert.match(f.presetId, /^user:#[0-9a-f-]{36}$/, 'imported LUT referenced by its stable id (CO-011)')
   await editClip(imageId, (c) => { c.visual.filter.intensity = 1 })
   await check('imported LUT', S(0.5), 'base', { minChange: 30 })
   const px = await P(([t]) => window.__clPreview.pixelAt(t, 320, 180), [S(0.5)])
