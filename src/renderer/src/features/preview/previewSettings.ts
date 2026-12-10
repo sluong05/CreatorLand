@@ -6,6 +6,8 @@ export type PreviewQuality = 1 | 0.5 | 0.25
 /** 'fit' = fit to the stage; numbers = canvas px per project px (1 = 100%). */
 export type PreviewZoom = 'fit' | 0.25 | 0.5 | 1 | 2
 
+export type ScopeMode = 'histogram' | 'waveform' | 'parade' | 'vectorscope'
+
 export interface PreviewSettings {
   quality: PreviewQuality
   zoom: PreviewZoom
@@ -13,6 +15,13 @@ export interface PreviewSettings {
   showGrid: boolean
   /** Snap to canvas center/edges and other layers while dragging on the canvas. */
   snapping: boolean
+  /** Video scopes panel over the player (CO-014). */
+  showScopes: boolean
+  scopeMode: ScopeMode
+  /** Before/after split view (CO-018): left of `compareSplit` shows the clip without its colour. Not persisted. */
+  compare: boolean
+  /** Divider position 0..1 of the canvas width. */
+  compareSplit: number
   set(patch: Partial<Omit<PreviewSettings, 'set'>>): void
 }
 
@@ -32,12 +41,16 @@ export const usePreviewSettings = create<PreviewSettings>()((set, get) => ({
   showSafeAreas: false,
   showGrid: false,
   snapping: true,
+  showScopes: false,
+  scopeMode: 'waveform',
   ...load(),
+  compare: false,
+  compareSplit: 0.5,
   set(patch) {
     set(patch)
-    const { quality, zoom, showSafeAreas, showGrid, snapping } = get()
+    const { quality, zoom, showSafeAreas, showGrid, snapping, showScopes, scopeMode } = get()
     try {
-      localStorage.setItem(KEY, JSON.stringify({ quality, zoom, showSafeAreas, showGrid, snapping }))
+      localStorage.setItem(KEY, JSON.stringify({ quality, zoom, showSafeAreas, showGrid, snapping, showScopes, scopeMode }))
     } catch {
       /* storage unavailable */
     }

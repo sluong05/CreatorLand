@@ -425,3 +425,66 @@ describe('batch 2 shader transitions (TR-004, TR-006, TR-007)', () => {
     expect(isA(split, 1, h / 2)).toBe(true)
   })
 })
+
+import { computeScopes, meanLevel, vectorBin, vectorPeak, VECTOR_TARGETS, VS } from '../../src/core/effects/scopes'
+
+describe('video scopes (CO-014)', () => {
+  it('a pure red frame: vectorscope dot on the red target, parade R = 1 and G = B = 0', () => {
+    const w = 32
+    const h = 18
+    const d = new Uint8ClampedArray(w * h * 4)
+    for (let i = 0; i < d.length; i += 4) d.set([255, 0, 0, 255], i)
+    const s = computeScopes(d, w, h)
+    expect(vectorPeak(s.vector)).toEqual(vectorBin(1, 0, 0))
+    const red = VECTOR_TARGETS.find((t) => t.label === 'R')!
+    expect(vectorBin(...red.rgb)).toEqual(vectorPeak(s.vector))
+    expect(meanLevel(s.parade[0], s.cols)).toBe(255)
+    expect(meanLevel(s.parade[1], s.cols)).toBe(0)
+    expect(meanLevel(s.parade[2], s.cols)).toBe(0)
+    expect(s.histogram[0][255]).toBe(w * h)
+    expect(s.histogram[3][54]).toBe(w * h) // BT.709 luma of red = 0.2126
+  })
+
+  it('grey lands in the vectorscope centre; the waveform follows a horizontal ramp', () => {
+    const w = 256
+    const h = 4
+    const d = new Uint8ClampedArray(w * h * 4)
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) d.set([x, x, x, 255], (y * w + x) * 4)
+    const s = computeScopes(d, w, h, 64)
+    expect(vectorPeak(s.vector)).toEqual([VS / 2, VS / 2])
+    // Column 0 holds levels 0..3, the last column 252..255.
+    expect(s.waveform[0 * 64 + 0]).toBe(h)
+    expect(s.waveform[255 * 64 + 63]).toBe(h)
+    expect(s.waveform[255 * 64 + 0]).toBe(0)
+    expect(() => computeScopes(d, 0, 0)).toThrow()
+  })
+})
+
+import { compareTargets, withoutColour } from '../../src/core/composition/compare'
+
+describe('before/after compare (CO-018)', () => {
+  it('drops adjust, grade, LUT and filter of the targets only, without touching the project', () => {
+    const { p, main, pip } = withOverlay()
+    const m = p.clips[main] as VideoClip
+    m.visual.adjustments.exposure = 0.4
+    m.visual.adjustments.vignette = 0.3
+    m.visual.filter = { presetId: 'mono', intensity: 1 }
+    m.keyframes['visual.adjustments.contrast'] = [{ id: 'k', time: 0, value: 0.5, easing: 'linear' }]
+    const seg = addEffectSegment(p, 0, { kind: 'effect', type: 'grayscale' })
+    const frozen = JSON.stringify(p)
+    expect(compareTargets(p, [])).toEqual(expect.arrayContaining([main, pip, seg]))
+    expect(compareTargets(p, [main, 'nope'])).toEqual([main])
+    const b = withoutColour(p, [main, seg])
+    expect(JSON.stringify(p)).toBe(frozen)
+    const bm = b.clips[main] as VideoClip
+    expect(bm.visual.adjustments.exposure).toBe(0)
+    expect(bm.visual.adjustments.vignette).toBe(0.3)
+    expect(bm.visual.filter).toBeNull()
+    expect(bm.keyframes['visual.adjustments.contrast']).toBeUndefined()
+    expect(b.clips[seg].enabled).toBe(false)
+    expect(b.clips[pip]).toBe(p.clips[pip])
+    const L = resolveFrame(b, S(1)).layers.find((l) => l.clipId === main)!
+    expect(L.adjustments.exposure).toBe(0)
+    expect(withoutColour(p, [])).toBe(p)
+  })
+})

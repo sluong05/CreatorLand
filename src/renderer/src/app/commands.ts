@@ -24,6 +24,7 @@ import { copyAttributes, requestPasteAttributes } from '../features/attributes/a
 import { applySelectedTransitionToAll, removeSelectedTransition } from '../features/timeline/transitionActions'
 import { removeSilencesCommand, splitScenesCommand } from '../features/smartcut/smartCutActions'
 import { isColorClip, runAutoAdjust } from '../features/color/colorTools'
+import { usePreviewSettings } from '../features/preview/previewSettings'
 import { goHome, newProject, openProject, packageProject, saveAsTemplate, saveProject, saveProjectAs, useSession } from '../state/session'
 import { deleteSelectedGap, isTimelineCommand, runTimelineCommand, timelineCommandLabels } from './timelineCommands'
 
@@ -112,7 +113,9 @@ export const commandLabels: Record<CommandId, string> = {
   removeSilences: 'Remove silences from selected clip',
   splitScenes: 'Split selected clip by scene',
   autoAdjust: 'Auto adjust colour of the selected clip',
-  reverseClip: 'Reverse clip (play backwards)'
+  reverseClip: 'Reverse clip (play backwards)',
+  toggleScopes: 'Show or hide video scopes',
+  toggleCompare: 'Before / after compare in the player'
 }
 
 /** UI-level requests that a panel handles (it knows its own size/DOM). */
@@ -265,6 +268,14 @@ export function runCommand(cmd: CommandId): void {
     }
     case 'reverseClip':
       return toggleReverseSelection()
+    case 'toggleScopes': {
+      const ps = usePreviewSettings.getState()
+      return ps.set({ showScopes: !ps.showScopes })
+    }
+    case 'toggleCompare': {
+      const ps = usePreviewSettings.getState()
+      return ps.set({ compare: !ps.compare })
+    }
   }
 }
 
