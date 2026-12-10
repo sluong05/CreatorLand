@@ -91,7 +91,7 @@ const stats = { scans: 0, framesResolved: 0, segmentsKeyed: 0, lastScanMs: 0 }
 
 const resolveForKey = (p: Project, t: Micros): ResolvedFrame => resolveFrame(p, t, { measureText })
 
-const sliceDeadline = () => performance.now() + 10
+const sliceDeadline = () => performance.now() + 6
 const yieldNow = () => new Promise<void>((r) => setTimeout(r, 0))
 
 function cacheScale(p: Project): number {
@@ -140,6 +140,12 @@ async function scan(p: Project, token: number): Promise<boolean> {
       const f = resolveForKey(p, cacheFrameTime(s.startFrame + i, fps))
       cost = Math.max(cost, frameCost(f))
       frames.push(f)
+      // Big timelines resolve slowly: yield inside a segment too, so scrolling and playback stay smooth.
+      if (performance.now() > deadline) {
+        await yieldNow()
+        if (token !== scanToken) return false
+        deadline = sliceDeadline()
+      }
     }
     stats.framesResolved += s.frames
     const key = await sha256Hex(segmentKeyInput(p, frames, ctx))
