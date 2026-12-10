@@ -380,26 +380,44 @@ export function closeCompound(p: Project): { clipId: Id; parentPlayhead: Micros 
 }
 
 /**
- * The project with every open compound closed (the canonical form). Pure,
- * structurally shared; returns `p` itself when nothing is open. Saves,
+ * The project with every open compound closed (the canonical form) and
+ * sequences no compound clip uses any more dropped. Pure, structurally
+ * shared; returns `p` itself when there is nothing to change. Saves,
  * exports and templates use this.
  */
 export function rootView(p: Project): Project {
   const frames = p.openSequences
-  if (!frames?.length) {
-    if (p.openSequences === undefined) return p
+  let out: Project = p
+  if (frames?.length) {
+    let tl: TimelineContent & { range: Project['range'] } = { tracks: p.tracks, clips: p.clips, transitions: p.transitions, markers: p.markers, range: p.range ?? null }
+    const sequences = { ...(p.sequences ?? {}) }
+    for (let i = frames.length - 1; i >= 0; i--) {
+      const f = frames[i]
+      sequences[f.sequenceId] = { id: f.sequenceId, name: sequences[f.sequenceId]?.name ?? 'Compound', tracks: tl.tracks, clips: tl.clips, transitions: tl.transitions, markers: tl.markers }
+      tl = f.parent
+    }
     const { openSequences: _drop, ...rest } = p
-    return rest as Project
+    out = { ...rest, tracks: tl.tracks, clips: tl.clips, transitions: tl.transitions, markers: tl.markers, range: tl.range, sequences } as Project
+  } else if (p.openSequences !== undefined) {
+    const { openSequences: _drop, ...rest } = p
+    out = rest as Project
   }
-  let tl: TimelineContent & { range: Project['range'] } = { tracks: p.tracks, clips: p.clips, transitions: p.transitions, markers: p.markers, range: p.range ?? null }
-  const sequences = { ...(p.sequences ?? {}) }
-  for (let i = frames.length - 1; i >= 0; i--) {
-    const f = frames[i]
-    sequences[f.sequenceId] = { id: f.sequenceId, name: sequences[f.sequenceId]?.name ?? 'Compound', tracks: tl.tracks, clips: tl.clips, transitions: tl.transitions, markers: tl.markers }
-    tl = f.parent
+  if (!out.sequences) return out
+  // Drop sequences nothing reaches (e.g. after deleting a compound clip; undo history keeps them in memory).
+  const used = new Set<Id>()
+  const stack = directRefs(out)
+  while (stack.length) {
+    const id = stack.pop()!
+    if (used.has(id)) continue
+    used.add(id)
+    const s = out.sequences[id]
+    if (s) stack.push(...directRefs(s))
   }
-  const { openSequences: _drop, ...rest } = p
-  return { ...rest, tracks: tl.tracks, clips: tl.clips, transitions: tl.transitions, markers: tl.markers, range: tl.range, sequences } as Project
+  const ids = Object.keys(out.sequences)
+  if (ids.every((id) => used.has(id))) return out
+  const kept: Record<Id, Sequence> = {}
+  for (const id of ids) if (used.has(id)) kept[id] = out.sequences[id]
+  return { ...out, sequences: kept }
 }
 
 /** Every timeline in the project: the top level, stashed parents and stored sequences (open ones only once). */

@@ -358,3 +358,17 @@ describe('templates', () => {
     expect(flattenLayers(f).some((l) => l.type === 'video' && l.sourceTime === S(2.5))).toBe(true)
   })
 })
+
+describe('rootView', () => {
+  it('drops sequences nothing uses (deleted compound) but keeps the in-memory project intact', () => {
+    const { p, v, t } = setup()
+    const id = createCompound(p, [v, t])
+    const seq = compound(p, id).sequenceId
+    delete p.clips[id]
+    expect(p.sequences![seq]).toBeDefined()
+    expect(rootView(p).sequences).toEqual({})
+    expect(p.sequences![seq]).toBeDefined()
+    const q = setup().p
+    expect(rootView(q)).toBe(q)
+  })
+})
