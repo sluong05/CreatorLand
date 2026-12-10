@@ -29,6 +29,7 @@ import { Pipette } from 'lucide-react'
 import { useKeyPicker } from '../preview/KeyPicker'
 import { ColorInput } from '../../ui/ColorInput'
 import { GroupResetButton } from './GroupResetButton'
+import { PropSection } from './propTabs'
 
 /** Arms the preview eyedropper: the next click on the player picks the key colour from this clip. */
 function KeyPickButton({ clipId }: { clipId: string }) {
@@ -131,6 +132,7 @@ export function VisualStyleSections({ clip }: { clip: VisualClip }) {
   return (
     <>
       {!isAdjustment && (
+        <PropSection id="layer">
         <div className="prop-section">
           <div className="prop-title-row">
             <span className="prop-section__title">Layer</span>
@@ -169,9 +171,11 @@ export function VisualStyleSections({ clip }: { clip: VisualClip }) {
             <IconButton icon={<AlignEndHorizontal size={14} />} label="Align bottom" onClick={() => align('y', 1)} />
           </div>
         </div>
+        </PropSection>
       )}
 
       {isMedia && (
+        <PropSection id="crop">
         <div className="prop-section">
           <div className="prop-section__title">Crop</div>
           <div className="prop-row">
@@ -202,9 +206,11 @@ export function VisualStyleSections({ clip }: { clip: VisualClip }) {
             ))}
           </div>
         </div>
+        </PropSection>
       )}
 
       {clip.type !== 'text' && !isAdjustment && (
+        <PropSection id="style">
         <div className="prop-section">
           <div className="prop-title-row">
             <span className="prop-section__title">Style</span>
@@ -241,11 +247,13 @@ export function VisualStyleSections({ clip }: { clip: VisualClip }) {
             </div>
           )}
         </div>
+        </PropSection>
       )}
 
-      {clip.type !== 'text' && <MaskSection clip={clip} />}
+      {clip.type !== 'text' && <PropSection id="mask"><MaskSection clip={clip} /></PropSection>}
 
       {isMedia && (
+        <PropSection id="chroma">
         <div className="prop-section">
           <div className="prop-title-row">
             <span className="prop-section__title">Chroma key</span>
@@ -262,6 +270,7 @@ export function VisualStyleSections({ clip }: { clip: VisualClip }) {
             </div>
           )}
         </div>
+        </PropSection>
       )}
     </>
   )

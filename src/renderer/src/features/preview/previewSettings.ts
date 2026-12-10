@@ -10,6 +10,8 @@ export interface PreviewSettings {
   quality: PreviewQuality
   zoom: PreviewZoom
   showSafeAreas: boolean
+  /** Which safe-zone layout the Safe overlay draws (core/composition/safeZones.ts). */
+  safeZone: string
   showGrid: boolean
   /** Snap to canvas center/edges and other layers while dragging on the canvas. */
   snapping: boolean
@@ -30,14 +32,15 @@ export const usePreviewSettings = create<PreviewSettings>()((set, get) => ({
   quality: 1,
   zoom: 'fit',
   showSafeAreas: false,
+  safeZone: 'standard',
   showGrid: false,
   snapping: true,
   ...load(),
   set(patch) {
     set(patch)
-    const { quality, zoom, showSafeAreas, showGrid, snapping } = get()
+    const { quality, zoom, showSafeAreas, showGrid, snapping, safeZone } = get()
     try {
-      localStorage.setItem(KEY, JSON.stringify({ quality, zoom, showSafeAreas, showGrid, snapping }))
+      localStorage.setItem(KEY, JSON.stringify({ quality, zoom, showSafeAreas, showGrid, snapping, safeZone }))
     } catch {
       /* storage unavailable */
     }

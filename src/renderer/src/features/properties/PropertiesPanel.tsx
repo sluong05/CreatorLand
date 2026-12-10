@@ -1,7 +1,8 @@
 import { FlipHorizontal2, FlipVertical2, Lock, Unlock } from 'lucide-react'
 import { CanvasSizeFields } from './CanvasSizeFields'
 import { CanvasBackgroundSection } from './CanvasBackgroundSection'
-import { formatTimecode } from '@core/model/time'
+import { TimecodeField } from '../../ui/TimecodeField'
+import { moveClip, trimClipEnd } from '@core/timeline/operations'
 import { footageFps, FPS_PRESETS } from '@shared/export'
 import type { Clip, Id, Project, VisualClip } from '@core/model/types'
 import { editorStore, useEditor } from '../../state/editor'
@@ -28,7 +29,15 @@ import { MultiClipProperties } from '../attributes/MultiClipProperties'
 import { TransitionProperties } from '../effects/TransitionProperties'
 import { ColorInput } from '../../ui/ColorInput'
 import { GroupResetButton } from './GroupResetButton'
+import { PropSection, PropTabBar, PropTabProvider, propKindOf, usePropTab } from './propTabs'
 
+
+/** One undo step; errors become a toast. */
+function applyOrToast(label: string, fn: (p: Project) => void): boolean {
+  const r = editorStore.getState().apply(label, fn)
+  if (!r.ok) toast(r.error, 'error')
+  return r.ok
+}
 
 function updateClip(id: Id, label: string, key: string, fn: (c: Clip) => void) {
   editorStore.getState().apply(label, (p) => {
@@ -58,6 +67,7 @@ function VisualSection({ clip }: { clip: VisualClip }) {
   const t = clip.visual.transform
   return (
     <>
+      <PropSection id="transform">
       <div className="prop-section">
         <div className="prop-title-row">
           <span className="prop-section__title">Transform</span>
@@ -93,6 +103,7 @@ function VisualSection({ clip }: { clip: VisualClip }) {
           </select>
         </div>
       </div>
+      </PropSection>
       <TextProperties clip={clip} project={project} />
     </>
   )
@@ -168,6 +179,8 @@ function ClipNameField({ clip }: { clip: Clip }) {
 function ClipProperties({ clip, project }: { clip: Clip; project: Project }) {
   const fps = project.settings.fps
   const region = isBlurRegion(clip) as boolean
+  const kind = propKindOf(clip)
+  const tab = usePropTab(kind)
   return (
     <>
       <div className="prop-section">
@@ -176,9 +189,15 @@ function ClipProperties({ clip, project }: { clip: Clip; project: Project }) {
           <span>Name</span>
           <ClipNameField key={clip.id} clip={clip} />
           <span>Start</span>
-          <span className="mono">{formatTimecode(clip.start, fps)}</span>
+          <TimecodeField value={clip.start} fps={fps} label="Clip start" testId="prop-clip-start" onCommit={(t) => applyOrToast('Move clip', (p) => moveClip(p, clip.id, t))} />
           <span>Duration</span>
-          <span className="mono">{formatTimecode(clip.duration, fps)}</span>
+          <TimecodeField
+            value={clip.duration}
+            fps={fps}
+            label="Clip duration"
+            testId="prop-clip-duration"
+            onCommit={(d) => (d <= 0 ? (toast('The duration must be longer than 0', 'error'), false) : applyOrToast('Trim clip', (p) => trimClipEnd(p, clip.id, clip.start + d)))}
+          />
           {'speed' in clip && (
             <>
               <span>Speed</span>
@@ -191,18 +210,21 @@ function ClipProperties({ clip, project }: { clip: Clip; project: Project }) {
           Enabled
         </label>
       </div>
-      {region && clip.type === 'adjustment' && <BlurRegionSection clip={clip} project={project} />}
-      {clip.type === 'adjustment' && !region && <AdjustmentLayerSection clip={clip} />}
+      <PropTabBar kind={kind} tab={tab} />
+      <PropTabProvider value={{ kind, tab }}>
+      <PropSection id="blurRegion">{region && clip.type === 'adjustment' && <BlurRegionSection clip={clip} project={project} />}</PropSection>
+      <PropSection id="adjLayer">{clip.type === 'adjustment' && !region && <AdjustmentLayerSection clip={clip} />}</PropSection>
       {clip.type !== 'audio' && clip.type !== 'adjustment' && <VisualSection clip={clip} />}
       {clip.type !== 'audio' && <VisualStyleSections clip={clip} />}
-      {(clip.type === 'video' || clip.type === 'image') && <CanvasBackgroundSection clip={clip} project={project} />}
-      {(clip.type === 'video' || clip.type === 'image' || (clip.type === 'adjustment' && !region)) && <AdjustSection clip={clip} />}
-      {(clip.type === 'video' || clip.type === 'image' || (clip.type === 'adjustment' && !region)) && <ColorSection clip={clip} />}
-      {(clip.type === 'video' || clip.type === 'image' || clip.type === 'shape') && <AnimationSection clip={clip} />}
+      <PropSection id="canvasBg">{(clip.type === 'video' || clip.type === 'image') && <CanvasBackgroundSection clip={clip} project={project} />}</PropSection>
+      <PropSection id="adjust">{(clip.type === 'video' || clip.type === 'image' || (clip.type === 'adjustment' && !region)) && <AdjustSection clip={clip} />}</PropSection>
+      <PropSection id="color">{(clip.type === 'video' || clip.type === 'image' || (clip.type === 'adjustment' && !region)) && <ColorSection clip={clip} />}</PropSection>
+      <PropSection id="animation">{(clip.type === 'video' || clip.type === 'image' || clip.type === 'shape') && <AnimationSection clip={clip} />}</PropSection>
       <MotionSections clip={clip} project={project} />
-      {clip.type !== 'audio' && !region && <EffectsProperties clip={clip} />}
+      <PropSection id="effects">{clip.type !== 'audio' && !region && <EffectsProperties clip={clip} />}</PropSection>
       {(clip.type === 'audio' || clip.type === 'video') && <AudioProperties clip={clip} project={project} />}
-      <KeyframeSection clip={clip} />
+      <PropSection id="keyframes"><KeyframeSection clip={clip} /></PropSection>
+      </PropTabProvider>
     </>
   )
 }

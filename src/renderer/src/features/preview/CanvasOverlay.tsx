@@ -37,6 +37,7 @@ import { openContextMenu } from '../../ui/ContextMenu'
 import { canvasMenu } from './canvasMenu'
 import { KeyPickerLayer } from './KeyPicker'
 import { useMaskEdit } from '../mask/maskEditMode'
+import { safeZone } from '@core/composition/safeZones'
 
 /** Which clip (if any) is in on-canvas crop mode; shared with the properties panel's Crop button. */
 export const useCropMode = create<{ clipId: string | null; set(id: string | null): void }>()((set) => ({
@@ -104,7 +105,8 @@ export function CanvasOverlay({ width, height, viewScale }: { width: number; hei
   const project = useEditor((s) => s.project)
   const playhead = useEditor((s) => s.playhead)
   const selection = useEditor((s) => s.selection.clipIds)
-  const { snapping, showSafeAreas, showGrid } = usePreviewSettings()
+  const { snapping, showSafeAreas, showGrid, safeZone: zoneId } = usePreviewSettings()
+  const zone = safeZone(zoneId)
   const cropId = useCropMode((s) => s.clipId)
   const setCrop = useCropMode((s) => s.set)
   const svgRef = useRef<SVGSVGElement>(null)
@@ -359,10 +361,22 @@ export function CanvasOverlay({ width, height, viewScale }: { width: number; hei
           ))}
         </g>
       )}
-      {showSafeAreas && (
+      {showSafeAreas && !zone.covered.length && (
         <g className="canvas-overlay__safe" strokeWidth={px}>
           <rect x={W * 0.05} y={H * 0.05} width={W * 0.9} height={H * 0.9} />
           <rect x={W * 0.1} y={H * 0.1} width={W * 0.8} height={H * 0.8} strokeDasharray={`${4 * px} ${4 * px}`} />
+        </g>
+      )}
+      {showSafeAreas && zone.covered.length > 0 && (
+        <g data-testid={`safe-zone-${zone.id}`} pointerEvents="none">
+          {zone.covered.map((r) => (
+            <g key={r.label}>
+              <rect className="canvas-overlay__zone" data-zone={r.label} x={r.x * W} y={r.y * H} width={r.w * W} height={r.h * H} strokeWidth={px} />
+              <text className="canvas-overlay__zone-label" x={(r.x + 0.01) * W} y={(r.y + 0.01) * H + 12 * px} fontSize={11 * px}>
+                {r.label}
+              </text>
+            </g>
+          ))}
         </g>
       )}
       {guides.map((g, i) =>

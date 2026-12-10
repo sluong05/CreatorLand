@@ -53,7 +53,7 @@ function draw(canvas: HTMLCanvasElement, c: CanvasRenderingContext2D, frame: Res
   }
 }
 
-export function TemplateThumb({ template, width = 160, playing = false }: { template: GraphicTemplate; width?: number; playing?: boolean }) {
+export function TemplateThumb({ template, width = 160, playing = false, stillAt }: { template: GraphicTemplate; width?: number; playing?: boolean; /** Time of the still frame (default: once intros settled). */ stillAt?: number }) {
   const ref = useRef<HTMLCanvasElement>(null)
   useEffect(() => {
     const canvas = ref.current
@@ -72,7 +72,7 @@ export function TemplateThumb({ template, width = 160, playing = false }: { temp
     const settledFrame = resolveFrame(p, settled, { measureText })
     const view = frameBounds(settledFrame)
     if (!playing) {
-      draw(canvas, c, settledFrame, view)
+      draw(canvas, c, stillAt === undefined ? settledFrame : resolveFrame(p, Math.max(0, Math.min(dur - 1, stillAt)), { measureText }), view)
       return
     }
     // Loop the start (intro) and, for short templates, the outro too.
@@ -93,7 +93,7 @@ export function TemplateThumb({ template, width = 160, playing = false }: { temp
       cancelAnimationFrame(raf)
       delete canvas.dataset.playing
     }
-  }, [template, playing])
+  }, [template, playing, stillAt])
   const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1
   return <canvas ref={ref} className="template-thumb" width={Math.round(width * dpr)} height={Math.round(((width * H) / W) * dpr)} style={{ width, height: (width * H) / W }} aria-hidden data-testid="template-thumb" />
 }

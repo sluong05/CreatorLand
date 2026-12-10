@@ -24,6 +24,8 @@ import { fontsWithBrandFirst, setDefaultTextStyle, textStyleOf } from '@core/lib
 import { useUserLibrary } from '../../state/userLibrary'
 import { GroupResetButton } from '../properties/GroupResetButton'
 import { PresetPicker } from '../properties/PresetPicker'
+import { PropSection } from '../properties/propTabs'
+import { AnimationGallery } from '../keyframes/AnimationGallery'
 
 let seq = 0
 const once = (prefix: string) => `${prefix}-${++seq}`
@@ -347,7 +349,16 @@ export function TextProperties({ clip, project }: { clip: VisualClip; project: P
   if (clip.type !== 'text' && clip.type !== 'shape') return null
   return (
     <>
-      {clip.type === 'text' ? <TextStyleSection clip={clip} project={project} /> : <ShapeSection clip={clip} project={project} />}
+      {clip.type === 'text' ? (
+        <PropSection id="textStyle">
+          <TextStyleSection clip={clip} project={project} />
+        </PropSection>
+      ) : (
+        <PropSection id="shape">
+          <ShapeSection clip={clip} project={project} />
+        </PropSection>
+      )}
+      <PropSection id="textAnim">
       <div className="prop-section">
         <div className="prop-title-row">
           <span className="prop-section__title">Animation</span>
@@ -357,9 +368,13 @@ export function TextProperties({ clip, project }: { clip: VisualClip; project: P
         </div>
         <AnimationRow clip={clip} which="animationIn" />
         <AnimationRow clip={clip} which="animationOut" />
+        <AnimationGallery clip={clip} />
       </div>
-      {clip.type === 'text' && <CaptionAnimationSection clip={clip} project={project} />}
-      {clip.type === 'text' && <SubtitleTools clip={clip} project={project} />}
+      </PropSection>
+      <PropSection id="captions">
+        {clip.type === 'text' && <CaptionAnimationSection clip={clip} project={project} />}
+        {clip.type === 'text' && <SubtitleTools clip={clip} project={project} />}
+      </PropSection>
     </>
   )
 }

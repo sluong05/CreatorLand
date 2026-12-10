@@ -19,6 +19,7 @@ import { ArrowLeftToLine, ArrowRightToLine, Link, PanelBottom } from 'lucide-rea
 import { BetweenVerticalStart, Magnet, Maximize2, MapPin, Scissors, Snowflake, Trash2, Film, Type, Music, ZoomIn, ZoomOut, WrapText, SlidersHorizontal, ScanFace } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { clipEnd, projectDuration, trackAcceptsClip, trackIndex } from '@core/model/queries'
+import { TimecodeField } from '../../ui/TimecodeField'
 import { formatTimecode, snapToFrame, type Micros } from '@core/model/time'
 import type { Clip, Id, Marker, Project, Track } from '@core/model/types'
 import { addTrack, groupClips, moveClips, moveTrack, removeMarker, setClipsEnabled, trimClipEnd, trimClipStart, ungroupClips, updateMarker } from '@core/timeline/operations'
@@ -841,7 +842,7 @@ export function TimelinePanel() {
           <ScanFace size={13} /> Blur region
         </button>
         <span className="timeline__spacer" />
-        <span className="timeline__time mono">{formatTimecode(playhead, fps)}</span>
+        <TimecodeField className="timeline__time" value={playhead} fps={fps} label="Playhead" testId="timeline-timecode" onCommit={(t) => editorStore.getState().setPlayhead(t)} />
         <IconButton icon={<Maximize2 size={14} />} label="Zoom to fit" shortcut={sc('zoomToFit')} onClick={() => runCommand('zoomToFit')} />
         <IconButton icon={<ZoomOut size={15} />} label="Zoom out" shortcut={sc('zoomOut')} onClick={() => runCommand('zoomOut')} />
         <input

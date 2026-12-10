@@ -15,6 +15,7 @@ import { COMBO_PRESETS, IN_OUT_PRESETS, isComboPreset } from '@core/effects/anim
 import { toast } from '../../state/ui'
 import { applyKf } from './keyframeState'
 import { ApplyToAllButton } from '../attributes/ApplyToAllButton'
+import { AnimationGallery } from './AnimationGallery'
 import { PresetPicker } from '../properties/PresetPicker'
 import { GroupResetButton } from '../properties/GroupResetButton'
 
@@ -123,6 +124,7 @@ export function AnimationSection({ clip }: { clip: VisualClip }) {
       <AnimRow clip={clip} which="animationIn" label="In" />
       <AnimRow clip={clip} which="animationOut" label="Out" />
       <ComboRow clip={clip} />
+      <AnimationGallery clip={clip} />
       <label className="prop-check">
         <input
           type="checkbox"

@@ -9,7 +9,9 @@ import { formatTimecode } from '@core/model/time'
 import type { AspectPreset } from '@core/model/types'
 import { editorStore, useEditor } from '../../state/editor'
 import { toast, useUi } from '../../state/ui'
-import { runCommand } from '../../app/commands'
+import { GO_TO_TIME_EVENT, runCommand } from '../../app/commands'
+import { TimecodeField } from '../../ui/TimecodeField'
+import { SAFE_ZONES } from '@core/composition/safeZones'
 import { IconButton } from '../../ui/IconButton'
 import { FrameRenderer } from './render/frameRenderer'
 import { effectDiagnostics, getSharedProcessor } from './render/compositor'
@@ -62,7 +64,7 @@ export function PreviewPanel() {
   const project = useEditor((s) => s.project)
   const playhead = useEditor((s) => s.playhead)
   const playing = useEditor((s) => s.playing)
-  const { quality, zoom, showSafeAreas, showGrid, snapping, set: setPreview } = usePreviewSettings()
+  const { quality, zoom, showSafeAreas, showGrid, snapping, safeZone, set: setPreview } = usePreviewSettings()
   const useProxies = useUi((s) => s.useProxies)
   const { width: W, height: H, fps, aspectPreset } = project.settings
   const duration = projectDuration(project)
@@ -306,6 +308,15 @@ export function PreviewPanel() {
             <input type="checkbox" checked={showSafeAreas} onChange={(e) => setPreview({ showSafeAreas: e.target.checked })} />
             Safe
           </label>
+          {showSafeAreas && (
+            <select value={safeZone} onChange={(e) => setPreview({ safeZone: e.target.value })} aria-label="Safe zone layout" data-testid="safe-zone-select" data-tooltip="Where app interface covers vertical video">
+              {SAFE_ZONES.map((z) => (
+                <option key={z.id} value={z.id}>
+                  {z.label}
+                </option>
+              ))}
+            </select>
+          )}
           <label className="preview__toggle" data-tooltip="Show rule-of-thirds grid">
             <input type="checkbox" checked={showGrid} onChange={(e) => setPreview({ showGrid: e.target.checked })} />
             Grid
@@ -327,7 +338,19 @@ export function PreviewPanel() {
       </div>
       <div className="transport">
         <span className="transport__time mono">
-          <span className="transport__current">{formatTimecode(playhead, fps)}</span>
+          <TimecodeField
+            className="transport__current"
+            value={playhead}
+            fps={fps}
+            label="Playhead"
+            testId="player-timecode"
+            openEvent={GO_TO_TIME_EVENT}
+            onCommit={(t) => {
+              const st = editorStore.getState()
+              st.setPlaying(false)
+              st.setPlayhead(Math.min(t, Math.max(0, duration)))
+            }}
+          />
           <span className="transport__total"> / {formatTimecode(duration, fps)}</span>
         </span>
         <div className="transport__controls">
