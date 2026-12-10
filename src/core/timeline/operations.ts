@@ -382,7 +382,7 @@ export function duplicateClips(p: Project, ids: readonly Id[]): Id[] {
  * original track first, then any free compatible track, then a new track.
  * Groups are preserved with fresh group ids.
  */
-export function pasteClips(p: Project, clips: readonly Clip[], at: Micros, opts: { anchor?: Micros } = {}): Id[] {
+export function pasteClips(p: Project, clips: readonly Clip[], at: Micros, opts: { anchor?: Micros; preferTrackId?: Id } = {}): Id[] {
   if (!clips.length) return []
   const anchor = opts.anchor ?? Math.min(...clips.map((c) => c.start))
   const groupMap = new Map<Id, Id>()
@@ -396,7 +396,9 @@ export function pasteClips(p: Project, clips: readonly Clip[], at: Micros, opts:
       copy.groupId = groupMap.get(copy.groupId)!
     }
     if ('mediaId' in copy && !p.media[copy.mediaId]) throw new TimelineError('Pasted clip references missing media')
-    const track = findOrCreateTrackFor(p, copy.type, copy.start, copy.duration, original.trackId)
+    // A paste aimed at a track (context menu "Paste here") tries that track first when the clip fits there.
+    const aimed = opts.preferTrackId && getTrack(p, opts.preferTrackId) && trackAcceptsClip(getTrack(p, opts.preferTrackId)!.kind, copy.type) ? opts.preferTrackId : undefined
+    const track = findOrCreateTrackFor(p, copy.type, copy.start, copy.duration, aimed ?? original.trackId)
     copy.trackId = track.id
     if (copy.type === 'audio') copy.linkedClipId = null
     p.clips[copy.id] = copy

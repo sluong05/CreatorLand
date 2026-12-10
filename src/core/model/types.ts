@@ -49,6 +49,18 @@ export interface Project {
   markers: Marker[]
   /** Multi-camera groups (core/multicam). Optional; absent in older projects. */
   multicams?: Record<Id, MulticamGroup>
+  /**
+   * Timeline In/Out range (I / O keys, core/timeline/range.ts): shaded on the
+   * ruler, the default export range, and what "Play range" plays.
+   * Absent or null = no range. Always in < out when set.
+   */
+  range?: TimelineRange | null
+}
+
+/** A span of the timeline, [in, out) in µs. */
+export interface TimelineRange {
+  in: Micros
+  out: Micros
 }
 
 export type AspectPreset = '16:9' | '9:16' | '1:1' | '4:5' | '4:3' | '21:9' | 'custom'
@@ -67,6 +79,16 @@ export interface ProjectSettings {
   masterVolume: number
   /** Auto-ducking of clips marked `duckUnderVoice` while voice-over tracks play (defaults in core/audio/ducking.ts). */
   ducking?: DuckingSettings
+  /**
+   * Main-track magnet (P): the main track (core/timeline/rippleInsert.ts
+   * mainTrack) stays packed from 0 with no gaps. Absent = off.
+   */
+  mainMagnet?: boolean
+  /**
+   * Linkage: clips on upper tracks that start inside a main-track clip, and
+   * separated audio, move with that clip (core/timeline/magnet.ts). Absent = on.
+   */
+  linkage?: boolean
 }
 
 export interface DuckingSettings {

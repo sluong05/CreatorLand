@@ -35,6 +35,14 @@ export function migrateProject(raw: unknown): Project {
  * shipped (older files simply lack them). Never changes existing values.
  */
 function fillOptionalDefaults(doc: Record<string, unknown>): void {
+  const settings = doc.settings as Record<string, unknown> | undefined
+  if (settings && typeof settings === 'object') {
+    if (typeof settings.mainMagnet !== 'boolean') settings.mainMagnet = false
+    if (typeof settings.linkage !== 'boolean') settings.linkage = true
+  }
+  // A range must be two finite times with in < out; anything else means "no range".
+  const range = doc.range as { in?: unknown; out?: unknown } | null | undefined
+  if (range !== undefined && !(range && typeof range.in === 'number' && typeof range.out === 'number' && Number.isFinite(range.in) && Number.isFinite(range.out) && range.in >= 0 && range.in < range.out)) doc.range = null
   const clips = doc.clips as Record<string, { visual?: { mask?: Record<string, unknown> } }> | undefined
   if (!clips || typeof clips !== 'object') return
   for (const c of Object.values(clips)) {

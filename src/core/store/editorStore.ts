@@ -20,6 +20,7 @@ import { pasteClips, deleteClips, duplicateClips, splitAt } from '../timeline/op
 import { emptyHistory, pushHistory, redoHistory, undoHistory, type HistoryState } from './history'
 import { groupMembers, projectDuration } from '../model/queries'
 import { syncTrackingAfterEdit } from '../tracking/attach'
+import { afterEditLinkage } from '../timeline/magnet'
 
 setAutoFreeze(true)
 
@@ -28,6 +29,12 @@ export type ApplyResult<R> = { ok: true; value: R } | { ok: false; error: string
 export interface ApplyOptions {
   /** Consecutive applies with the same mergeKey become one undo step (drag gestures, slider scrubs). */
   mergeKey?: string
+  /**
+   * false: the edit already moved linked clips itself (a drag that carries
+   * them), so the linkage post-pass must not move them again. The main-track
+   * magnet still applies. See core/timeline/magnet.ts.
+   */
+  linkage?: boolean
 }
 
 export interface Selection {
@@ -55,6 +62,11 @@ export interface EditorState {
   rippleMode: boolean
   /** Snap drags to clip edges, markers and the playhead. */
   snapping: boolean
+  /**
+   * Transport rate for J/K/L shuttle: 1 = normal, 2/4/8 fast forward,
+   * negative = reverse. Only read when `playing`.
+   */
+  playRate: number
 
   // --- project mutations (undoable) ---
   apply<R>(label: string, recipe: (draft: Project) => R, opts?: ApplyOptions): ApplyResult<R>
@@ -81,6 +93,7 @@ export interface EditorState {
   setZoom(pxPerSecond: number): void
   setRippleMode(on: boolean): void
   setSnapping(on: boolean): void
+  setPlayRate(rate: number): void
 
   // --- clipboard & common commands ---
   copySelection(): number
@@ -120,6 +133,7 @@ export function createEditorStore(initial?: Project): EditorStore {
     clipboard: [],
     rippleMode: false,
     snapping: true,
+    playRate: 1,
 
     apply(label, recipe, opts = {}) {
       const prev = get().project
@@ -137,6 +151,8 @@ export function createEditorStore(initial?: Project): EditorStore {
         d.updatedAt = new Date().toISOString()
         // Clips following a motion track get fresh keyframes when the tracked clip changes.
         syncTrackingAfterEdit(prev, d as Project)
+        // Main-track magnet (no gaps on Main) and linkage (overlays follow their main clip).
+        afterEditLinkage(prev, d as Project, { linkage: opts.linkage })
       })
       set((s) => ({
         project: next,
@@ -251,6 +267,11 @@ export function createEditorStore(initial?: Project): EditorStore {
 
     setSnapping(snapping) {
       set({ snapping })
+    },
+
+    setPlayRate(rate) {
+      const r = Number.isFinite(rate) && rate !== 0 ? Math.max(-16, Math.min(16, rate)) : 1
+      set({ playRate: r })
     },
 
     copySelection() {
