@@ -190,7 +190,7 @@
   padding: 3px 8px;
 }
 .stabilize-levels button.is-on {
-  background: var(--accent);
+  background: var(--accent-fill);
   color: var(--on-accent);
 }
 .stabilize-progress {

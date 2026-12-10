@@ -14,11 +14,16 @@
   --text-1: #bcc0cc;
   /* PR-020: secondary text tokens meet WCAG AA (≥4.5:1) on --bg-0/1/2. */
   --text-2: #a0a4b2;
-  --text-3: #868b9c;
+  --text-3: #9a9fb0; /* PR-020: also ≥4.5:1 on hover/active --bg-3/4 */
   --accent-from: #ff6a5b; /* coral */
   --accent-to: #d946ef; /* magenta */
-  --accent-gradient: linear-gradient(135deg, var(--accent-from), var(--accent-to));
-  --accent: #ff5c7a; /* solid accent: text, borders, focus, playhead */
+  /* PR-020: fills behind --on-accent labels are deeper versions of the brand
+     stops, so white labels stay ≥4.5:1 across the gradient (also at hover). */
+  --accent-fill-from: #c4372b;
+  --accent-fill-to: #a81fbb;
+  --accent-fill: #c81e54; /* solid fill behind --on-accent labels */
+  --accent-gradient: linear-gradient(135deg, var(--accent-fill-from), var(--accent-fill-to));
+  --accent: #ff6f8a; /* solid accent: text, borders, focus, playhead (≥4.5:1 on --bg-0..4) */
   --accent-strong: #f0457f;
   --accent-soft: rgba(255, 92, 122, 0.14);
   --accent-glow: rgba(240, 69, 127, 0.35);
@@ -170,8 +175,8 @@ input[type='range']:focus-visible {
   --text-1: #3a3e4a;
   --text-2: #545968;
   --text-3: #5f6473;
-  --accent: #d6245a;
-  --accent-strong: #c81e54;
+  --accent: #b8194d; /* PR-020: ≥4.5:1 on every light background */
+  --accent-strong: #a8174a;
   --accent-soft: rgba(214, 36, 90, 0.12);
   --accent-glow: rgba(214, 36, 90, 0.25);
   --checker-a: #e2e4ea;
@@ -186,6 +191,10 @@ input[type='range']:focus-visible {
   --text-3: #b3b7c3;
   --line: #4a4c5c;
   --line-strong: #7a7d90;
+  /* Deeper accent fills: labels on them ≥7:1 */
+  --accent-fill-from: #a12d22;
+  --accent-fill-to: #8a199a;
+  --accent-fill: #a8174a;
 }
 :root[data-contrast='high'][data-theme='light'] {
   --text-1: #1f2229;

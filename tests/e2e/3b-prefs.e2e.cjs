@@ -121,8 +121,18 @@ async function launch() {
       }
       const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05) }
       let min = 99
-      for (const t of ['--text-0', '--text-1', '--text-2', '--text-3']) for (const b of ['--bg-0', '--bg-1', '--bg-2']) min = Math.min(min, ratio(hex(t), hex(b)))
+      // Text tokens and accent text on every background incl. hover/active bg-3/4 (re-audit PR-020).
+      for (const t of ['--text-0', '--text-1', '--text-2', '--text-3', '--accent']) for (const b of ['--bg-0', '--bg-1', '--bg-2', '--bg-3', '--bg-4']) min = Math.min(min, ratio(hex(t), hex(b)))
+      // Labels on accent fills (primary buttons: Export, AI, template CTAs), also brightened 8% on hover.
+      const bright = (h) => '#' + [1, 3, 5].map((i) => Math.min(255, Math.round(parseInt(h.slice(i, i + 2), 16) * 1.08)).toString(16).padStart(2, '0')).join('')
+      for (const f of ['--accent-fill-from', '--accent-fill-to', '--accent-fill']) min = Math.min(min, ratio(hex('--on-accent'), hex(f)), ratio(hex('--on-accent'), bright(hex(f))))
       return min
+    })
+  // The rendered primary button really paints the accent fill gradient (not the bright brand stops).
+  const primaryFill = () =>
+    P(() => {
+      const b = document.querySelector('.btn--primary, .icon-btn--primary')
+      return b ? getComputedStyle(b).backgroundImage : ''
     })
   const minLight = await contrast()
   await win.selectOption('[data-testid="pref-theme"]', 'system')
@@ -133,12 +143,17 @@ async function launch() {
   await waitFor(async () => (await P(() => document.documentElement.dataset.theme)) === 'dark', 'dark again')
   const minDark = await contrast()
   log('contrast min light', minLight.toFixed(2), 'dark', minDark.toFixed(2))
-  assert.ok(minLight >= 4.5 && minDark >= 4.5, 'AA contrast for every text token')
+  assert.ok(minLight >= 4.5 && minDark >= 4.5, 'AA contrast for every text token, accent text and accent-button label')
+  const fill = await primaryFill()
+  assert.ok(!fill || (fill.includes('rgb(196, 55, 43)') && fill.includes('rgb(168, 31, 187)')), `primary buttons use the AA accent fill: ${fill}`)
 
   // ---------------------------------------------------------------- PR-020 high contrast, PR-019 reduced motion
   await win.check('[data-testid="pref-high-contrast"]')
   assert.equal(await P(() => document.documentElement.dataset.contrast), 'high')
-  assert.notEqual(await P(() => getComputedStyle(document.documentElement).getPropertyValue('--text-3').trim()), '#868b9c', 'high contrast text')
+  assert.notEqual(await P(() => getComputedStyle(document.documentElement).getPropertyValue('--text-3').trim()), '#9a9fb0', 'high contrast text')
+  const minHigh = await contrast()
+  log('contrast min high contrast', minHigh.toFixed(2))
+  assert.ok(minHigh >= 4.5, 'high contrast keeps text and accent-button labels ≥ 4.5:1')
   await win.uncheck('[data-testid="pref-high-contrast"]')
   await win.selectOption('[data-testid="pref-reduce-motion"]', 'on')
   assert.equal(await P(() => document.documentElement.dataset.motion), 'reduce')

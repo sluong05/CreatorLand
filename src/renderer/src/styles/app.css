@@ -378,7 +378,7 @@
   height: 20px;
   border-radius: 50%;
   border: none;
-  background: var(--accent);
+  background: var(--accent-fill);
   color: var(--on-accent);
   display: none;
   align-items: center;
@@ -1342,7 +1342,7 @@
   cursor: pointer;
 }
 .context-menu__item:hover:not(:disabled) {
-  background: var(--accent);
+  background: var(--accent-fill);
   color: var(--on-accent);
 }
 .context-menu__item:focus-visible:not(:disabled),
@@ -1482,7 +1482,7 @@
   font-size: 10px;
   white-space: nowrap;
   color: var(--on-accent);
-  background: var(--accent);
+  background: var(--accent-fill);
 }
 
 /* Blur region box editor (features/mask/BlurRegionOverlay.tsx) */
