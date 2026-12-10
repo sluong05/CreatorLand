@@ -700,11 +700,16 @@ export interface AudioSegment {
  * All audio that should be heard, with mute/solo/disabled applied. Video clips
  * contribute their embedded audio unless detached or the media has no audio.
  */
+/** Clips faster than this are silent (preview and export). */
+export const MAX_AUDIBLE_SPEED = 10
+
 export function resolveAudio(p: Project): AudioSegment[] {
   const anySolo = p.tracks.some((t) => t.solo)
   const audible = (c: Clip): c is AudibleClip => {
     if (!c.enabled || (c.type !== 'audio' && c.type !== 'video')) return false
     if (c.type === 'video' && (c.audioDetached || c.freezeFrame || !p.media[c.mediaId]?.hasAudio)) return false
+    // Above this speed sound is only noise (and costs a lot of decoding): such clips play silent.
+    if (c.speed > MAX_AUDIBLE_SPEED) return false
     return !c.audio.muted
   }
   // Voice spans drive auto-ducking: clips on voice-over tracks, and clips

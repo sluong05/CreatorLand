@@ -62,6 +62,9 @@ export function seekTargetFor(desired: number): number {
   return Math.max(0, desired + SEEK_EPSILON)
 }
 
+/** Faster clips (up to 100×) are shown by seeking: a decoder can't play that fast. */
+export const MAX_PLAY_RATE = 16
+
 /** Chromium supports playbackRate in [1/16, 16]. */
 export function clampRate(r: number): number {
   return Math.min(16, Math.max(0.0625, r))
@@ -118,7 +121,8 @@ export function videoRequests(project: Project, frame: ResolvedFrame, t: Micros,
     // Ramped clips and clips easing through a transition: the decoder follows the
     // instantaneous rate; drift correction absorbs the rest.
     const local = Math.round(l.time * 1e6)
-    out.push({ clipId: c.id, mediaId: c.mediaId, sourceTime: l.sourceTime, speed: instantSpeed(c, local) * l.timeRate, canPlay: !c.reverse && !c.freezeFrame, upcoming: false })
+    const speed = instantSpeed(c, local) * l.timeRate
+    out.push({ clipId: c.id, mediaId: c.mediaId, sourceTime: l.sourceTime, speed, canPlay: !c.reverse && !c.freezeFrame && speed <= MAX_PLAY_RATE, upcoming: false })
   }
   if (lookahead > 0) {
     const visible = new Set(project.tracks.filter((tr) => isVisualTrackKind(tr.kind) && !tr.hidden).map((tr) => tr.id))
@@ -132,7 +136,7 @@ export function videoRequests(project: Project, frame: ResolvedFrame, t: Micros,
           mediaId: c.mediaId,
           sourceTime: sourceTimeAt(c, c.start, project.media[c.mediaId]),
           speed: instantSpeed(c, 0),
-          canPlay: !c.reverse && !c.freezeFrame,
+          canPlay: !c.reverse && !c.freezeFrame && instantSpeed(c, 0) <= MAX_PLAY_RATE,
           upcoming: true
         })
       }

@@ -2,6 +2,7 @@ import { ChevronLeft, ChevronRight, Crosshair, Maximize, Pause, Play, SkipBack }
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ResolvedFrame } from '@core/composition/resolve'
 import { ASPECT_PRESETS } from '@core/model/factories'
+import { ensureReversedPreviews } from '../library/mediaJobs'
 import { projectDuration } from '@core/model/queries'
 import { formatTimecode } from '@core/model/time'
 import type { AspectPreset } from '@core/model/types'
@@ -97,8 +98,10 @@ export function PreviewPanel() {
     const unsub = editorStore.subscribe((s, p) => {
       if (s.project !== p.project || s.playhead !== p.playhead) dirtyRef.current = true
       if (s.project.media !== p.project.media || s.project.clips !== p.project.clips) playback.prefetch(s.project)
+      if (s.project.clips !== p.project.clips) ensureReversedPreviews(s.project)
     })
     playback.prefetch(editorStore.getState().project)
+    ensureReversedPreviews(editorStore.getState().project)
     const unsubLut = onLutLoaded(() => (dirtyRef.current = true))
     const unsubHover = onHoverPreviewChange(() => (dirtyRef.current = true))
     let raf = 0

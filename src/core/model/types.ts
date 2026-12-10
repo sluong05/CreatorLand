@@ -118,6 +118,11 @@ export interface MediaAsset {
   /** Optional low-res proxy generated locally (absolute path in app cache). Preview only. */
   proxyPath?: string
   /**
+   * Optional reversed copy of the video stream (app cache, main/media/reverse.ts):
+   * live preview plays it for reversed clips. Preview only; derived data.
+   */
+  reversedPath?: string
+  /**
    * Full-quality local conversion for formats Chromium cannot decode (HEIC → PNG,
    * ProRes → H.264, ALAC → FLAC), in the app cache. Use core/model/mediaPaths.ts.
    */

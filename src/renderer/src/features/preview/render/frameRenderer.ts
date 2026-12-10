@@ -12,7 +12,7 @@
  * parity. See docs/ARCHITECTURE.md §5.
  */
 import { resolveFrame, type ResolvedFrame, type VisualLayer } from '@core/composition/resolve'
-import { videoRequests } from '@core/playback/videoSync'
+import { MAX_PLAY_RATE, videoRequests } from '@core/playback/videoSync'
 import { stabilizeAt } from '@core/stabilize/stabilize'
 import { usToSeconds, type Micros } from '@core/model/time'
 import type { Project } from '@core/model/types'
@@ -60,6 +60,11 @@ function mixKey(clipId: string, i: number): string {
   return i === 0 ? clipId : `${clipId}~mix${i}`
 }
 
+/** Pool key of the element playing a clip's reversed preview copy. */
+function revKey(clipId: string): string {
+  return `${clipId}~rev`
+}
+
 /** Sequential decoders not used for this many rendered frames are closed. */
 const SEQ_IDLE_FRAMES = 30
 
@@ -83,6 +88,8 @@ export class FrameRenderer {
   /** Frames grabbed from playing elements for this draw (stabilized layers), by clip. */
   private liveFrames = new Map<string, VideoFrame>()
   private scratch = new Scratch()
+  /** Reversed clips drawn from their reversed copy in the current live frame. */
+  private revLive = new Set<string>()
 
   constructor(opts: FrameRendererOptions) {
     this.opts = opts
@@ -124,7 +131,9 @@ export class FrameRenderer {
           if (se?.keptFrame) return { image: se.keptFrame, width: se.keptFrame.width, height: se.keptFrame.height, isStatic: false }
           const sf = se?.frame
           if (sf) return { image: sf, width: sf.displayWidth, height: sf.displayHeight, isStatic: false }
-          const f = this.pool.frame(layer.clipId)
+          // Reversed copy while it plays; until it has a frame, the original element's last frame.
+          const rf = this.revLive.has(layer.clipId) ? this.pool.frame(revKey(layer.clipId)) : null
+          const f = rf ?? this.pool.frame(layer.clipId)
           return f ? { ...f, isStatic: false } : null
         }
         return null
@@ -164,6 +173,15 @@ export class FrameRenderer {
     return { image: canvas as unknown as LayerSource['image'], width: w, height: h, isStatic: false }
   }
 
+  /** URL of the reversed preview copy to play for a reversed clip, or null (not reversed / not ready / export). */
+  private reversedUrl(project: Project, clipId: string, mediaId: string, speed: number): string | null {
+    if (this.opts.purpose !== 'preview') return null
+    const c = project.clips[clipId]
+    if (c?.type !== 'video' || !c.reverse || c.freezeFrame || speed > MAX_PLAY_RATE) return null
+    const m = project.media[mediaId]
+    return m?.reversedPath && !m.missing ? mediaUrlFor(m.reversedPath) : null
+  }
+
   private frameDur(project: Project, mediaId: string): number {
     const fps = project.media[mediaId]?.fps
     return 1 / (fps && fps > 0 ? fps : 30)
@@ -186,6 +204,7 @@ export class FrameRenderer {
     const frame = adjust ? adjust(resolved) : resolved
     const reqs = videoRequests(project, frame, t, playing ? PREROLL : 0)
     const mixes = new Map(frame.layers.filter((l) => l.frameMix).map((l) => [l.clipId, l.frameMix!]))
+    this.revLive.clear()
     this.mixMode = playing ? 'history' : 'exact'
     this.scratch.prune()
     this.pool.sync(
@@ -195,6 +214,13 @@ export class FrameRenderer {
         const frameDur = this.frameDur(project, r.mediaId)
         const item = { key: r.clipId, url, desired: usToSeconds(r.sourceTime), speed: r.speed, canPlay: r.canPlay && !r.upcoming, frameDur }
         const mix = mixes.get(r.clipId)
+        // Reversed clip with a reversed copy ready: while playing, play that copy forwards (smooth)
+        // instead of seeking the original backwards frame by frame. Paused frames stay exact seeks.
+        const rev = playing && !mix ? this.reversedUrl(project, r.clipId, r.mediaId, r.speed) : null
+        if (rev) {
+          if (!r.upcoming) this.revLive.add(r.clipId)
+          return [{ ...item, key: revKey(r.clipId), url: rev, canPlay: !r.upcoming, reversed: true }]
+        }
         if (!mix) return [item]
         if (playing && item.canPlay) {
           // Play slightly ahead of the newest frame needed and blend the frames the element just showed.

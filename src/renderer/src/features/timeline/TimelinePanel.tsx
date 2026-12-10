@@ -471,6 +471,7 @@ export function TimelinePanel() {
     openContextMenu(e, [
       { label: 'Split at playhead', shortcut: sc('split'), onSelect: () => runCommand('split') },
       ...(clip.type === 'video' ? [{ label: 'Freeze frame', shortcut: sc('freezeFrame'), onSelect: () => runCommand('freezeFrame') }] : []),
+      ...((clip.type === 'video' && !clip.freezeFrame) || clip.type === 'audio' ? [{ label: clip.reverse ? 'Play forwards' : 'Reverse', shortcut: sc('reverseClip'), onSelect: () => runCommand('reverseClip') }] : []),
       { label: 'Insert at playhead', shortcut: sc('insertAtPlayhead'), onSelect: () => runCommand('insertAtPlayhead') },
       ...(clip.type === 'video' || clip.type === 'image' || clip.type === 'audio' ? [{ label: 'Replace clip…', onSelect: () => useEditTemplates.getState().openReplace(clip.id) }] : []),
       { label: 'Duplicate', shortcut: sc('duplicate'), onSelect: () => runCommand('duplicate') },

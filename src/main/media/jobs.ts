@@ -14,6 +14,7 @@ import { cacheSubdir } from '../services/appPaths'
 import { runTool, spawnFfmpeg } from '../services/ffmpeg'
 import { cacheKey, exists } from './cache'
 import { convertHeic, isHeic } from './derived'
+import { reverseVideo } from './reverse'
 
 /** FFmpeg arguments (between input and output) for each job kind. Exported for tests. */
 export function jobArgs(kind: MediaJobKind, mediaKind: 'video' | 'image' | 'audio', info: { videoPlayable?: boolean } = {}): string[] {
@@ -56,12 +57,13 @@ export class MediaJobQueue {
     const mediaKind = mediaKindForPath(path)
     if (!mediaKind) throw new Error('Unsupported file type')
     if (kind === 'proxy' && mediaKind !== 'video') throw new Error('Proxies are only made for videos')
+    if (kind === 'reverse' && mediaKind !== 'video') throw new Error('Only videos get a reversed preview copy')
     // Reuse a queued/running job for the same output.
     for (const j of this.jobs.values()) if (j.path === path && j.kind === kind && (j.state === 'queued' || j.state === 'running')) return j
     const st = await stat(path)
     const key = cacheKey(path, st.size, st.mtimeMs)
-    const ext = kind === 'proxy' ? 'mp4' : conversionExtension(mediaKind)
-    const outputPath = join(cacheSubdir(kind === 'proxy' ? 'proxies' : 'converted'), `${key}.${ext}`)
+    const ext = kind === 'proxy' || kind === 'reverse' ? 'mp4' : conversionExtension(mediaKind)
+    const outputPath = join(cacheSubdir(kind === 'proxy' ? 'proxies' : kind === 'reverse' ? 'reversed' : 'converted'), `${key}.${ext}`)
     const job: MediaJob = { id: `job_${++this.seq}`, kind, path, outputPath, state: 'queued', progress: 0 }
     this.jobs.set(job.id, job)
     if (await exists(outputPath)) {
@@ -125,6 +127,27 @@ export class MediaJobQueue {
         if (!isHeic(job.path)) throw new Error('This image format does not need conversion')
         const out = await convertHeic(job.path)
         if (out !== job.outputPath) await rename(out, job.outputPath).catch(() => undefined)
+      } else if (job.kind === 'reverse') {
+        const durOut = await runTool('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=nw=1:nk=1', job.path], { timeoutMs: 30_000 }).catch(() => '0')
+        let lastEmit = 0
+        await reverseVideo(job.path, tmp, {
+          durationUs: Math.max(1, Number(durOut.trim()) * 1e6 || 1),
+          isCancelled: () => cancelled,
+          setKill: (k) => {
+            kill = () => {
+              cancelled = true
+              k()
+            }
+          },
+          onProgress: (f) => {
+            const now = Date.now()
+            if (now - lastEmit < 200) return
+            lastEmit = now
+            this.update(job, { progress: f })
+          }
+        })
+        if (cancelled) throw new CancelledError()
+        await rename(tmp, job.outputPath)
       } else {
         const durOut = await runTool('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=nw=1:nk=1', job.path], { timeoutMs: 30_000 }).catch(() => '0')
         const durUs = Math.max(1, Number(durOut.trim()) * 1e6 || 1)

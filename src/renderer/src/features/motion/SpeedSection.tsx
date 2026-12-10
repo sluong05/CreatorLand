@@ -1,6 +1,8 @@
 /** Speed: constant speed with "keep pitch", or a smooth speed curve with presets and an editable graph. */
 import { useRef, useState } from 'react'
-import { clearSpeedCurve, setSpeedCurve } from '@core/speed/speedOps'
+import { clearSpeedCurve, MAX_CLIP_SPEED, MIN_CLIP_SPEED, setClipsReverse, setSpeedCurve, speedForDuration } from '@core/speed/speedOps'
+import { MAX_AUDIBLE_SPEED } from '@core/composition/resolve'
+import { ensureReversedPreviews, jobKey, useMediaJobs } from '../library/mediaJobs'
 import { curveSpeedAt, MAX_CURVE_SPEED, MIN_CURVE_SPEED, normalizeCurve, SPEED_PRESETS } from '@core/speed/speedCurve'
 import { setClipSpeed } from '@core/timeline/operations'
 import { MAX_FREEZE_DURATION, setFreezeDuration } from '@core/timeline/freezeFrame'
@@ -132,6 +134,34 @@ function FreezeSection({ clip, project }: { clip: AudibleClip; project: Project 
   )
 }
 
+/** Play the clip backwards; shows progress of the reversed copy that makes live playback smooth. */
+function ReverseToggle({ clip, project }: { clip: AudibleClip; project: Project }) {
+  const media = project.media[clip.mediaId]
+  const job = useMediaJobs((s) => (media ? s.jobs[jobKey('reverse', media.path)] : undefined))
+  const preparing = clip.reverse && media && !media.reversedPath && (job?.state === 'running' || job?.state === 'queued')
+  return (
+    <>
+      <label className="prop-check">
+        <input
+          type="checkbox"
+          data-testid="reverse-toggle"
+          checked={clip.reverse}
+          onChange={(e) => {
+            const on = e.target.checked
+            if (apply(on ? 'Reverse clip' : 'Play clip forwards', (p) => void setClipsReverse(p, [clip.id], on)) && on) ensureReversedPreviews(editorStore.getState().project)
+          }}
+        />
+        Reverse (play backwards)
+      </label>
+      {preparing && (
+        <p className="library-note" data-testid="reverse-preparing">
+          Preparing smooth reversed playback… {Math.round((job?.progress ?? 0) * 100)}%
+        </p>
+      )}
+    </>
+  )
+}
+
 export function SpeedSection({ clip, project }: { clip: AudibleClip; project: Project }) {
   const curved = !!clip.speedCurve
   const [mode, setMode] = useState<'normal' | 'curve'>(curved ? 'curve' : 'normal')
@@ -150,18 +180,31 @@ export function SpeedSection({ clip, project }: { clip: AudibleClip; project: Pr
         </button>
       </div>
       {mode === 'normal' ? (
+        <>
         <div className="prop-grid">
           <NumberField
             label="Speed"
             value={curved ? 1 : clip.speed}
             suffix="×"
             precision={2}
-            min={0.1}
-            max={10}
+            min={MIN_CLIP_SPEED}
+            max={MAX_CLIP_SPEED}
             step={0.05}
             onChange={(v, k) => apply('Change speed', (p) => setClipSpeed(p, clip.id, v), k)}
           />
+          <NumberField
+            label="Duration"
+            value={clip.duration / 1e6}
+            suffix="s"
+            precision={2}
+            min={Math.max(0.01, (clip.duration * clip.speed) / MAX_CLIP_SPEED / 1e6)}
+            max={(clip.duration * clip.speed) / MIN_CLIP_SPEED / 1e6}
+            step={0.1}
+            onChange={(v, k) => apply('Change duration', (p) => setClipSpeed(p, clip.id, speedForDuration(p.clips[clip.id] as AudibleClip, Math.round(v * 1e6))), k)}
+          />
         </div>
+        {clip.speed > MAX_AUDIBLE_SPEED && !curved && <p className="library-note" data-testid="speed-muted-note">Sound is muted above {MAX_AUDIBLE_SPEED}×.</p>}
+        </>
       ) : (
         <>
           <div className="speed-presets">
@@ -198,6 +241,7 @@ export function SpeedSection({ clip, project }: { clip: AudibleClip; project: Pr
           )}
         </>
       )}
+      {clip.type === 'video' && <ReverseToggle clip={clip} project={project} />}
       <label className="prop-check">
         <input
           type="checkbox"
