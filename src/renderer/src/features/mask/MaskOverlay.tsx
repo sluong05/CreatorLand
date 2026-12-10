@@ -13,7 +13,11 @@
  */
 import { useEffect, useRef } from 'react'
 import type { VisualLayer } from '@core/composition/resolve'
-import { canvasToMaskUnit, maskOutlineSvg, maskUnitToCanvas, maskWithDefaults } from '@core/mask/shapes'
+import { canvasToLayerPx, canvasToMaskUnit, layerPxToCanvas, maskOutlineSvg, maskUnitToCanvas, maskWithDefaults } from '@core/mask/shapes'
+import { dragMask, handlePosition, handlesFor, type MaskGeometry, type MaskHandle } from '@core/mask/maskGizmo'
+import { setAnimatable } from '@core/composition/canvasEdit'
+import { applyKf } from '../keyframes/keyframeState'
+import { useMaskEdit } from './maskEditMode'
 import { appendPoint, deletePoint, pointsAt, setPoints, toggleSmooth } from '@core/mask/penOps'
 import type { MaskPoint, VisualClip } from '@core/model/types'
 import { editorStore } from '../../state/editor'
@@ -63,6 +67,7 @@ export function MaskOverlay({ layer, px, toCanvas, width, height, editable }: Pr
   const setPen = usePenMode((s) => s.set)
   const select = usePenMode((s) => s.select)
   const drag = useRef<Drag | null>(null)
+  const maskEditId = useMaskEdit((s) => s.clipId)
   const m = maskWithDefaults(layer.mask)
   const editing = editable && penId === layer.clipId && m.shape === 'pen'
 
@@ -89,6 +94,7 @@ export function MaskOverlay({ layer, px, toCanvas, width, height, editable }: Pr
 
   if (m.shape === 'none') return null
   const outline = maskOutlineSvg(layer.box, m, editing && !m.closed)
+  if (!editing && editable && maskEditId === layer.clipId) return <MaskGizmo layer={layer} px={px} toCanvas={toCanvas} outline={outline} />
   if (!editing) return outline ? <path className="mask-overlay__outline" d={outline} strokeWidth={1.2 * px} strokeDasharray={`${5 * px} ${4 * px}`} data-testid="mask-outline" /> : null
 
   const pts = m.points
@@ -243,6 +249,161 @@ export function MaskOverlay({ layer, px, toCanvas, width, height, editable }: Pr
               {i === 0 && !m.closed && pts.length >= 3 ? <title>Click to close the path</title> : null}
             </rect>
           </g>
+        )
+      })}
+    </g>
+  )
+}
+
+const GEOMETRY_KEYS = ['centerX', 'centerY', 'width', 'height', 'rotation', 'feather', 'roundness'] as const
+
+const HANDLE_LABEL: Record<MaskHandle['kind'], string> = {
+  move: 'Move mask',
+  resize: 'Resize mask',
+  rotate: 'Rotate mask',
+  feather: 'Mask feather',
+  round: 'Mask roundness'
+}
+
+const handleId = (h: MaskHandle) => (h.kind === 'resize' ? `${h.hx},${h.hy}` : h.kind)
+
+/**
+ * Handles for a shape mask (MK-010): drag the shape to move it, edge/corner
+ * squares to resize (Shift keeps the aspect on corners, Alt from the centre),
+ * the knob to rotate (Shift snaps to 15°), the arrow below to feather and the
+ * corner dot to round corners. Each drag is one undo step; animated values
+ * get a key at the playhead (setAnimatable).
+ */
+function MaskGizmo({ layer, px, toCanvas, outline }: { layer: VisualLayer; px: number; toCanvas: Props['toCanvas']; outline: string | null }) {
+  const set = useMaskEdit((s) => s.set)
+  const drag = useRef<{ handle: MaskHandle; start: MaskGeometry; from: { x: number; y: number }; key: string } | null>(null)
+  const box = layer.box
+  const w = Math.abs(box.width)
+  const h = Math.abs(box.height)
+  const m = maskWithDefaults(layer.mask)
+  // Layer px per screen px: canvas px and layer px share a scale.
+  const lpx = px
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return
+      if (e.key === 'Escape' || e.key === 'Enter') {
+        e.preventDefault()
+        e.stopPropagation()
+        set(null)
+      }
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [set])
+
+  const layerPt = (e: { clientX: number; clientY: number }) => {
+    const p = toCanvas(e)
+    return canvasToLayerPx(box, p.x, p.y)
+  }
+  const down = (e: React.PointerEvent, handle: MaskHandle) => {
+    if (e.button !== 0) return
+    e.stopPropagation()
+    ;(e.currentTarget as Element).setPointerCapture(e.pointerId)
+    const start = Object.fromEntries(GEOMETRY_KEYS.map((k) => [k, m[k]])) as MaskGeometry
+    drag.current = { handle, start, from: layerPt(e), key: `mask-gizmo-${++seq}` }
+  }
+  const move = (e: React.PointerEvent) => {
+    const d = drag.current
+    if (!d) return
+    e.stopPropagation()
+    const patch = dragMask({
+      handle: d.handle,
+      start: d.start,
+      from: d.from,
+      to: layerPt(e),
+      w,
+      h,
+      px: lpx,
+      proportional: e.shiftKey,
+      fromCenter: e.altKey,
+      snapDeg: e.shiftKey ? 15 : null
+    })
+    const st = editorStore.getState()
+    applyKf(
+      HANDLE_LABEL[d.handle.kind],
+      (p) => {
+        const c = p.clips[layer.clipId] as VisualClip | undefined
+        if (!c || !('visual' in c)) return
+        const local = clipLocal(c, st.playhead).local
+        for (const [k, v] of Object.entries(patch)) if (Number.isFinite(v)) setAnimatable(c, `visual.mask.${k}`, v as number, local)
+      },
+      d.key
+    )
+  }
+  const up = (e: React.PointerEvent) => {
+    if (drag.current) e.stopPropagation()
+    drag.current = null
+  }
+  const at = (hd: MaskHandle) => {
+    const lp = handlePosition(m, w, h, hd, lpx)
+    return layerPxToCanvas(box, lp.x, lp.y)
+  }
+  const handles = handlesFor(m.shape)
+  const top = at({ kind: 'resize', hx: 0, hy: -1 })
+  const bottom = at({ kind: 'resize', hx: 0, hy: 1 })
+  const hs = 7 * px
+  const angle = box.rotation + (box.flipH !== box.flipV ? -m.rotation : m.rotation)
+  return (
+    <g className="mask-gizmo" data-testid="mask-gizmo" onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
+      {outline && (
+        <path className="mask-gizmo__body" d={outline} strokeWidth={1.5 * px} onPointerDown={(e) => down(e, { kind: 'move' })} data-mask-handle="move">
+          <title>Drag to move the mask</title>
+        </path>
+      )}
+      {handles.map((hd) => {
+        const id = handleId(hd)
+        const c = at(hd)
+        if (hd.kind === 'move') return <circle key={id} className="mask-gizmo__center" cx={c.x} cy={c.y} r={4 * px} strokeWidth={px} onPointerDown={(e) => down(e, hd)} data-mask-handle="center" />
+        if (hd.kind === 'rotate') {
+          const base = m.shape === 'linear' ? at({ kind: 'move' }) : top
+          return (
+            <g key={id}>
+              <line className="mask-gizmo__arm" x1={base.x} y1={base.y} x2={c.x} y2={c.y} strokeWidth={px} />
+              <circle className="mask-gizmo__rotate" cx={c.x} cy={c.y} r={5.5 * px} strokeWidth={1.4 * px} onPointerDown={(e) => down(e, hd)} data-mask-handle="rotate">
+                <title>Rotate the mask (Shift snaps to 15°)</title>
+              </circle>
+            </g>
+          )
+        }
+        if (hd.kind === 'feather') {
+          const base = m.shape === 'linear' ? at({ kind: 'move' }) : bottom
+          return (
+            <g key={id}>
+              <line className="mask-gizmo__arm" x1={base.x} y1={base.y} x2={c.x} y2={c.y} strokeWidth={px} strokeDasharray={`${3 * px} ${3 * px}`} />
+              <path
+                className="mask-gizmo__feather"
+                d={`M ${c.x - 6 * px} ${c.y - 3 * px} L ${c.x} ${c.y + 5 * px} L ${c.x + 6 * px} ${c.y - 3 * px} Z`}
+                transform={`rotate(${angle} ${c.x} ${c.y})`}
+                strokeWidth={px}
+                onPointerDown={(e) => down(e, hd)}
+                data-mask-handle="feather"
+              >
+                <title>Drag to soften the mask edge</title>
+              </path>
+            </g>
+          )
+        }
+        if (hd.kind === 'round') return <circle key={id} className="mask-gizmo__round" cx={c.x} cy={c.y} r={3.5 * px} strokeWidth={px} onPointerDown={(e) => down(e, hd)} data-mask-handle="round"><title>Drag to round the corners</title></circle>
+        return (
+          <rect
+            key={id}
+            className="mask-gizmo__handle"
+            x={c.x - hs / 2}
+            y={c.y - hs / 2}
+            width={hs}
+            height={hs}
+            strokeWidth={1.2 * px}
+            transform={`rotate(${angle} ${c.x} ${c.y})`}
+            onPointerDown={(e) => down(e, hd)}
+            data-mask-handle={id}
+          />
         )
       })}
     </g>

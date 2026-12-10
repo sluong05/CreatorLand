@@ -6,6 +6,7 @@ import { MAX_CLIP_SPEED, setClipsReverse, speedForDuration } from '@core/speed/s
 import { MAX_AUDIBLE_SPEED } from '@core/composition/resolve'
 import { MAX_PLAY_RATE, videoRequests } from '@core/playback/videoSync'
 import { averageHex, keySampleProject } from '@core/composition/keyPick'
+import { dragMask, FEATHER_OFFSET, handlePosition, handlesFor, ROTATE_OFFSET } from '@core/mask/maskGizmo'
 import { applyCanvasBackgroundToAll, setClipCanvasBackground } from '@core/composition/canvasBackground'
 import { ASPECT_MENU, MAX_CANVAS_SIDE, MIN_CANVAS_SIDE, applyAspect, originalCanvasSize, setCanvasSize } from '@core/composition/canvasSize'
 import { S, baseProject, videoTrack } from './fixtures'
@@ -212,5 +213,59 @@ describe('chroma-key eyedropper (MK-006)', () => {
     expect(parseInt(hex.slice(1, 3), 16)).toBe(10) // 255 / 25
     expect(averageHex(data, w, h, -1, 3)).toBeNull()
     expect(averageHex(data, w, h, 0, 0, 2)).toBe('#00b140') // clipped at the corner
+  })
+})
+
+describe('on-canvas mask handles (MK-010)', () => {
+  const W = 400
+  const H = 200
+  const base = { centerX: 0.5, centerY: 0.5, width: 0.5, height: 0.5, rotation: 0, feather: 0, roundness: 0 }
+
+  it('handle positions follow centre, size, rotation, feather and roundness', () => {
+    expect(handlePosition(base, W, H, { kind: 'move' })).toEqual({ x: 200, y: 100 })
+    expect(handlePosition(base, W, H, { kind: 'resize', hx: 1, hy: 1 })).toEqual({ x: 300, y: 150 })
+    const r = handlePosition({ ...base, rotation: 90 }, W, H, { kind: 'resize', hx: 1, hy: 0 })
+    expect(r.x).toBeCloseTo(200)
+    expect(r.y).toBeCloseTo(200)
+    expect(handlePosition(base, W, H, { kind: 'rotate' }, 1).y).toBeCloseTo(50 - ROTATE_OFFSET)
+    expect(handlePosition({ ...base, feather: 0.1 }, W, H, { kind: 'feather' }, 1).y).toBeCloseTo(150 + FEATHER_OFFSET + 20)
+    expect(handlePosition({ ...base, roundness: 1 }, W, H, { kind: 'round' })).toEqual({ x: 150, y: 100 })
+    expect(handlesFor('linear').map((h) => h.kind)).toEqual(['move', 'rotate', 'feather'])
+    expect(handlesFor('rectangle').some((h) => h.kind === 'round')).toBe(true)
+    expect(handlesFor('none')).toEqual([])
+  })
+
+  it('drags move, resize from the opposite edge (or centre), rotate, feather and round', () => {
+    expect(dragMask({ handle: { kind: 'move' }, start: base, from: { x: 200, y: 100 }, to: { x: 240, y: 80 }, w: W, h: H })).toEqual({ centerX: 0.6, centerY: 0.4 })
+    // Right edge from 300 to 340: left edge stays at 100.
+    const rs = dragMask({ handle: { kind: 'resize', hx: 1, hy: 0 }, start: base, from: { x: 300, y: 100 }, to: { x: 340, y: 130 }, w: W, h: H })
+    expect(rs.width! * W).toBeCloseTo(240)
+    expect(rs.centerX! * W - (rs.width! * W) / 2).toBeCloseTo(100)
+    expect(rs.height).toBeCloseTo(0.5)
+    const fc = dragMask({ handle: { kind: 'resize', hx: 1, hy: 1 }, start: base, from: { x: 300, y: 150 }, to: { x: 320, y: 160 }, w: W, h: H, fromCenter: true })
+    expect(fc).toMatchObject({ centerX: 0.5, centerY: 0.5 })
+    expect(fc.width! * W).toBeCloseTo(240)
+    expect(fc.height! * H).toBeCloseTo(120)
+    // Corner with Shift keeps the aspect.
+    const pr = dragMask({ handle: { kind: 'resize', hx: 1, hy: 1 }, start: base, from: { x: 300, y: 150 }, to: { x: 400, y: 150 }, w: W, h: H, proportional: true })
+    expect((pr.width! * W) / (pr.height! * H)).toBeCloseTo(2)
+    // Dragging past the opposite edge collapses to the minimum instead of flipping.
+    expect(dragMask({ handle: { kind: 'resize', hx: 1, hy: 0 }, start: base, from: { x: 300, y: 100 }, to: { x: 0, y: 100 }, w: W, h: H }).width).toBeCloseTo(0.01)
+    // Rotate: knob straight above the centre dragged to the right = +90°.
+    expect(dragMask({ handle: { kind: 'rotate' }, start: base, from: { x: 200, y: 0 }, to: { x: 400, y: 100 }, w: W, h: H }).rotation).toBeCloseTo(90)
+    expect(dragMask({ handle: { kind: 'rotate' }, start: base, from: { x: 200, y: 0 }, to: { x: 400, y: 90 }, w: W, h: H, snapDeg: 15 }).rotation).toBe(90)
+    // Feather: 20 px beyond the arrow's rest position on a 200 px-high layer = 0.1.
+    expect(dragMask({ handle: { kind: 'feather' }, start: base, from: { x: 200, y: 164 }, to: { x: 200, y: 150 + FEATHER_OFFSET + 20 }, w: W, h: H }).feather).toBeCloseTo(0.1)
+    expect(dragMask({ handle: { kind: 'feather' }, start: base, from: { x: 0, y: 0 }, to: { x: 200, y: 0 }, w: W, h: H }).feather).toBe(0)
+    expect(dragMask({ handle: { kind: 'round' }, start: base, from: { x: 100, y: 50 }, to: { x: 125, y: 75 }, w: W, h: H }).roundness).toBeCloseTo(0.5)
+  })
+
+  it('works in the mask frame when the mask is rotated', () => {
+    const m = { ...base, rotation: 90 }
+    // Rotated 90°: the mask's local +x points down. Its "right" edge handle is at (200, 200).
+    const rs = dragMask({ handle: { kind: 'resize', hx: 1, hy: 0 }, start: m, from: { x: 200, y: 200 }, to: { x: 200, y: 220 }, w: W, h: H })
+    expect(rs.width! * W).toBeCloseTo(220)
+    expect(rs.centerY! * H).toBeCloseTo(110)
+    expect(rs.centerX! * W).toBeCloseTo(200)
   })
 })

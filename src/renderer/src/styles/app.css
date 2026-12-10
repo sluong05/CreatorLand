@@ -1417,3 +1417,38 @@
   cursor: crosshair;
   pointer-events: all;
 }
+
+/* On-canvas mask handles (shape masks). */
+.mask-gizmo__body {
+  fill: transparent;
+  stroke: var(--accent);
+  pointer-events: all;
+  cursor: move;
+}
+.mask-gizmo__handle,
+.mask-gizmo__center {
+  fill: var(--text-0);
+  stroke: var(--accent-strong);
+  cursor: pointer;
+}
+.mask-gizmo__center {
+  cursor: move;
+}
+.mask-gizmo__rotate {
+  fill: var(--bg-overlay);
+  stroke: var(--accent);
+  cursor: grab;
+}
+.mask-gizmo__feather,
+.mask-gizmo__round {
+  fill: var(--accent);
+  stroke: var(--text-0);
+  cursor: ns-resize;
+}
+.mask-gizmo__round {
+  cursor: nwse-resize;
+}
+.mask-gizmo__arm {
+  stroke: var(--accent);
+  opacity: 0.8;
+}
