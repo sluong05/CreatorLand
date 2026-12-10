@@ -643,6 +643,27 @@ Everything is bundled or generated locally; nothing is downloaded.
   into alpha after `applyLookCpu`). Masking first let blur/pixelate pull in transparent pixels and
   fade the masked area back to the picture underneath.
 
+### 5e.1 Colour tools (batch 1F)
+- **Adjust pixel maths** lives in `core/effects/adjust.ts` (`adjustPixel`): the CPU twin of the
+  "Colour adjustments" block of the LayerProcessor shader, used by the CPU fallback and by the
+  solvers below. Vibrance / whites / blacks are optional `ColorAdjustments` fields (filled with 0 by
+  `fillOptionalDefaults`).
+- **Auto adjust / Colour match** (`core/effects/colorAnalysis.ts`, `features/color/colorTools.ts`):
+  the clip is rendered ALONE through `createExportRenderer` (same decode + pixel pass as preview and
+  export) at 192 px wide, with its colour steps neutral ('source') or applied ('look', for a match
+  reference). Nelder–Mead solves ordinary Adjust values against the real CPU model (adjustments, then
+  the clip's grade / LUT / filter via `postModel`): Auto targets mean luma 0.45, 0.5/99.5 %
+  percentiles toward 0.03/0.97 and equal channel means of near-neutral pixels; Match targets the
+  reference's Lab mean/std. Results are written in one undo step; the strength slider re-writes with
+  the same mergeKey.
+- **My presets** (`core/effects/colorPresets.ts`, `main/color/presetStore.ts`, IPC `colorPresets:*`):
+  `userData/color-presets.json`, validated on read and write; apply replaces adjustments, grade,
+  LUT and filter (and their keyframes) in one step.
+- **LUT slot** `VisualProps.lut` (`FilterRef`, `user:<pack>/<file>.cube|.3dl`): resolved as
+  `VisualLayer.lut`, carried in `Look.preLut` and applied before the filter LUT on both paths
+  (`lookLuts`). The effect chain keeps a small texture cache per LUT. `.3dl` and 1D `.cube` are parsed
+  by `core/effects/lut.ts` (`parseLutFile`); 1D tables are expanded to 33³.
+
 ## 5f. Edit templates (`core/templates/editTemplates.ts`, `core/timeline/replaceMedia.ts`, `main/templates`, `features/templates`)
 
 - An `EditTemplate` is a **mini Project** (`template.project`: only the saved tracks top-first, clips shifted to
