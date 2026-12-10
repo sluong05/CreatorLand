@@ -195,3 +195,33 @@ None found. Docs (CHECKLIST/ARCHITECTURE) not updated by this stream.
 - Two features overlapped and were unified: one Shift+arrow step preference (amount + frames/seconds) and one F6 panel-focus implementation.
 - The render-cache scan resolves every frame of the timeline in the background; on a 2-hour, 3,000-clip timeline it takes a while but yields every 6 ms so scrolling stays at ~17 ms/frame.
 - Translation (AI-003) and real Whisper filler-word detection need models hosted on huggingface.co, which the build container can't reach; they are tested with stand-in engines only.
+
+## Batch 4, stream 4B: Re-audit fixes (LUTs, cutout, contrast, schema, captions timing)
+
+- A cutout combined with noise reduction / deflicker / optical flow on the same clip: the cutout is not used (the derived render wins).
+- Long videos (>180 s): extending a trim more than 10 s past the render shows the original background there. The tab warns and offers Render again.
+- Newer-format projects are refused, not opened read-only. They are also still hidden from the dashboard list (as before for unreadable files).
+- Dashboard listing/recents unchanged.
+
+## Batch 4, stream 4C: Real Whisper and vocal isolation
+
+- Spleeter cuts above 11 kHz are handled by extending the top-band mask (sherpa zeroes them). 2-stems quality is below MDX-Net/Demucs, which have no clear weight licence on GitHub.
+- Real Whisper is CPU only (no CoreML/GPU EP). base runs at about 3x real time on this shared 4-core container; small at about 1x.
+- Whisper translate mode and non-English word grouping: implemented (no-space languages get a word per character), but only English was measured.
+- The legacy transformers.js path ignores `verbatim`.
+- MAC-TEST rows for the GitHub Whisper download and vocal isolation were not added. MAC-TEST is stream 4b's file in this batch.
+
+## Batch 4, stream 4D: AI upscale, object removal, 3D photo
+
+- The brush dialog shows the frame from `api.tracking.frame` (JPEG). For a photo with an EXIF orientation, the job turns the photo upright but the dialog frame may not, so the strokes could land in the wrong place. This was not tested.
+- Upscaling or object removal on a clip with a speed curve or reverse uses `spanOf`, which maps time linearly (the same as the existing cutout path). 4b is fixing the speed-curve mapping in captions.
+- 3D photo drops transparency (H.264 output). Photo upscale keeps alpha (PNG). A `.webm` video source keeps alpha (VP9).
+- Video upscale and object removal run on CPU only, and are slow.
+
+## Integration (batch 4) and the second audit
+
+- Linux test display: Chromium's X11 screen capturer under Xvfb often finds no screen; the recorder now re-asks every 1.5 s, and the e2e tolerates it on Linux only. Screen and camera recording have never run on a Mac (docs/MAC-TEST.md).
+- No Mac GPU check yet: every GPU = CPU pixel test ran on SwiftShader.
+- The rubberband pitch filter used by voice changer presets is unverified in the Mac FFmpeg build.
+- Features found by the second audit that the audit table does not list yet: free layer mode, Match cut shortcut, caption speaker labels and punctuation refinement, hand/body camera-tracking subjects, AI image layer splitting and region editing, prompt-driven editing (EditPilot), recording teleprompter. These are not counted in the parity figure.
+- Some features are counted in more than one audit row (TTS, captions, background removal, tracking, slow motion, chroma key). The second audit estimated this inflates the headline by about 1 point.
