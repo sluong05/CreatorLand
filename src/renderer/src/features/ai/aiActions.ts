@@ -163,6 +163,7 @@ function mediaOf(clip: Clip): MediaAsset | undefined {
 }
 
 function spanOf(clip: MediaClip, asset: MediaAsset): SourceSpan {
+  // A speed curve is normalised (its mean is the clip's speed), so the source span is duration × speed with or without one.
   return { path: exportSourcePath(asset), start: clip.sourceIn, duration: Math.round(clip.duration * clip.speed) }
 }
 
