@@ -416,8 +416,8 @@ export function AiPanel() {
               className="ai-chip"
               data-testid={`ai-body-${b.id}`}
               data-tooltip={b.description}
-              disabled={!cutoutReady}
-              onClick={() => void applyBodyEffectToSelection(b.id, b.id === 'spotlight' || b.id === 'background-blur' ? {} : { hue: bodyHue })}
+              disabled={!cutoutReady && !objectReady}
+              onClick={() => void applyBodyEffectToSelection(b.id, b.id === 'spotlight' || b.id === 'background-blur' || b.id === 'clone' ? {} : b.id === 'flame' ? { hue: bodyHue === 190 ? 22 : bodyHue } : { hue: bodyHue })}
             >
               {b.name}
             </button>
@@ -428,9 +428,9 @@ export function AiPanel() {
           <input type="range" min={0} max={360} step={1} value={bodyHue} aria-label="Body effect color" data-testid="ai-body-hue" onChange={(e) => setBodyHue(Number(e.target.value))} style={{ accentColor: `hsl(${bodyHue} 90% 60%)` }} />
         </label>
         <p className="ai-hint">
-          {cutoutReady
-            ? 'Select a clip with a player, then pick an effect. The player is cut out once (cached) and the effect is built from grouped layers you can tweak. Outline, Aura and Silhouette are also in Effects → Body.'
-            : 'Download the person cutout model below to use these.'}
+          {cutoutReady || objectReady
+            ? `Select a clip with a player, then pick an effect. The player is cut out once (cached${cutoutReady ? '' : ', with the object cutout model'}) and the effect is built from grouped layers you can tweak. Outline, Aura and Silhouette are also in Effects → Body.`
+            : 'Download the person cutout model (or an object cutout model) below to use these.'}
         </p>
       </Section>
 
@@ -458,7 +458,7 @@ export function AiPanel() {
         <button type="button" className="ai-btn ai-btn--primary" data-testid="ai-reframe-run" onClick={() => void autoReframe(aspect, smoothing)}>
           Reframe
         </button>
-        <p className="ai-hint">Changes the canvas shape and moves each video so the action stays in frame (selected clips, or all videos). {cutoutReady ? 'Follows people.' : 'Follows motion; download the person cutout model to follow people.'} The camera path is keyframes you can edit.</p>
+        <p className="ai-hint">Changes the canvas shape and moves each video so the action stays in frame (selected clips, or all videos). {cutoutReady ? 'Follows people.' : objectReady ? 'Follows the main subject (object cutout model); download the person cutout model to follow people.' : 'Follows motion; download the person cutout model to follow people.'} The camera path is keyframes you can edit.</p>
       </Section>
 
       <Section icon={<Download size={16} />} title="AI models (optional downloads)" testId="ai-models">

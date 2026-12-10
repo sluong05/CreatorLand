@@ -19,7 +19,7 @@ import type { Effect, Id, ImageClip, Project, VideoClip } from '../model/types'
 import { createEffect } from './catalog'
 import { addTrack, TimelineError } from '../timeline/operations'
 
-export type BodyEffectId = 'outline' | 'aura' | 'spotlight' | 'background-blur' | 'trail'
+export type BodyEffectId = 'outline' | 'aura' | 'spotlight' | 'background-blur' | 'trail' | 'clone' | 'flame'
 
 export interface BodyEffectDef {
   id: BodyEffectId
@@ -32,7 +32,9 @@ export const BODY_EFFECTS: BodyEffectDef[] = [
   { id: 'aura', name: 'Player aura', description: 'Soft pulsing glow around the player.' },
   { id: 'spotlight', name: 'Spotlight', description: 'Darkens and greys the background; the player stays in colour.' },
   { id: 'background-blur', name: 'Background blur', description: 'Blurs everything except the player.' },
-  { id: 'trail', name: 'Afterimage trail', description: 'Fading copies of the player follow each movement.' }
+  { id: 'trail', name: 'Afterimage trail', description: 'Fading copies of the player follow each movement.' },
+  { id: 'clone', name: 'Clone ×3', description: 'Copies of the player stand beside them and follow a beat behind.' },
+  { id: 'flame', name: 'Flame body', description: 'Flickering fire-coloured glow licking around the player.' }
 ]
 
 export interface BodyEffectOptions {
@@ -40,8 +42,10 @@ export interface BodyEffectOptions {
   hue?: number
   /** Trail: number of ghost copies (1..5). */
   ghosts?: number
-  /** Trail: delay between copies in µs. */
+  /** Trail / clone: delay between copies in µs. */
   delay?: number
+  /** Clone: number of copies (1..5, default 3). */
+  clones?: number
 }
 
 type VisualMediaClip = VideoClip | ImageClip
@@ -125,6 +129,44 @@ export function applyBodyEffect(p: Project, clipId: Id, cutoutMediaId: Id, id: B
       c.visual.effects = [effect('silhouette', { hue: opts.hue ?? 200, brightness: 1, amount: 0.45 })]
       put(c)
     }
+  }
+
+  if (id === 'clone') {
+    // Copies side by side (alternating right / left, further out each time), a few frames
+    // behind the player each, slightly smaller and see-through; full colour (no tint).
+    const clones = Math.max(1, Math.min(5, Math.round(opts.clones ?? 3)))
+    const fps = p.settings.fps || 30
+    const delay = Math.max(1, Math.round(opts.delay ?? (4 * 1_000_000) / fps))
+    for (let g = 1; g <= clones; g++) {
+      const lag = Math.min(g * delay, Math.max(0, src.type === 'video' ? src.duration - 1 : 0))
+      const track = trackAbove(`Clone ${g}`)
+      const c = cutoutCopy(src, cutoutMediaId, track.id, `${label} ${g}`)
+      if (src.type === 'video' && lag > 0) {
+        c.start = src.start + lag
+        c.duration = src.duration - lag
+        c.keyframes = sliceKeyframes(src.keyframes, lag, src.duration)
+        for (const path of Object.keys(c.keyframes)) if (path.startsWith('visual.effects.') || path === 'visual.adjustments.blur') delete c.keyframes[path]
+      }
+      const side = g % 2 === 1 ? 1 : -1
+      const step = Math.ceil(g / 2)
+      delete c.keyframes['visual.transform.x']
+      c.visual.transform.x = (evaluateProperty(src, 'visual.transform.x', 0) ?? src.visual.transform.x) + side * 0.22 * step
+      c.visual.transform.scaleX *= 1 - 0.06 * step
+      c.visual.transform.scaleY *= 1 - 0.06 * step
+      delete c.keyframes['visual.transform.scaleX']
+      delete c.keyframes['visual.transform.scaleY']
+      c.visual.opacity = 0.85 - 0.15 * (step - 1)
+      delete c.keyframes['visual.opacity']
+      put(c)
+    }
+  }
+
+  if (id === 'flame') {
+    // A fire-coloured, fast-pulsing aura on a copy BEHIND the player, set wavering by a ripple.
+    const track = trackAbove('Flame')
+    const c = cutoutCopy(src, cutoutMediaId, track.id, `${label} glow`)
+    c.visual.effects = [effect('body-aura', { hue: opts.hue ?? 22, size: 0.06, intensity: 2.4, pulse: 3 }), effect('wave', { amplitude: 0.012, frequency: 14, speed: 2.5 })]
+    put(c) // its track sits between the player copy and the original
   }
 
   if (id === 'spotlight') {

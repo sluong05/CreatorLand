@@ -251,6 +251,16 @@ describe('auto reframe tracking', () => {
     expect(moving[moving.length - 1].x).toBeGreaterThan(moving[0].x + 0.2)
   }, 30_000)
 
+  it('without the person model, follows the subject found by an installed object model (AI-009)', async () => {
+    await deleteModel('modnet')
+    await markInstalled('u2netp')
+    const r = (await runTask({ kind: 'reframe', span: { path: boxVideo, start: 0, duration: 2e6 }, samplesPerSecond: 5 }, ctx(fakeEngines()))) as Extract<AiJobResult, { kind: 'reframe' }>
+    expect(r.method).toBe('object')
+    expect(r.samples[0].x).toBeCloseTo((5 + 15) / 160, 1)
+    expect(r.samples[r.samples.length - 1].x).toBeGreaterThan(0.6)
+    await deleteModel('u2netp')
+  }, 30_000)
+
   it('uses the person matte when the model is installed', async () => {
     await markInstalled('modnet')
     const r = (await runTask({ kind: 'reframe', span: { path: boxVideo, start: 0, duration: 2e6 }, samplesPerSecond: 5 }, ctx(fakeEngines()))) as Extract<AiJobResult, { kind: 'reframe' }>

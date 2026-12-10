@@ -276,10 +276,12 @@ async function reframeTask(spec: Extract<AiJobSpec, { kind: 'reframe' }>, ctx: T
   const dispW = swap ? probe.height : probe.width
   const dispH = swap ? probe.width : probe.height
   const person = await isInstalled('modnet')
+  // Without the person model, an installed general-object model finds the main subject (AI-009).
+  const objModel = person ? null : await objectModel()
   const rate = Math.min(10, Math.max(1, spec.samplesPerSecond ?? 4))
-  const { width, height } = workingSize(dispW, dispH, person ? 512 : 160)
-  ctx.progress(0.01, person ? 'Loading person model' : 'Tracking motion (download the person cutout model for better tracking)')
-  const engine = person ? await ctx.engines.matting() : null
+  const { width, height } = workingSize(dispW, dispH, person || objModel ? 512 : 160)
+  ctx.progress(0.01, person ? 'Loading person model' : objModel ? 'Loading object cutout model' : 'Tracking motion (download the person cutout model for better tracking)')
+  const engine = person ? await ctx.engines.matting() : objModel ? await ctx.engines.objectMatting(objModel) : null
   const total = Math.max(1, Math.round((spec.span.duration / 1e6) * rate))
   const src = readFrames(spec.span.path, { startUs: spec.span.start, durUs: spec.span.duration, width, height, fps: rate, signal: ctx.signal })
   const samples: ReframeSampleOut[] = []
@@ -302,5 +304,5 @@ async function reframeTask(spec: Extract<AiJobSpec, { kind: 'reframe' }>, ctx: T
     n++
     if (n % 4 === 0) ctx.progress(0.02 + 0.96 * Math.min(1, n / total), `Finding the subject (${n}/${total})`)
   }
-  return { kind: 'reframe', samples, width: dispW, height: dispH, method: engine ? 'person' : 'motion' }
+  return { kind: 'reframe', samples, width: dispW, height: dispH, method: person ? 'person' : objModel ? 'object' : 'motion' }
 }

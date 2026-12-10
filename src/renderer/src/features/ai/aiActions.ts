@@ -380,7 +380,11 @@ export async function applyBodyEffectToSelection(id: BodyEffectId, opts: BodyEff
   const asset = mediaOf(clip)!
   const image = clip.type === 'image'
   const span: SourceSpan = image ? { path: exportSourcePath(asset), start: 0, duration: 0 } : spanOf(clip as MediaClip, asset)
-  const r = await runJob({ kind: 'cutout', span, image }, `${def.name}: ${asset.name}`)
+  // Person model first; without it, an installed general-object model finds the subject (AI-028).
+  const models = useAi.getState().status?.models ?? []
+  const people = models.some((m) => m.id === 'modnet' && m.installed)
+  const object = !people && models.some((m) => m.purpose === 'object' && m.installed)
+  const r = await runJob({ kind: 'cutout', span, image, ...(object ? { subject: 'object' as const } : {}) }, `${def.name}: ${asset.name}`)
   if (!r || r.kind !== 'cutout') return
   const out = await mediaForPath(r.path)
   if (!out) return
@@ -439,7 +443,7 @@ export async function autoReframe(aspect: Exclude<AspectPreset, 'custom'>, smoot
     if (!res.ok) toast(res.error, 'error')
     else {
       done++
-      if (r.method === 'motion') toast('Reframed by following motion. Download the person cutout model to follow people more precisely.', 'info')
+      if (r.method === 'motion') toast('Reframed by following motion. Download the person cutout model (or an object cutout model) to follow the subject more precisely.', 'info')
     }
   }
   if (done) toast(`Reframed ${done} clip${done > 1 ? 's' : ''} for ${aspect}`, 'success')
