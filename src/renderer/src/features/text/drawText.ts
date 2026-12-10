@@ -81,20 +81,25 @@ function paintText(c: CanvasRenderingContext2D, t: TextP, px: number, H: number,
     for (const s of gradientStops(t.gradient)) g.addColorStop(s.offset, s.color)
     return g
   }
-  // 1. Glow: the glyphs in the glow colour with a zero-offset shadow, under everything else.
+  const strokes = strokePasses(t)
+  // 1. Glow: the glyphs (spread past the outlines) in the glow colour with a zero-offset shadow, under everything else.
   if (t.glow) {
-    for (const g of glowPasses(t.glow, px)) {
+    for (const g of glowPasses(t.glow, px, strokes.length ? (strokes[0].width * px) / 2 : 0)) {
       c.save()
       clearShadow(c)
       c.shadowColor = withAlpha(t.glow.color, g.alpha)
       c.shadowBlur = g.blur * ds
       c.fillStyle = t.glow.color
-      run((text, x, y) => c.fillText(text, x, y), 'glow')
+      c.strokeStyle = t.glow.color
+      c.lineWidth = g.spread * 2
+      run((text, x, y) => {
+        c.fillText(text, x, y)
+        if (g.spread > 0) c.strokeText(text, x, y)
+      }, 'glow')
       c.restore()
     }
   }
   // 2. Outlines, outermost first; the shadow follows the outermost outline.
-  const strokes = strokePasses(t)
   strokes.forEach((s, i) => {
     c.save()
     if (i === 0) applyShadow(c, t.shadow, H)

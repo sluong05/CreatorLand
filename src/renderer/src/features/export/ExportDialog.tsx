@@ -45,7 +45,12 @@ import { normalizeCues, subtitleCuesFromTrack, subtitleTracks } from '@core/text
 
 /** TX-052: write the project's captions next to the exported video (same name, .srt/.vtt/.txt). */
 async function writeCaptionSidecar(p: Project, videoPath: string, format: CaptionExportFormat, range: { start: number; end: number }): Promise<void> {
-  const cues = normalizeCues(cuesInRange(subtitleTracks(p).flatMap((t) => subtitleCuesFromTrack(p, t.id)), range))
+  // The top-most visible caption track with captions in the range (tracks are top-first).
+  const cues =
+    subtitleTracks(p)
+      .filter((t) => !t.hidden)
+      .map((t) => normalizeCues(cuesInRange(subtitleCuesFromTrack(p, t.id), range)))
+      .find((c) => c.length) ?? []
   if (!cues.length) return toast('No captions in the exported range, so no captions file was written', 'info')
   const r = await api.text.writeCaptionSidecar(videoPath, format, serializeCaptions(format, cues))
   if (r.ok) toast(`Captions saved: ${r.value.split(/[\\/]/).pop()}`, 'success')
@@ -482,7 +487,7 @@ function ExportDialogBody() {
               <section className="export-section">
                 <h4>Captions</h4>
                 <label className="export-row export-row--check">
-                  <span>Also save a captions file</span>
+                  <span>Also save a captions file (top caption track)</span>
                   <input type="checkbox" checked={!!captionsOut} onChange={(e) => setCaptionsOut(e.target.checked ? 'srt' : null)} data-testid="export-captions" />
                 </label>
                 {captionsOut && (

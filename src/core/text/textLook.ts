@@ -211,15 +211,20 @@ export function strokePasses(t: Pick<TextProps, 'stroke' | 'extraStrokes'>): { c
   return passes.reverse()
 }
 
-/** Glow passes: blur radius (px) and alpha per pass, widest first. */
-export function glowPasses(g: TextGlow, px: number): { blur: number; alpha: number }[] {
+/**
+ * Glow passes, widest first: blur radius (px), alpha, and how far (px) the
+ * glowing source shape spreads past the glyphs (so the halo starts outside
+ * any outlines instead of hiding under them).
+ */
+export function glowPasses(g: TextGlow, px: number, outline = 0): { blur: number; alpha: number; spread: number }[] {
   const r = Math.max(0, g.radius) * px
   const s = Math.max(0, Math.min(1, g.strength))
   if (r <= 0 || s <= 0) return []
+  const spread = outline + r * 0.25
   return [
-    { blur: r, alpha: s },
-    { blur: r * 0.5, alpha: s },
-    { blur: r * 0.2, alpha: Math.min(1, s * 1.2) }
+    { blur: r * 2, alpha: s, spread },
+    { blur: r, alpha: s, spread },
+    { blur: r * 0.4, alpha: Math.min(1, s * 1.2), spread }
   ]
 }
 

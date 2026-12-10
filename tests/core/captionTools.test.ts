@@ -147,3 +147,16 @@ describe('caption track tools', () => {
     expect(clipsOnTrack(p, t.id)).toHaveLength(1)
   })
 })
+
+describe('caption list time fields', () => {
+  it('parses and formats cue times', async () => {
+    const { parseCueTime, formatCueTime } = await import('@core/text/subtitleFormats')
+    expect(parseCueTime('00:03.50')).toBe(S(3.5))
+    expect(parseCueTime('3.5')).toBe(S(3.5))
+    expect(parseCueTime('1:02:03,25')).toBe(S(3723.25))
+    expect(parseCueTime('0:75')).toBeNull()
+    expect(parseCueTime('abc')).toBeNull()
+    expect(formatCueTime(S(3.5))).toBe('00:03.50')
+    expect(formatCueTime(S(3723.25))).toBe('1:02:03.25')
+  })
+})

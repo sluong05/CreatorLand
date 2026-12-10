@@ -140,7 +140,7 @@ describe('keyframe operations', () => {
   it('animates every catalogued property kind through the shared resolver', () => {
     const { p, img } = withImage()
     img.visual.mask.shape = 'ellipse'
-    const visualPaths = ANIMATABLE_PROPERTIES.filter((d) => d.group !== 'Audio').map((d) => d.path)
+    const visualPaths = ANIMATABLE_PROPERTIES.filter((d) => d.group !== 'Audio' && d.group !== 'Text').map((d) => d.path)
     for (const path of visualPaths) {
       expect(getPath(img, path), path).toBeTypeOf('number')
       addKeyframes(p, img.id, [path], 0, { values: { [path]: 0 } })

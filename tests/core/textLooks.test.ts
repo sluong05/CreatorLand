@@ -96,6 +96,7 @@ describe('text fills (TX-013 / TX-015 / TX-018 / TX-021)', () => {
     const g = glowPasses({ color: '#0ff', radius: 0.4, strength: 1 }, 100)
     expect(g.length).toBe(3)
     expect(g[0].blur).toBeGreaterThan(g[2].blur)
+    expect(glowPasses({ color: '#0ff', radius: 0.4, strength: 1 }, 100, 10)[0].spread).toBeCloseTo(20)
     expect(glowPasses({ color: '#0ff', radius: 0, strength: 1 }, 100)).toEqual([])
   })
 
