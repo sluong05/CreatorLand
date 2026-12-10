@@ -164,3 +164,22 @@ describe('reset audio settings (AU-019)', () => {
     expect(() => resetAudioSection(p, ['nope'], 'eq')).toThrow()
   })
 })
+
+describe('punch-in recording and auto-stop (AU-034)', () => {
+  it('plans pre-roll, stop point and kept span', async () => {
+    const { recordPlan } = await import('@core/audio/recording')
+    expect(recordPlan('manual', S(3), S(20), null)).toEqual({ playFrom: S(3), stopAt: null, keep: null })
+    expect(recordPlan('projectEnd', S(3), S(20), null)).toEqual({ playFrom: S(3), stopAt: S(20), keep: null })
+    expect(recordPlan('projectEnd', S(25), S(20), null).stopAt).toBeNull()
+    expect(recordPlan('range', S(3), S(20), { in: S(5), out: S(8) })).toEqual({ playFrom: S(3), stopAt: S(8), keep: { in: S(5), out: S(8) } })
+    expect(recordPlan('range', S(3), S(20), { in: S(1), out: S(8) }).playFrom).toBe(0)
+    expect(recordPlan('range', S(3), S(20), null).stopAt).toBeNull() // no range: manual
+  })
+  it('keeps only In..Out of a take, compensating latency', async () => {
+    const { takePlacement } = await import('@core/audio/recording')
+    // Recording started at 3 s (2 s pre-roll before In = 5 s), 6 s long, 50 ms latency.
+    expect(takePlacement(S(3), 50_000, S(6), { in: S(5), out: S(8) })).toEqual({ start: S(5), sourceIn: S(2.05), duration: S(3) })
+    expect(takePlacement(S(3), 0, S(6), null)).toEqual({ start: S(3), sourceIn: 0, duration: S(6) })
+    expect(takePlacement(S(3), 0, S(1), { in: S(5), out: S(8) })).toBeNull()
+  })
+})
