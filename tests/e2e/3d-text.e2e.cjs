@@ -20,6 +20,13 @@ const F = (n) => path.join(SP, n)
 const log = (...a) => console.log('STEP', ...a)
 const W = 640
 const H = 360
+const ff = require('ffmpeg-static')
+const fp = require('@ffprobe-installer/ffprobe').path
+fs.writeFileSync(F('cues.srt'), '1\n00:00:00,500 --> 00:00:02,000\nI love pizza\n\n2\n00:00:02,500 --> 00:00:04,000\nnothing here\n')
+// Stand-in for macOS `say`: a tone whose length follows the text length (so an updated text gives new audio).
+const fakeSay = F('say')
+fs.writeFileSync(fakeSay, `#!/bin/sh\nif [ "$1" = "-v" ] && [ "$2" = "?" ]; then echo "Samantha            en_US    # Hello"; exit 0; fi\nout=""; txt=""; while [ $# -gt 0 ]; do [ "$1" = "-o" ] && out="$2"; [ "$1" = "-f" ] && txt="$2"; shift; done\nn=$(wc -c < "$txt"); d=$(awk "BEGIN{print 0.5+$n/10}")\n"${ff}" -v error -y -f lavfi -i sine=frequency=500:duration=$d -f wav "$out"\n`)
+fs.chmodSync(fakeSay, 0o755)
 const send = (app, cmd) => app.evaluate(({ BrowserWindow }, cmd) => BrowserWindow.getAllWindows()[0].webContents.send('menu:command', cmd), cmd)
 
 /** A copy of a monospace system font renamed so it can't be an installed family (same-length name patch). */
@@ -54,7 +61,7 @@ function makeTestFont() {
   const app = await _electron.launch({
     executablePath: require('electron'),
     args: ['--no-sandbox', '.', `--user-data-dir=${USER_DATA}`],
-    env: { ...process.env, CREATORLAND_CACHE: F('cache'), CREATORLAND_HOME: HOME }
+    env: { ...process.env, CREATORLAND_CACHE: F('cache'), CREATORLAND_HOME: HOME, CREATORLAND_SAY_BIN: fakeSay }
   })
   const win = await app.firstWindow()
   const errors = []
@@ -258,6 +265,110 @@ function makeTestFont() {
   assert.equal((await historyLen()) - h0, 1, 'replace is one undo step')
   await win.waitForSelector('[data-testid="missing-font-notice"]', { state: 'detached' })
   log('missing font ok', replaced)
+
+
+  // ---- Captions: import two cues (the title is removed so frames only show captions).
+  await P(() => { const e = window.__clPreview.editor.getState(); e.apply('clear', (p) => { for (const id of Object.keys(p.clips)) delete p.clips[id] }) })
+  await win.click('.library__tab:has-text("Text")')
+  await app.evaluate(({ dialog }, f) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [f] }) }, F('cues.srt'))
+  await win.click('button[aria-label="Import SRT"]')
+  await win.waitForFunction(() => Object.values(window.__clPreview.editor.getState().project.clips).filter((c) => c.type === 'text').length === 2)
+  const cues = async () => P(() => Object.values(window.__clPreview.editor.getState().project.clips).filter((c) => c.type === 'text').sort((a, b) => a.start - b.start))
+  let cs = await cues()
+
+  // ---- TX-045 automatic emoji: at most one per caption, only where a word fits; one undo step; removable.
+  await win.waitForSelector('[data-testid="caption-emoji-add"]')
+  h0 = await historyLen()
+  await tap('[data-testid="caption-emoji-add"]')
+  cs = await cues()
+  assert.ok(/^I love pizza (🍕|❤️)$/u.test(cs[0].text.content), `pizza caption got its emoji: ${cs[0].text.content}`)
+  assert.equal(cs[1].text.content, 'nothing here', 'no emoji where nothing fits')
+  assert.equal((await historyLen()) - h0, 1, 'one undo step')
+  await tap('[data-testid="caption-emoji-add"]')
+  assert.equal((await cues())[0].text.content, cs[0].text.content, 'never a second emoji')
+  await tap('[data-testid="caption-emoji-remove"]')
+  assert.equal((await cues())[0].text.content, 'I love pizza', 'removed')
+  log('caption emoji ok', cs[0].text.content)
+
+  // ---- TX-056 spell check: text fields are checked and keep the native context menu with suggestions.
+  await P((id) => window.__clPreview.editor.getState().select([id]), cs[0].id)
+  await win.waitForSelector('[data-testid="text-content"]')
+  assert.equal(await win.getAttribute('[data-testid="text-content"]', 'spellcheck'), 'true', 'spellcheck on')
+  const prevented = await win.locator('[data-testid="text-content"]').evaluate((el) => {
+    const ev = new MouseEvent('contextmenu', { bubbles: true, cancelable: true })
+    el.dispatchEvent(ev)
+    return ev.defaultPrevented
+  })
+  assert.equal(prevented, false, 'native menu allowed in text fields')
+  const menu = await app.evaluate(({ BrowserWindow, Menu }) => {
+    const wc = BrowserWindow.getAllWindows()[0].webContents
+    const orig = Menu.buildFromTemplate
+    let tpl = null
+    Menu.buildFromTemplate = (t) => {
+      tpl = t
+      return { popup() {} }
+    }
+    wc.emit('context-menu', { preventDefault() {} }, { isEditable: true, misspelledWord: 'pizzza', dictionarySuggestions: ['pizza', 'piazza'], editFlags: { canCut: true, canCopy: true, canPaste: true }, selectionText: 'pizzza' })
+    Menu.buildFromTemplate = orig
+    return tpl ? tpl.map((i) => i.label || i.role || i.type) : null
+  })
+  assert.ok(menu && menu[0] === 'pizza' && menu[1] === 'piazza' && menu.some((l) => /^Learn spelling/.test(l)) && menu.includes('paste'), `suggestions menu: ${JSON.stringify(menu)}`)
+  log('spell check ok', JSON.stringify(menu))
+
+  // ---- TX-030 speech linked to its caption; editing the text offers "Update speech".
+  await win.click('.library__tab:has-text("AI")')
+  await win.waitForSelector('[data-testid="ai-tts-selected"]')
+  await tap('[data-testid="ai-tts-selected"]')
+  await win.waitForFunction(() => Object.values(window.__clPreview.editor.getState().project.clips).some((c) => c.type === 'audio' && c.ttsSource), null, { timeout: 30000 })
+  const speech0 = await P(() => Object.values(window.__clPreview.editor.getState().project.clips).find((c) => c.type === 'audio' && c.ttsSource))
+  assert.equal(speech0.ttsSource.textClipId, cs[0].id, 'speech linked to the caption')
+  assert.equal(speech0.start, cs[0].start)
+  await win.click('.library__tab:has-text("Text")')
+  await P((id) => window.__clPreview.editor.getState().select([id]), cs[0].id)
+  await win.waitForSelector('[data-testid="speech-link"][data-stale="false"]')
+  await win.fill('[data-testid="text-content"]', 'I really love pizza today')
+  await win.waitForSelector('[data-testid="speech-update"]')
+  await blur()
+  h0 = await historyLen()
+  await tap('[data-testid="speech-update"]')
+  await win.waitForSelector('[data-testid="speech-link"][data-stale="false"]', { timeout: 30000 })
+  const speech1 = await clip(speech0.id)
+  assert.notEqual(speech1.mediaId, speech0.mediaId, 'new audio')
+  assert.equal(speech1.start, speech0.start, 'same start')
+  assert.ok(speech1.duration > speech0.duration, `longer text, longer speech (${speech1.duration} > ${speech0.duration})`)
+  assert.equal((await historyLen()) - h0, 1, 'update speech is one undo step')
+  await undo()
+  assert.equal((await clip(speech0.id)).mediaId, speech0.mediaId, 'undo brings the old speech back')
+  await redo()
+  log('speech update ok')
+
+  // ---- TX-053 soft subtitles: a subtitle stream in the MP4, no captions burned into the frames.
+  await P(() => window.__clPreview.editor.getState().clearSelection())
+  await send(app, 'export')
+  await win.waitForSelector('[data-testid="export-dialog"]')
+  await win.selectOption('[data-testid="export-caption-mode"]', 'soft')
+  await app.evaluate(({ dialog }, p) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: p }) }, F('soft.mp4'))
+  await win.click('[data-testid="export-start"]')
+  const t0 = Date.now()
+  let job
+  while (!(job = await P(async () => (await window.creatorland.export.list()).history.find((j) => j.name === 'soft.mp4')))) {
+    if (Date.now() - t0 > 240000) throw new Error('export timed out')
+    await win.waitForTimeout(500)
+  }
+  assert.equal(job.state, 'done', job.error)
+  const probe = JSON.parse(execFileSync(fp, ['-v', 'error', '-show_streams', '-of', 'json', F('soft.mp4')]).toString())
+  const sub = probe.streams.find((st) => st.codec_type === 'subtitle')
+  assert.ok(sub && sub.codec_name === 'mov_text', `subtitle stream: ${JSON.stringify(probe.streams.map((st) => st.codec_type + ':' + st.codec_name))}`)
+  const srtOut = execFileSync(ff, ['-v', 'error', '-i', F('soft.mp4'), '-map', '0:s:0', '-f', 'srt', '-']).toString()
+  assert.ok(/00:00:00,500 --> 00:00:02,000\r?\nI really love pizza today/.test(srtOut), `subtitle text: ${JSON.stringify(srtOut)}`)
+  // Frame at 1 s: the caption is NOT burned in (the preview renderer does draw it there).
+  const frame = execFileSync(ff, ['-v', 'error', '-ss', '1', '-i', F('soft.mp4'), '-frames:v', '1', '-vf', 'scale=160:90', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'])
+  let bright = 0
+  for (let i = 0; i < frame.length; i += 3) if (frame[i] > 200 && frame[i + 1] > 200 && frame[i + 2] > 200) bright++
+  assert.equal(bright, 0, 'no burned-in caption pixels')
+  const live = (await frameCounts(1_000_000, { white: WHITE })).white.total
+  assert.ok(live > 50, 'the editor still shows the caption')
+  log('soft subtitles ok', sub.codec_name)
 
   // @@MORE@@
 
