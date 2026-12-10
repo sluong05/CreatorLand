@@ -15,7 +15,8 @@ import { restoreAudio, separateAudio } from '@core/audio/operations'
 import { cleanUpSpeech } from '@core/audio/cleanup'
 import { clipSpeechSpans, needsSpeech, speechSeconds } from '@core/audio/speech'
 import { evaluateProperty } from '@core/model/keyframes'
-import type { AudibleClip, Id, Project } from '@core/model/types'
+import type { AudibleClip, AudioChannelMode, Id, Project } from '@core/model/types'
+import { CHANNEL_MODES, clipPanAt } from '@core/audio/envelope'
 import { editorStore, useEditor } from '../../state/editor'
 import { toast } from '../../state/ui'
 import { NumberField } from '../../ui/NumberField'
@@ -62,6 +63,8 @@ export function AudioProperties({ clip, project }: { clip: AudibleClip; project:
   const { local } = clipLocal(clip, playhead)
   const volume = evaluateProperty(clip, 'audio.volume', Math.min(local, Math.max(0, clip.duration - 1))) ?? clip.audio.volume
   const sliderKey = useRef(once())
+  const panKey = useRef(once())
+  const pan = clipPanAt(clip, local)
   const track = project.tracks.find((t) => t.id === clip.trackId)
   const media = project.media[clip.mediaId]
   const hasOwnAudio = clip.type === 'audio' || (!!media?.hasAudio && !clip.audioDetached && !clip.freezeFrame)
@@ -190,6 +193,51 @@ export function AudioProperties({ clip, project }: { clip: AudibleClip; project:
             <Unlink size={13} /> Separate audio
           </button>
         )}
+      </div>
+
+      <div className="prop-section audio-props" data-testid="audio-pan">
+        <div className="prop-section__title">Pan and channels</div>
+        <div className="kf-field">
+          <NumberField
+            label="Pan"
+            value={Math.round(pan * 100)}
+            precision={0}
+            step={5}
+            min={-100}
+            max={100}
+            suffix={pan < -0.005 ? 'L' : pan > 0.005 ? 'R' : ''}
+            onChange={(v, k) => setAnimatedValue(clip.id, 'Pan', 'audio.pan', Math.max(-1, Math.min(1, Math.round(v) / 100)), k)}
+          />
+          <KeyframeButton clip={clip} paths={['audio.pan']} label="Pan" nav={false} />
+        </div>
+        <input
+          type="range"
+          className="audio-props__slider"
+          aria-label="Pan"
+          data-testid="pan-slider"
+          min={-100}
+          max={100}
+          step={1}
+          value={Math.round(pan * 100)}
+          onPointerDown={() => (panKey.current = once())}
+          onDoubleClick={() => setAnimatedValue(clip.id, 'Pan', 'audio.pan', 0, once())}
+          onChange={(e) => setAnimatedValue(clip.id, 'Pan', 'audio.pan', Number(e.target.value) / 100, panKey.current)}
+        />
+        <label className="audio-props__row">
+          <span>Channels</span>
+          <select
+            value={a.channels ?? 'stereo'}
+            aria-label="Channels"
+            data-testid="channel-mode"
+            onChange={(e) => update(clip.id, 'Audio channels', once(), (c) => void (c.audio.channels = e.target.value as AudioChannelMode))}
+          >
+            {CHANNEL_MODES.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.label}
+              </option>
+            ))}
+          </select>
+        </label>
       </div>
 
       <div className="prop-section audio-props" data-testid="audio-cleanup">

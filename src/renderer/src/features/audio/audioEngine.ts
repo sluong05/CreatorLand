@@ -14,7 +14,8 @@ import type { Project } from '@core/model/types'
 import { pieceFetchRange, renderPiece } from '@core/playback/pieceRender'
 import { exportAudioPath, previewPath } from '../preview/render/mediaSource'
 import type { PcmProcessing } from '@shared/ipc'
-import { MixGraph } from './mixGraph'
+import { MixGraph, piecePan } from './mixGraph'
+import { applyChannelMode } from '@core/audio/envelope'
 import { withMeasuredLoudness } from './normalize'
 import { withDetectedSpeech } from './speechDetect'
 import { pcmStore, rangeAcross, type PcmStore } from './pcmStore'
@@ -87,6 +88,9 @@ export function sameMixStructure(a: readonly AudioSegment[], b: readonly AudioSe
     const x = a[i]
     const y = b[i]
     if (x.clip !== y.clip || x.trackId !== y.trackId || x.normalizeGain !== y.normalizeGain) return false
+    // Transition crossfades extend segments without changing the clip.
+    if (x.start !== y.start || x.duration !== y.duration || x.sourceIn !== y.sourceIn) return false
+    if (JSON.stringify([x.xfadeIn, x.xfadeOut]) !== JSON.stringify([y.xfadeIn, y.xfadeOut])) return false
     if (JSON.stringify(x.duck) !== JSON.stringify(y.duck)) return false
   }
   return true
@@ -105,7 +109,8 @@ function schedulePiece(
   minCtxTime: number
 ): AudioBufferSourceNode | null {
   // `rendered` comes from core renderPiece: already reversed / time-stretched as the piece needs.
-  const data = rendered.channels
+  // Channel select (left only, mono, swap...) is applied to the samples, before gain and pan.
+  const data = applyChannelMode(rendered.channels, piece.segment.clip.audio.channels)
   const frames = data[0]?.length ?? 0
   if (frames === 0) return null
   const buf = ctx.createBuffer(2, frames, PCM_SAMPLE_RATE)
@@ -129,7 +134,8 @@ function schedulePiece(
   for (let i = 1; i < curve.length; i++) if (Math.abs(curve[i] - curve[0]) > 1e-5) constant = false
   if (constant) g.gain.value = curve[0]
   else g.gain.setValueCurveAtTime(curve, when, end - when)
-  src.connect(g).connect(dest)
+  src.connect(g)
+  piecePan(ctx, g, piece, fromUs, when, end).connect(dest)
   src.start(when, offset)
   src.stop(end + 0.002)
   return src

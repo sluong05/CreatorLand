@@ -184,6 +184,11 @@ node graph and gain curves as live playback (`features/audio/mixGraph.ts`). e2e 
 | Multitrack audio playback (Web Audio, sample-accurate, any length via PCM cache) | ✅ | e2e: audio clock runs, sources scheduled; offline mix RMS matches source, clip volume, track mute |
 | Speed / reverse in audio playback | ✅ | unit (plan + WSOLA stretch: 440 Hz stays 440 Hz at 0.5×/2×) + e2e (export mix of a ramped clip keeps 1 kHz) |
 | Keep pitch on speed change (on by default) / pitch shift in semitones | ✅ | unit (2× keeps pitch, +12 st doubles it, durations exact); e2e (keep pitch off → pitch follows speed, 1 kHz → ~250 Hz at 0.25×) |
+| Volume line on timeline clips (audio clips and video clips with sound): drag up/down with a dB readout, one undo step; drawn through `audio.volume` keyframes (a drag moves the whole envelope; Shift = fine) | ✅ | unit `tests/core/audioEnvelope.test.ts` (dB↔position mapping, snap to 0 dB) + e2e `tests/e2e/audioenvelope.e2e.cjs` (real mouse drag to -6 dB → mix -6 dB, undo label, keyframed envelope shifted) |
+| Fade handles at the clip's top corners (frame-snapped, fades never overlap), ramps drawn on the clip | ✅ | unit (fade math) + e2e (drag 1 s → fadeIn 1,000,000 µs, shown in Properties, mix and exported WAV match the linear fade shape) |
+| Waveform on clips follows the envelope (volume keys × fades × normalization) | ✅ | e2e: 1 s fade-in waveform rises from (almost) nothing |
+| Audio crossfade under video transitions (equal-power; clips extended into their source handles, dip to/from the cut when there is no handle) | ✅ | unit (spans, handles, keys on clip time, muted side, reversed clips) + e2e (constant RMS through a 1 s dissolve in the mix and in the exported WAV; each side at -3 dB at the cut) |
+| Pan (-100 L … 100 R, keyframable) and channel select (stereo / left only / right only / mono mix / swap) | ✅ | unit (StereoPannerNode twin, channel matrices, migration defaults) + e2e (L-tone file: left only gives equal L/R, pan -1 silences R, pan keyframes in the mix and exported WAV) |
 
 ## 9–11. Video controls, text, transitions, effects
 

@@ -1,0 +1,71 @@
+/* Volume line + fade handles over audible timeline clips (features/timeline/ClipAudioEnvelope.tsx). */
+.clip-env {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 2px;
+  bottom: 2px;
+}
+.clip-env--under {
+  top: 64%;
+  bottom: 0;
+}
+.clip-env__svg {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+.clip-env__line {
+  fill: none;
+  stroke: var(--warn);
+  stroke-width: 1.5px;
+  opacity: 0.85;
+}
+.clip-env:hover .clip-env__line,
+.clip-env.is-dragging .clip-env__line {
+  opacity: 1;
+  stroke-width: 2px;
+}
+.clip-env__fade {
+  fill: rgba(0, 0, 0, 0.32);
+  stroke: none;
+}
+.clip-env__fade-handle {
+  position: absolute;
+  top: -1px;
+  width: 10px;
+  height: 10px;
+  margin-left: -5px;
+  border-radius: 50%;
+  background: var(--text-0);
+  border: 1px solid var(--bg-0);
+  box-sizing: border-box;
+  cursor: ew-resize;
+  z-index: 2;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.clip-env__fade-handle.is-set,
+.clip:hover .clip-env__fade-handle,
+.clip.is-selected .clip-env__fade-handle,
+.clip-env.is-dragging .clip-env__fade-handle {
+  opacity: 1;
+}
+.clip-env__tip {
+  position: fixed;
+  z-index: 50;
+  transform: translate(-50%, calc(-100% - 6px));
+  padding: 2px 6px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-overlay);
+  color: var(--text-0);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.lane.is-locked .clip-env__fade-handle {
+  display: none;
+}

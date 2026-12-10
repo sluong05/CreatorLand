@@ -2,8 +2,10 @@
  * The Web Audio node graph behind the mix, shared by live playback and the
  * offline (export) render so both sound identical:
  *
- *   piece source ─► piece gain (clipGainAt curve: volume, keyframes, fades,
- *   normalization, ducking) ─► clip chain (EQ biquads, one per clip so filter
+ *   piece source (channel select applied to the samples) ─► piece gain
+ *   (clipGainAt curve: volume, keyframes, fades, transition crossfades,
+ *   normalization, ducking) ─► piece pan (StereoPannerNode, only when the clip
+ *   is panned; keyframable) ─► clip chain (EQ biquads, one per clip so filter
  *   state is continuous across pieces) ─► track bus (track volume)
  *   ─► master (master volume) ─► soft clipper (core/audio/limiter.ts: transparent
  *   below -1 dBFS, smooth knee above, so 50x clip boosts don't clip harshly)
@@ -14,6 +16,8 @@
  * track bus for the mixer's meters.
  */
 import type { AudioSegment } from '@core/composition/resolve'
+import { clipHasPan, clipPanAt } from '@core/audio/envelope'
+import { gainCurve, type AudioPiece } from '@core/playback/audioPlan'
 import { SOFT_CLIP_RANGE, softClipCurve } from '@core/audio/limiter'
 import type { EqBand, Id } from '@core/model/types'
 
@@ -129,4 +133,25 @@ export function buildEq(ctx: BaseAudioContext, bands: readonly EqBand[]): Biquad
     f.Q.value = b.q
     return f
   })
+}
+
+/**
+ * Pan stage of one piece: returns `input` itself when the clip isn't panned,
+ * otherwise a StereoPannerNode fed by it whose pan follows the clip's
+ * `audio.pan` (+ keyframes) over [when, end] (context seconds) from timeline
+ * time `fromUs`. Same for live playback and the offline export mix.
+ */
+export function piecePan(ctx: BaseAudioContext, input: AudioNode, piece: AudioPiece, fromUs: number, when: number, end: number): AudioNode {
+  const clip = piece.segment.clip
+  if (!clipHasPan(clip)) return input
+  const seg = piece.segment
+  const clipStart = seg.clipStart ?? seg.start
+  const curve = gainCurve(piece, fromUs, (_s, t) => clipPanAt(clip, t - clipStart))
+  const pan = ctx.createStereoPanner()
+  let constant = true
+  for (let i = 1; i < curve.length; i++) if (Math.abs(curve[i] - curve[0]) > 1e-5) constant = false
+  if (constant || end - when <= 1e-4) pan.pan.value = curve[0]
+  else pan.pan.setValueCurveAtTime(curve, when, end - when)
+  input.connect(pan)
+  return pan
 }

@@ -51,4 +51,11 @@ function fillOptionalDefaults(doc: Record<string, unknown>): void {
     const d = maskWithDefaults(m as unknown as Mask)
     for (const k of ['expansion', 'sides', 'innerRadius', 'text', 'fontFamily', 'bold', 'points', 'closed'] as const) if (m[k] === undefined) m[k] = d[k]
   }
+  // Audio pan / channel select (AU-055).
+  for (const c of Object.values(clips) as { audio?: Record<string, unknown> }[]) {
+    const a = c?.audio
+    if (!a || typeof a !== 'object') continue
+    if (typeof a.pan !== 'number') a.pan = 0
+    if (typeof a.channels !== 'string') a.channels = 'stereo'
+  }
 }

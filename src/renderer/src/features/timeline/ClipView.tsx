@@ -13,6 +13,9 @@ import { previewSourcePath } from '@core/model/mediaPaths'
 import { displayLevel, peaksForSpan, useThumbnails, useWaveform, type ThumbStrip } from './clipVisuals'
 import { toX } from './geometry'
 import { ClipKeyframes } from './ClipKeyframes'
+import { ClipAudioEnvelope } from './ClipAudioEnvelope'
+import { clipEnvelopeGain } from '@core/audio/envelope'
+import { findLoudness, normalizeGain } from '@core/audio/loudness'
 import { useTimelineUi } from './timelineUi'
 import { editorStore } from '../../state/editor'
 import { toast } from '../../state/ui'
@@ -100,7 +103,8 @@ function WaveformCanvas({ clip, media, pps, view0, view1, className }: { clip: V
   const t1 = Math.min(clip.start + clip.duration, view1)
   const left = toX(t0 - clip.start, pps)
   const width = Math.max(0, Math.round(toX(t1 - t0, pps)))
-  const gain = Math.min(50, Math.max(0, clip.audio.volume))
+  // The waveform follows the clip envelope (volume keys × fades × normalization, AU-042).
+  const norm = normalizeGain(clip.audio.normalizeLufs, findLoudness(media, clip))
   useEffect(() => {
     const cv = ref.current
     if (!cv || !wave || width <= 0) return
@@ -117,11 +121,13 @@ function WaveformCanvas({ clip, media, pps, view0, view1, className }: { clip: V
     const cols = peaksForSpan(wave, s0, s1, width)
     ctx.fillStyle = 'rgba(255,255,255,0.55)'
     const mid = h / 2
+    const usPerPx = (t1 - t0) / width
     for (let x = 0; x < width; x++) {
+      const gain = Math.min(50, clipEnvelopeGain(clip, t0 + (x + 0.5) * usPerPx - clip.start) * norm)
       const a = displayLevel(cols[x] * gain) * mid
       ctx.fillRect(x, mid - a, 1, Math.max(1, a * 2))
     }
-  }, [wave, width, t0, t1, clip, media, gain])
+  }, [wave, width, t0, t1, clip, media, norm])
   if (!wave || width <= 0) return null
   return <canvas ref={ref} className={className} style={{ left, width }} />
 }
@@ -156,6 +162,7 @@ function ClipViewImpl({ clip, media, pps, view0, view1, height, selected, onPoin
       {'speed' in clip && clip.speed !== 1 && <span className="clip__badge">{clip.speed}×</span>}
       {'reverse' in clip && clip.reverse && <span className="clip__badge">Reverse</span>}
       {media?.missing && <span className="clip__badge clip__badge--warn">Missing media</span>}
+      {hasWave && <ClipAudioEnvelope clip={clip as VideoClip | AudioClip} pps={pps} view0={view0} view1={view1} under={clip.type === 'video'} />}
       {selected && <ClipKeyframes clip={clip} pps={pps} />}
       <div className="clip__handle clip__handle--end" onPointerDown={(e) => onPointerDown(e, clip, 'trim-end')} />
     </div>

@@ -17,6 +17,7 @@ import { createDuckEnvelope, DEFAULT_DUCKING, duckGain, type DuckEnvelope } from
 import { clipSpeechSpans } from '../audio/speech'
 import { activeBands } from '../audio/eq'
 import { findLoudness, normalizeGain } from '../audio/loudness'
+import { crossfadeGain, fadeGain, type CrossfadeSpan } from '../audio/envelope'
 import { curvedSourceOffset, instantSpeed } from '../speed/speedCurve'
 import { DEFAULT_SHUTTER, frameMix, motionBlurSamples, shutterDuration, type FrameMixEntry, type LayerMotionBlur } from './temporal'
 import { clipEnd, isVisualTrackKind } from '../model/queries'
@@ -694,6 +695,17 @@ export interface AudioSegment {
   /** Voice enhance amount 0..1 applied to the decoded source after denoise (null = off). */
   enhance: number | null
   clip: AudibleClip
+  /**
+   * The clip's own timeline start / duration. Differ from `start` / `duration`
+   * when a transition crossfade extends the segment into the clip's source
+   * handles (AU-006). Keyframes are evaluated against the clip; fades against
+   * the (extended) segment. Omitted = same as the segment.
+   */
+  clipStart?: Micros
+  clipDuration?: Micros
+  /** Equal-power ramps under video transitions (core/audio/envelope.ts `crossfadeGain`). */
+  xfadeIn?: CrossfadeSpan | null
+  xfadeOut?: CrossfadeSpan | null
 }
 
 /**
@@ -747,24 +759,89 @@ export function resolveAudio(p: Project): AudioSegment[] {
         eq: activeBands(c.audio.eq ?? []),
         denoise: c.audio.denoise?.enabled ? clamp(c.audio.denoise.strength, 0, 1) : null,
         enhance: c.audio.voiceEnhance?.enabled ? clamp(c.audio.voiceEnhance.amount, 0, 1) : null,
-        clip: c
+        clip: c,
+        clipStart: c.start,
+        clipDuration: c.duration
       })
     }
   }
+  applyTransitionCrossfades(p, out)
   return out.sort((a, b) => a.start - b.start)
+}
+
+/** Clips farther apart than this (µs) at a transition are not crossfaded. */
+const XFADE_ADJACENT_TOLERANCE = 1000
+
+/**
+ * Timeline µs of unused source after (`after`) or before a clip, usable to
+ * extend its audio. Clips without timed media (images, text...) aren't limited.
+ */
+function sourceHandle(p: Project, clip: Clip, after: boolean): Micros {
+  if (clip.type !== 'video' && clip.type !== 'audio') return Infinity
+  if (clip.reverse || clip.speed <= 0 || clip.speedCurve || (clip.type === 'video' && clip.freezeFrame)) return 0
+  if (!after) return Math.max(0, Math.floor(clip.sourceIn / clip.speed))
+  const total = p.media[clip.mediaId]?.duration ?? 0
+  return Math.max(0, Math.floor((total - (clip.sourceIn + clip.duration * clip.speed)) / clip.speed))
+}
+
+/**
+ * Audio crossfades under video transitions (AU-006). The pictures blend over
+ * the transition window centred on the cut; the sound should too. The
+ * outgoing clip is extended past the cut and the incoming one starts before
+ * it, using unused source media ("handles") on each side, limited to the
+ * window, and both ramp with equal-power curves over the shared span. With no
+ * handle on either side the clips fade out to / in from the cut instead.
+ */
+function applyTransitionCrossfades(p: Project, segs: AudioSegment[]): void {
+  const transitions = Object.values(p.transitions ?? {})
+  if (!transitions.length) return
+  const byClip = new Map(segs.map((s) => [s.clipId, s]))
+  for (const tr of transitions) {
+    const w = transitionWindow(tr, p)
+    const fromClip = p.clips[tr.fromClipId]
+    const toClip = p.clips[tr.toClipId]
+    if (!w || !fromClip || !toClip || w.end <= w.start) continue
+    if (Math.abs(clipEnd(fromClip) - w.cut) > XFADE_ADJACENT_TOLERANCE) continue
+    const a = byClip.get(tr.fromClipId)
+    const b = byClip.get(tr.toClipId)
+    if (!a && !b) continue
+    // Already extended by another transition on the same edge (shouldn't happen): leave it.
+    if ((a && a.xfadeOut) || (b && b.xfadeIn)) continue
+    // Spans come from both clips (audible or not), so muting one side doesn't move the other's ramp.
+    const R = Math.min(w.end - w.cut, sourceHandle(p, fromClip, true))
+    const L = Math.min(w.cut - w.start, sourceHandle(p, toClip, false))
+    if (L + R > 0) {
+      const span = { start: w.cut - L, end: w.cut + R }
+      if (a) {
+        a.duration += R
+        a.xfadeOut = span
+      }
+      if (b) {
+        b.start -= L
+        b.sourceIn = Math.max(0, b.sourceIn - Math.round(L * b.speed))
+        b.duration += L
+        b.xfadeIn = span
+      }
+    } else {
+      if (a) a.xfadeOut = { start: w.start, end: w.cut }
+      if (b) b.xfadeIn = { start: w.cut, end: w.end }
+    }
+  }
 }
 
 /**
  * Per-clip gain at timeline time `t`: volume (+ keyframes) × fades ×
- * normalization × auto-ducking. Excludes track and master gain.
+ * transition crossfades × normalization × auto-ducking. Excludes track and
+ * master gain.
  */
 export function clipGainAt(seg: AudioSegment, t: Micros): number {
   const local = t - seg.start
   if (local < 0 || local >= seg.duration) return 0
-  let g = (evaluateProperty(seg.clip, 'audio.volume', local) ?? 1) * seg.normalizeGain
-  if (seg.fadeIn > 0 && local < seg.fadeIn) g *= local / seg.fadeIn
-  const remaining = seg.duration - local
-  if (seg.fadeOut > 0 && remaining < seg.fadeOut) g *= remaining / seg.fadeOut
+  const clipDur = seg.clipDuration ?? seg.duration
+  const clipLocal = clamp(t - (seg.clipStart ?? seg.start), 0, Math.max(0, clipDur - 1))
+  let g = (evaluateProperty(seg.clip, 'audio.volume', clipLocal) ?? 1) * seg.normalizeGain
+  g *= fadeGain(local, seg.duration, seg.fadeIn, seg.fadeOut)
+  if (seg.xfadeIn || seg.xfadeOut) g *= crossfadeGain(seg, t)
   if (seg.duck) g *= duckGain(seg.duck, t)
   return Math.max(0, g)
 }
