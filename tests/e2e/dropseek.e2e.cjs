@@ -206,7 +206,7 @@ const US = 1_000_000
   log('ruler seek ok')
 
   // ---------- 11. Fullscreen preview button ----------
-  await win.click('button[aria-label="Fullscreen preview"]')
+  await win.click('button.preview__fullscreen')
   await win.waitForFunction(() => document.fullscreenElement?.classList.contains('preview__stage'), null, { timeout: 5000 })
   // The canvas grows to the fullscreen stage.
   await win.waitForFunction(() => document.querySelector('[data-testid="preview-canvas"]').getBoundingClientRect().height > 600, null, { timeout: 5000 })
