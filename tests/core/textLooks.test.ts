@@ -195,3 +195,21 @@ describe('keyframed text properties (TX-027)', () => {
     expect(textPropsAt(clip, 0)).toBe(clip.text)
   })
 })
+
+describe('persistence of the new text fields', () => {
+  it('survives a JSON round trip and validates', async () => {
+    const { validateProject } = await import('@core/index')
+    const { p, clip } = textProject('Game set match')
+    clip.text.gradient = { colors: ['#ff0000', '#0000ff'], angle: 45 }
+    clip.text.extraStrokes = [{ color: '#00ff00', width: 0.05 }]
+    clip.text.glow = { color: '#ff00ff', radius: 0.3, strength: 0.8 }
+    clip.text.bubble = { kind: 'speech', fill: '#ffffff', stroke: '#000000', strokeWidth: 0.05, padding: 0.4, tail: -0.3 }
+    clip.text.words = [{ text: 'Game', start: 0, end: 10, emphasis: true }, { text: 'set', start: 10, end: 20 }, { text: 'match', start: 20, end: 30 }]
+    clip.visual.animationIn = { preset: 'scramble', duration: S(1) }
+    addKeyframes(p, clip.id, ['text.color'], 0)
+    const back = JSON.parse(JSON.stringify(p))
+    expect(validateProject(back)).toEqual([])
+    expect(back.clips[clip.id].text).toEqual(clip.text)
+    expect(back.clips[clip.id].keyframes['text.color'][0].value).toBe(0xffffff)
+  })
+})

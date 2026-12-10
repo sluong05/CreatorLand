@@ -468,6 +468,36 @@ Hardware encoders for export: `h264_videotoolbox`/`hevc_videotoolbox` (Apple Sil
   `offset`. `insertTemplate` places rows on text tracks above whatever is visible then, in order,
   and groups the clips; `templateFromClips` saves a selection; built-ins in `BUILT_IN_TEMPLATES`.
 
+### 5b-2. Text looks, per-letter animation and caption tools (batch 2, stream 2a)
+
+- **Looks** (`core/text/textLook.ts`): optional `TextProps.gradient`, `extraStrokes`, `glow`,
+  `bubble`, `emphasisColor`. `drawText.ts` paints every text path (straight lines, curved glyphs,
+  animated words, per-letter animation, one-word captions) through one painter (`paintText`): glow
+  passes (fill + spread stroke with a zero-offset shadow, blur scaled to device px), outline rings
+  outermost first (`strokePasses`), then the fill (colour or a block-space linear gradient). Bubbles
+  are drawn behind the box from the measured block (`bubbleBody`), so they grow with the text.
+  `TEXT_STYLE_PRESETS` are style-only (`STYLE_KEYS`; `applyTextStyle` never touches content, words,
+  wrap, anchor or curve). Saved styles: `main/text/styleStore.ts` → `userData/text-styles.json`
+  (`textStyles:*` IPC), `kind: 'caption'` entries also carry a `wordStyle`.
+- **Per-letter In/Out** (`core/text/charAnim.ts`): `AnimationPreset`s `chars-*`, `typewriter-cursor`,
+  `scramble`, `words-slide` move glyphs, not the layer (`presetAt` returns rest). The resolver puts
+  `textCharAnim {preset, progress, entering}` on the layer; the drawer lays out glyphs and asks
+  `glyphLook` (pure, deterministic scramble) for each, so preview and export frames match.
+- **Text keyframes** (`core/text/textKeyframes.ts`): `text.fontSize|letterSpacing|lineHeight|stroke.width|
+  background.opacity` and colours `text.color|text.stroke.color`. Colour paths are listed in
+  `COLOR_KEYFRAME_PATHS` (`core/model/keyframes.ts`): `getPath`/`setPath` read/write them as packed
+  0xRRGGBB and `evaluateProperty` interpolates per channel. The resolver hands the drawer
+  `textPropsAt(clip, local)` and measures that, so animated size/spacing also resize the box.
+- **Canvas editing**: double-click a text layer → `InlineTextEditor` (a transparent textarea in a
+  `foreignObject` that follows the layer box; one merge key per session). Text side handles write
+  `text.wrapWidth` (gesture `wrap` in `CanvasOverlay`).
+- **Captions** (`core/text/captionTools.ts`, `subtitleFormats.ts`): `clearCaptionsInRange` (replace on
+  regenerate), `setCueTiming` (list time fields, clamped by neighbours), `Track.linkCaptionPositions`
+  (default on for subtitle tracks; a canvas move on one cue calls `propagateCaptionMove`), platform
+  `SAFE_AREAS`, keyword highlight (`CaptionWord.emphasis`, `pickKeywords` heuristic; `retimeWords`
+  keeps marks), VTT/ASS/LRC/TXT parsers, SRT/VTT/TXT serializers, export-dialog sidecar
+  (`subtitles:writeSidecar`, top visible caption track, re-based to the export range).
+
 ## 5c. Offline AI tools (`src/main/ai`, `src/core/ai`, `features/ai`)
 
 Auto captions, text to speech, voice changer, background removal (people) and auto reframe.
