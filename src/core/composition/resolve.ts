@@ -112,6 +112,8 @@ export interface VisualLayer {
   mediaId?: Id
   /** For video: the source time (µs) to display. */
   sourceTime?: Micros
+  /** Animated images: time (µs) into one loop of the animation to display (core/model/types.ts `MediaAsset.animation`). */
+  imageTime?: Micros
   /** For stabilized video: how the picture moves inside its box at this frame (core/stabilize). */
   stabilize?: StabilizeTransform
   /**
@@ -178,6 +180,13 @@ export interface ResolveOptions {
 // ---------------------------------------------------------------------------
 // Source time mapping
 // ---------------------------------------------------------------------------
+
+/** Time into an animated image's loop at clip-local time `local` (it loops for as long as the clip lasts). */
+export function animatedImageTime(local: Micros, loop: Micros): Micros {
+  if (!(loop > 0)) return 0
+  const t = Math.round(local) % Math.round(loop)
+  return t < 0 ? t + Math.round(loop) : t
+}
 
 /**
  * Source-media time shown/heard at timeline time `t` for a media clip.
@@ -601,6 +610,8 @@ function buildLayer(p: Project, clip: VisualClip, t: Micros, z: number, opts: Re
     }
   } else if (clip.type === 'image') {
     layer.mediaId = clip.mediaId
+    const animated = p.media[clip.mediaId]?.animation
+    if (animated && animated.frames > 1 && animated.duration > 0) layer.imageTime = animatedImageTime(local, animated.duration)
   } else if (clip.type === 'text') {
     layer.text = clip.text
     layer.textReveal = anim.reveal

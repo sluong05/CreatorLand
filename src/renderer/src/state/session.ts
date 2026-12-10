@@ -20,6 +20,7 @@ import { toast } from './ui'
 import { api, isDesktop } from '../platform/api'
 import { isVideoPlayable, startMediaJob } from '../features/library/mediaJobs'
 import { autosaveFileMs } from '../features/settings/appPrefs'
+import { animatedMimeFor, probeAnimation } from '../features/preview/render/animatedImage'
 
 export const RECOVERY_MS = 5_000
 export const AUTOSAVE_FILE_MS = 30_000
@@ -189,6 +190,11 @@ export function loadOpened(o: OpenedProject, opts: { dirty?: boolean } = {}): vo
   useSession.setState({ view: 'editor', hasProject: true })
   if (o.missing) toast(`${o.missing} media file${o.missing > 1 ? 's are' : ' is'} missing. Relink from the Media panel.`, 'error')
   if (o.relinked) toast(`Found ${o.relinked} moved media file${o.relinked > 1 ? 's' : ''} next to the project`, 'info')
+  // Animated GIF / WebP from projects saved before animation support: measure them now.
+  for (const m of Object.values(o.project.media)) {
+    const mime = m.kind === 'image' && !m.missing && !m.animation ? animatedMimeFor(m.path) : null
+    if (mime) void probeAnimation(api.media.urlFor(m.path), mime).then((a) => a && editorStore.getState().patchMedia(m.id, { animation: a }))
+  }
   // Regenerate conversions that were lost (e.g. cache cleared, project from another Mac).
   for (const m of Object.values(o.project.media)) {
     if (m.missing || m.convertedPath || !m.conversionNote) continue

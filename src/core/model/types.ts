@@ -137,6 +137,12 @@ export interface MediaAsset {
   beats?: BeatAnalysis | null
   /** Detected speech of the audio (core/audio/speech.ts), for speech-driven ducking. Derived data. */
   speech?: SpeechAnalysis | null
+  /**
+   * Animated image (GIF / WebP with more than one frame): frame count and the
+   * length of one loop in µs. Image clips play it in a loop (see resolve.ts
+   * `imageTime`). Absent = a still image.
+   */
+  animation?: { frames: number; duration: Micros }
 }
 
 export interface SpeechAnalysis {
