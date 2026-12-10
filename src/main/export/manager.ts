@@ -999,14 +999,15 @@ export class ExportManager {
     if (!stdin || stdin.destroyed) throw new Error(this.ffmpegError(rt, null))
     if (!(data instanceof Uint8Array)) throw new Error('Invalid frame')
     const store = rt.frameStore
-    const storeFull = store ? !this.storeFrame(store, data) : false
+    // Listen for the store's 'drain' right away: it can fire while we wait for the encoder.
+    const storeDrained = store && !this.storeFrame(store, data) ? Promise.race([once(store.proc.stdin!, 'drain'), store.exit]) : null
     if (!stdin.write(data)) {
       await Promise.race([once(stdin, 'drain'), rt.ffmpegExit])
       await Promise.resolve() // let the exit handler decide between retry and failure first
       if (rt.restart) return 'restart'
     }
     if (store && rt.frameStore === store) {
-      if (storeFull) await Promise.race([once(store.proc.stdin!, 'drain'), store.exit])
+      if (storeDrained) await storeDrained
       if (--store.remaining === 0) await this.finishFrameStore(rt, store)
     }
     rt.job.framesDone += 1
