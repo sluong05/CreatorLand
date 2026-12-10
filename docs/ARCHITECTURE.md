@@ -365,6 +365,17 @@ piece source (audioPlan piece, PCM buffer [+ stretch/pitch: speed thread])
   keyframes on clip time; fades follow the extended segment. Overlapping clips on one audio
   track are still not allowed (tracks stay non-overlapping); crossfade audio by putting clips on
   two tracks with fades.
+- Transition handles for video (TR-014): `transitionClock` takes the clip's handle
+  (`videoHandle`, the same `sourceHandle` the audio uses; 0 for reverse / speed-curve / freeze /
+  derived-render clips or clips not touching the cut). The picture plays at 1x into the handle,
+  so a transition's picture and its audio crossfade show/hear the same source time. With a
+  partial or no handle it plays 1x while footage lasts, then eases to a stop on the last
+  available frame. `ClipClock.source` (clip-local, may be < 0 or > duration) drives
+  `VisualLayer.sourceTime`; `local` stays in the clip for keyframes. `videoSourceTimeAt` serves
+  preview pre-roll and motion blur. Direct export renders the window from the same frames.
+- Loop playback (UI-019): `previewSettings.loop` (persisted); `Playback.tick` asks
+  `core/playback/loop.ts playbackBoundary` where to stop or restart (In/Out range if set, else
+  the timeline) and re-anchors the clock there.
 - `MixGraph` builds this for both the live `AudioEngine` and `mixAudioOffline`. Track and master
   volume live on bus nodes, so `AudioEngine.update` only moves faders (no rescheduling) when an
   edit changes nothing but track/master volume (`sameMixStructure`).

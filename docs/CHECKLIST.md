@@ -532,3 +532,13 @@ export read the same thing. E2E: `tests/e2e/motion.e2e.cjs` drives each feature 
 | One file per selected clip / per marker section | ✅ | unit; e2e (3 files, right durations) |
 | Keep editing during export | ✅ | e2e (edit mid-export does not change the file) |
 | All-intra proxies (Settings; automatic for multicam angles) | ✅ | unit args; e2e (GOP 1, seek median ~8 ms vs ~16 ms) |
+
+## 4A. Timeline fixes (batch 4, stream 4a)
+
+| Item | Status | Tests |
+|---|---|---|
+| Transitions use footage beyond the cut (handles) at 1x; ease only without footage (TR-014) | ✅ | unit transitionHandles; e2e timeline4a (flashes in handles), transitions |
+| Picture and sound in sync through transitions (AU-006) | ✅ | unit (layer vs audio source time); e2e timeline4a (flash/click offsets, fast + frame export) |
+| Loop playback: In/Out range or whole timeline; ⌘⇧L, transport button, Playback menu; persists (UI-019) | ✅ | unit loopPlayback; e2e timeline4a |
+| Crop submenu in the clip right-click menu (KB-043) | ✅ | e2e timeline4a |
+| ⌥-drop library media onto a main-track clip = Replace, with hint (TL-047) | ✅ | unit replaceDrop; e2e timeline4a |
