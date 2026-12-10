@@ -19,6 +19,7 @@ import { importMediaFromDialog } from '../features/library/importMedia'
 import { useExport } from '../features/export/exportStore'
 import { deleteSelectedKeyframes } from '../features/keyframes/keyframeState'
 import { copyAttributes, requestPasteAttributes } from '../features/attributes/attributesState'
+import { applySelectedTransitionToAll, removeSelectedTransition } from '../features/timeline/transitionActions'
 import { goHome, newProject, openProject, packageProject, saveAsTemplate, saveProject, saveProjectAs, useSession } from '../state/session'
 import { deleteSelectedGap, isTimelineCommand, runTimelineCommand, timelineCommandLabels } from './timelineCommands'
 
@@ -91,7 +92,8 @@ export const commandLabels: Record<CommandId, string> = {
   shortcutsDialog: 'Keyboard shortcuts…',
   ...timelineCommandLabels,
   copyAttributes: 'Copy attributes',
-  pasteAttributes: 'Paste attributes…'
+  pasteAttributes: 'Paste attributes…',
+  applyTransitionToAll: 'Apply selected transition to all cuts on its track'
 }
 
 /** UI-level requests that a panel handles (it knows its own size/DOM). */
@@ -156,10 +158,12 @@ export function runCommand(cmd: CommandId): void {
     case 'delete':
       if (deleteSelectedKeyframes()) return
       if (deleteSelectedGap()) return
+      if (!st.selection.clipIds.length && st.selection.transitionId) return removeSelectedTransition()
       // In ripple mode a plain delete closes the gap too.
       if (st.selection.clipIds.length) report(st.deleteSelection(st.rippleMode))
       return
     case 'rippleDelete':
+      if (!st.selection.clipIds.length && st.selection.transitionId) return removeSelectedTransition()
       if (st.selection.clipIds.length) report(st.deleteSelection(true))
       return
     case 'selectAll':
@@ -225,6 +229,8 @@ export function runCommand(cmd: CommandId): void {
       return copyAttributes()
     case 'pasteAttributes':
       return requestPasteAttributes()
+    case 'applyTransitionToAll':
+      return applySelectedTransitionToAll()
   }
 }
 

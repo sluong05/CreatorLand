@@ -23,6 +23,7 @@ import { renameClip } from '../timeline/ClipView'
 import { isBlurRegion } from '@core/timeline/blurRegion'
 import { BlurRegionSection } from './BlurRegionSection'
 import { MultiClipProperties } from '../attributes/MultiClipProperties'
+import { TransitionProperties } from '../effects/TransitionProperties'
 
 
 function updateClip(id: Id, label: string, key: string, fn: (c: Clip) => void) {
@@ -289,6 +290,20 @@ export function PropertiesPanel() {
   const project = useEditor((s) => s.project)
   const selection = useEditor((s) => s.selection.clipIds)
   const clip = selection.length === 1 ? project.clips[selection[0]] : undefined
+  const transitionId = useEditor((s) => s.selection.transitionId ?? null)
+  const transition = !selection.length && transitionId ? project.transitions[transitionId] : undefined
+  if (transition) {
+    return (
+      <section className="panel properties" aria-label="Properties">
+        <div className="panel__header">
+          <span className="panel__title">Transition</span>
+        </div>
+        <div className="properties__body">
+          <TransitionProperties tr={transition} project={project} />
+        </div>
+      </section>
+    )
+  }
   return (
     <section className="panel properties" aria-label="Properties">
       <div className="panel__header">

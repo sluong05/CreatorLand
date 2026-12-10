@@ -33,6 +33,8 @@ export function Card({
   badge,
   onHover,
   thumbNode,
+  drag,
+  onContextMenu,
   children
 }: {
   title: string
@@ -45,6 +47,9 @@ export function Card({
   onHover?(on: boolean): void
   /** Replaces the image (e.g. an animated canvas while hovered). */
   thumbNode?: React.ReactNode
+  /** Makes the card draggable onto the timeline (features/effects/assetDrag.ts). */
+  drag?: { draggable: true; onDragStart(e: React.DragEvent): void; onDragEnd(): void }
+  onContextMenu?(e: React.MouseEvent): void
   children?: React.ReactNode
 }) {
   return (
@@ -56,6 +61,8 @@ export function Card({
       onMouseLeave={onHover && (() => onHover(false))}
       data-testid={testId}
       title={title}
+      {...drag}
+      onContextMenu={onContextMenu}
     >
       <span className="fx-card__thumb">
         {thumbNode ?? (thumb ? <img src={thumb} alt="" draggable={false} /> : children)}

@@ -24,7 +24,8 @@ const GROUPS: { title: string; cmds: CommandId[] }[] = [
   { title: 'Editing', cmds: ['split', 'freezeFrame', 'insertAtPlayhead', 'delete', 'rippleDelete', 'duplicate', 'copy', 'cut', 'paste', 'selectAll', 'deselect', 'addMarker', 'undo', 'redo'] },
   { title: 'Timeline', cmds: ['zoomIn', 'zoomOut', 'zoomToFit', 'toggleRipple', 'toggleSnapping'] },
   { title: 'Project', cmds: ['import', 'save', 'export', 'shortcutsDialog'] },
-  { title: 'Trim, range, shuttle & main track', cmds: ['deleteLeft', 'deleteRight', 'markIn', 'markOut', 'clearRange', 'playRange', 'shuttleReverse', 'shuttleStop', 'shuttleForward', 'toggleMagnet', 'toggleLinkage', 'renameClip', 'separateAudio'] }
+  { title: 'Trim, range, shuttle & main track', cmds: ['deleteLeft', 'deleteRight', 'markIn', 'markOut', 'clearRange', 'playRange', 'shuttleReverse', 'shuttleStop', 'shuttleForward', 'toggleMagnet', 'toggleLinkage', 'renameClip', 'separateAudio'] },
+  { title: 'Transitions', cmds: ['applyTransitionToAll'] }
 ]
 
 export function ShortcutsDialog() {

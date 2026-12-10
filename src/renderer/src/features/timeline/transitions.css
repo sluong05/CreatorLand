@@ -1,0 +1,82 @@
+/* Transitions on the timeline (TransitionBadges.tsx) and library drop targets (TimelinePanel). */
+.tr-badge {
+  position: absolute;
+  top: 50%;
+  height: 18px;
+  margin-top: -9px;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  border-radius: 9px;
+  border: 1px solid color-mix(in srgb, var(--text-0) 55%, transparent);
+  background: color-mix(in srgb, var(--bg-0) 55%, transparent);
+  color: var(--text-0);
+  cursor: pointer;
+  backdrop-filter: blur(2px);
+  box-sizing: border-box;
+}
+.tr-badge:hover {
+  border-color: var(--text-0);
+  background: color-mix(in srgb, var(--bg-0) 35%, transparent);
+}
+.tr-badge.is-selected {
+  border: 2px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 30%, var(--bg-0));
+}
+.tr-badge__icon {
+  flex: none;
+  pointer-events: none;
+}
+.tr-badge__label {
+  font-size: 10px;
+  line-height: 1;
+  pointer-events: none;
+  white-space: nowrap;
+}
+.tr-badge__edge {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  width: 6px;
+  cursor: ew-resize;
+}
+.tr-badge__edge--start {
+  left: -2px;
+}
+.tr-badge__edge--end {
+  right: -2px;
+}
+.tr-badge.is-selected .tr-badge__edge {
+  background: var(--accent);
+  border-radius: 3px;
+}
+
+/* Library drag over the timeline: the cut, clip or spot the drop goes to. */
+.drop-cut {
+  position: absolute;
+  z-index: 6;
+  width: 4px;
+  margin-left: -2px;
+  border-radius: 2px;
+  background: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-glow);
+  pointer-events: none;
+}
+.drop-clip {
+  position: absolute;
+  z-index: 6;
+  border: 2px solid var(--accent);
+  border-radius: 6px;
+  background: var(--accent-soft);
+  pointer-events: none;
+}
+.drop-spot {
+  position: absolute;
+  z-index: 6;
+  border: 2px dashed var(--accent);
+  border-radius: 6px;
+  background: var(--accent-soft);
+  pointer-events: none;
+}

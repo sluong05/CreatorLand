@@ -2,7 +2,8 @@ import { useMemo, useState } from 'react'
 import { STICKERS, STICKER_CATEGORIES, stickerDef, type StickerCategory } from '@core/library/stickers'
 import { createClipForMedia } from '@core/model/factories'
 import { addClip } from '@core/timeline/operations'
-import { findOverlayTrack, setLoopAnimation } from '@core/effects/operations'
+import { setLoopAnimation } from '@core/effects/operations'
+import { stickerTrackForDrop } from '@core/timeline/assetDrop'
 import type { AnimationPreset, MediaAsset } from '@core/model/types'
 import type { PackInfo } from '@shared/ipc'
 import { api } from '../../platform/api'
@@ -11,6 +12,7 @@ import { toast } from '../../state/ui'
 import { importPaths } from '../library/importMedia'
 import { CategoryChips, Card, SearchBox, useCategory } from './LibraryGrid'
 import { PackManager, usePacks } from './packs'
+import { assetDragProps, type DropPlace } from './assetDrag'
 
 const svgUrl = (svg: string) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
 
@@ -39,15 +41,15 @@ async function mediaForPath(path: string): Promise<MediaAsset | null> {
   return find()
 }
 
-/** Add an image/video file as an overlay clip at the playhead, sized like a sticker. */
-export async function addStickerFile(path: string, name: string, loop: AnimationPreset = 'none'): Promise<string | null> {
+/** Add an image/video file as an overlay clip at the playhead (or where it was dropped), sized like a sticker. */
+export async function addStickerFile(path: string, name: string, loop: AnimationPreset = 'none', place?: DropPlace): Promise<string | null> {
   const media = await mediaForPath(path)
   if (!media) return null
   const st = editorStore.getState()
   const r = st.apply(`Add sticker ${name}`, (p) => {
-    const probe = createClipForMedia(media, { trackId: '', start: st.playhead })
+    const probe = createClipForMedia(media, { trackId: '', start: place ? place.at : st.playhead })
     if (probe.type === 'audio') throw new Error('Not a visual file')
-    const trackId = findOverlayTrack(p, probe.start, probe.duration)
+    const trackId = stickerTrackForDrop(p, probe.start, probe.duration, place?.trackId)
     const clip = addClip(p, { ...probe, trackId })
     if (clip.type !== 'audio') {
       clip.visual.transform.scaleX = 0.35
@@ -64,7 +66,7 @@ export async function addStickerFile(path: string, name: string, loop: Animation
   return r.value
 }
 
-export async function addBuiltinSticker(id: string): Promise<string | null> {
+export async function addBuiltinSticker(id: string, place?: DropPlace): Promise<string | null> {
   const def = stickerDef(id)
   if (!def) return null
   try {
@@ -74,7 +76,7 @@ export async function addBuiltinSticker(id: string): Promise<string | null> {
       if (!r.ok) throw new Error(r.error)
       path = r.value
     }
-    return await addStickerFile(path, def.name, def.loop)
+    return await addStickerFile(path, def.name, def.loop, place)
   } catch (e) {
     toast(e instanceof Error ? e.message : String(e), 'error')
     return null
@@ -96,7 +98,7 @@ export function StickersTab() {
       <CategoryChips items={STICKER_CATEGORIES} value={cat} onChange={setCat} />
       <div className="fx-grid fx-grid--stickers">
         {items.map((s) => (
-          <Card key={s.id} title={s.name} thumb={urls.get(s.id)} onClick={() => void addBuiltinSticker(s.id)} testId={`sticker-${s.id}`} badge={s.loop !== 'none' ? undefined : undefined} />
+          <Card key={s.id} title={s.name} thumb={urls.get(s.id)} onClick={() => void addBuiltinSticker(s.id)} testId={`sticker-${s.id}`} badge={s.loop !== 'none' ? undefined : undefined} drag={assetDragProps({ kind: 'sticker', id: s.id })} />
         ))}
       </div>
       <PackManager
@@ -109,7 +111,7 @@ export function StickersTab() {
             {p.files.map((f) => {
               const isVideo = /\.(webm|mov)$/i.test(f.name)
               return (
-                <Card key={f.path} title={f.name} thumb={isVideo ? undefined : api.media.urlFor(f.path)} onClick={() => void addStickerFile(f.path, f.name)} testId={`pack-sticker-${f.name}`}>
+                <Card key={f.path} title={f.name} thumb={isVideo ? undefined : api.media.urlFor(f.path)} onClick={() => void addStickerFile(f.path, f.name)} testId={`pack-sticker-${f.name}`} drag={assetDragProps({ kind: 'stickerFile', path: f.path, name: f.name })}>
                   {isVideo && <video src={api.media.urlFor(f.path)} muted loop autoPlay playsInline />}
                 </Card>
               )

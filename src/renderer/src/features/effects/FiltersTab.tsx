@@ -11,6 +11,7 @@ import { useHoverPreview } from './PreviewCard'
 import { CategoryChips, Card, SearchBox, useCategory } from './LibraryGrid'
 import { clearUserLuts, getLut } from './lutStore'
 import { PackManager, usePacks } from './packs'
+import { assetDragProps } from './assetDrag'
 
 function lutId(pack: string, file: string) {
   return `${USER_LUT_PREFIX}${pack}/${file}`
@@ -21,7 +22,7 @@ function FilterCard({ id, name, lut, src, active, testId }: { id: string | null;
   const { onHover } = useHoverPreview(`filter:${id ?? 'none'}`, (p, ids) => setFilterRecipe(p, ids, id), false)
   // lut undefined = still loading (user LUT): wait for it before drawing a thumbnail.
   const thumb = useDerivedThumb(`lut:${id ?? 'none'}:${lut === undefined ? 'pending' : 'ready'}`, lut === undefined ? null : src, (img) => filterThumb(img, lut ?? null))
-  return <Card title={name} thumb={thumb} active={active} onClick={() => setFilterOnSelection(id, name)} onHover={onHover} testId={testId} />
+  return <Card title={name} thumb={thumb} active={active} onClick={() => setFilterOnSelection(id, name)} onHover={onHover} testId={testId} drag={assetDragProps({ kind: 'filter', id, name })} />
 }
 
 function UserLutCard({ pack, file, active, src }: { pack: string; file: string; active: boolean; src: ThumbSource | null }) {

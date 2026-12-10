@@ -629,6 +629,20 @@ Everything is bundled or generated locally; nothing is downloaded.
 - **Transitions**: `core/effects/transitions.ts` maps the 30 style types to `TransitionStyle`
   (offset, scale, rotation, blur, rect reveal, `shape` reveal circle/clock/diagonal/blinds,
   tint, effects); the compositor clips shapes with `shapeRevealPath`.
+- **Transitions on the timeline** (`core/timeline/transitions.ts`): `removeTransition`,
+  `updateTransition` (type/duration, clamped by `maxTransitionDuration` = the shorter clip),
+  `applyTransitionToAll(p, trackId, …)`, `nearestCut`. `Selection.transitionId` (optional,
+  exclusive with `clipIds`; `selectTransition`, pruned like clips). UI: `TransitionBadges.tsx`
+  (badge per transition in its lane: click selects, edge drag = duration with a mergeKey,
+  context menu), `features/timeline/transitionActions.ts` (remove / apply to all, used by the
+  Delete command and the `applyTransitionToAll` command), `features/effects/TransitionProperties.tsx`.
+- **Library drag and drop** (`features/effects/assetDrag.ts`, `core/timeline/assetDrop.ts`):
+  cards set an `ASSET_DRAG_TYPE` payload (`AssetRef`: transition, effect, filter, sticker,
+  sticker file, text, text template) and keep it in `activeAssetDrag()` for dragover (drag data
+  is unreadable there). `TimelinePanel` maps the pointer to a time + track, `assetDropTarget`
+  picks a cut (transition), the clip under the pointer (effect/filter) or a spot (sticker/text:
+  `stickerTrackForDrop` / `textTrackForDrop` prefer the dropped-on track), shows a highlight, and
+  `dropAsset` applies it as one undo step.
 - **Shader transitions** (15: film burn, light leak/flash, ink, burn away, luma fade, wind,
   liquid, ripple, swirl, morph, zoom punch, chromatic split, block glitch, mosaic) blend BOTH
   clips per pixel. `core/effects/shaderTransitions.ts` holds each kernel twice (GLSL body of
