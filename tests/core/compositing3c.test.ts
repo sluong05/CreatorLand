@@ -537,3 +537,35 @@ describe('canvas background image / pattern (VE-024)', () => {
     }
   })
 })
+
+describe('photo slideshow builder (PH-022)', () => {
+  const setup = async () => {
+    const { buildSlideshow } = await import('@core/timeline/slideshow')
+    const p = baseProject()
+    for (let i = 0; i < 10; i++) p.media[`ph${i}`] = { ...p.media.med_i, id: `ph${i}`, name: `p${i}.jpg`, path: `/p/p${i}.jpg` }
+    return { p, buildSlideshow, ids: Array.from({ length: 10 }, (_, i) => `ph${i}`) }
+  }
+  it('10 photos with a dissolve on every cut, on their own track, with alternating zoom', async () => {
+    const { p, buildSlideshow, ids } = await setup()
+    const clips = buildSlideshow(p, ids, { start: S(1), photoDuration: S(2), transition: { type: 'cross-dissolve', duration: S(0.5) }, motion: true })
+    expect(clips).toHaveLength(10)
+    const cs = clips.map((id) => p.clips[id] as ImageClip)
+    expect(new Set(cs.map((c) => c.trackId)).size).toBe(1)
+    expect(cs.map((c) => c.start)).toEqual(Array.from({ length: 10 }, (_, i) => S(1 + 2 * i)))
+    expect(cs.every((c) => c.duration === S(2))).toBe(true)
+    const trs = Object.values(p.transitions)
+    expect(trs).toHaveLength(9)
+    expect(trs.every((t) => t.type === 'cross-dissolve')).toBe(true)
+    const sx = (c: ImageClip) => c.keyframes['visual.transform.scaleX'].map((k) => k.value)
+    expect(sx(cs[0])[1]).toBeGreaterThan(sx(cs[0])[0])
+    expect(sx(cs[1])[1]).toBeLessThan(sx(cs[1])[0])
+  })
+  it('refuses fewer than two photos and silly lengths; hard cuts without a transition', async () => {
+    const { p, buildSlideshow, ids } = await setup()
+    expect(() => buildSlideshow(p, ['ph0'], { start: 0, photoDuration: S(2), transition: null, motion: false })).toThrow(/two photos/)
+    expect(() => buildSlideshow(p, ids, { start: 0, photoDuration: 1000, transition: null, motion: false })).toThrow(/length/)
+    buildSlideshow(p, ['ph0', 'ph1', 'med_v'], { start: 0, photoDuration: S(1), transition: null, motion: false })
+    expect(Object.keys(p.clips)).toHaveLength(2)
+    expect(Object.keys(p.transitions)).toHaveLength(0)
+  })
+})

@@ -777,6 +777,30 @@ const S = (s) => Math.round(s * 1e6)
   }
   log('image sequence + Live Photo import ok')
 
+  // ---- 16. PH-022: photo slideshow builder (command → dialog → one undo step)
+  {
+    await edit((p) => { for (const k of Object.keys(p.clips)) delete p.clips[k]; p.transitions = {} })
+    await setPlayhead(0)
+    const nPhotos = await P(() => Object.values(window.__clPreview.editor.getState().project.media).filter((m) => m.kind === 'image' && !m.missing).length)
+    assert.ok(nPhotos >= 5, `photos to use (${nPhotos})`)
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('menu:command', 'slideshow'))
+    await win.waitForSelector('[data-testid="slideshow-dialog"]')
+    await win.fill('[data-testid="slideshow-seconds"]', '2')
+    await win.selectOption('[data-testid="slideshow-transition"]', 'cross-dissolve')
+    await win.click('[data-testid="slideshow-build"]')
+    await win.waitForSelector('[data-testid="slideshow-dialog"]', { state: 'detached' })
+    const st = await P(() => { const p = window.__clPreview.editor.getState().project; return { clips: Object.values(p.clips), transitions: Object.values(p.transitions) } })
+    assert.equal(st.clips.length, nPhotos, 'one clip per photo')
+    assert.equal(new Set(st.clips.map((x) => x.trackId)).size, 1, 'all on one track')
+    assert.ok(st.clips.every((x) => x.duration === 2e6 && x.keyframes['visual.transform.scaleX']?.length === 2), 'photo length and slow zoom')
+    assert.equal(st.transitions.length, nPhotos - 1, 'a dissolve on every cut')
+    // Inside the first dissolve the two photos mix; GPU = CPU there.
+    await parity('slideshow-dissolve', S(2))
+    await P(() => window.__clPreview.editor.getState().undo())
+    assert.equal(await P(() => Object.keys(window.__clPreview.editor.getState().project.clips).length), 0, 'one undo removes the slideshow')
+  }
+  log('slideshow ok')
+
   // @@NEXT@@
 
   const relevant = errors.filter((e) => !/Autofill|DevTools/.test(e))

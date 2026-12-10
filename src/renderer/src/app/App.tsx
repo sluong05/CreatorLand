@@ -13,6 +13,7 @@ import { Toasts } from '../ui/Toasts'
 import { SettingsDialog } from '../features/settings/SettingsDialog'
 import { CoverDialog } from '../features/cover/CoverDialog'
 import { VersionsDialog } from '../features/versions/VersionsDialog'
+import { SlideshowDialog } from '../features/slideshow/SlideshowDialog'
 import { applyPrefsAtStartup } from '../features/settings/appPrefs'
 import { loadUserLibrary } from '../state/userLibrary'
 import '../styles/userLibrary.css'
@@ -130,6 +131,7 @@ export function App() {
       <SettingsDialog />
       <CoverDialog />
       <VersionsDialog />
+      <SlideshowDialog />
     </div>
   )
 }
