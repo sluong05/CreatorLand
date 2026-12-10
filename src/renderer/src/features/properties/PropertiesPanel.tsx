@@ -59,9 +59,9 @@ function VisualSection({ clip }: { clip: VisualClip }) {
       <div className="prop-section">
         <div className="prop-section__title">Transform</div>
         <div className="prop-grid">
-          <AnimatedField clip={clip} path="visual.transform.x" label="X" undoLabel="Move" displayScale={100} precision={1} suffix="%" step={0.5} diamond={false} />
+          <AnimatedField clip={clip} path="visual.transform.x" label="X" undoLabel="Move" displayScale={100} precision={1} suffix="%" step={0.5} diamond={false} keyPaths={POSITION} keyLabel="Position" />
           <AnimatedField clip={clip} path="visual.transform.y" label="Y" undoLabel="Move" displayScale={100} precision={1} suffix="%" step={0.5} keyPaths={POSITION} keyLabel="Position" />
-          <AnimatedField clip={clip} path="visual.transform.scaleX" label="W" displayScale={100} suffix="%" min={0.01} diamond={false} onChange={(v, k) => setScale(clip.id, 'scaleX', v, k)} />
+          <AnimatedField clip={clip} path="visual.transform.scaleX" label="W" displayScale={100} suffix="%" min={0.01} diamond={false} keyPaths={SCALE} keyLabel="Scale" onChange={(v, k) => setScale(clip.id, 'scaleX', v, k)} />
           <AnimatedField clip={clip} path="visual.transform.scaleY" label="H" displayScale={100} suffix="%" min={0.01} keyPaths={SCALE} keyLabel="Scale" onChange={(v, k) => setScale(clip.id, 'scaleY', v, k)} />
           <AnimatedField clip={clip} path="visual.transform.rotation" label="Rotate" suffix="°" />
           <AnimatedField clip={clip} path="visual.opacity" label="Opacity" displayScale={100} suffix="%" min={0} max={1} />

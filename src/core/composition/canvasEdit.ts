@@ -185,6 +185,8 @@ export interface CropInput {
   scaleY: number
   handle: Handle
   pointer: Pt
+  /** Keep the visible part at this width/height ratio (source px), e.g. 1 for 1:1. Omit for free crop. */
+  aspect?: number | null
 }
 
 export interface CropResult {
@@ -215,28 +217,27 @@ export function cropDrag(i: CropInput): CropResult {
   const sideX = (screenSide: -1 | 1) => ((box.flipH ? -screenSide : screenSide) === -1 ? 'left' : 'right') as 'left' | 'right'
   const sideY = (screenSide: -1 | 1) => ((box.flipV ? -screenSide : screenSide) === -1 ? 'top' : 'bottom') as 'top' | 'bottom'
   const next: Crop = { ...crop }
-  let dLocalX = 0
-  let dLocalY = 0
   if (i.handle.hx !== 0) {
     const edge = (i.handle.hx * box.width) / 2
     const movePx = (p.x - edge) * i.handle.hx // >0 = outward (uncrop)
     const side = sideX(i.handle.hx)
     const other = side === 'left' ? next.right : next.left
-    const v = Math.min(Math.max(0, crop[side] - movePx / pxX / i.srcW), 1 - other - MIN_VISIBLE)
-    const actualPx = (crop[side] - v) * i.srcW * pxX
-    next[side] = v
-    dLocalX = (i.handle.hx * actualPx) / 2
+    next[side] = Math.min(Math.max(0, crop[side] - movePx / pxX / i.srcW), 1 - other - MIN_VISIBLE)
   }
   if (i.handle.hy !== 0) {
     const edge = (i.handle.hy * box.height) / 2
     const movePx = (p.y - edge) * i.handle.hy
     const side = sideY(i.handle.hy)
     const other = side === 'top' ? next.bottom : next.top
-    const v = Math.min(Math.max(0, crop[side] - movePx / pxY / i.srcH), 1 - other - MIN_VISIBLE)
-    const actualPx = (crop[side] - v) * i.srcH * pxY
-    next[side] = v
-    dLocalY = (i.handle.hy * actualPx) / 2
+    next[side] = Math.min(Math.max(0, crop[side] - movePx / pxY / i.srcH), 1 - other - MIN_VISIBLE)
   }
+  if (i.aspect && i.aspect > 0 && Number.isFinite(i.aspect)) {
+    const locked = lockCropAspect(next, i.srcW, i.srcH, i.aspect, i.handle.hx === 0 ? null : sideX(i.handle.hx), i.handle.hy === 0 ? null : sideY(i.handle.hy))
+    Object.assign(next, locked)
+  }
+  // The visible box's centre moves by half of what each screen side moved (local px, before rotation).
+  const dLocalX = (((crop[sideX(1)] - next[sideX(1)]) - (crop[sideX(-1)] - next[sideX(-1)])) * i.srcW * pxX) / 2
+  const dLocalY = (((crop[sideY(1)] - next[sideY(1)]) - (crop[sideY(-1)] - next[sideY(-1)])) * i.srcH * pxY) / 2
   // Re-fit the new visible size and compensate the scale so pixels stay put.
   const visW = i.srcW * (1 - next.left - next.right)
   const visH = i.srcH * (1 - next.top - next.bottom)
@@ -245,6 +246,61 @@ export function cropDrag(i: CropInput): CropResult {
   const scaleY = (pxY * visH) / fitted.height
   const c = rotate({ x: dLocalX, y: dLocalY }, box.rotation)
   return { crop: next, scaleX, scaleY, dcx: c.x, dcy: c.y }
+}
+
+/**
+ * Make a crop's visible part `aspect` wide per 1 high (source px). The sides
+ * being dragged (`sx`, `sy`, null = that axis isn't dragged) give way; an axis
+ * that isn't dragged changes symmetrically. Opposite sides stay put. If the
+ * source can't fit the ratio at the requested size, the size shrinks.
+ */
+export function lockCropAspect(crop: Crop, srcW: number, srcH: number, aspect: number, sx: 'left' | 'right' | null, sy: 'top' | 'bottom' | null): Crop {
+  const out: Crop = { ...crop }
+  let w = srcW * (1 - crop.left - crop.right)
+  let h = srcH * (1 - crop.top - crop.bottom)
+  // Which axis leads: the dragged one (corners: the bigger box wins).
+  if (sx && !sy) h = w / aspect
+  else if (sy && !sx) w = h * aspect
+  else if (w / h > aspect) h = w / aspect
+  else w = h * aspect
+  // Room available on each axis given the fixed sides.
+  const roomW = srcW * (sx ? 1 - (sx === 'left' ? crop.right : crop.left) : 1)
+  const roomH = srcH * (sy ? 1 - (sy === 'top' ? crop.bottom : crop.top) : 1)
+  if (w > roomW) {
+    w = roomW
+    h = w / aspect
+  }
+  if (h > roomH) {
+    h = roomH
+    w = h * aspect
+  }
+  const apply = (size: number, src: number, a: 'left' | 'top', b: 'right' | 'bottom', moving: string | null) => {
+    const cut = Math.max(0, 1 - size / src)
+    if (moving === a) out[a] = Math.max(0, cut - out[b])
+    else if (moving === b) out[b] = Math.max(0, cut - out[a])
+    else {
+      // Symmetric about the current centre, pushed back inside the source if needed.
+      const centre = (crop[a] + (1 - crop[b])) / 2
+      let lo = centre - (1 - cut) / 2
+      lo = Math.min(Math.max(0, lo), cut)
+      out[a] = lo
+      out[b] = Math.max(0, cut - lo)
+    }
+  }
+  apply(w, srcW, 'left', 'right', sx)
+  apply(h, srcH, 'top', 'bottom', sy)
+  return out
+}
+
+/** Centred crop at `aspect` (source px width/height) that keeps as much of the picture as possible (VE-011). */
+export function cropForAspect(srcW: number, srcH: number, aspect: number): Crop {
+  if (!(srcW > 0 && srcH > 0 && aspect > 0 && Number.isFinite(aspect))) return { left: 0, top: 0, right: 0, bottom: 0 }
+  if (srcW / srcH > aspect) {
+    const cut = (1 - (srcH * aspect) / srcW) / 2
+    return { left: cut, right: cut, top: 0, bottom: 0 }
+  }
+  const cut = (1 - srcW / aspect / srcH) / 2
+  return { left: 0, right: 0, top: cut, bottom: cut }
 }
 
 /** Canvas-space corners of the FULL (uncropped) source for crop mode's ghost outline. */

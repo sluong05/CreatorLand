@@ -76,6 +76,7 @@ clipMenu.register(
   'playhead',
   ({ clip }) => [
     cmdItem('Split at playhead', 'split'),
+    cmdItem('Split all tracks at playhead', 'splitAll', { testId: 'clip-menu-split-all' }),
     cmdItem('Delete left of playhead', 'deleteLeft', { testId: 'clip-menu-delete-left' }),
     cmdItem('Delete right of playhead', 'deleteRight', { testId: 'clip-menu-delete-right' }),
     cmdItem('Insert at playhead', 'insertAtPlayhead'),
@@ -145,13 +146,14 @@ clipMenu.register(
     items.push({
       label: clip.enabled ? 'Disable clip' : 'Enable clip',
       testId: 'clip-menu-enable',
+      shortcut: shortcutLabel('toggleEnabled'),
       onSelect: () => applyOrToast(clip.enabled ? 'Disable clip' : 'Enable clip', (pr) => setClipsEnabled(pr, ids, !clip.enabled))
     })
     const grouped = ids.some((id) => project.clips[id]?.groupId)
     items.push(
       grouped
-        ? { label: 'Ungroup', onSelect: () => applyOrToast('Ungroup', (pr) => ungroupClips(pr, ids)) }
-        : { label: 'Group', disabled: ids.length < 2, onSelect: () => applyOrToast('Group', (pr) => void groupClips(pr, ids)) }
+        ? { label: 'Ungroup', shortcut: shortcutLabel('ungroup'), onSelect: () => applyOrToast('Ungroup', (pr) => ungroupClips(pr, ids)) }
+        : { label: 'Group', shortcut: shortcutLabel('group'), disabled: ids.length < 2, onSelect: () => applyOrToast('Group', (pr) => void groupClips(pr, ids)) }
     )
     return items
   },
