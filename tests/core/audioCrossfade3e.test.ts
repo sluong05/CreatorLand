@@ -134,3 +134,33 @@ describe('ducking attack / release and per-clip depth (AU-022)', () => {
     expect(Number.isFinite(gain(S(20)))).toBe(true)
   })
 })
+
+describe('reset audio settings (AU-019)', () => {
+  it('whole-audio reset (group) and per-section resets', async () => {
+    const { resetAudioSection, audioSectionIsDefault } = await import('@core/audio/operations')
+    const { resetGroup } = await import('@core/timeline/groupDefaults')
+    const p = baseProject()
+    const a = addClip(p, createClipForMedia(p.media.med_a, { trackId: audioTrack(p), start: 0 })) as AudioClip
+    a.audio.denoise = { enabled: true, strength: 0.8 }
+    a.audio.voiceEnhance = { enabled: true, amount: 0.6 }
+    a.audio.normalizeLufs = -14
+    a.audio.pan = 0.5
+    a.audio.channels = 'left'
+    a.audio.eq = [{ type: 'peaking', frequency: 1000, gain: 6, q: 1 }] as never
+    a.audio.volume = 0.5
+    expect(audioSectionIsDefault(a, 'enhance')).toBe(false)
+    resetAudioSection(p, [a.id], 'enhance')
+    expect([a.audio.denoise?.enabled, a.audio.voiceEnhance?.enabled, a.audio.normalizeLufs]).toEqual([false, false, null])
+    expect(a.audio.denoise?.strength).toBe(0.8)
+    expect(a.audio.pan).toBe(0.5) // other sections untouched
+    resetAudioSection(p, [a.id], 'pan')
+    expect([a.audio.pan, a.audio.channels]).toEqual([0, 'stereo'])
+    resetAudioSection(p, [a.id], 'eq')
+    expect(a.audio.eq).toEqual([])
+    expect(['pan', 'enhance', 'eq'].every((s) => audioSectionIsDefault(a, s as never))).toBe(true)
+    expect(a.audio.volume).toBe(0.5)
+    resetGroup(p, [a.id], 'audio')
+    expect((p.clips[a.id] as AudioClip).audio.volume).toBe(1)
+    expect(() => resetAudioSection(p, ['nope'], 'eq')).toThrow()
+  })
+})

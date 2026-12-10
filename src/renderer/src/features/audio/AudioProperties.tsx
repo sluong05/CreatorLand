@@ -32,6 +32,7 @@ import { segmentProcessing } from './audioEngine'
 import { ApplyToAllButton } from '../attributes/ApplyToAllButton'
 import { PresetPicker } from '../properties/PresetPicker'
 import { GroupResetButton } from '../properties/GroupResetButton'
+import { AudioSectionReset } from './AudioSectionReset'
 import { PropSection } from '../properties/propTabs'
 import { AudioFxSection, VoiceChangerSection } from './AudioEffectsSections'
 
@@ -208,7 +209,10 @@ export function AudioProperties({ clip, project }: { clip: AudibleClip; project:
 
       <PropSection id="audio">
       <div className="prop-section audio-props" data-testid="audio-pan">
-        <div className="prop-section__title">Pan and channels</div>
+        <div className="prop-title-row">
+          <span className="prop-section__title">Pan and channels</span>
+          <AudioSectionReset clipId={clip.id} section="pan" />
+        </div>
         <div className="kf-field">
           <NumberField
             label="Pan"
@@ -364,7 +368,10 @@ export function AudioProperties({ clip, project }: { clip: AudibleClip; project:
 
       <PropSection id="audioVoice">
       <div className="prop-section audio-props">
-        <div className="prop-section__title">Enhance</div>
+        <div className="prop-title-row">
+          <span className="prop-section__title">Enhance</span>
+          <AudioSectionReset clipId={clip.id} section="enhance" />
+        </div>
         <label className="prop-check">
           <input
             type="checkbox"
@@ -467,6 +474,7 @@ export function AudioProperties({ clip, project }: { clip: AudibleClip; project:
       <div className="prop-section audio-props">
         <div className="prop-section__title prop-row">
           Equalizer
+          <AudioSectionReset clipId={clip.id} section="eq" />
           <select
             value={a.eqPreset && EQ_PRESETS[a.eqPreset] ? a.eqPreset : a.eq.length ? 'custom' : 'flat'}
             aria-label="EQ preset"

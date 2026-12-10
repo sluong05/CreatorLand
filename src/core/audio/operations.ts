@@ -80,3 +80,44 @@ export function findOrCreateVoiceoverTrack(p: Project, start: number, duration: 
 export function isVoiceClip(p: Project, clip: VideoClip | AudioClip): boolean {
   return !!p.tracks.find((t) => t.id === clip.trackId)?.voiceover
 }
+
+/** Sections of the audio panel with their own Reset (AU-019). */
+export type AudioSection = 'pan' | 'enhance' | 'eq'
+
+/** Is this section of the clip's audio at its defaults? */
+export function audioSectionIsDefault(c: { audio: AudioClip['audio']; keyframes: AudioClip['keyframes'] }, section: AudioSection): boolean {
+  const a = c.audio
+  if (section === 'pan') return !(a.pan ?? 0) && (a.channels ?? 'stereo') === 'stereo' && !c.keyframes['audio.pan']?.length
+  if (section === 'enhance') return !a.denoise?.enabled && !a.voiceEnhance?.enabled && a.normalizeLufs == null
+  return !a.eq.length
+}
+
+/**
+ * Reset one audio section on clips (one undo step through editorStore.apply):
+ * pan + channels (and pan keyframes), enhance (denoise, voice enhance,
+ * normalize off; strengths kept), or the EQ (flat). Skips clips on locked
+ * tracks; throws when no clip has sound.
+ */
+export function resetAudioSection(p: Project, clipIds: readonly Id[], section: AudioSection): Id[] {
+  const changed: Id[] = []
+  for (const id of new Set(clipIds)) {
+    const c = p.clips[id]
+    if (!c || !('audio' in c) || !c.audio || p.tracks.find((t) => t.id === c.trackId)?.locked) continue
+    const a = c.audio
+    if (section === 'pan') {
+      a.pan = 0
+      a.channels = 'stereo'
+      delete c.keyframes['audio.pan']
+    } else if (section === 'enhance') {
+      if (a.denoise) a.denoise.enabled = false
+      if (a.voiceEnhance) a.voiceEnhance.enabled = false
+      a.normalizeLufs = null
+    } else {
+      a.eq = []
+      delete a.eqPreset
+    }
+    changed.push(id)
+  }
+  if (!changed.length) throw new TimelineError('Select a clip with sound to reset')
+  return changed
+}
