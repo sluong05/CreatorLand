@@ -249,7 +249,7 @@ export const DEFAULT_SHORTCUTS: ShortcutMap = {
   previewZoomIn: ['Alt+Shift+='],
   previewZoomOut: ['Alt+Shift+-'],
   previewZoomFit: ['Alt+Shift+Z'],
-  toggleRulers: ['Mod+Alt+R'],
+  toggleRulers: ['Mod+Alt+Shift+R'],
   toggleGuides: ['Mod+;'],
   focusNextPanel: ['F6'],
   focusPrevPanel: ['Shift+F6'],

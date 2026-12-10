@@ -1770,6 +1770,7 @@
 .getting-started__steps p {
   margin: 2px 0 0;
   color: var(--text-1);
+}
 /* Photo slideshow builder (PH-022) */
 .slideshow-dialog {
   width: min(520px, 92vw);
