@@ -469,6 +469,33 @@ All run on the Mac; no cloud APIs.
   main→renderer `ai:job` progress events. `validate.ts` checks every request (imported paths only,
   known models/presets/languages).
 
+### 5c.1 Speech-driven editing and scene detection (Smart cut tab)
+
+- **One cut primitive:** `core/timeline/rippleCut.ts` `rippleRemoveSpans(p, spans, trackIds)` removes timeline
+  spans from the listed tracks and closes the gaps (last span first). Media clips are split at the span edges and
+  the middle piece deleted (source ranges stay exact under speed/reverse/curves); text/shape/image clips are
+  shortened instead, and captions drop exactly the words whose middle is inside the span (content + word timing
+  follow). Separated audio pieces are re-linked to the video piece they overlap. `cutTracksFor(p, clipId)` = the
+  clip's track + its linked audio / video + grouped clips + subtitle tracks (option: every unlocked track).
+- **Remove pauses** (`core/audio/silence.ts`): main returns speech-band levels per 20 ms (`smartCut:levels`, same
+  `SpeechMeter` as ducking); quiet source stretches → timeline via `clipSourceSpans` (core/audio/speech.ts) →
+  minimum length → padding next to speech. Threshold automatic (same rule as speech detection, digital silence
+  counts as floor) or manual dB.
+- **Transcript** (`core/ai/transcript.ts`): the words of the captions over the selected clip (`TextProps.words`,
+  timeline = clip start + word time, already mapped through speed/reverse by `cuesForClip`). Deleting words =
+  `rippleRemoveSpans` of each run of chosen words. `findFillers` marks hesitation words, optional verbal tics and
+  1–3 word repeats.
+- **Scenes** (`core/ai/scenes.ts`, `main/media/scenes.ts`): FFmpeg `select='gte(scene,0)'` + `metadata=print` on a
+  160 px copy of the clip's source span; scores ≥ 0.02 cached as JSON per file + span; cancellable
+  (`smartCut:cancelScenes`), progress events. `sceneCutTimes` (threshold, one cut per 0.4 s) → `clipTimeForSource`
+  → `splitClipAtTimes` (also splits linked audio).
+- **Caption tools** (`core/text/captionEdit.ts`): `replaceInText` (via `setTextContent`, so word times stay),
+  `splitCaptionAtWord`, `mergeCaptions`, `resplitCaptionTrack` (regroups stored word times with `wordsToCues`;
+  `CueOptions.maxWords`, presets `CAPTION_LENGTHS`).
+- IPC: `shared/smartCut.ts` (`window.creatorland.smartCut`). UI: `features/smartcut` (tab "Smart cut"),
+  `features/text/CaptionTools.tsx` (subtitle list). Commands `removeSilences` (Mod+Alt+S) and `splitScenes`
+  (Mod+Alt+D), also in the Edit menu (no menu accelerator, so the shortcut stays rebindable). e2e `tests/e2e/speech.e2e.cjs`.
+
 ## 5d. Speed curves, motion tracking, beat sync, multi-camera
 
 - **Speed curves** (`core/speed/speedCurve.ts`, `speedOps.ts`): `clip.speedCurve = { preset, points[{u, speed}] }`,
