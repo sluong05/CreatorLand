@@ -88,6 +88,49 @@ export function fakeEngines(): Engines {
       const to = id.split('-').pop()
       return { translate: async (texts) => texts.map((t) => `[${to}] ${t}`) }
     },
+    async upscaler() {
+      // Test stand-in: ×4 nearest-neighbour (the real path builds Real-ESRGAN from its weights).
+      return {
+        scale: 4,
+        async run(chw, w, h) {
+          const out = new Float32Array(3 * 16 * w * h)
+          for (let c = 0; c < 3; c++) for (let y = 0; y < 4 * h; y++) for (let x = 0; x < 4 * w; x++) out[c * 16 * w * h + y * 4 * w + x] = chw[c * w * h + (y >> 2) * w + (x >> 2)]
+          return out
+        }
+      }
+    },
+    async inpainter() {
+      // Test stand-in: fills the hole by repeatedly averaging known neighbours (diffusion), at LaMa's 512².
+      const S = 512
+      return async (image, mask) => {
+        const out = new Float32Array(3 * S * S)
+        const known = new Uint8Array(S * S)
+        for (let i = 0; i < S * S; i++) known[i] = mask[i] > 0.5 ? 0 : 1
+        for (let i = 0; i < 3 * S * S; i++) out[i] = image[i] * 255
+        for (let pass = 0, left = S * S - known.reduce((a, b) => a + b, 0); left > 0 && pass < S; pass++) {
+          const next = known.slice()
+          for (let y = 0; y < S; y++)
+            for (let x = 0; x < S; x++) {
+              const i = y * S + x
+              if (known[i]) continue
+              let n = 0
+              const acc = [0, 0, 0]
+              for (const j of [x > 0 ? i - 1 : -1, x < S - 1 ? i + 1 : -1, y > 0 ? i - S : -1, y < S - 1 ? i + S : -1])
+                if (j >= 0 && known[j]) {
+                  n++
+                  for (let c = 0; c < 3; c++) acc[c] += out[c * S * S + j]
+                }
+              if (n) {
+                for (let c = 0; c < 3; c++) out[c * S * S + i] = acc[c] / n
+                next[i] = 1
+                left--
+              }
+            }
+          known.set(next)
+        }
+        return out
+      }
+    },
     async download(id, onProgress) {
       for (let i = 1; i <= 4; i++) {
         await new Promise((r) => setTimeout(r, 50))

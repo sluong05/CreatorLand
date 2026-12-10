@@ -5,6 +5,7 @@ import { modelSpec } from './models'
 import { isVoicePreset } from './voice'
 import { NEURAL_VOICE_PREFIX } from '../../shared/ai'
 import { KOKORO_VOICES } from './kokoro'
+import { sanitizeStrokes } from '../../core/ai/inpaintMask'
 import { MAX_TRANSLATE_CHARS, MAX_TRANSLATE_CUES } from '../../core/ai/translate'
 
 function num(v: unknown, min: number, max: number): number {
@@ -54,6 +55,14 @@ export function validateSpec(raw: unknown): AiJobSpec {
       if (!Array.isArray(s.texts) || s.texts.length === 0 || s.texts.length > MAX_TRANSLATE_CUES) throw new Error('Invalid captions to translate')
       if (!s.texts.every((t) => typeof t === 'string' && t.length <= MAX_TRANSLATE_CHARS)) throw new Error('A caption is too long to translate')
       return { kind: 'translate', modelId: modelSpec(s.modelId).id, texts: s.texts.slice() }
+    }
+    case 'upscale':
+      if (s.factor !== 2 && s.factor !== 4) throw new Error('Pick 2× or 4×')
+      return { kind: 'upscale', span: validSpan(s.span), image: s.image === true, factor: s.factor }
+    case 'inpaint': {
+      const strokes = sanitizeStrokes(s.strokes)
+      if (!strokes.length) throw new Error('Paint over what you want to remove first')
+      return { kind: 'inpaint', span: validSpan(s.span), image: s.image === true, strokes }
     }
     default:
       throw new Error('Unknown AI job')

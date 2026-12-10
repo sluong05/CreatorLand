@@ -10,11 +10,12 @@
 export type AiModelId = 'whisper-tiny' | 'whisper-base' | 'whisper-small' | 'modnet' | 'isnet-general' | 'u2netp' | 'deepfilternet3'
   | 'kokoro-82m'
   | 'opus-mt-en-es' | 'opus-mt-en-fr' | 'opus-mt-en-de' | 'opus-mt-en-zh' | 'opus-mt-es-en' | 'opus-mt-fr-en' | 'opus-mt-de-en' | 'opus-mt-zh-en' | 'opus-mt-ja-en'
+  | 'realesr-general-x4v3' | 'lama-inpaint'
 
 /** What a cutout keeps: people (MODNet) or the main subject of any kind (ISNet / U²-Net). */
 export type CutoutSubject = 'people' | 'object'
 
-export type AiModelPurpose = 'speech' | 'cutout' | 'object' | 'enhance' | 'translate' | 'tts'
+export type AiModelPurpose = 'speech' | 'cutout' | 'object' | 'enhance' | 'translate' | 'tts' | 'upscale' | 'inpaint'
 
 export interface AiModelInfo {
   id: AiModelId
@@ -41,7 +42,7 @@ export interface AiModelInfo {
   outdated?: boolean
 }
 
-export type AiJobKind = 'download' | 'captions' | 'cutout' | 'reframe' | 'tts' | 'voice' | 'enhance' | 'translate'
+export type AiJobKind = 'download' | 'captions' | 'cutout' | 'reframe' | 'tts' | 'voice' | 'enhance' | 'translate' | 'upscale' | 'inpaint'
 
 /** Voice-changer presets; FFmpeg filter chains live in src/main/ai/voice.ts. */
 export const VOICE_PRESETS = [
@@ -99,6 +100,22 @@ export type AiJobSpec =
   | { kind: 'enhance'; input: string; output: string; strength: number; frames: number }
   /** Translate caption texts with an installed translation model (AI-003). */
   | { kind: 'translate'; modelId: AiModelId; texts: string[] }
+  /** Real-ESRGAN upscale of a clip span or photo into a new file, `factor` × (capped at 3840 px video / 6144 px photo, long side). */
+  | { kind: 'upscale'; span: SourceSpan; image?: boolean; factor: UpscaleFactor }
+  /** LaMa object removal: the brushed area is filled in on the photo (or on every frame of the span). */
+  | { kind: 'inpaint'; span: SourceSpan; image?: boolean; strokes: InpaintStroke[] }
+
+export type UpscaleFactor = 2 | 4
+
+/**
+ * One brush stroke of an object-removal mask, in the picture's upright
+ * (displayed) frame: `pts` = x0, y0, x1, y1, … normalized 0..1 to its width
+ * and height, `r` = brush radius as a fraction of the picture's short side.
+ */
+export interface InpaintStroke {
+  r: number
+  pts: number[]
+}
 
 export interface AiJob {
   id: string
@@ -134,7 +151,7 @@ export type AiJobResult =
   | { kind: 'download'; modelId: AiModelId }
   | { kind: 'captions'; segments: CaptionSegment[]; seconds: number; language?: string; /** Word times came from the model (false = estimated later). */ wordTimes?: boolean }
   /** A new media file (cutout video/PNG, TTS speech, processed voice) in the Generated folder. */
-  | { kind: 'cutout' | 'tts' | 'voice' | 'enhance'; path: string }
+  | { kind: 'cutout' | 'tts' | 'voice' | 'enhance' | 'upscale' | 'inpaint'; path: string }
   | { kind: 'reframe'; samples: ReframeSampleOut[]; width: number; height: number; method: 'person' | 'motion' | 'object' }
   /** One translation per input text, same order. */
   | { kind: 'translate'; texts: string[] }

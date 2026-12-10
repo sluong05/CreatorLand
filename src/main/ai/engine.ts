@@ -15,6 +15,10 @@ import { extractTarGz } from './tarGz'
 import type { DfnRunner } from '../../core/audio/deepFilter'
 import { loadDeepFilterRunner } from './deepFilterEngine'
 import { kokoroFiles, loadKokoro, type KokoroEngine } from './kokoro'
+import { readFile } from 'node:fs/promises'
+import { readTorchCheckpoint } from './torchWeights'
+import { compactNetOnnx, type TileRunner } from './upscaler'
+import { LAMA_SIZE, type InpaintRunner } from './inpaint'
 
 /** Electron's net.fetch in the utility process (follows the system proxy), else Node's fetch. */
 async function netFetch(): Promise<FetchLike | undefined> {
@@ -110,6 +114,10 @@ export interface Engines {
   translator(id: AiModelId): Promise<TranslationEngine>
   /** Kokoro neural text to speech. */
   kokoro(): Promise<KokoroEngine>
+  /** Real-ESRGAN upscaler (PH-013 / VE-031 / AI-023): network scale factor + tile runner. */
+  upscaler?(id: AiModelId): Promise<{ scale: number; run: TileRunner }>
+  /** LaMa inpainting network at LAMA_SIZE² (PH-011 / AI-030). */
+  inpainter?(id: AiModelId): Promise<InpaintRunner>
 }
 
 export interface TranslationEngine {
@@ -202,6 +210,32 @@ export function transformersEngines(): Engines {
     },
     async enhancer() {
       return loadDeepFilterRunner(modelDir('deepfilternet3'))
+    },
+    async upscaler(id) {
+      const spec = modelSpec(id)
+      if (spec.purpose !== 'upscale' || !spec.files) throw new Error('Not an upscaler model')
+      // The official PyTorch weights → ONNX graph built in memory (no converted third-party file).
+      const net = compactNetOnnx(readTorchCheckpoint(new Uint8Array(await readFile(join(modelDir(id), spec.files[0].name)))))
+      const ort = await import('onnxruntime-node')
+      const session = await ort.InferenceSession.create(net.onnx, { executionProviders: ['cpu'], logSeverityLevel: 3 })
+      return {
+        scale: net.scale,
+        async run(chw, w, h) {
+          const out = await session.run({ input: new ort.Tensor('float32', chw, [1, 3, h, w]) })
+          return out.output.data as Float32Array
+        }
+      }
+    },
+    async inpainter(id) {
+      const spec = modelSpec(id)
+      if (spec.purpose !== 'inpaint' || !spec.files) throw new Error('Not an inpainting model')
+      const ort = await import('onnxruntime-node')
+      const session = await ort.InferenceSession.create(join(modelDir(id), spec.files[0].name), { executionProviders: ['cpu'], logSeverityLevel: 3 })
+      const S = LAMA_SIZE
+      return async (image, mask) => {
+        const out = await session.run({ image: new ort.Tensor('float32', image, [1, 3, S, S]), mask: new ort.Tensor('float32', mask, [1, 1, S, S]) })
+        return out[session.outputNames[0]].data as Float32Array
+      }
     },
     async kokoro() {
       return loadKokoro(kokoroFiles(modelDir('kokoro-82m')))
