@@ -67,7 +67,7 @@ export function CanvasBackgroundSection({ clip, project }: { clip: VideoClip | I
             type="color"
             value={color}
             aria-label="Custom background colour"
-            data-testid="canvas-bg-color"
+            data-testid="canvas-bg-picker"
             onChange={(e) => set({ type: 'color', color: e.target.value }, 'Canvas background colour', `cbg-${clip.id}`)}
           />
         </div>
