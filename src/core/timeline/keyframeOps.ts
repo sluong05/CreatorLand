@@ -41,6 +41,7 @@ function editableClip(p: Project, clipId: Id): Clip {
 function requirePath(c: Clip, path: string): void {
   // Clips from projects saved before the color tools have no grade yet.
   if (path.startsWith('visual.color.') && 'visual' in c && !c.visual.color) c.visual.color = createColorGrade()
+  if (path.startsWith('visual.color.wheels.offset.') && 'visual' in c && c.visual.color) c.visual.color.wheels.offset ??= { x: 0, y: 0, luma: 0 }
   if (getPath(c, path) === undefined) throw new TimelineError(`"${path}" cannot be animated on this clip`)
 }
 

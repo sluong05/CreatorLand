@@ -52,6 +52,9 @@ export function layerLook(L: VisualLayer, withBlur = false, H = 0): Look | null 
     // Sigma as a fraction of the layer's height (the kernels work in layer units).
     if (sigma > 0.1 && Math.abs(L.box.height) > 0) effects.push({ type: 'gaussian-blur', P: [sigma / Math.abs(L.box.height)] })
   }
+  // Adjust > Grain (CO-005): the film-grain kernel after the other effects.
+  const grain = L.adjustments.grain ?? 0
+  if (grain > 1e-3) effects.push({ type: 'film-grain', P: [Math.min(1, grain), 1.5] })
   // Cutout edge refinement first, so effects (outline, aura…) follow the refined edge.
   if (L.matte && Math.abs(L.box.height) > 0) effects.unshift({ type: 'matte-refine', P: [L.matte.choke / Math.abs(L.box.height), L.matte.feather / Math.abs(L.box.height)] })
   // Adjust > Clarity (CO-004): a multi-pass step of the Adjust stage, before the LUTs.
@@ -59,6 +62,14 @@ export function layerLook(L: VisualLayer, withBlur = false, H = 0): Look | null 
   const pre = Math.abs(clarity) > 1e-4 ? [{ type: 'clarity' as const, P: [Math.max(-1, Math.min(1, clarity))] }] : undefined
   if (!lut && !preLut && !effects.length && !pre) return null
   return { preLut, preLutMix: L.lut?.intensity ?? 0, lut, lutMix: L.filter?.intensity ?? 0, effects, time: L.time, pre, lutsFirst: L.filterFirst || undefined }
+}
+
+/** The layer's colour grade uniforms, with Adjust > Skin tone protection (CO-022) applied to the HSL step. */
+function layerGrade(L: VisualLayer) {
+  const g = gradeUniforms(L.color)
+  const sp = L.adjustments.skinProtect ?? 0
+  if (g && sp > 0) g.skinProtect = Math.min(1, sp)
+  return g
 }
 
 /** Media layers blur in the pixel pass; text and shapes (and no-processor renders) use a canvas filter. */
@@ -214,7 +225,7 @@ function drawMediaLayer(c: CanvasRenderingContext2D, L: VisualLayer, H: number, 
     lumaKey: L.lumaKey,
     radiusPx: radius * o.scale,
     look: layerLook(L, blursInPixelPass(L, o), H),
-    grade: gradeUniforms(L.color)
+    grade: layerGrade(L)
   }
   if (o.processor && needsProcessing(params)) {
     // Process at on-screen resolution (box size in device px).
@@ -679,7 +690,7 @@ function drawAdjustmentLayer(c: CanvasRenderingContext2D, L: VisualLayer, frame:
     radiusPx: 0,
     // Blur runs as a Gaussian pass (edges stay filled) when there is a pixel processor.
     look: layerLook(L, !!o.processor, frame.height),
-    grade: gradeUniforms(L.color)
+    grade: layerGrade(L)
   }
   const blurPx = o.processor ? 0 : (L.adjustments.blur ?? 0) * 0.02 * frame.height * o.scale
   const b = L.box

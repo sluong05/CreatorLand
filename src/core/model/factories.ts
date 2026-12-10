@@ -119,7 +119,10 @@ export function createColorAdjustments(): ColorAdjustments {
     whites: 0,
     blacks: 0,
     clarity: 0,
-    brilliance: 0
+    brilliance: 0,
+    fade: 0,
+    grain: 0,
+    skinProtect: 0
   }
 }
 

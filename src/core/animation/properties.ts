@@ -42,7 +42,9 @@ export const ADJUSTMENTS: { key: string; label: string; min: number; max: number
   { key: 'clarity', label: 'Clarity', min: -1, max: 1 },
   { key: 'blur', label: 'Blur', min: 0, max: 1 },
   { key: 'sharpen', label: 'Sharpen', min: 0, max: 1 },
-  { key: 'vignette', label: 'Vignette', min: 0, max: 1 }
+  { key: 'vignette', label: 'Vignette', min: 0, max: 1 },
+  { key: 'fade', label: 'Fade', min: 0, max: 1 },
+  { key: 'grain', label: 'Grain', min: 0, max: 1 }
 ]
 
 export const ANIMATABLE_PROPERTIES: AnimatablePropertyDef[] = [

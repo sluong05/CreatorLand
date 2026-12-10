@@ -27,7 +27,7 @@ export const HSL_HUES: { key: HslHue; label: string; center: number; swatch: str
 
 export const CURVE_CHANNELS = ['master', 'red', 'green', 'blue'] as const
 export type CurveChannel = (typeof CURVE_CHANNELS)[number]
-export const WHEELS = ['lift', 'gamma', 'gain'] as const
+export const WHEELS = ['lift', 'gamma', 'gain', 'offset'] as const
 export type WheelKey = (typeof WHEELS)[number]
 
 /** Max hue shift of the HSL tool at ±1, degrees. */
@@ -46,7 +46,7 @@ export function createColorGrade(): ColorGrade {
   return {
     hsl,
     curves: { master: identityCurve(), red: identityCurve(), green: identityCurve(), blue: identityCurve() },
-    wheels: { lift: { x: 0, y: 0, luma: 0 }, gamma: { x: 0, y: 0, luma: 0 }, gain: { x: 0, y: 0, luma: 0 } }
+    wheels: { lift: { x: 0, y: 0, luma: 0 }, gamma: { x: 0, y: 0, luma: 0 }, gain: { x: 0, y: 0, luma: 0 }, offset: { x: 0, y: 0, luma: 0 } }
   }
 }
 
@@ -215,6 +215,8 @@ export interface WheelCoefficients {
   gain: [number, number, number]
   /** out = pow(out, gammaExp) */
   gammaExp: [number, number, number]
+  /** out += offset (same delta at every level; CO-009) */
+  offset: [number, number, number]
 }
 
 export function wheelCoefficients(g: ColorGrade): WheelCoefficients {
@@ -224,11 +226,14 @@ export function wheelCoefficients(g: ColorGrade): WheelCoefficients {
   const tl = wheelTint(wl)
   const tm = wheelTint(wm)
   const tg = wheelTint(wg)
+  const wo = g.wheels?.offset ?? { x: 0, y: 0, luma: 0 }
+  const to = wheelTint(wo)
   const v3 = (f: (i: number) => number) => [f(0), f(1), f(2)] as [number, number, number]
   return {
     lift: v3((i) => 0.3 * tl[i] + 0.25 * wl.luma),
     gain: v3((i) => Math.max(0, 1 + 0.5 * tg[i] + 0.5 * wg.luma)),
-    gammaExp: v3((i) => Math.pow(2, -(0.8 * tm[i] + 0.6 * wm.luma)))
+    gammaExp: v3((i) => Math.pow(2, -(0.8 * tm[i] + 0.6 * wm.luma))),
+    offset: v3((i) => 0.2 * to[i] + 0.2 * wo.luma)
   }
 }
 
@@ -241,6 +246,8 @@ export interface GradeUniforms {
   curves: { key: string; data: Float32Array } | null
   /** 8 × (hue, saturation, lightness), HSL_HUES order; null = HSL neutral. */
   hsl: Float32Array | null
+  /** Skin tone protection of the HSL changes 0..1 (CO-022; set from the clip's adjustments). */
+  skinProtect?: number
 }
 
 /** Precompute a grade for rendering, or null when it is neutral. */
@@ -289,10 +296,10 @@ export function applyGradePixel(u: GradeUniforms, o: number[] | Float32Array): v
   let g = o[1]
   let b = o[2]
   if (u.wheels) {
-    const { lift, gain, gammaExp } = u.wheels
-    r = Math.pow(Math.max(0, (r + lift[0] * (1 - r)) * gain[0]), gammaExp[0])
-    g = Math.pow(Math.max(0, (g + lift[1] * (1 - g)) * gain[1]), gammaExp[1])
-    b = Math.pow(Math.max(0, (b + lift[2] * (1 - b)) * gain[2]), gammaExp[2])
+    const { lift, gain, gammaExp, offset } = u.wheels
+    r = Math.pow(Math.max(0, (r + lift[0] * (1 - r)) * gain[0]), gammaExp[0]) + offset[0]
+    g = Math.pow(Math.max(0, (g + lift[1] * (1 - g)) * gain[1]), gammaExp[1]) + offset[1]
+    b = Math.pow(Math.max(0, (b + lift[2] * (1 - b)) * gain[2]), gammaExp[2]) + offset[2]
     r = clamp01(r)
     g = clamp01(g)
     b = clamp01(b)
@@ -328,9 +335,10 @@ export function applyGradePixel(u: GradeUniforms, o: number[] | Float32Array): v
       const t = (h - c0) / (c1 - c0)
       const j = (i + 1) % 8
       const H = u.hsl
-      const dh = (H[i * 3] * (1 - t) + H[j * 3] * t) * k
-      const ds = (H[i * 3 + 1] * (1 - t) + H[j * 3 + 1] * t) * k
-      const dl = (H[i * 3 + 2] * (1 - t) + H[j * 3 + 2] * t) * k
+      const sk = 1 - (u.skinProtect ?? 0) * skinWeight(r, g, b)
+      const dh = (H[i * 3] * (1 - t) + H[j * 3] * t) * k * sk
+      const ds = (H[i * 3 + 1] * (1 - t) + H[j * 3 + 1] * t) * k * sk
+      const dl = (H[i * 3 + 2] * (1 - t) + H[j * 3 + 2] * t) * k * sk
       const l = (mx + mn) / 2
       let s = chroma / (1 - Math.abs(2 * l - 1) + 1e-6)
       let hh = (h + dh * HSL_HUE_RANGE) / 360
@@ -350,13 +358,48 @@ export function applyGradePixel(u: GradeUniforms, o: number[] | Float32Array): v
 }
 
 /**
+ * Skin tone weight 0..1 of a colour (CO-022): HSV hue about 8°–50°, moderate
+ * saturation, not too dark. CPU twin of SKIN_GLSL `skinWeight`.
+ */
+export function skinWeight(r: number, g: number, b: number): number {
+  const mx = Math.max(r, g, b)
+  const mn = Math.min(r, g, b)
+  const d = mx - mn
+  if (d <= 1e-5 || mx <= 1e-5) return 0
+  let h: number
+  if (mx === r) h = (g - b) / d + (g < b ? 6 : 0)
+  else if (mx === g) h = (b - r) / d + 2
+  else h = (r - g) / d + 4
+  h *= 60
+  const s = d / mx
+  return smoothstep(2, 10, h) * (1 - smoothstep(45, 58, h)) * smoothstep(0.08, 0.16, s) * (1 - smoothstep(0.62, 0.78, s)) * smoothstep(0.12, 0.25, mx)
+}
+
+export const SKIN_GLSL = `
+float skinWeight(vec3 c) {
+  float mx = max(c.r, max(c.g, c.b));
+  float mn = min(c.r, min(c.g, c.b));
+  float d = mx - mn;
+  if (d <= 1e-5 || mx <= 1e-5) return 0.0;
+  float h;
+  if (mx == c.r) h = (c.g - c.b) / d + (c.g < c.b ? 6.0 : 0.0);
+  else if (mx == c.g) h = (c.b - c.r) / d + 2.0;
+  else h = (c.r - c.g) / d + 4.0;
+  h *= 60.0;
+  float s = d / mx;
+  return smoothstep(2.0, 10.0, h) * (1.0 - smoothstep(45.0, 58.0, h)) * smoothstep(0.08, 0.16, s) * (1.0 - smoothstep(0.62, 0.78, s)) * smoothstep(0.12, 0.25, mx);
+}
+`
+
+/**
  * GLSL for the per-layer shader. Declares its uniforms and
  * `vec3 colorGrade(vec3 c)` (input clamped 0..1). The host binds
  * `u_gradeCurve` (CURVE_LUT_SIZE×1 RGBA32F, NEAREST) when curves are on.
  */
 export const GRADE_GLSL = `
 uniform int u_gradeWheels, u_gradeCurves, u_gradeHsl;
-uniform vec3 u_lift, u_gain, u_gammaExp;
+uniform vec3 u_lift, u_gain, u_gammaExp, u_offset;
+uniform float u_skinProt;
 uniform sampler2D u_gradeCurve;
 uniform vec3 u_hsl[8];
 const float HUE_C[9] = float[9](${[...HUE_CENTERS, 360].map((v) => v.toFixed(1)).join(', ')});
@@ -377,9 +420,10 @@ float gradeCurveAt(float v, int ch) {
   float b = texelFetch(u_gradeCurve, ivec2(i0 + 1, 0), 0)[ch];
   return a + (b - a) * f;
 }
+${SKIN_GLSL}
 vec3 colorGrade(vec3 c) {
   if (u_gradeWheels == 1) {
-    c = pow(max((c + u_lift * (1.0 - c)) * u_gain, vec3(0.0)), u_gammaExp);
+    c = pow(max((c + u_lift * (1.0 - c)) * u_gain, vec3(0.0)), u_gammaExp) + u_offset;
     c = clamp(c, 0.0, 1.0);
   }
   if (u_gradeCurves == 1) {
@@ -402,7 +446,7 @@ vec3 colorGrade(vec3 c) {
       float c1 = HUE_C[i + 1];
       float t = (h - c0) / (c1 - c0);
       int j = (i + 1) % 8;
-      vec3 d = (u_hsl[i] * (1.0 - t) + u_hsl[j] * t) * k;
+      vec3 d = (u_hsl[i] * (1.0 - t) + u_hsl[j] * t) * k * (1.0 - u_skinProt * skinWeight(c));
       float l = (mx + mn) / 2.0;
       float s = chroma / (1.0 - abs(2.0 * l - 1.0) + 1e-6);
       float hh = (h + d.x * ${HSL_HUE_RANGE.toFixed(1)}) / 360.0;

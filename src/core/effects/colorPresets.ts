@@ -94,7 +94,7 @@ export function presetFromClip(clip: VisualClip, name: string, id: string, local
   if (base?.curves) for (const ch of CURVE_CHANNELS) color.curves[ch] = normalizeCurve(base.curves[ch])
   for (const h of HSL_HUES)
     for (const f of ['hue', 'saturation', 'lightness'] as const) color.hsl[h.key][f] = evaluateProperty(clip, `visual.color.hsl.${h.key}.${f}`, t) ?? 0
-  for (const w of WHEELS) for (const f of ['x', 'y', 'luma'] as const) color.wheels[w][f] = evaluateProperty(clip, `visual.color.wheels.${w}.${f}`, t) ?? 0
+  for (const w of WHEELS) for (const f of ['x', 'y', 'luma'] as const) (color.wheels[w] ??= { x: 0, y: 0, luma: 0 })[f] = evaluateProperty(clip, `visual.color.wheels.${w}.${f}`, t) ?? 0
   return parseColorPreset({
     id,
     name: name.trim() || 'Preset',

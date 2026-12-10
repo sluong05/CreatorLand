@@ -116,7 +116,10 @@ function fillColorDefaults(clips: Record<string, { visual?: Record<string, unkno
     const v = c?.visual
     if (!v || typeof v !== 'object') continue
     const a = v.adjustments as Record<string, unknown> | undefined
-    if (a && typeof a === 'object') for (const k of ['vibrance', 'whites', 'blacks', 'clarity', 'brilliance']) if (typeof a[k] !== 'number') a[k] = 0
+    if (a && typeof a === 'object') for (const k of ['vibrance', 'whites', 'blacks', 'clarity', 'brilliance', 'fade', 'grain', 'skinProtect']) if (typeof a[k] !== 'number') a[k] = 0
+    // Offset colour wheel (CO-009).
+    const wh = (v.color as { wheels?: Record<string, unknown> } | undefined)?.wheels
+    if (wh && typeof wh === 'object' && (!wh.offset || typeof wh.offset !== 'object')) wh.offset = { x: 0, y: 0, luma: 0 }
     if (v.lut === undefined) v.lut = null
     // Stacking order + Adjust intensity (CO-025).
     if (v.lookOrder !== 'adjust-first' && v.lookOrder !== 'filter-first') v.lookOrder = 'adjust-first'

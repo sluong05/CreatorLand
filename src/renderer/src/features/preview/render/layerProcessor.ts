@@ -50,7 +50,7 @@ uniform float u_ckSpill;
 uniform vec3 u_lk;
 // adjustments (-1..1 unless noted)
 uniform float u_exposure, u_brightness, u_contrast, u_saturation, u_temperature, u_tint, u_highlights, u_shadows;
-uniform float u_vibrance, u_whites, u_blacks, u_brilliance;
+uniform float u_vibrance, u_whites, u_blacks, u_brilliance, u_fade, u_skinProtect;
 uniform float u_sharpen;   // 0..1
 uniform float u_vignette;  // 0..1
 // mask: 0 none, 1 rectangle, 2 ellipse, 3 linear, 4 mirror, 5 raster coverage (u_maskTex)
@@ -123,13 +123,14 @@ void main() {
   c += u_brightness * 0.3;
   c = (c - 0.5) * (1.0 + u_contrast) + 0.5;
   float y = luma(c);
-  c = mix(vec3(y), c, 1.0 + u_saturation);
+  float keep = u_skinProtect > 0.0 ? 1.0 - u_skinProtect * skinWeight(clamp(c, 0.0, 1.0)) : 1.0;
+  c = mix(vec3(y), c, 1.0 + u_saturation * keep);
   if (u_vibrance != 0.0) {
     // Saturation weighted toward muted colours (same maths as the filter grades).
     vec3 q = clamp(c, 0.0, 1.0);
     float mx = max(q.r, max(q.g, q.b));
     float sv = mx > 0.0 ? (mx - min(q.r, min(q.g, q.b))) / mx : 0.0;
-    c = mix(vec3(y), c, 1.0 + u_vibrance * (1.0 - sv));
+    c = mix(vec3(y), c, 1.0 + u_vibrance * (1.0 - sv) * keep);
   }
   c.r += u_temperature * 0.1;
   c.b -= u_temperature * 0.1;
@@ -142,6 +143,7 @@ void main() {
   float wB = 1.0 - smoothstep(0.0, 0.4, y);
   c += u_whites * 0.15 * wW * wW + u_blacks * 0.15 * wB * wB;
   c += u_brilliance * 0.6 * y * (1.0 - y) * (1.0 - 1.6 * y);
+  if (u_fade > 0.0) c = c * (1.0 - u_fade / 3.0) + u_fade / 3.0;
   if (u_gradeOn == 1) c = colorGrade(clamp(c, 0.0, 1.0));
   if (u_vignette > 0.0) {
     float r = length((v_uv - 0.5) * 1.4142);
@@ -206,7 +208,7 @@ export interface PixelProcessor {
   process(source: CanvasImageSource & TexImageSource, srcW: number, srcH: number, outW: number, outH: number, p: ProcessParams, isStatic: boolean): ProcessResult
 }
 
-const ADJ_KEYS = ['exposure', 'brightness', 'contrast', 'saturation', 'temperature', 'tint', 'highlights', 'shadows', 'sharpen', 'vignette', 'vibrance', 'whites', 'blacks', 'brilliance'] as const
+const ADJ_KEYS = ['exposure', 'brightness', 'contrast', 'saturation', 'temperature', 'tint', 'highlights', 'shadows', 'sharpen', 'vignette', 'vibrance', 'whites', 'blacks', 'brilliance', 'fade', 'skinProtect'] as const
 
 /** Whether a layer needs the GPU pass (otherwise the compositor draws the source directly). */
 export function needsProcessing(p: ProcessParams): boolean {
@@ -463,7 +465,9 @@ export class LayerProcessor implements PixelProcessor {
       gl.uniform3f(this.u('u_lift'), ...g.wheels.lift)
       gl.uniform3f(this.u('u_gain'), ...g.wheels.gain)
       gl.uniform3f(this.u('u_gammaExp'), ...g.wheels.gammaExp)
+      gl.uniform3f(this.u('u_offset'), ...g.wheels.offset)
     }
+    gl.uniform1f(this.u('u_skinProt'), g.skinProtect ?? 0)
     if (g.hsl) gl.uniform3fv(this.u('u_hsl[0]') ?? this.u('u_hsl'), g.hsl)
     if (g.curves) {
       gl.activeTexture(gl.TEXTURE2)

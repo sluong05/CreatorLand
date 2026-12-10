@@ -402,6 +402,74 @@ const S = (s) => Math.round(s * 1e6)
   await parity('mask-follow', S(1))
   log('mask follows tracking ok')
 
+  // ---- 9. CO-005 fade + grain, CO-009 offset wheel, CO-022 skin protection; FX-016 / MK-015 effects (GPU = CPU)
+  await edit((p) => { for (const k of Object.keys(p.clips)) delete p.clips[k]; p.settings.background = { type: 'color', color: '#000000' } })
+  await setPlayhead(0)
+  await win.dblclick('.media-card:has-text("green.png")')
+  await win.waitForFunction(() => Object.values(window.__clPreview.editor.getState().project.clips).some((c) => c.type === 'image'))
+  const gid = (await clips()).find((c) => c.type === 'image').id
+  await select(gid)
+  await win.waitForSelector('[data-testid="adjust-section"]')
+  await typeIn('[data-testid="adjust-section"]', 'Fade', 30)
+  assert.ok(Math.abs((await clipById(gid)).visual.adjustments.fade - 0.3) < 1e-6, 'fade stored')
+  {
+    // Green screen pixel (0,177,64): its red channel 0 is lifted to ~0.1 (≈ 25).
+    const g = await both(S(0.5), 40, 40)
+    assert.ok(g[0] >= 20 && g[0] <= 30, `fade lifts black to ~0.1 (${g})`)
+  }
+  await parity('fade')
+  await typeIn('[data-testid="adjust-section"]', 'Grain', 60)
+  await parity('grain', S(0.5), { mean: 0.8, p99: 10 })
+  {
+    await snap('grain-a', S(0.5), 'auto')
+    await snap('grain-b', S(0.55), 'auto')
+    const d = await diff('grain-a', 'grain-b')
+    assert.ok(d.mean > 1, `grain moves over time ${JSON.stringify(d)}`)
+  }
+  await edit((p, cid) => { const a = p.clips[cid].visual.adjustments; a.fade = 0; a.grain = 0; a.saturation = 1 }, gid)
+  const before = await both(S(0.5), 320, 180) // red subject (220,30,30)
+  await win.click('[data-testid="skin-protect"]')
+  assert.equal((await clipById(gid)).visual.adjustments.skinProtect, 1)
+  await parity('skin')
+  await edit((p, cid) => {
+    const a = p.clips[cid].visual.adjustments
+    a.saturation = 0
+    a.skinProtect = 0
+    p.clips[cid].visual.color = {
+      hsl: Object.fromEntries(['red', 'orange', 'yellow', 'green', 'aqua', 'blue', 'purple', 'magenta'].map((h) => [h, { hue: 0, saturation: 0, lightness: 0 }])),
+      curves: { master: [{ x: 0, y: 0 }, { x: 1, y: 1 }], red: [{ x: 0, y: 0 }, { x: 1, y: 1 }], green: [{ x: 0, y: 0 }, { x: 1, y: 1 }], blue: [{ x: 0, y: 0 }, { x: 1, y: 1 }] },
+      wheels: { lift: { x: 0, y: 0, luma: 0 }, gamma: { x: 0, y: 0, luma: 0 }, gain: { x: 0, y: 0, luma: 0 }, offset: { x: -0.25, y: -0.43, luma: 0 } }
+    }
+  }, gid)
+  {
+    const g = await both(S(0.5), 40, 40)
+    assert.ok(g[2] > 64 + 15, `offset toward blue raises blue (${g})`)
+  }
+  await parity('offset')
+  await win.click('[data-testid="color-tab-wheels"]')
+  await win.waitForSelector('[data-testid="wheel-offset"]')
+  await edit((p, cid) => { delete p.clips[cid].visual.color }, gid)
+  for (const [type, params] of [['sketch', {}], ['cartoon', {}], ['oil-paint', { brush: 0.012 }], ['body-offset', {}], ['body-dashed', {}]]) {
+    await edit((p, [cid, type, params]) => {
+      const defaults = { sketch: { lines: 1.6, shading: 0.35, amount: 1 }, cartoon: { edges: 0.3, levels: 5, amount: 1 }, 'oil-paint': { brush: 0.005, amount: 1 }, 'body-offset': { hue: 330, distance: 0.025, angle: 45, opacity: 1 }, 'body-dashed': { hue: 50, width: 0.006, dashes: 32, gap: 0.45 } }
+      const c = p.clips[cid]
+      c.visual.effects = [{ id: 'fx_t', type, enabled: true, params: { ...defaults[type], ...params } }]
+      // Body effects draw around transparency: key the green out first.
+      c.visual.chromaKey = { enabled: type.startsWith('body'), color: '#00b140', similarity: 0.3, smoothness: 0.1, spill: 0.1 }
+    }, [gid, type, params])
+    await parity(`fx-${type}`, S(0.5), { mean: 1, p99: 12 })
+  }
+  {
+    // Offset stroke: the shifted copy (pink) appears outside the subject, down-right of it.
+    await edit((p, cid) => { p.clips[cid].visual.effects = [{ id: 'fx_o', type: 'body-offset', enabled: true, params: { hue: 330, distance: 0.05, angle: 45, opacity: 1 } }] }, gid)
+    const edge = await both(S(0.5), 405, 245)
+    assert.ok(edge[0] > 200 && edge[2] > 100 && edge[1] < 60, `offset stroke outside the subject, down-right (${edge})`)
+    const subj = await both(S(0.5), 320, 180)
+    assert.ok(subj[0] > 180 && subj[1] < 60 && subj[2] < 60, `subject untouched (${subj})`)
+  }
+  await edit((p, cid) => { p.clips[cid].visual.effects = []; p.clips[cid].visual.chromaKey.enabled = false }, gid)
+  log('fade / grain / offset wheel / skin protection / stylize + stroke effects ok')
+
   // @@NEXT@@
 
   const relevant = errors.filter((e) => !/Autofill|DevTools/.test(e))

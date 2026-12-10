@@ -246,6 +246,11 @@ export function flattenLayers(frame: ResolvedFrame, out: VisualLayer[] = []): Vi
   for (const l of frame.layers) {
     out.push(l)
     if (l.nested) flattenLayers(l.nested, out)
+    // Track matte sources (MK-020) are drawn too, just not on their own.
+    if (l.matteLayer) {
+      out.push(l.matteLayer)
+      if (l.matteLayer.nested) flattenLayers(l.matteLayer.nested, out)
+    }
   }
   return out
 }
@@ -385,7 +390,7 @@ function resolveColorGrade(clip: Clip, local: Micros): ColorGrade | null {
     a.lightness = ev(clip, `visual.color.hsl.${h.key}.lightness`, local)
   }
   for (const w of WHEELS) {
-    const o = g.wheels[w]
+    const o = (g.wheels[w] ??= { x: 0, y: 0, luma: 0 })
     o.x = ev(clip, `visual.color.wheels.${w}.x`, local)
     o.y = ev(clip, `visual.color.wheels.${w}.y`, local)
     o.luma = ev(clip, `visual.color.wheels.${w}.luma`, local)

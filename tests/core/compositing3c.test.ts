@@ -318,3 +318,94 @@ describe('cutout stroke styles (MK-015) and stylize effects (FX-016)', async () 
     expect(px(c, 30, 3)[0]).toBeLessThan(60)
   })
 })
+
+describe('Adjust fade + grain (CO-005), offset wheel (CO-009), skin protection (CO-022)', async () => {
+  const { adjustPixel, adjustValues } = await import('@core/effects/adjust')
+  const { applyGradePixel, createColorGrade, gradeUniforms, skinWeight } = await import('@core/effects/colorGrade')
+  const sat = (c: ArrayLike<number>) => {
+    const mx = Math.max(c[0], c[1], c[2])
+    return mx > 0 ? (mx - Math.min(c[0], c[1], c[2])) / mx : 0
+  }
+  it('fade 30% raises pure black to about 0.1 and keeps white', () => {
+    const a = adjustValues({ fade: 0.3 })
+    const black = [0, 0, 0]
+    adjustPixel(a, black)
+    expect(black[0]).toBeCloseTo(0.1, 3)
+    const white = [1, 1, 1]
+    adjustPixel(a, white)
+    expect(white[0]).toBeCloseTo(1, 6)
+  })
+  it('offset wheel toward blue adds the same delta at every level', () => {
+    const g = createColorGrade()
+    g.wheels.offset = { x: Math.cos((240 * Math.PI) / 180) * 0.5, y: Math.sin((240 * Math.PI) / 180) * 0.5, luma: 0 }
+    const u = gradeUniforms(g)!
+    const deltas = [0.2, 0.5, 0.7].map((v) => {
+      const o = [v, v, v]
+      applyGradePixel(u, o)
+      return [o[0] - v, o[1] - v, o[2] - v]
+    })
+    expect(deltas[0][2]).toBeGreaterThan(0.03)
+    expect(deltas[0][0]).toBeLessThan(0)
+    for (const d of deltas) for (let k = 0; k < 3; k++) expect(d[k]).toBeCloseTo(deltas[0][k], 6)
+  })
+  it('skin protection keeps a skin tone within 5% of its saturation at +100% saturation', () => {
+    const skin = [224 / 255, 172 / 255, 140 / 255]
+    expect(skinWeight(skin[0], skin[1], skin[2])).toBeGreaterThan(0.95)
+    expect(skinWeight(0.1, 0.3, 0.9)).toBe(0) // blue
+    const on = skin.slice()
+    adjustPixel(adjustValues({ saturation: 1, skinProtect: 1 }), on)
+    expect(Math.abs(sat(on) - sat(skin)) / sat(skin)).toBeLessThan(0.05)
+    const off = skin.slice()
+    adjustPixel(adjustValues({ saturation: 1 }), off)
+    expect(sat(off)).toBeGreaterThan(sat(skin) * 1.3)
+    // Other colours are still saturated.
+    const blue = [0.3, 0.4, 0.7]
+    adjustPixel(adjustValues({ saturation: 1, skinProtect: 1 }), blue)
+    expect(sat(blue)).toBeGreaterThan(sat([0.3, 0.4, 0.7]) * 1.3)
+    // HSL changes skip skin too.
+    const g = createColorGrade()
+    g.hsl.orange.saturation = 1
+    g.hsl.red.saturation = 1
+    const u = gradeUniforms(g)!
+    const h1 = skin.slice()
+    applyGradePixel({ ...u, skinProtect: 1 }, h1)
+    expect(Math.abs(sat(h1) - sat(skin)) / sat(skin)).toBeLessThan(0.05)
+    const h0 = skin.slice()
+    applyGradePixel(u, h0)
+    expect(sat(h0)).toBeGreaterThan(sat(skin) * 1.1)
+  })
+  it('migration fills fade / grain / skin protection and the offset wheel', () => {
+    const { p, clip } = imageProject()
+    const a = clip.visual.adjustments as unknown as Record<string, unknown>
+    delete a.fade
+    delete a.grain
+    delete a.skinProtect
+    clip.visual.color = createColorGrade()
+    delete (clip.visual.color.wheels as unknown as Record<string, unknown>).offset
+    const out = migrateProject(JSON.parse(JSON.stringify(p)))
+    const c = out.clips[clip.id] as ImageClip
+    expect(c.visual.adjustments.fade).toBe(0)
+    expect(c.visual.adjustments.grain).toBe(0)
+    expect(c.visual.color!.wheels.offset).toEqual({ x: 0, y: 0, luma: 0 })
+  })
+})
+
+describe('direct export plan sees the new compositing features', async () => {
+  const { plainBaseProblem } = await import('@core/export/directPlan')
+  it('a video with extra masks, a luma key or a track matte is rendered by the app', () => {
+    const p = baseProject()
+    const v = createClipForMedia(p.media.med_v, { trackId: videoTrack(p), start: 0 }) as VideoClip
+    addClip(p, v)
+    const frame = () => resolveFrame(p, S(1))
+    expect(plainBaseProblem(frame().layers[0], frame())).toBeNull()
+    const c = p.clips[v.id] as VideoClip
+    addExtraMask(c, 'ellipse', 'add')
+    expect(plainBaseProblem(frame().layers[0], frame())).toBe('video mask or chroma key')
+    delete c.visual.masks
+    c.visual.lumaKey = { enabled: true, threshold: 0.1, softness: 0.1, invert: false }
+    expect(plainBaseProblem(frame().layers[0], frame())).toBe('video mask or chroma key')
+    delete c.visual.lumaKey
+    c.visual.trackMatte = { mode: 'alpha', invert: true }
+    expect(plainBaseProblem(frame().layers[0], frame())).toBe('track matte')
+  })
+})

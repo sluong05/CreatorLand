@@ -750,6 +750,12 @@ export interface ColorAdjustments {
   clarity?: number
   /** "Light sensation": adaptive lift of shadows/midtones that eases off in highlights, -1..1 (absent = 0). CO-004. */
   brilliance?: number
+  /** Fade: lifts the black point toward grey (matte look), 0..1; 0.3 raises black to ~0.1 (CO-005). Absent = 0. */
+  fade?: number
+  /** Film grain amount 0..1, drawn by the `film-grain` kernel (CO-005). Absent = 0. */
+  grain?: number
+  /** Skin tone protection 0..1: saturation, vibrance and HSL changes skip skin hues (CO-022). Absent = 0. */
+  skinProtect?: number
 }
 
 /** The eight hue ranges of the HSL tool, in hue order. */
@@ -789,11 +795,12 @@ export interface ColorWheel {
   luma: number
 }
 
-/** Lift (shadows), gamma (midtones) and gain (highlights). */
+/** Lift (shadows), gamma (midtones) and gain (highlights), plus a global offset (CO-009; absent in older projects = neutral). */
 export interface ColorWheels {
   lift: ColorWheel
   gamma: ColorWheel
   gain: ColorWheel
+  offset?: ColorWheel
 }
 
 /**
