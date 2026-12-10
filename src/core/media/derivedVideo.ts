@@ -9,7 +9,11 @@
  *    rate the timeline needs (project fps ÷ slowest speed), so every output
  *    frame is a real in-between picture instead of a blend of two frames.
  *
- * Both can be on together (one file: denoise first, then interpolate). A file
+ *  - Deflicker (`VideoClip.deflicker`, VE-030): FFmpeg deflicker evens out
+ *    each frame's brightness against a moving window of its neighbours
+ *    (timelapses, LED / mains flicker).
+ *
+ * They can be on together (one file: deflicker, denoise, then interpolate). A file
  * keeps its own time axis starting at 0, which is source time `startUs`
  * (`VisualLayer.variant.offset`). Until the file exists the clip renders as
  * before: the original, and frame blending for 'flow'.
@@ -32,6 +36,8 @@ export interface DerivedVideoSpec {
   denoise?: DenoiseLevel
   /** Output frame rate of the motion-interpolated render, or absent. */
   flowFps?: number
+  /** Deflicker window level, or absent. */
+  deflicker?: DenoiseLevel
 }
 
 /** What a clip needs: the spec and the source span to render. */
@@ -89,7 +95,9 @@ export function derivedRequestFor(p: Project, clip: VideoClip): DerivedRequest |
   if (!media || !media.hasVideo || media.kind !== 'video' || !(media.duration > 0)) return null
   const denoise = isDenoiseLevel(clip.noiseReduction) ? clip.noiseReduction : undefined
   const flowFps = clip.slowMo === 'flow' && !clip.freezeFrame ? flowFpsFor(clip, p.settings.fps, media.fps) : null
-  if (!denoise && !flowFps) return null
+  // A frozen frame has no neighbours to even out against.
+  const deflicker = isDenoiseLevel(clip.deflicker) && !clip.freezeFrame ? clip.deflicker : undefined
+  if (!denoise && !flowFps && !deflicker) return null
   const frameDur = 1e6 / (media.fps && media.fps > 0 ? media.fps : 30)
   const [lo, hi] = sourceSpan(clip, media)
   let startUs = lo
@@ -98,11 +106,11 @@ export function derivedRequestFor(p: Project, clip: VideoClip): DerivedRequest |
     startUs = Math.floor(lo / 1e6) * 1e6
     endUs = Math.min(media.duration, Math.ceil((hi + frameDur) / 1e6) * 1e6)
   }
-  return { spec: { ...(denoise ? { denoise } : {}), ...(flowFps ? { flowFps } : {}) }, startUs: Math.round(startUs), endUs: Math.round(endUs) }
+  return { spec: { ...(deflicker ? { deflicker } : {}), ...(denoise ? { denoise } : {}), ...(flowFps ? { flowFps } : {}) }, startUs: Math.round(startUs), endUs: Math.round(endUs) }
 }
 
 export function sameSpec(a: DerivedVideoSpec, b: DerivedVideoSpec): boolean {
-  return (a.denoise ?? null) === (b.denoise ?? null) && (a.flowFps ?? null) === (b.flowFps ?? null)
+  return (a.denoise ?? null) === (b.denoise ?? null) && (a.flowFps ?? null) === (b.flowFps ?? null) && (a.deflicker ?? null) === (b.deflicker ?? null)
 }
 
 /** A ready file on `media` with this spec covering [startUs, endUs], or null. */
@@ -115,9 +123,14 @@ export function findDerived(media: Pick<MediaAsset, 'derived'> | undefined, req:
   return null
 }
 
+/** Whether a clip asks for any derived render (noise reduction, optical flow, deflicker). */
+function usesDerived(c: VideoClip): boolean {
+  return !!c.noiseReduction || c.slowMo === 'flow' || !!c.deflicker
+}
+
 /** The ready derived file a clip plays from, or null (original / not ready yet). */
 export function clipDerivedVideo(p: Project, clip: VideoClip): DerivedVideo | null {
-  if (!clip.noiseReduction && clip.slowMo !== 'flow') return null
+  if (!usesDerived(clip)) return null
   const req = derivedRequestFor(p, clip)
   if (!req) return null
   return findDerived(p.media[clip.mediaId], req)
@@ -125,7 +138,8 @@ export function clipDerivedVideo(p: Project, clip: VideoClip): DerivedVideo | nu
 
 /** Stable short hash of a request (cache file names, job identity). */
 export function derivedKey(req: DerivedRequest): string {
-  const s = `${req.spec.denoise ?? '-'}|${req.spec.flowFps ?? '-'}|${req.startUs}|${req.endUs}`
+  // Deflicker is appended only when on, so the keys (file names) of older renders stay the same.
+  const s = `${req.spec.denoise ?? '-'}|${req.spec.flowFps ?? '-'}|${req.startUs}|${req.endUs}` + (req.spec.deflicker ? `|df:${req.spec.deflicker}` : '')
   let h1 = 0x811c9dc5
   let h2 = 0x01000193
   for (let i = 0; i < s.length; i++) {
@@ -141,7 +155,7 @@ export function missingDerived(p: Project): { mediaId: string; req: DerivedReque
   const out: { mediaId: string; req: DerivedRequest }[] = []
   const seen = new Set<string>()
   for (const c of Object.values(p.clips)) {
-    if (c.type !== 'video' || (!c.noiseReduction && c.slowMo !== 'flow')) continue
+    if (c.type !== 'video' || !usesDerived(c)) continue
     const m = p.media[c.mediaId]
     if (!m || m.missing) continue
     const req = derivedRequestFor(p, c)

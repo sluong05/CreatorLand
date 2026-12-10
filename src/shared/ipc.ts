@@ -256,6 +256,8 @@ export type MediaJobKind = 'proxy' | 'convert' | 'reverse' | 'derived'
 export interface DerivedJobSpec {
   denoise?: 'low' | 'medium' | 'high'
   flowFps?: number
+  /** Deflicker window level (VE-030). */
+  deflicker?: 'low' | 'medium' | 'high'
   startUs: number
   endUs: number
   /** Set by main when the job is done: source time (µs) of the output's first frame. */

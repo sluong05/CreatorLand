@@ -158,6 +158,37 @@ describe('video noise reduction (VE-029 / FX-023 / AI-024)', () => {
   })
 })
 
+describe('deflicker (VE-030 / FX-024 / AI-032)', () => {
+  it('evens out frame-to-frame brightness pulses (flicker amplitude down by ≥ 60%), slow changes stay', async () => {
+    // 3 s at 25 fps: grey ramp brightening slowly (+20 over 3 s) with a ±18 flicker every other frame.
+    const src = join(dir, 'flicker.mp4')
+    execFileSync(ff(), ['-v', 'error', '-y', '-f', 'lavfi', '-i', `color=c=black:s=${W}x${H}:r=25:d=3`, '-vf', "geq=lum='100+X/8+20*T/3+18*(2*mod(N\\,2)-1)':cb=128:cr=128,format=yuv420p", ...TAGS, '-c:v', 'libx264', '-crf', '4', src])
+    const mean = (f: Uint8Array) => f.reduce((a, v) => a + v, 0) / f.length
+    const flicker = (fs: Uint8Array[]) => {
+      let s = 0
+      for (let i = 1; i < fs.length - 1; i++) s += Math.abs(mean(fs[i]) - (mean(fs[i - 1]) + mean(fs[i + 1])) / 2)
+      return s / (fs.length - 2)
+    }
+    const before = grayFrames(src)
+    for (const level of ['low', 'medium', 'high'] as const) {
+      const out = join(dir, `df-${level}.mp4`)
+      await renderDerived(src, out, { deflicker: level }, { startUs: 0, endUs: 3_000_000, frameDurUs: 40_000 })
+      const after = grayFrames(out)
+      expect(after.length).toBeGreaterThanOrEqual(before.length - 1)
+      expect(flicker(after)).toBeLessThan(flicker(before) * 0.4)
+      // The slow brightening survives (mean of the last second above the first).
+      const avg = (fs: Uint8Array[]) => fs.reduce((a, f) => a + mean(f), 0) / fs.length
+      expect(avg(after.slice(-25)) - avg(after.slice(0, 25))).toBeGreaterThan(8)
+    }
+    const a = derivedArgs('/in.mp4', '/out.mp4', { deflicker: 'medium', denoise: 'low', flowFps: 60 }, 0, 2, 30)
+    const vf = a[a.indexOf('-vf') + 1]
+    expect(vf.indexOf('deflicker=size=9')).toBeGreaterThan(0)
+    expect(vf.indexOf('deflicker')).toBeLessThan(vf.indexOf('hqdn3d'))
+    expect(checkDerivedSpec({ startUs: 0, endUs: 10, deflicker: 'high' })).toEqual({ startUs: 0, endUs: 10, deflicker: 'high' })
+    expect(() => checkDerivedSpec({ startUs: 0, endUs: 10, deflicker: 'max' })).toThrow()
+  }, 180_000)
+})
+
 describe('derived media jobs', () => {
   it('validates requests', () => {
     expect(() => checkDerivedSpec({ startUs: 0, endUs: 10 })).toThrow(/Nothing/)

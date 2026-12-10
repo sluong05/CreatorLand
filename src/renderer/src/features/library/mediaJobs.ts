@@ -34,7 +34,7 @@ function applyFinished(job: MediaJob): void {
     if (!d || typeof d.fileStartUs !== 'number') return
     for (const m of Object.values(st.project.media)) {
       if (m.path !== job.path && m.convertedPath !== job.path) continue
-      const entry = { path: job.outputPath, startUs: d.fileStartUs, endUs: d.endUs, ...(d.denoise ? { denoise: d.denoise } : {}), ...(d.flowFps ? { flowFps: d.flowFps } : {}) }
+      const entry = { path: job.outputPath, startUs: d.fileStartUs, endUs: d.endUs, ...(d.denoise ? { denoise: d.denoise } : {}), ...(d.flowFps ? { flowFps: d.flowFps } : {}), ...(d.deflicker ? { deflicker: d.deflicker } : {}) }
       st.patchMedia(m.id, { derived: addDerived(m.derived, entry) })
     }
     return
@@ -57,7 +57,7 @@ export function ensureJobSubscription(): void {
     // Apply first: whoever waits on the job state then sees the media updated.
     if (job.state === 'done' && prev?.state !== 'done') applyFinished(job)
     useMediaJobs.setState((s) => ({ jobs: { ...s.jobs, [k]: job } }))
-    if (job.state === 'failed') toast(`${job.kind === 'proxy' ? 'Proxy' : job.kind === 'reverse' ? 'Reversed preview' : job.kind === 'derived' ? 'Noise reduction / smooth slow-mo render' : 'Conversion'} failed for ${job.path.split(/[\\/]/).pop()}: ${job.error ?? 'unknown error'}`, 'error')
+    if (job.state === 'failed') toast(`${job.kind === 'proxy' ? 'Proxy' : job.kind === 'reverse' ? 'Reversed preview' : job.kind === 'derived' ? 'Noise reduction / deflicker / smooth slow-mo render' : 'Conversion'} failed for ${job.path.split(/[\\/]/).pop()}: ${job.error ?? 'unknown error'}`, 'error')
   })
 }
 

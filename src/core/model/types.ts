@@ -439,6 +439,8 @@ export interface DerivedVideo {
   denoise?: DenoiseLevel
   /** Frame rate of a motion-interpolated (optical flow) render. */
   flowFps?: number
+  /** Deflicker window level (VE-030). */
+  deflicker?: DenoiseLevel
 }
 
 /**
@@ -472,6 +474,12 @@ export interface VideoClip extends ClipBase, MediaClipFields {
    * the clip's span (core/media/derivedVideo.ts). Absent = original.
    */
   noiseReduction?: DenoiseLevel
+  /**
+   * Deflicker (VE-030 / FX-024 / AI-032): preview and export decode a cached
+   * render with each frame's brightness evened out against its neighbours
+   * (core/media/derivedVideo.ts). Level = averaging window. Absent = original.
+   */
+  deflicker?: DenoiseLevel
   /** Motion-tracking result for this clip's footage (core/tracking). */
   tracking?: TrackingData | null
   /**

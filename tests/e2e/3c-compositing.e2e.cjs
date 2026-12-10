@@ -46,6 +46,9 @@ FILES.push(path.join(SP, 'ball.mp4'))
   run(['-f', 'lavfi', '-i', `color=c=black:s=${W}x${H}:r=30:d=3`, '-vf', `geq=lum='if(lt(abs(${u}),60)*lt(abs(${v}),20),if(gt(${u},30),128,235),64)':cb=128:cr=128,format=yuv420p`, '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-c:v', 'libx264', '-g', '10', path.join(SP, 'spin.mp4')])
 }
 FILES.push(path.join(SP, 'spin.mp4'))
+// VE-030: mid grey pulsing ±20 every other frame (25 fps).
+run(['-f', 'lavfi', '-i', `color=c=black:s=${W}x${H}:r=25:d=2`, '-vf', "geq=lum='110+20*(2*mod(N\\,2)-1)':cb=128:cr=128,format=yuv420p", '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-c:v', 'libx264', '-crf', '8', '-g', '10', path.join(SP, 'flicker.mp4')])
+FILES.push(path.join(SP, 'flicker.mp4'))
 const SHOTS = process.env.CREATORLAND_SHOTS || SP
 
 const log = (...a) => console.log('STEP', ...a)
@@ -642,6 +645,42 @@ const S = (s) => Math.round(s * 1e6)
     assert.equal((await P(() => window.__clPreview.editor.getState().project.settings.background)).type, 'color')
   }
   log('canvas background pattern / photo ok')
+
+  // ---- 13. VE-030 / FX-024 / AI-032: deflicker as a cached derived render (preview + export decode it)
+  {
+    await edit((p) => { for (const k of Object.keys(p.clips)) delete p.clips[k]; p.settings.background = { type: 'color', color: '#000000' } })
+    await setPlayhead(0)
+    await win.dblclick('.media-card:has-text("flicker.mp4")')
+    await win.waitForFunction(() => Object.values(window.__clPreview.editor.getState().project.clips).some((c) => c.type === 'video'))
+    const fid = (await clips()).find((c) => c.type === 'video').id
+    const pulse = async () => {
+      const a = await px(S(1.0), 320, 180)
+      const b = await px(S(1.04), 320, 180)
+      return Math.abs(a[1] - b[1])
+    }
+    const before = await pulse()
+    assert.ok(before > 25, `source flickers (${before})`)
+    await select(fid)
+    await win.waitForSelector('[data-testid="deflicker-section"]', { timeout: 10000 })
+    await win.click('[data-testid="deflicker-section"] [data-level="medium"]')
+    assert.equal((await clipById(fid)).deflicker, 'medium')
+    await win.waitForSelector('[data-testid="deflicker-section"] [data-testid="derived-status"][data-state="ready"]', { timeout: 120000 })
+    const after = await pulse()
+    assert.ok(after < before * 0.4, `deflickered render used by the export renderer (${before} -> ${after})`)
+    // Live preview decodes the render too.
+    const prev = async (t) => {
+      await setPlayhead(t)
+      await win.waitForTimeout(1200)
+      return P(() => { const c = document.querySelector('[data-testid="preview-canvas"]'); return Array.from(c.getContext('2d').getImageData(Math.floor(c.width / 2), Math.floor(c.height / 2), 1, 1).data) })
+    }
+    const pa = await prev(S(1.0))
+    const pb = await prev(S(1.04))
+    assert.ok(Math.abs(pa[1] - pb[1]) < before * 0.4, `preview deflickered too (${pa} / ${pb})`)
+    await P(() => window.__clPreview.editor.getState().undo())
+    assert.equal((await clipById(fid)).deflicker, undefined, 'undo turns deflicker off')
+    assert.ok((await pulse()) > 25, 'off plays the original again')
+  }
+  log('deflicker ok')
 
   // @@NEXT@@
 
