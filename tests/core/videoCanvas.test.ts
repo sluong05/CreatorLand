@@ -5,6 +5,7 @@ import { separateAudio } from '@core/audio/operations'
 import { MAX_CLIP_SPEED, setClipsReverse, speedForDuration } from '@core/speed/speedOps'
 import { MAX_AUDIBLE_SPEED } from '@core/composition/resolve'
 import { MAX_PLAY_RATE, videoRequests } from '@core/playback/videoSync'
+import { applyCanvasBackgroundToAll, setClipCanvasBackground } from '@core/composition/canvasBackground'
 import { ASPECT_MENU, MAX_CANVAS_SIDE, MIN_CANVAS_SIDE, applyAspect, originalCanvasSize, setCanvasSize } from '@core/composition/canvasSize'
 import { S, baseProject, videoTrack } from './fixtures'
 
@@ -133,5 +134,41 @@ describe('aspect presets and custom size (VE-020, VE-021, PM-016)', () => {
     const box = resolveFrame(p, 0).layers[0].box
     expect(box.cx).toBeCloseTo(1080 * 0.25)
     expect(validateProject(p)).toEqual([])
+  })
+})
+
+describe('per-clip canvas background (VE-022, VE-023)', () => {
+  it('the bottom-most picture decides the background; falls back to the project', () => {
+    const p = baseProject()
+    const a = addVideo(p, 0)
+    const b = addVideo(p, S(10))
+    p.settings.background = { type: 'color', color: '#112233' }
+    setClipCanvasBackground(p, [a.id], { type: 'color', color: '#FF0000' })
+    setClipCanvasBackground(p, [b.id], { type: 'blur', amount: 0.6 })
+    expect(resolveFrame(p, S(1)).background).toEqual({ type: 'color', color: '#ff0000' })
+    expect(resolveFrame(p, S(11)).background).toEqual({ type: 'blur', amount: 0.6 })
+    expect(resolveFrame(p, S(25)).background).toEqual({ type: 'color', color: '#112233' }) // nothing on screen
+    setClipCanvasBackground(p, [a.id], { type: 'none' })
+    expect(resolveFrame(p, S(1)).background).toEqual({ type: 'color', color: '#000000' })
+    setClipCanvasBackground(p, [a.id], null)
+    expect(p.clips[a.id]).not.toHaveProperty('visual.canvasBackground')
+    expect(resolveFrame(p, S(1)).background).toEqual({ type: 'color', color: '#112233' })
+    expect(validateProject(p)).toEqual([])
+  })
+
+  it('validates input and applies to all', () => {
+    const p = baseProject()
+    const a = addVideo(p, 0)
+    const b = addVideo(p, S(10))
+    expect(() => setClipCanvasBackground(p, [a.id], { type: 'color', color: 'red' })).toThrow(/colour/)
+    expect(() => setClipCanvasBackground(p, [a.id], { type: 'blur', amount: Number.NaN })).toThrow()
+    setClipCanvasBackground(p, [a.id], { type: 'blur', amount: 9 })
+    expect((p.clips[a.id] as VideoClip).visual.canvasBackground).toEqual({ type: 'blur', amount: 1 })
+    setClipCanvasBackground(p, [b.id], { type: 'color', color: '#00ff00' })
+    applyCanvasBackgroundToAll(p, { type: 'blur', amount: 0.35 })
+    expect(p.settings.background).toEqual({ type: 'blur', amount: 0.35 })
+    expect((p.clips[a.id] as VideoClip).visual.canvasBackground).toBeUndefined()
+    expect((p.clips[b.id] as VideoClip).visual.canvasBackground).toBeUndefined()
+    expect(() => setClipCanvasBackground(p, ['nope'], null)).toThrow(/Select a video/)
   })
 })

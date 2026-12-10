@@ -1388,3 +1388,25 @@
   min-width: 0;
   flex: 1;
 }
+
+/* Per-clip canvas background (swatches, blur presets). */
+.canvas-bg__swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin: 6px 0;
+}
+.canvas-bg__swatch {
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  border: 1px solid var(--line-strong);
+  padding: 0;
+  cursor: pointer;
+}
+.canvas-bg__swatch.is-on,
+.canvas-bg__swatches .btn.is-on {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}

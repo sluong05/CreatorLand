@@ -683,7 +683,15 @@ export interface VisualProps {
   animationLoop: ClipAnimation | null
   /** Motion blur from movement and speed (absent in older projects = off). */
   motionBlur?: MotionBlur | null
+  /**
+   * Canvas background while this clip is the bottom-most picture (letterbox
+   * areas): overrides `settings.background`. Absent/null = the project's.
+   */
+  canvasBackground?: ClipCanvasBackground | null
 }
+
+/** Per-clip canvas background: 'none' is plain black (no fill, no blur). */
+export type ClipCanvasBackground = CanvasBackground | { type: 'none' }
 
 // ---------------------------------------------------------------------------
 // Audio properties

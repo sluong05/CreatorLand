@@ -1,5 +1,6 @@
 import { FlipHorizontal2, FlipVertical2, Lock, Unlock } from 'lucide-react'
 import { CanvasSizeFields } from './CanvasSizeFields'
+import { CanvasBackgroundSection } from './CanvasBackgroundSection'
 import { formatTimecode } from '@core/model/time'
 import { footageFps, FPS_PRESETS } from '@shared/export'
 import type { Clip, Id, Project, VisualClip } from '@core/model/types'
@@ -144,6 +145,7 @@ function ClipProperties({ clip, project }: { clip: Clip; project: Project }) {
       {clip.type === 'adjustment' && !region && <AdjustmentLayerSection clip={clip} />}
       {clip.type !== 'audio' && clip.type !== 'adjustment' && <VisualSection clip={clip} />}
       {clip.type !== 'audio' && <VisualStyleSections clip={clip} />}
+      {(clip.type === 'video' || clip.type === 'image') && <CanvasBackgroundSection clip={clip} project={project} />}
       {(clip.type === 'video' || clip.type === 'image' || (clip.type === 'adjustment' && !region)) && <AdjustSection clip={clip} />}
       {(clip.type === 'video' || clip.type === 'image' || (clip.type === 'adjustment' && !region)) && <ColorSection clip={clip} />}
       {(clip.type === 'video' || clip.type === 'image' || clip.type === 'shape') && <AnimationSection clip={clip} />}

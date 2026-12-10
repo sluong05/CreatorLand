@@ -622,6 +622,19 @@ function buildLayer(p: Project, clip: VisualClip, t: Micros, z: number, opts: Re
   return layer
 }
 
+/**
+ * Canvas background of a frame: the bottom-most picture's own canvas background
+ * (VisualProps.canvasBackground) if it has one, else the project's. 'none' = black.
+ */
+export function frameBackground(p: Project, layers: readonly VisualLayer[]): CanvasBackground {
+  const base = layers.find((l) => l.type === 'video' || l.type === 'image')
+  const own = base ? (p.clips[base.clipId] as VisualClip | undefined)?.visual?.canvasBackground : null
+  if (!own) return p.settings.background
+  if (own.type === 'none') return { type: 'color', color: '#000000' }
+  if (own.type === 'blur') return { type: 'blur', amount: clamp(Number.isFinite(own.amount) ? own.amount : 0.5, 0.05, 1) }
+  return own.type === 'color' && /^#[0-9a-f]{6}$/i.test(own.color) ? own : p.settings.background
+}
+
 /** Everything visible at timeline time `t`, bottom-most layer first. */
 export function resolveFrame(p: Project, t: Micros, opts: ResolveOptions = {}): ResolvedFrame {
   const layers: VisualLayer[] = []
@@ -654,7 +667,7 @@ export function resolveFrame(p: Project, t: Micros, opts: ResolveOptions = {}): 
     onTrack.sort((a, b) => a.clip.start - b.clip.start)
     for (const { clip, tr } of onTrack) layers.push(buildLayer(p, clip, t, z++, opts, tr))
   }
-  return { time: t, width: p.settings.width, height: p.settings.height, background: p.settings.background, layers }
+  return { time: t, width: p.settings.width, height: p.settings.height, background: frameBackground(p, layers), layers }
 }
 
 // ---------------------------------------------------------------------------
