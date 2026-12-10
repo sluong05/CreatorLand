@@ -12,7 +12,9 @@ import { HSL_HUES, WHEELS } from '../effects/colorGrade'
 export interface AnimatablePropertyDef {
   path: string
   label: string
-  group: 'Transform' | 'Opacity' | 'Crop' | 'Mask' | 'Adjust' | 'Color' | 'Audio' | 'Effects'
+  group: 'Transform' | 'Opacity' | 'Crop' | 'Mask' | 'Adjust' | 'Color' | 'Audio' | 'Effects' | 'Text'
+  /** Colour property: values are packed 0xRRGGBB (see COLOR_KEYFRAME_PATHS). */
+  color?: boolean
   /** Displayed value = value × displayScale. */
   displayScale: number
   suffix: string
@@ -88,7 +90,14 @@ export const ANIMATABLE_PROPERTIES: AnimatablePropertyDef[] = [
     }))
   ),
   { path: 'audio.volume', label: 'Volume', group: 'Audio', ...pct, min: 0, max: MAX_CLIP_GAIN },
-  { path: 'audio.pan', label: 'Pan', group: 'Audio', ...pct, min: -1, max: 1 }
+  { path: 'audio.pan', label: 'Pan', group: 'Audio', ...pct, min: -1, max: 1 },
+  { path: 'text.fontSize', label: 'Font size', group: 'Text', displayScale: 1080, suffix: '', precision: 0, min: 0.002, max: 2 },
+  { path: 'text.letterSpacing', label: 'Letter spacing', group: 'Text', ...pct, min: -0.5, max: 2 },
+  { path: 'text.lineHeight', label: 'Line spacing', group: 'Text', displayScale: 1, suffix: '', precision: 2, min: 0.5, max: 4 },
+  { path: 'text.stroke.width', label: 'Outline width', group: 'Text', ...pct, min: 0, max: 1 },
+  { path: 'text.background.opacity', label: 'Box opacity', group: 'Text', ...pct, min: 0, max: 1 },
+  { path: 'text.color', label: 'Text colour', group: 'Text', displayScale: 1, suffix: '', precision: 0, color: true },
+  { path: 'text.stroke.color', label: 'Outline colour', group: 'Text', displayScale: 1, suffix: '', precision: 0, color: true }
 ]
 
 const BY_PATH = new Map(ANIMATABLE_PROPERTIES.map((d) => [d.path, d]))

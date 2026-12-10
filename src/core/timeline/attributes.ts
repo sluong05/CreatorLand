@@ -68,7 +68,7 @@ export const ATTRIBUTE_GROUPS: readonly AttributeGroupDef[] = [
   { id: 'chromaKey', label: 'Chroma key', clipTypes: VIS_MEDIA, fields: ['visual.chromaKey'], keyframePrefixes: [] },
   { id: 'speed', label: 'Speed', clipTypes: ['video', 'audio'], fields: ['speed', 'speedCurve'], keyframePrefixes: [] },
   { id: 'audio', label: 'Audio', clipTypes: ['video', 'audio'], fields: ['audio'], keyframePrefixes: ['audio'] },
-  { id: 'textStyle', label: 'Text style', clipTypes: ['text'], fields: ['text'], keyframePrefixes: [] }
+  { id: 'textStyle', label: 'Text style', clipTypes: ['text'], fields: ['text'], keyframePrefixes: ['text'] }
 ]
 
 const BY_ID = new Map(ATTRIBUTE_GROUPS.map((g) => [g.id, g]))

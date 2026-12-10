@@ -28,6 +28,7 @@ import {
   useAi
 } from './aiActions'
 import './ai.css'
+import { useTextStyles } from '../text/textStyles'
 import { openFollowCam } from '../motion/FollowCamDialog'
 
 const mb = (bytes?: number, approx?: number) => (bytes ? `${Math.round(bytes / 1048576)} MB` : `about ${approx} MB`)
@@ -112,6 +113,10 @@ export function AiPanel() {
   const [captionStyle, setCaptionStyle] = useState(CAPTION_STYLE_PRESETS[0].id)
   const [captionLength, setCaptionLength] = useState('standard')
   const [captionChars, setCaptionChars] = useState<number | null>(null)
+  const [replaceCaptions, setReplaceCaptions] = useState(true)
+  const savedStyles = useTextStyles((s) => s.styles)
+  const loadSavedStyles = useTextStyles((s) => s.load)
+  useEffect(() => void loadSavedStyles(), [loadSavedStyles])
   const [voice, setVoice] = useState('')
   const [rate, setRate] = useState(1)
   const [ttsText, setTtsText] = useState('')
@@ -178,6 +183,11 @@ export function AiPanel() {
                     {p.label} (animated)
                   </option>
                 ))}
+                {savedStyles.map((s) => (
+                  <option key={s.id} value={`user:${s.id}`}>
+                    {s.name} (mine)
+                  </option>
+                ))}
                 <option value="plain">Plain subtitles</option>
               </select>
             </label>
@@ -198,7 +208,10 @@ export function AiPanel() {
             <label className="ai-check">
               <input type="checkbox" checked={translate} onChange={(e) => setTranslate(e.target.checked)} /> Translate captions to English
             </label>
-            <button type="button" className="ai-btn ai-btn--primary" data-testid="ai-generate-captions" disabled={!scope.count} onClick={() => chosenSpeech && void generateCaptions({ modelId: chosenSpeech, language, translate, styleId: captionStyle, length: captionLength, maxChars: captionChars })}>
+            <label className="ai-check">
+              <input type="checkbox" checked={replaceCaptions} onChange={(e) => setReplaceCaptions(e.target.checked)} data-testid="ai-caption-replace" /> Replace the current captions
+            </label>
+            <button type="button" className="ai-btn ai-btn--primary" data-testid="ai-generate-captions" disabled={!scope.count} onClick={() => chosenSpeech && void generateCaptions({ modelId: chosenSpeech, language, translate, styleId: captionStyle, length: captionLength, maxChars: captionChars, replace: replaceCaptions })}>
               Generate captions
             </button>
             <p className="ai-hint">{scope.count ? (scope.selected ? `Captions the ${scope.count} selected clip${scope.count > 1 ? 's' : ''}.` : `Captions all ${scope.count} clip${scope.count > 1 ? 's' : ''} with sound. Select clips to caption only those.`) : 'Add a clip with speech to the timeline.'} Captions land on a new text track where you can edit each one; change the animation or word timing in the caption's properties.</p>

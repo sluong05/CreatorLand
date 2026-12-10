@@ -17,6 +17,10 @@ import { NumberField } from '../../ui/NumberField'
 import { IconButton } from '../../ui/IconButton'
 import { useFonts } from './fonts'
 import { CaptionAnimationSection } from './CaptionAnimation'
+import { FontPicker } from './FontPicker'
+import { BubbleSection, ExtraStrokes, GlowSection, GradientSection, TextColorField, TextStylePresets } from './TextLooks'
+import { AnimatedField } from '../keyframes/AnimatedField'
+import { CHAR_PRESETS, isCharPreset } from '@core/text/charAnim'
 import './text.css'
 import { ApplyToAllButton } from '../attributes/ApplyToAllButton'
 
@@ -119,15 +123,9 @@ function TextStyleSection({ clip, project }: { clip: TextClip; project: Project 
             })
           }
         />
-        <select value={t.fontFamily} aria-label="Font" data-testid="font-family" style={{ fontFamily: `"${t.fontFamily}"` }} onChange={(e) => editText(clip.id, 'Font', once('font'), (tp) => void (tp.fontFamily = e.target.value))}>
-          {fontList.map((f) => (
-            <option key={f} value={f} style={{ fontFamily: `"${f}"` }}>
-              {f}
-            </option>
-          ))}
-        </select>
+        <FontPicker value={t.fontFamily} fonts={fontList} onChange={(f) => editText(clip.id, 'Font', once('font'), (tp) => void (tp.fontFamily = f))} />
         <div className="prop-grid">
-          <NumberField label="Size" value={t.fontSize} displayScale={H} precision={0} min={0.002} max={2} onChange={(v, k) => set('Font size', (tp) => void (tp.fontSize = v))(v, k)} />
+          <AnimatedField clip={clip} path="text.fontSize" label="Size" undoLabel="Font size" displayScale={H} precision={0} min={0.002} max={2} />
           <label className="num-field">
             <span className="num-field__label">Weight</span>
             <select value={t.fontWeight} aria-label="Font weight" onChange={(e) => editText(clip.id, 'Font weight', once('w'), (tp) => void (tp.fontWeight = Number(e.target.value)))}>
@@ -138,10 +136,10 @@ function TextStyleSection({ clip, project }: { clip: TextClip; project: Project 
               ))}
             </select>
           </label>
-          <Color label="Color" value={t.color} onChange={(v) => editText(clip.id, 'Text color', `color-${clip.id}`, (tp) => void (tp.color = v))} />
+          <TextColorField clip={clip} path="text.color" label="Text color" testId="text-color" />
           <NumberField label="Opacity" value={clip.visual.opacity} displayScale={100} suffix="%" min={0} max={1} onChange={(v, k) => edit(clip.id, 'Opacity', k, (c) => void (c.visual.opacity = v))} />
-          <NumberField label="Letters" value={t.letterSpacing} displayScale={100} precision={0} step={1} min={-0.5} max={2} onChange={(v, k) => set('Letter spacing', (tp) => void (tp.letterSpacing = v))(v, k)} />
-          <NumberField label="Lines" value={t.lineHeight} precision={2} step={0.05} min={0.5} max={4} displayScale={1} onChange={(v, k) => set('Line spacing', (tp) => void (tp.lineHeight = v))(v, k)} />
+          <AnimatedField clip={clip} path="text.letterSpacing" label="Letters" undoLabel="Letter spacing" displayScale={100} precision={0} step={1} min={-0.5} max={2} />
+          <AnimatedField clip={clip} path="text.lineHeight" label="Lines" undoLabel="Line spacing" precision={2} step={0.05} min={0.5} max={4} displayScale={1} />
           <NumberField label="Wrap" value={t.wrapWidth ?? 0} displayScale={100} suffix="%" min={0} max={1} onChange={(v, k) => set('Wrap width', (tp) => void (tp.wrapWidth = v))(v, k)} />
         </div>
         <div className="prop-row">
@@ -161,16 +159,19 @@ function TextStyleSection({ clip, project }: { clip: TextClip; project: Project 
         </div>
       </div>
 
+      <TextStylePresets clip={clip} />
+
       <CurveSection clip={clip} />
 
       <div className="prop-section">
         <Check label="Outline" checked={t.stroke.enabled} testId="text-outline" onChange={(v) => editText(clip.id, v ? 'Add outline' : 'Remove outline', once('stroke'), (tp) => void (tp.stroke.enabled = v))} />
         {t.stroke.enabled && (
           <div className="prop-grid">
-            <Color label="Color" value={t.stroke.color} onChange={(v) => editText(clip.id, 'Outline color', `stroke-c-${clip.id}`, (tp) => void (tp.stroke.color = v))} />
-            <NumberField label="Width" value={t.stroke.width} displayScale={100} min={0} max={1} onChange={(v, k) => set('Outline width', (tp) => void (tp.stroke.width = v))(v, k)} />
+            <TextColorField clip={clip} path="text.stroke.color" label="Outline color" />
+            <AnimatedField clip={clip} path="text.stroke.width" label="Width" undoLabel="Outline width" displayScale={100} min={0} max={1} />
           </div>
         )}
+        {t.stroke.enabled && <ExtraStrokes clip={clip} />}
       </div>
 
       <div className="prop-section">
@@ -178,7 +179,7 @@ function TextStyleSection({ clip, project }: { clip: TextClip; project: Project 
         {t.background.enabled && (
           <div className="prop-grid">
             <Color label="Color" value={t.background.color} onChange={(v) => editText(clip.id, 'Background color', `bg-c-${clip.id}`, (tp) => void (tp.background.color = v))} />
-            <NumberField label="Opacity" value={t.background.opacity} displayScale={100} suffix="%" min={0} max={1} onChange={(v, k) => set('Background opacity', (tp) => void (tp.background.opacity = v))(v, k)} />
+            <AnimatedField clip={clip} path="text.background.opacity" label="Opacity" undoLabel="Background opacity" displayScale={100} suffix="%" min={0} max={1} />
             <NumberField label="Padding" value={t.background.padding} displayScale={100} min={0} max={3} onChange={(v, k) => set('Background padding', (tp) => void (tp.background.padding = v))(v, k)} />
             <NumberField label="Rounded" value={t.background.radius} displayScale={100} min={0} max={3} onChange={(v, k) => set('Background corners', (tp) => void (tp.background.radius = v))(v, k)} />
           </div>
@@ -197,6 +198,10 @@ function TextStyleSection({ clip, project }: { clip: TextClip; project: Project 
           </div>
         )}
       </div>
+
+      <GradientSection clip={clip} />
+      <GlowSection clip={clip} />
+      <BubbleSection clip={clip} />
     </>
   )
 }
@@ -266,7 +271,8 @@ const OUT_PRESETS: [AnimationPreset, string][] = [
 
 function AnimationRow({ clip, which }: { clip: TextClip | ShapeClip; which: 'animationIn' | 'animationOut' }) {
   const a = clip.visual[which]
-  const presets = (which === 'animationIn' ? IN_PRESETS : OUT_PRESETS).filter(([p]) => p !== 'typewriter' || clip.type === 'text')
+  const chars: [AnimationPreset, string][] = clip.type === 'text' ? CHAR_PRESETS.map((c) => [c.id, which === 'animationIn' ? c.inLabel : c.outLabel]) : []
+  const presets = [...(which === 'animationIn' ? IN_PRESETS : OUT_PRESETS).filter(([p]) => (p !== 'typewriter' && !isCharPreset(p)) || clip.type === 'text'), ...chars]
   const setAnim = (label: string, key: string, next: ClipAnimation | null) => edit(clip.id, label, key, (c) => void (c.visual[which] = next))
   const maxSeconds = usToSeconds(clip.duration)
   return (

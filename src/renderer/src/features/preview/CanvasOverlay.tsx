@@ -11,7 +11,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { resolveFrame, type LayerBox, type VisualLayer } from '@core/composition/resolve'
-import { hitTestLayers, layerCorners, localToCanvas, type Pt } from '@core/composition/geometry'
+import { canvasToLocal, hitTestLayers, layerCorners, localToCanvas, type Pt } from '@core/composition/geometry'
 import {
   cropDrag,
   getAnimatable,
@@ -37,6 +37,10 @@ import { openContextMenu } from '../../ui/ContextMenu'
 import { canvasMenu } from './canvasMenu'
 import { KeyPickerLayer } from './KeyPicker'
 import { useMaskEdit } from '../mask/maskEditMode'
+import { InlineTextEditor, useInlineTextEdit } from '../text/InlineTextEditor'
+import { useSafeArea } from '../text/safeAreaPref'
+import { SAFE_AREAS, captionPositionsLinked, propagateCaptionMove } from '@core/text/captionTools'
+import { getTrack } from '@core/model/queries'
 
 /** Which clip (if any) is in on-canvas crop mode; shared with the properties panel's Crop button. */
 export const useCropMode = create<{ clipId: string | null; set(id: string | null): void }>()((set) => ({
@@ -78,6 +82,8 @@ type Gesture =
   | { kind: 'move'; start: Pt; key: string; primary: LayerBox; items: { id: string; x: number; y: number; local: number }[]; exclude: Set<string> }
   | { kind: 'resize'; key: string; id: string; local: number; box: LayerBox; handle: Handle; sx: number; sy: number; x: number; y: number; lock: boolean }
   | { kind: 'rotate'; key: string; id: string; local: number; box: LayerBox; start: Pt; rot: number }
+  /** Text side handles: change the wrap width (TX-011), the glyphs keep their size. */
+  | { kind: 'wrap'; key: string; id: string; box: LayerBox; scaleX: number }
   | {
       kind: 'crop'
       key: string
@@ -140,6 +146,16 @@ export function CanvasOverlay({ width, height, viewScale }: { width: number; hei
     if (maskEditId && (!selection.includes(maskEditId) || !c || !('visual' in c) || c.visual.mask.shape === 'none')) setMaskEdit(null)
   }, [maskEditId, selection, project.clips, setMaskEdit])
   const inMaskEdit = !!single && maskEditId === single.clipId
+  const editingTextId = useInlineTextEdit((s) => s.clipId)
+  const startTextEdit = useInlineTextEdit((s) => s.start)
+  const stopTextEdit = useInlineTextEdit((s) => s.stop)
+  const editingLayer = editingTextId ? (frame.layers.find((l) => l.clipId === editingTextId && l.type === 'text') ?? null) : null
+  useEffect(() => {
+    // Stop editing when the clip is gone, deselected or not under the playhead any more.
+    if (editingTextId && (!selection.includes(editingTextId) || !editingLayer)) stopTextEdit()
+  }, [editingTextId, selection, editingLayer, stopTextEdit])
+  const safeAreaId = useSafeArea((s) => s.id)
+  const safeArea = SAFE_AREAS.find((a) => a.id === safeAreaId && a.id !== 'none')
 
   // Leave crop mode when its clip is deselected or gone.
   useEffect(() => {
@@ -208,6 +224,10 @@ export function CanvasOverlay({ width, height, viewScale }: { width: number; hei
     const c = clipOf(single.clipId)
     if (!c) return
     const local = localTime(editorStore.getState().project, c.id, playhead)
+    if (c.type === 'text' && h.hy === 0 && h.hx !== 0 && cropId !== c.id) {
+      gesture.current = { kind: 'wrap', key: `canvas-wrap-${++gestureSeq}`, id: c.id, box: single.box, scaleX: Math.max(0.001, Math.abs(getAnimatable(c, 'visual.transform.scaleX', local))) }
+      return
+    }
     const common = {
       key: `canvas-${cropId ? 'crop' : 'resize'}-${++gestureSeq}`,
       id: c.id,
@@ -245,10 +265,20 @@ export function CanvasOverlay({ width, height, viewScale }: { width: number; hei
       st.apply(
         g.items.length > 1 ? 'Move layers' : 'Move layer',
         (d) => {
+          const linkedDone = new Set<string>()
           for (const it of g.items) {
             const c = d.clips[it.id] as VisualClip
+            // Captions on a linked subtitle track move together (TX-055): move one, shift the rest by the same step.
+            const linked = c.type === 'text' && captionPositionsLinked(getTrack(d, c.trackId))
+            if (linked && linkedDone.has(c.trackId)) continue
+            const bx = getAnimatable(c, 'visual.transform.x', it.local)
+            const by = getAnimatable(c, 'visual.transform.y', it.local)
             setAnimatable(c, 'visual.transform.x', it.x + m.dx / W, it.local)
             setAnimatable(c, 'visual.transform.y', it.y + m.dy / H, it.local)
+            if (linked) {
+              linkedDone.add(c.trackId)
+              propagateCaptionMove(d, c.id, it.x + m.dx / W - bx, it.y + m.dy / H - by)
+            }
           }
         },
         { mergeKey: g.key }
@@ -264,6 +294,19 @@ export function CanvasOverlay({ width, height, viewScale }: { width: number; hei
           setAnimatable(c, 'visual.transform.scaleY', Math.max(0.001, g.sy * r.ky), g.local)
           setAnimatable(c, 'visual.transform.x', g.x + r.dcx / W, g.local)
           setAnimatable(c, 'visual.transform.y', g.y + r.dcy / H, g.local)
+        },
+        { mergeKey: g.key }
+      )
+    } else if (g.kind === 'wrap') {
+      // Symmetric around the centre: the dragged edge follows the pointer, the text re-wraps at the same size.
+      const local = canvasToLocal(g.box, p)
+      const width = Math.max(8, Math.abs(local.x) * 2)
+      const wrap = Math.max(0.02, Math.min(4, width / g.scaleX / W))
+      st.apply(
+        'Text box width',
+        (d) => {
+          const c = d.clips[g.id]
+          if (c?.type === 'text') c.text.wrapWidth = wrap
         },
         { mergeKey: g.key }
       )
@@ -308,6 +351,12 @@ export function CanvasOverlay({ width, height, viewScale }: { width: number; hei
 
   const onDoubleClick = (e: React.MouseEvent) => {
     const hit = hitTestLayers(frame, toCanvas(e), (l) => lockedTracks.has(l.trackId))
+    if (hit && hit.type === 'text') {
+      editorStore.getState().select([hit.clipId], { expandGroups: false })
+      setCrop(null)
+      startTextEdit(hit.clipId)
+      return
+    }
     if (hit && (hit.type === 'video' || hit.type === 'image')) {
       editorStore.getState().select([hit.clipId], { expandGroups: false })
       setCrop(cropId === hit.clipId ? null : hit.clipId)
@@ -365,6 +414,11 @@ export function CanvasOverlay({ width, height, viewScale }: { width: number; hei
           <rect x={W * 0.1} y={H * 0.1} width={W * 0.8} height={H * 0.8} strokeDasharray={`${4 * px} ${4 * px}`} />
         </g>
       )}
+      {safeArea && (
+        <g className="canvas-overlay__safe canvas-overlay__platform-safe" strokeWidth={1.5 * px} data-testid="platform-safe-area">
+          <rect x={W * safeArea.left} y={H * safeArea.top} width={W * (1 - safeArea.left - safeArea.right)} height={H * (1 - safeArea.top - safeArea.bottom)} strokeDasharray={`${8 * px} ${5 * px}`} />
+        </g>
+      )}
       {guides.map((g, i) =>
         g.axis === 'x' ? (
           <line key={i} className="canvas-overlay__guide" x1={g.pos} y1={0} x2={g.pos} y2={H} strokeWidth={px} />
@@ -420,6 +474,7 @@ export function CanvasOverlay({ width, height, viewScale }: { width: number; hei
           })}
         </g>
       )}
+      {editingLayer && <InlineTextEditor key={editingLayer.clipId} layer={editingLayer} canvasHeight={H} />}
       <KeyPickerLayer width={W} height={H} toCanvas={toCanvas} />
     </svg>
   )

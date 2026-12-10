@@ -229,3 +229,28 @@ export function cuesInRange(cues: readonly SubtitleCue[], range: { start: Micros
   }
   return out
 }
+
+/** Caption list time field: `m:ss.cc` (hours added when needed). */
+export function formatCueTime(us: Micros): string {
+  const totalCs = Math.max(0, Math.round(us / 10_000))
+  const cs = totalCs % 100
+  const s = Math.floor(totalCs / 100)
+  const h = Math.floor(s / 3600)
+  const mm = Math.floor(s / 60) % 60
+  const base = `${pad(mm, 2)}:${pad(s % 60, 2)}.${pad(cs, 2)}`
+  return h ? `${h}:${base}` : base
+}
+
+/**
+ * Parse a typed time: `ss`, `ss.xx`, `m:ss.xx`, `h:mm:ss.xxx` (',' works as
+ * the decimal mark too). Returns µs, or null when it isn't a time.
+ */
+export function parseCueTime(input: string): Micros | null {
+  const s = input.trim().replace(',', '.')
+  const m = /^(?:(?:(\d+):)?(\d{1,2}):)?(\d+(?:\.\d+)?)$/.exec(s)
+  if (!m) return null
+  const sec = Number(m[3])
+  if (m[2] !== undefined && sec >= 60) return null
+  const total = Number(m[1] ?? 0) * 3600 + Number(m[2] ?? 0) * 60 + sec
+  return Number.isFinite(total) ? Math.round(total * 1e6) : null
+}

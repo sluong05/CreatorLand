@@ -8,7 +8,10 @@ import { createShapeClip, createTextClip } from '@core/model/factories'
 import { formatTimecode } from '@core/model/time'
 import { clipEnd, clipsOnTrack } from '@core/model/queries'
 import { addClip, findOrCreateTrackFor } from '@core/timeline/operations'
-import { parseSrt, serializeSrt } from '@core/text/srt'
+import { CAPTION_EXPORT_FORMATS, parseSubtitles, serializeCaptions, type CaptionExportFormat } from '@core/text/subtitleFormats'
+import { TEMPLATE_CATEGORIES, filterTemplates, usedCategories } from '@core/text/templateSearch'
+import type { TemplateCategory } from '@core/text/templates'
+import { CaptionTrackTools, CueTimes } from './CaptionTrackTools'
 import { addSubtitleCue, applySubtitleStyleToTrack, importSubtitleCues, subtitleCuesFromTrack, subtitleTracks } from '@core/text/subtitles'
 import { setTextContent } from '@core/text/words'
 import { BUILT_IN_TEMPLATES, insertTemplate, templateFromClips, type GraphicTemplate } from '@core/text/templates'
@@ -92,6 +95,12 @@ function TemplatesSection() {
   const project = useEditor((s) => s.project)
   const insert = useInsertTemplate()
   const [name, setName] = useState('')
+  const [query, setQuery] = useState('')
+  const [category, setCategory] = useState<TemplateCategory | 'all'>('all')
+  const everything = useMemo(() => [...BUILT_IN_TEMPLATES, ...user], [user])
+  const shown = useMemo(() => filterTemplates(everything, query, category), [everything, query, category])
+  const shownBuiltIn = shown.filter((t) => t.builtIn)
+  const shownMine = shown.filter((t) => !t.builtIn)
   useEffect(() => void load(), [load])
 
   const savable = selection.filter((id) => {
@@ -134,13 +143,24 @@ function TemplatesSection() {
 
   return (
     <Section title="Templates">
-      <div className="template-grid">{BUILT_IN_TEMPLATES.map(card)}</div>
-      {user.length > 0 && (
+      <div className="template-filter">
+        <input type="search" value={query} placeholder="Search templates" onChange={(e) => setQuery(e.target.value)} aria-label="Search templates" data-testid="template-search" />
+        <div className="template-cats" role="tablist" aria-label="Template categories">
+          {usedCategories(everything).map((c) => (
+            <button key={c.id} type="button" role="tab" aria-selected={category === c.id} className={category === c.id ? 'is-active' : ''} onClick={() => setCategory(c.id)} data-testid={`template-cat-${c.id}`}>
+              {c.label}
+            </button>
+          ))}
+        </div>
+      </div>
+      {shownBuiltIn.length > 0 && <div className="template-grid">{shownBuiltIn.map(card)}</div>}
+      {shownMine.length > 0 && (
         <>
           <div className="text-lib__sub">My templates</div>
-          <div className="template-grid">{user.map(card)}</div>
+          <div className="template-grid">{shownMine.map(card)}</div>
         </>
       )}
+      {!shown.length && <p className="library-note">No templates match{query ? ` “${query}”` : ''} in {TEMPLATE_CATEGORIES.find((c) => c.id === category)?.label ?? 'this category'}.</p>}
       <div className="text-lib__save">
         <input
           value={name}
@@ -177,14 +197,16 @@ function SubtitlesSection() {
   const track = tracks.find((t) => t.id === trackId) ?? tracks[0]
   const cues = useMemo(() => (track ? clipsOnTrack(project, track.id).filter((c): c is TextClip => c.type === 'text') : []), [project, track])
   const fps = project.settings.fps
+  const [format, setFormat] = useState<CaptionExportFormat>('srt')
 
   const importSrt = async () => {
     const r = await api.text.openSubtitleFile()
     if (!r.ok) return toast(r.error, 'error')
     if (!r.value) return
     const file = r.value
-    const cuesIn = parseSrt(file.content)
-    const res = st().apply(`Import ${file.name}.srt`, (p) => importSubtitleCues(p, cuesIn, { name: file.name }))
+    const ext = file.ext || 'srt'
+    const cuesIn = parseSubtitles(file.content, ext)
+    const res = st().apply(`Import ${file.name}.${ext}`, (p) => importSubtitleCues(p, cuesIn, { name: file.name }))
     if (!res.ok) return toast(res.error, 'error')
     setTrackId(res.value.trackId)
     toast(`Imported ${res.value.clipIds.length} subtitles${res.value.adjusted ? ` (${res.value.adjusted} retimed to avoid overlaps)` : ''}`, 'success')
@@ -194,7 +216,7 @@ function SubtitlesSection() {
     if (!track) return
     const cuesOut = subtitleCuesFromTrack(project, track.id)
     if (!cuesOut.length) return toast('This subtitle track is empty', 'error')
-    const r = await api.text.saveSubtitleFile(serializeSrt(cuesOut), `${project.name} - ${track.name}`)
+    const r = await api.text.saveSubtitleFile(serializeCaptions(format, cuesOut), `${project.name} - ${track.name}`, format)
     if (!r.ok) toast(r.error, 'error')
     else if (r.value) toast(`Exported ${cuesOut.length} subtitles`, 'success')
   }
@@ -246,10 +268,17 @@ function SubtitlesSection() {
       title="Subtitles"
       actions={
         <div className="text-lib__actions">
-          <button type="button" className="icon-btn" onClick={() => void importSrt()} data-tooltip="Import .srt" aria-label="Import SRT">
+          <button type="button" className="icon-btn" onClick={() => void importSrt()} data-tooltip="Import subtitles (.srt, .vtt, .ass, .lrc, .txt)" aria-label="Import SRT">
             <Upload size={14} />
           </button>
-          <button type="button" className="icon-btn" onClick={() => void exportSrt()} disabled={!track || !cues.length} data-tooltip="Export .srt" aria-label="Export SRT">
+          <select value={format} onChange={(e) => setFormat(e.target.value as CaptionExportFormat)} aria-label="Caption export format" data-testid="caption-export-format">
+            {CAPTION_EXPORT_FORMATS.map((f) => (
+              <option key={f.id} value={f.id}>
+                .{f.id}
+              </option>
+            ))}
+          </select>
+          <button type="button" className="icon-btn" onClick={() => void exportSrt()} disabled={!track || !cues.length} data-tooltip={`Export .${format}`} aria-label="Export SRT">
             <Download size={14} />
           </button>
         </div>
@@ -269,6 +298,7 @@ function SubtitlesSection() {
       </button>
       {cues.length > 0 && <FindReplace project={project} trackId={track?.id ?? null} />}
       {track && cues.length > 0 && <Resplit trackId={track.id} />}
+      {track && cues.length > 0 && <CaptionTrackTools project={project} trackId={track.id} firstCue={cues[0]} />}
       {cues.length > 0 && (
         <div className="cap-find__row" data-testid="caption-batch">
           <button type="button" className="btn" onClick={() => st().select(cues.map((c) => c.id))} data-testid="caption-select-all">
@@ -300,7 +330,7 @@ function SubtitlesSection() {
         </div>
       )}
       {cues.length === 0 ? (
-        <p className="library-note">Add subtitles one by one at the playhead, or import an .srt file. They go on a Subtitles track and export with the video. In the list, Enter splits a subtitle at the cursor.</p>
+        <p className="library-note">Add subtitles one by one at the playhead, or import a subtitle file (.srt, .vtt, .ass, .lrc or .txt). They go on a Subtitles track and export with the video. In the list, Enter splits a subtitle at the cursor.</p>
       ) : (
         <ol className="cue-list" aria-label="Subtitle list">
           {cues.map((c) => {
@@ -317,6 +347,7 @@ function SubtitlesSection() {
                   {formatTimecode(c.start, fps)}
                   <span>{formatTimecode(clipEnd(c), fps)}</span>
                 </button>
+                <CueTimes clip={c} />
                 <textarea
                   className="cue__text"
                   rows={Math.min(3, c.text.content.split('\n').length)}

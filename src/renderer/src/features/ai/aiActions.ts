@@ -6,7 +6,9 @@
  */
 import { create } from 'zustand'
 import { cueOptionsFor, cuesForClip, insertCaptionTrack, segmentsToCues, type CaptionCue } from '@core/ai/captions'
-import { CAPTION_STYLE_PRESETS } from '@core/text/words'
+import { CAPTION_STYLE_PRESETS, defaultWordStyle, type CaptionStylePreset } from '@core/text/words'
+import { clearCaptionsInRange } from '@core/text/captionTools'
+import { useTextStyles } from '../text/textStyles'
 import { applyReframe, planReframe } from '@core/ai/reframe'
 import { BODY_EFFECTS, applyBodyEffect, type BodyEffectId, type BodyEffectOptions } from '@core/effects/bodyEffects'
 import { ASPECT_PRESETS, createAudioClip, createAudioProps } from '@core/model/factories'
@@ -152,7 +154,7 @@ export function captionScope(): { count: number; selected: boolean } {
 // Auto captions
 // ---------------------------------------------------------------------------
 
-export async function generateCaptions(opts: { modelId: AiModelId; language?: string; translate?: boolean; styleId?: string; length?: string; maxChars?: number | null }): Promise<void> {
+export async function generateCaptions(opts: { modelId: AiModelId; language?: string; translate?: boolean; styleId?: string; length?: string; maxChars?: number | null; replace?: boolean }): Promise<void> {
   const targets = audibleTargets()
   if (!targets.length) {
     toast('Add a video or audio clip with sound first (or select the clips to caption)', 'error')
@@ -170,12 +172,27 @@ export async function generateCaptions(opts: { modelId: AiModelId; language?: st
     return
   }
   const st = editorStore.getState()
-  const style = CAPTION_STYLE_PRESETS.find((p) => p.id === opts.styleId) ?? null
-  const res = st.apply('Auto captions', (p) => insertCaptionTrack(p, cues, 'Captions', style))
+  const style = captionStyleFor(opts.styleId)
+  const span = { start: Math.min(...targets.map((t) => t.clip.start)), end: Math.max(...targets.map((t) => t.clip.start + t.clip.duration)) }
+  const res = st.apply('Auto captions', (p) => {
+    // TX-035: regenerating replaces the old captions in the same span (same undo step).
+    if (opts.replace) clearCaptionsInRange(p, span)
+    return insertCaptionTrack(p, cues, 'Captions', style)
+  })
   if (res.ok) {
     st.select(res.value.clipIds.slice(0, 1))
     toast(`Added ${res.value.clipIds.length} captions. Click one to edit its text.`, 'success')
   } else toast(res.error, 'error')
+}
+
+/** A built-in caption style, or one the user saved (`user:<id>`, TP-013). */
+function captionStyleFor(id: string | undefined): CaptionStylePreset | null {
+  if (id?.startsWith('user:')) {
+    const saved = useTextStyles.getState().styles.find((s) => s.id === id.slice(5))
+    if (!saved) return null
+    return { id: saved.id, label: saved.name, text: saved.style, wordStyle: saved.wordStyle ?? { ...defaultWordStyle('none') } }
+  }
+  return CAPTION_STYLE_PRESETS.find((p) => p.id === id) ?? null
 }
 
 // ---------------------------------------------------------------------------

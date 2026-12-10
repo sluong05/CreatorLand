@@ -40,6 +40,17 @@ import { findPreset, useExportPresets } from './presetStore'
 import { usePrefs } from '../settings/appPrefs'
 import { findMissingInFolder, relinkOne } from '../library/relink'
 import './export.css'
+import { CAPTION_EXPORT_FORMATS, cuesInRange, serializeCaptions, type CaptionExportFormat } from '@core/text/subtitleFormats'
+import { normalizeCues, subtitleCuesFromTrack, subtitleTracks } from '@core/text/subtitles'
+
+/** TX-052: write the project's captions next to the exported video (same name, .srt/.vtt/.txt). */
+async function writeCaptionSidecar(p: Project, videoPath: string, format: CaptionExportFormat, range: { start: number; end: number }): Promise<void> {
+  const cues = normalizeCues(cuesInRange(subtitleTracks(p).flatMap((t) => subtitleCuesFromTrack(p, t.id)), range))
+  if (!cues.length) return toast('No captions in the exported range, so no captions file was written', 'info')
+  const r = await api.text.writeCaptionSidecar(videoPath, format, serializeCaptions(format, cues))
+  if (r.ok) toast(`Captions saved: ${r.value.split(/[\\/]/).pop()}`, 'success')
+  else toast(`Captions file not written: ${r.error}`, 'error')
+}
 
 const PREFS_KEY = 'creatorland.export.v1'
 type RangeMode = 'all' | 'selection' | 'custom' | 'playhead' | 'marks'
@@ -131,6 +142,8 @@ function ExportDialogBody() {
   const [resPreset, setResPreset] = useState<string>(() => (initialPreset ? resolutionChoiceFor(initialPreset) : 'project'))
   const [fileName, setFileName] = useState(project.name || 'Untitled')
   const [busy, setBusy] = useState(false)
+  const [captionsOut, setCaptionsOut] = useState<CaptionExportFormat | null>(null)
+  const hasCaptions = subtitleTracks(project).some((t) => subtitleCuesFromTrack(project, t.id).length > 0)
 
   const kind = formatKind(settings.format)
   const patch = (p: Partial<ExportSettings>) => {
@@ -214,6 +227,7 @@ function ExportDialogBody() {
       const snapshot = editorStore.getState().project
       const r = await api.export.start(snapshot, { ...final, outputPath: out })
       if (!r.ok) return toast(r.error, 'error')
+      if (captionsOut && kind === 'video') void writeCaptionSidecar(snapshot, out, captionsOut, range)
       savePrefs(final, fpsChoice)
       toast(`Export queued: ${r.value.name}`, 'success')
       setTab('queue')
@@ -460,6 +474,28 @@ function ExportDialogBody() {
                       </label>
                     )}
                   </>
+                )}
+              </section>
+            )}
+
+            {kind === 'video' && hasCaptions && (
+              <section className="export-section">
+                <h4>Captions</h4>
+                <label className="export-row export-row--check">
+                  <span>Also save a captions file</span>
+                  <input type="checkbox" checked={!!captionsOut} onChange={(e) => setCaptionsOut(e.target.checked ? 'srt' : null)} data-testid="export-captions" />
+                </label>
+                {captionsOut && (
+                  <label className="export-row">
+                    <span>Format</span>
+                    <select value={captionsOut} onChange={(e) => setCaptionsOut(e.target.value as CaptionExportFormat)} data-testid="export-captions-format">
+                      {CAPTION_EXPORT_FORMATS.map((f) => (
+                        <option key={f.id} value={f.id}>
+                          {f.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
                 )}
               </section>
             )}

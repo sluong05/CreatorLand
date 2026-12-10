@@ -11,7 +11,7 @@ import { formatTimecode } from '@core/model/time'
 import { EASINGS, clearKeyframes, moveKeyframes, removeKeyframes, setKeyframeEasing, updateKeyframe, type KeyframeRef } from '@core/timeline/keyframeOps'
 import type { Clip, Easing, VisualClip } from '@core/model/types'
 import { isPathKeyPath, pathKeyTimes, removePathKeysAt } from '@core/mask/penOps'
-import { KEYFRAME_TIME_TOLERANCE } from '@core/model/keyframes'
+import { KEYFRAME_TIME_TOLERANCE, hexToPacked, packedToHex } from '@core/model/keyframes'
 import { editorStore, useEditor } from '../../state/editor'
 import { NumberField } from '../../ui/NumberField'
 import { IconButton } from '../../ui/IconButton'
@@ -98,6 +98,14 @@ export function KeyframeSection({ clip }: { clip: Clip }) {
                       <button type="button" className="kf-key__time mono" data-tooltip="Go to keyframe" onClick={() => editorStore.getState().setPlayhead(clip.start + k.time)}>
                         {formatTimecode(k.time, fps)}
                       </button>
+                      {def.color ? (
+                        <input
+                          type="color"
+                          aria-label={`${def.label} at this keyframe`}
+                          value={packedToHex(k.value)}
+                          onChange={(e) => applyKf('Edit keyframe', (p) => updateKeyframe(p, clip.id, { path, id: k.id }, { value: hexToPacked(e.target.value) ?? k.value }), `kfc-${k.id}`)}
+                        />
+                      ) : (
                       <NumberField
                         label="="
                         value={k.value}
@@ -108,6 +116,7 @@ export function KeyframeSection({ clip }: { clip: Clip }) {
                         suffix={def.suffix}
                         onChange={(v, g) => applyKf('Edit keyframe', (p) => updateKeyframe(p, clip.id, { path, id: k.id }, { value: v }), g)}
                       />
+                      )}
                       <select
                         value={k.easing}
                         aria-label="Interpolation to next keyframe"

@@ -25,6 +25,9 @@ import type { Id, Project, TextClip, WordAnimation, WordStyle } from '@core/mode
 import { editorStore, useEditor } from '../../state/editor'
 import { toast } from '../../state/ui'
 import { NumberField } from '../../ui/NumberField'
+import { toggleKeyword } from '@core/text/captionTools'
+import { DEFAULT_EMPHASIS_COLOR } from '@core/text/textLook'
+import { useTextStyles } from './textStyles'
 
 let seq = 0
 const once = (prefix: string) => `${prefix}-${++seq}`
@@ -107,7 +110,41 @@ function WordTiming({ clip }: { clip: TextClip }) {
   )
 }
 
+/** TX-044: click a word to keep it in the highlight colour for the whole caption. */
+function KeywordWords({ clip }: { clip: TextClip }) {
+  const words = wordsForText(clip.text, clip.duration)
+  const color = clip.text.emphasisColor ?? DEFAULT_EMPHASIS_COLOR
+  if (!words.length || words.length > 60) return null
+  return (
+    <div className="caption-keywords" data-testid="caption-keywords">
+      <div className="caption-words__head">
+        <span>Highlighted words (click to toggle)</span>
+        <input type="color" aria-label="Highlight colour" value={/^#[0-9a-f]{6}$/i.test(color) ? color : '#ffd43b'} onChange={(e) => editClip(clip.id, 'Highlight colour', `emph-c-${clip.id}`, (c) => void (c.text.emphasisColor = e.target.value))} />
+      </div>
+      <div className="caption-keywords__list">
+        {words.map((w, i) => (
+          <button
+            key={i}
+            type="button"
+            className={`caption-keyword${w.emphasis ? ' is-on' : ''}`}
+            aria-pressed={!!w.emphasis}
+            data-testid="keyword-word"
+            style={w.emphasis ? { color } : undefined}
+            onClick={() => {
+              const r = editorStore.getState().apply(w.emphasis ? 'Remove highlight' : 'Highlight word', (p) => toggleKeyword(p, clip.id, i))
+              if (!r.ok) toast(r.error, 'error')
+            }}
+          >
+            {w.text}
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 export function CaptionAnimationSection({ clip, project }: { clip: TextClip; project: Project }) {
+  const savedStyles = useTextStyles((s) => s.styles)
   const onCaptionTrack = isSubtitleTrack(getTrack(project, clip.trackId))
   const ws: WordStyle = clip.text.wordStyle ?? defaultWordStyle('none')
   const animated = ws.animation !== 'none'
@@ -148,6 +185,12 @@ export function CaptionAnimationSection({ clip, project }: { clip: TextClip; pro
         {CAPTION_STYLE_PRESETS.map((p) => (
           <PresetChip key={p.id} preset={p} active={activePreset?.id === p.id} onPick={() => applyPreset(p)} />
         ))}
+        {savedStyles
+          .filter((s) => s.kind === 'caption' && s.wordStyle)
+          .map((s) => {
+            const preset: CaptionStylePreset = { id: s.id, label: s.name, text: s.style, wordStyle: s.wordStyle! }
+            return <PresetChip key={s.id} preset={preset} active={false} onPick={() => applyPreset(preset)} />
+          })}
       </div>
       <div className="prop-grid caption-anim-grid">
         <label className="num-field">
@@ -176,6 +219,7 @@ export function CaptionAnimationSection({ clip, project }: { clip: TextClip; pro
       </div>
       {onCaptionTrack && <p className="caption-hint">Changes here apply to every caption on this track.</p>}
       {animated && <WordTiming clip={clip} />}
+      <KeywordWords clip={clip} />
     </div>
   )
 }
