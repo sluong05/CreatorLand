@@ -29,10 +29,13 @@ export const ADJUSTMENTS: { key: string; label: string; min: number; max: number
   { key: 'brightness', label: 'Brightness', min: -1, max: 1 },
   { key: 'contrast', label: 'Contrast', min: -1, max: 1 },
   { key: 'saturation', label: 'Saturation', min: -1, max: 1 },
+  { key: 'vibrance', label: 'Vibrance', min: -1, max: 1 },
   { key: 'temperature', label: 'Temperature', min: -1, max: 1 },
   { key: 'tint', label: 'Tint', min: -1, max: 1 },
   { key: 'highlights', label: 'Highlights', min: -1, max: 1 },
   { key: 'shadows', label: 'Shadows', min: -1, max: 1 },
+  { key: 'whites', label: 'Whites', min: -1, max: 1 },
+  { key: 'blacks', label: 'Blacks', min: -1, max: 1 },
   { key: 'blur', label: 'Blur', min: 0, max: 1 },
   { key: 'sharpen', label: 'Sharpen', min: 0, max: 1 },
   { key: 'vignette', label: 'Vignette', min: 0, max: 1 }

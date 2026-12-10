@@ -139,6 +139,8 @@ export interface VisualLayer {
   /** HSL / curves / wheels evaluated at this frame; null = neutral. */
   color: ColorGrade | null
   filter: FilterRef | null
+  /** Imported LUT slot (applied before `filter`); null = none. */
+  lut?: FilterRef | null
   effects: Effect[]
   text?: TextProps
   /** Text only: fraction (0..1) of characters visible (typewriter animation). 1 = all. */
@@ -569,6 +571,7 @@ function buildLayer(p: Project, clip: VisualClip, t: Micros, z: number, opts: Re
     ) as unknown as ColorAdjustments,
     color: resolveColorGrade(clip, local),
     filter: v.filter,
+    lut: v.lut ?? null,
     effects: v.effects
       .filter((e) => e.enabled)
       .map((e) => ({

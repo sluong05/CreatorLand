@@ -114,4 +114,19 @@ describe('user packs', () => {
     await expect(readLut('user:Grades/missing.cube')).rejects.toThrow(/not found/)
     expect(safeName('../evil/name')).toBe('_evil_name')
   })
+
+  it('imports .3dl and 1D .cube LUTs (CO-010)', async () => {
+    const src = join(dir, 'luts3dl')
+    mkdirSync(src, { recursive: true })
+    const rows = ['0 512 1023']
+    for (let r = 0; r < 3; r++) for (let g = 0; g < 3; g++) for (let b = 0; b < 3; b++) rows.push(`${r * 2047} ${g * 2047} ${b * 2047}`)
+    writeFileSync(join(src, 'Log.3dl'), rows.join('\n') + '\n')
+    writeFileSync(join(src, 'Curve.cube'), 'LUT_1D_SIZE 3\n0 0 0\n0.25 0.25 0.25\n1 1 1\n')
+    writeFileSync(join(src, 'bad.3dl'), '0 512 1023\n1 2 3\n')
+    const pack = await importPack('luts', [join(src, 'Log.3dl'), join(src, 'Curve.cube'), join(src, 'bad.3dl')], 'Mixed')
+    expect(pack.files.map((f) => f.name).sort()).toEqual(['Curve.cube', 'Log.3dl'])
+    expect(pack.skipped).toBe(1)
+    expect(lutPathForId('user:Mixed/Log.3dl')).toBeTruthy()
+    expect(await readLut('user:Mixed/Log.3dl')).toContain('2047')
+  })
 })

@@ -42,7 +42,7 @@ function Slider({ label, value, min, max, step, display, onChange }: { label: st
 }
 
 function filterName(id: string): string {
-  if (isUserLut(id)) return id.split('/').pop()!.replace(/\.cube$/i, '')
+  if (isUserLut(id)) return id.split('/').pop()!.replace(/\.(cube|3dl)$/i, '')
   return filterPreset(id)?.name ?? id
 }
 

@@ -1,12 +1,12 @@
 /**
  * Resolves FilterRef preset ids to LUTs for the compositor.
  * Built-in looks are baked synchronously (and cached) from core; imported
- * `.cube` LUTs (`user:<pack>/<file>`) are read once through IPC and cached.
+ * `.cube` / `.3dl` LUTs (`user:<pack>/<file>`) are read once through IPC and cached.
  * Live preview draws without a LUT until it loads (then invalidates); export
  * awaits `ensureLuts()` in FrameRenderer.prepare so every frame is exact.
  */
 import { isUserLut, presetLut } from '@core/effects/filters'
-import { parseCube, type Lut } from '@core/effects/lut'
+import { parseLutFile, type Lut } from '@core/effects/lut'
 import type { Project } from '@core/model/types'
 import { api } from '../../platform/api'
 
@@ -27,7 +27,7 @@ function load(id: string): Promise<Lut | null> {
       .readLut(id)
       .then((r) => {
         if (!r.ok) throw new Error(r.error)
-        const lut = parseCube(r.value)
+        const lut = parseLutFile(r.value, id)
         failures.delete(id)
         return lut
       })
@@ -63,7 +63,8 @@ export function lutError(presetId: string): string | null {
 export async function ensureLuts(project: Project): Promise<void> {
   const ids = new Set<string>()
   for (const c of Object.values(project.clips)) {
-    if (c.type !== 'audio' && c.visual.filter && isUserLut(c.visual.filter.presetId)) ids.add(c.visual.filter.presetId)
+    if (c.type === 'audio') continue
+    for (const ref of [c.visual.filter, c.visual.lut]) if (ref && isUserLut(ref.presetId)) ids.add(ref.presetId)
   }
   await Promise.all([...ids].filter((id) => !user.has(id)).map(load))
 }

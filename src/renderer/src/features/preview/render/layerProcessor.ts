@@ -47,6 +47,7 @@ uniform float u_ckSmooth;
 uniform float u_ckSpill;
 // adjustments (-1..1 unless noted)
 uniform float u_exposure, u_brightness, u_contrast, u_saturation, u_temperature, u_tint, u_highlights, u_shadows;
+uniform float u_vibrance, u_whites, u_blacks;
 uniform float u_sharpen;   // 0..1
 uniform float u_vignette;  // 0..1
 // mask: 0 none, 1 rectangle, 2 ellipse, 3 linear, 4 mirror, 5 raster coverage (u_maskTex)
@@ -98,18 +99,29 @@ void main() {
     a *= m;
   }
 
-  // Colour adjustments.
+  // Colour adjustments (CPU twin: core/effects/adjust.ts adjustPixel).
   c *= exp2(u_exposure * 2.0);
   c += u_brightness * 0.3;
   c = (c - 0.5) * (1.0 + u_contrast) + 0.5;
   float y = luma(c);
   c = mix(vec3(y), c, 1.0 + u_saturation);
+  if (u_vibrance != 0.0) {
+    // Saturation weighted toward muted colours (same maths as the filter grades).
+    vec3 q = clamp(c, 0.0, 1.0);
+    float mx = max(q.r, max(q.g, q.b));
+    float sv = mx > 0.0 ? (mx - min(q.r, min(q.g, q.b))) / mx : 0.0;
+    c = mix(vec3(y), c, 1.0 + u_vibrance * (1.0 - sv));
+  }
   c.r += u_temperature * 0.1;
   c.b -= u_temperature * 0.1;
   c.g -= u_tint * 0.1;
   y = luma(clamp(c, 0.0, 1.0));
   c += u_highlights * 0.25 * smoothstep(0.5, 1.0, y);
   c += u_shadows * 0.25 * (1.0 - smoothstep(0.0, 0.5, y));
+  // Whites / blacks: soft-knee offsets confined to the top / bottom of the luma range.
+  float wW = smoothstep(0.6, 1.0, y);
+  float wB = 1.0 - smoothstep(0.0, 0.4, y);
+  c += u_whites * 0.15 * wW * wW + u_blacks * 0.15 * wB * wB;
   if (u_gradeOn == 1) c = colorGrade(clamp(c, 0.0, 1.0));
   if (u_vignette > 0.0) {
     float r = length((v_uv - 0.5) * 1.4142);
@@ -170,7 +182,7 @@ export interface PixelProcessor {
   process(source: CanvasImageSource & TexImageSource, srcW: number, srcH: number, outW: number, outH: number, p: ProcessParams, isStatic: boolean): ProcessResult
 }
 
-const ADJ_KEYS = ['exposure', 'brightness', 'contrast', 'saturation', 'temperature', 'tint', 'highlights', 'shadows', 'sharpen', 'vignette'] as const
+const ADJ_KEYS = ['exposure', 'brightness', 'contrast', 'saturation', 'temperature', 'tint', 'highlights', 'shadows', 'sharpen', 'vignette', 'vibrance', 'whites', 'blacks'] as const
 
 /** Whether a layer needs the GPU pass (otherwise the compositor draws the source directly). */
 export function needsProcessing(p: ProcessParams): boolean {

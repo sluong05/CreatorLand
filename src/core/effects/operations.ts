@@ -63,6 +63,12 @@ export function setFilter(p: Project, clipId: Id, presetId: string | null, inten
   c.visual.filter = presetId ? { presetId, intensity: Math.min(1, Math.max(0, intensity)) } : null
 }
 
+/** Set (or clear with null) the clip's imported LUT slot (`visual.lut`, applied before the filter). */
+export function setLutSlot(p: Project, clipId: Id, presetId: string | null, intensity = 1): void {
+  const c = visualClip(p, clipId)
+  c.visual.lut = presetId ? { presetId, intensity: Math.min(1, Math.max(0, Number.isFinite(intensity) ? intensity : 1)) } : null
+}
+
 export function setLoopAnimation(p: Project, clipId: Id, preset: AnimationPreset, period: Micros = 1_000_000): void {
   const c = visualClip(p, clipId)
   c.visual.animationLoop = preset === 'none' ? null : { preset, duration: Math.max(100_000, period) }

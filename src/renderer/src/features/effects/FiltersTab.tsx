@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { FILTER_CATEGORIES, FILTER_PRESETS, USER_LUT_PREFIX, presetLut, type FilterCategory } from '@core/effects/filters'
-import { parseCube, type Lut } from '@core/effects/lut'
+import { parseLutFile, type Lut } from '@core/effects/lut'
 import type { PackInfo } from '@shared/ipc'
 import { api } from '../../platform/api'
 import { useEditor } from '../../state/editor'
@@ -33,7 +33,7 @@ function UserLutCard({ pack, file, active, src }: { pack: string; file: string; 
     void api.library.readLut(id).then((r) => {
       if (!alive) return
       try {
-        setLut(r.ok ? parseCube(r.value) : null)
+        setLut(r.ok ? parseLutFile(r.value, id) : null)
       } catch {
         setLut(null) // invalid file: plain thumbnail
       }
@@ -44,7 +44,7 @@ function UserLutCard({ pack, file, active, src }: { pack: string; file: string; 
       alive = false
     }
   }, [id])
-  const name = file.replace(/\.cube$/i, '')
+  const name = file.replace(/\.(cube|3dl)$/i, '')
   return <FilterCard id={id} name={name} lut={lut} src={src} active={active} testId={`lut-${name}`} />
 }
 
@@ -74,8 +74,8 @@ export function FiltersTab() {
       </div>
       <PackManager
         kind="luts"
-        title="My LUTs (.cube)"
-        empty="Import .cube LUTs from Resolve, Premiere, or any LUT pack. They are copied into your CreatorLand library."
+        title="My LUTs (.cube, .3dl)"
+        empty="Import .cube or .3dl LUTs from Resolve, Premiere, or any LUT pack. They are copied into your CreatorLand library."
         packs={packs}
         onChanged={() => clearUserLuts()}
         render={(p: PackInfo) => (

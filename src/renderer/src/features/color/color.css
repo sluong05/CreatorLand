@@ -148,3 +148,104 @@
 .color-wheel .kf-field {
   width: 100%;
 }
+
+/* Auto adjust (Adjust section) and Colour match (ColorTools.tsx). */
+.color-auto {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0 8px;
+}
+.color-auto__strength {
+  flex: 1;
+  min-width: 0;
+}
+.color-match {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+.color-match__row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  font-size: 11px;
+  color: var(--text-2);
+}
+.color-match__row select {
+  flex: 1;
+  min-width: 0;
+}
+.color-match .color-auto__strength {
+  width: 100%;
+}
+
+/* My presets (ColorPresets.tsx). */
+.color-presets__save {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.color-presets__save input,
+.color-presets__item input {
+  flex: 1;
+  min-width: 0;
+}
+.color-presets__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.color-presets__item {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.color-presets__apply {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--bg-2);
+  color: var(--text-1);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.color-presets__apply:hover {
+  background: var(--bg-3);
+  color: var(--text-0);
+}
+
+/* Imported LUT slot (LutSlot.tsx, Adjust section). */
+.lut-slot {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.lut-slot__row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.lut-slot__label {
+  font-size: 11px;
+  color: var(--text-2);
+  min-width: 28px;
+}
+.lut-slot__row select {
+  flex: 1;
+  min-width: 0;
+}
+.lut-slot__intensity {
+  margin-top: 4px;
+}

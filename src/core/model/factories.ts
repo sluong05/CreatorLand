@@ -100,7 +100,10 @@ export function createColorAdjustments(): ColorAdjustments {
     shadows: 0,
     blur: 0,
     sharpen: 0,
-    vignette: 0
+    vignette: 0,
+    vibrance: 0,
+    whites: 0,
+    blacks: 0
   }
 }
 
@@ -138,6 +141,7 @@ export function createVisualProps(overrides: Partial<VisualProps> = {}): VisualP
     adjustments: createColorAdjustments(),
     color: createColorGrade(),
     filter: null,
+    lut: null,
     effects: [],
     animationIn: null,
     animationOut: null,

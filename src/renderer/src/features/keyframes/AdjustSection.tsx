@@ -11,9 +11,11 @@ import { IconButton } from '../../ui/IconButton'
 import { AnimatedField } from './AnimatedField'
 import { applyKf } from './keyframeState'
 import { ApplyToAllButton } from '../attributes/ApplyToAllButton'
+import { AutoAdjustRow } from '../color/ColorTools'
+import { LutSlot } from '../color/LutSlot'
 
 export function AdjustSection({ clip }: { clip: VisualClip }) {
-  const changed = ADJUSTMENTS.some((a) => clip.visual.adjustments[a.key as keyof VisualClip['visual']['adjustments']] !== 0 || clip.keyframes[`visual.adjustments.${a.key}`])
+  const changed = ADJUSTMENTS.some((a) => (clip.visual.adjustments[a.key as keyof VisualClip['visual']['adjustments']] ?? 0) !== 0 || clip.keyframes[`visual.adjustments.${a.key}`])
   return (
     <div className="prop-section" data-testid="adjust-section">
       <div className="prop-row">
@@ -37,6 +39,7 @@ export function AdjustSection({ clip }: { clip: VisualClip }) {
           />
         </span>
       </div>
+      <AutoAdjustRow clip={clip} />
       <div className="kf-list">
         {ADJUSTMENTS.map((a) => (
           <AnimatedField
@@ -51,6 +54,7 @@ export function AdjustSection({ clip }: { clip: VisualClip }) {
           />
         ))}
       </div>
+      {(clip.type === 'video' || clip.type === 'image' || clip.type === 'adjustment') && <LutSlot clip={clip} />}
     </div>
   )
 }

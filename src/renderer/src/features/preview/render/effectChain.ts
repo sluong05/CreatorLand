@@ -16,7 +16,7 @@
 import { GLSL_HEADER, KERNELS } from '@core/effects/kernels'
 import { MULTIPASS, bsplineGlsl } from '@core/effects/blur'
 import { PASS_GLSL_HEADER, type BufRef, type Pass, type PassKernel } from '@core/effects/passes'
-import { lookDithers, type Look } from '@core/effects/look'
+import { lookDithers, lookLuts, type Look } from '@core/effects/look'
 import type { Lut } from '@core/effects/lut'
 
 /** pcg/hash3 from the shared header (identical integer hash on GPU and CPU). */
@@ -109,8 +109,8 @@ export class EffectChain {
   private texs: WebGLTexture[] = []
   private fw = 0
   private fh = 0
-  private lutTex: WebGLTexture | null = null
-  private lastLut: Lut | null = null
+  /** 3D textures of recently used LUTs (a layer can use two: its LUT slot and its filter). */
+  private lutTexs = new Map<Lut, WebGLTexture>()
   /** Free temporaries by "w×h". */
   private pool = new Map<string, Target[]>()
   private pooled = 0
@@ -242,12 +242,26 @@ export class EffectChain {
     gl.viewport(0, 0, w, h)
   }
 
-  private uploadLut(lut: Lut) {
+  /** The 3D texture for `lut` (uploaded once, kept for the next frames), bound on unit 1. */
+  private uploadLut(lut: Lut): WebGLTexture {
     const gl = this.gl
-    if (this.lastLut === lut && this.lutTex) return
-    this.lutTex ??= gl.createTexture()!
+    let tex = this.lutTexs.get(lut)
     gl.activeTexture(gl.TEXTURE1)
-    gl.bindTexture(gl.TEXTURE_3D, this.lutTex)
+    if (tex) {
+      // Most recently used last (eviction order).
+      this.lutTexs.delete(lut)
+      this.lutTexs.set(lut, tex)
+      gl.bindTexture(gl.TEXTURE_3D, tex)
+      gl.activeTexture(gl.TEXTURE0)
+      return tex
+    }
+    while (this.lutTexs.size >= 6) {
+      const [old, t] = this.lutTexs.entries().next().value as [Lut, WebGLTexture]
+      gl.deleteTexture(t)
+      this.lutTexs.delete(old)
+    }
+    tex = gl.createTexture()!
+    gl.bindTexture(gl.TEXTURE_3D, tex)
     gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGB16F, lut.size, lut.size, lut.size, 0, gl.RGB, gl.FLOAT, lut.data)
     gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
     gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
@@ -255,7 +269,8 @@ export class EffectChain {
     gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
     gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE)
     gl.activeTexture(gl.TEXTURE0)
-    this.lastLut = lut
+    this.lutTexs.set(lut, tex)
+    return tex
   }
 
   /**
@@ -353,9 +368,9 @@ export class EffectChain {
    */
   run(look: Look, w: number, h: number, canvasH: number, deferFinal = false): number {
     const gl = this.gl
-    type Step = { kind: 'lut' } | { kind: 'fx'; i: number } | { kind: 'multi'; i: number }
+    type Step = { kind: 'lut'; lut: Lut; mix: number } | { kind: 'fx'; i: number } | { kind: 'multi'; i: number }
     const steps: Step[] = []
-    if (look.lut && look.lutMix > 0) steps.push({ kind: 'lut' })
+    for (const l of lookLuts(look)) steps.push({ kind: 'lut', lut: l.lut, mix: l.mix })
     look.effects.forEach((e, i) => {
       if (MULTIPASS[e.type]) steps.push({ kind: 'multi', i })
       else if (KERNELS[e.type]) steps.push({ kind: 'fx', i })
@@ -398,13 +413,10 @@ export class EffectChain {
       gl.uniform1i(this.u(prog, 'u_tex'), 0)
       if (step.kind === 'lut') {
         gl.uniform1i(this.u(prog, 'u_final'), last ? 1 : 0)
-        this.uploadLut(look.lut!)
-        gl.activeTexture(gl.TEXTURE1)
-        gl.bindTexture(gl.TEXTURE_3D, this.lutTex)
-        gl.activeTexture(gl.TEXTURE0)
+        this.uploadLut(step.lut)
         gl.uniform1i(this.u(prog, 'u_lut'), 1)
-        gl.uniform1f(this.u(prog, 'u_n'), look.lut!.size)
-        gl.uniform1f(this.u(prog, 'u_mix'), Math.min(1, look.lutMix))
+        gl.uniform1f(this.u(prog, 'u_n'), step.lut.size)
+        gl.uniform1f(this.u(prog, 'u_mix'), step.mix)
       } else {
         gl.uniform1i(this.u(prog, 'u_final'), last ? 2 : 1)
         gl.uniform1i(this.u(prog, 'u_dither'), dither ? 1 : 0)

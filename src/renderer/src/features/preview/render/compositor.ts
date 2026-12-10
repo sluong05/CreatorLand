@@ -42,6 +42,7 @@ export function layerBlurSigma(L: VisualLayer, H: number): number {
  */
 export function layerLook(L: VisualLayer, withBlur = false, H = 0): Look | null {
   const lut = L.filter && L.filter.intensity > 0 ? getLut(L.filter.presetId) : null
+  const preLut = L.lut && L.lut.intensity > 0 ? getLut(L.lut.presetId) : null
   const fx = L.transition?.effects.length ? [...L.effects, ...L.transition.effects] : L.effects
   const effects = fx.length ? pixelEffects(fx) : []
   if (withBlur) {
@@ -49,8 +50,8 @@ export function layerLook(L: VisualLayer, withBlur = false, H = 0): Look | null 
     // Sigma as a fraction of the layer's height (the kernels work in layer units).
     if (sigma > 0.1 && Math.abs(L.box.height) > 0) effects.push({ type: 'gaussian-blur', P: [sigma / Math.abs(L.box.height)] })
   }
-  if (!lut && !effects.length) return null
-  return { lut, lutMix: L.filter?.intensity ?? 0, effects, time: L.time }
+  if (!lut && !preLut && !effects.length) return null
+  return { preLut, preLutMix: L.lut?.intensity ?? 0, lut, lutMix: L.filter?.intensity ?? 0, effects, time: L.time }
 }
 
 /** Media layers blur in the pixel pass; text and shapes (and no-processor renders) use a canvas filter. */

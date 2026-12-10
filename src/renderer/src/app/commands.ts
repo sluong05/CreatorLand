@@ -21,6 +21,7 @@ import { deleteSelectedKeyframes } from '../features/keyframes/keyframeState'
 import { copyAttributes, requestPasteAttributes } from '../features/attributes/attributesState'
 import { applySelectedTransitionToAll, removeSelectedTransition } from '../features/timeline/transitionActions'
 import { removeSilencesCommand, splitScenesCommand } from '../features/smartcut/smartCutActions'
+import { isColorClip, runAutoAdjust } from '../features/color/colorTools'
 import { goHome, newProject, openProject, packageProject, saveAsTemplate, saveProject, saveProjectAs, useSession } from '../state/session'
 import { deleteSelectedGap, isTimelineCommand, runTimelineCommand, timelineCommandLabels } from './timelineCommands'
 
@@ -96,7 +97,8 @@ export const commandLabels: Record<CommandId, string> = {
   pasteAttributes: 'Paste attributes…',
   applyTransitionToAll: 'Apply selected transition to all cuts on its track',
   removeSilences: 'Remove silences from selected clip',
-  splitScenes: 'Split selected clip by scene'
+  splitScenes: 'Split selected clip by scene',
+  autoAdjust: 'Auto adjust colour of the selected clip'
 }
 
 /** UI-level requests that a panel handles (it knows its own size/DOM). */
@@ -238,6 +240,11 @@ export function runCommand(cmd: CommandId): void {
       return void removeSilencesCommand()
     case 'splitScenes':
       return void splitScenesCommand()
+    case 'autoAdjust': {
+      const id = st.selection.clipIds.find((i) => isColorClip(st.project.clips[i]))
+      if (!id) return toast('Select a video or photo clip to auto adjust')
+      return void runAutoAdjust(id)
+    }
   }
 }
 

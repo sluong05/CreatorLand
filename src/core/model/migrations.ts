@@ -45,6 +45,7 @@ function fillOptionalDefaults(doc: Record<string, unknown>): void {
   if (range !== undefined && !(range && typeof range.in === 'number' && typeof range.out === 'number' && Number.isFinite(range.in) && Number.isFinite(range.out) && range.in >= 0 && range.in < range.out)) doc.range = null
   const clips = doc.clips as Record<string, { visual?: { mask?: Record<string, unknown> } }> | undefined
   if (!clips || typeof clips !== 'object') return
+  fillColorDefaults(clips as Record<string, { visual?: Record<string, unknown> }>)
   for (const c of Object.values(clips)) {
     const m = c?.visual?.mask
     if (!m || typeof m !== 'object') continue
@@ -57,5 +58,21 @@ function fillOptionalDefaults(doc: Record<string, unknown>): void {
     if (!a || typeof a !== 'object') continue
     if (typeof a.pan !== 'number') a.pan = 0
     if (typeof a.channels !== 'string') a.channels = 'stereo'
+  }
+}
+
+/**
+ * Colour fields added in batch 1F: vibrance / whites / blacks adjustments
+ * (neutral 0) and the separate imported-LUT slot `visual.lut` (null = none).
+ * Older projects that carried an imported LUT in the filter slot keep it there
+ * and render exactly as before.
+ */
+function fillColorDefaults(clips: Record<string, { visual?: Record<string, unknown> }>): void {
+  for (const c of Object.values(clips)) {
+    const v = c?.visual
+    if (!v || typeof v !== 'object') continue
+    const a = v.adjustments as Record<string, unknown> | undefined
+    if (a && typeof a === 'object') for (const k of ['vibrance', 'whites', 'blacks']) if (typeof a[k] !== 'number') a[k] = 0
+    if (v.lut === undefined) v.lut = null
   }
 }
