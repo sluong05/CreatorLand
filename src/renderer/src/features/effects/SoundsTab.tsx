@@ -224,7 +224,7 @@ export function SoundsTab() {
         name: s.name,
         cat: s.cat,
         meta: fmtDur(s.dur),
-        title: `${s.name}${s.desc ? `\n${s.desc}` : ''}\n${src ? `${src.title} by ${src.author} · ${src.license}` : ''}`,
+        title: `${s.name}${s.desc ? `\n${s.desc}` : ''}\n${src ? `${s.by ? `${s.by} · ${src.title}` : `${src.title} by ${src.author}`} · ${src.license}` : ''}`,
         text: sfxSearchText(s, s.cat)
       })
     }
@@ -235,6 +235,7 @@ export function SoundsTab() {
 
   const total = entries.length
   const sources = catalog ? Object.values(catalog.sources) : []
+  const perSound = (catalog?.sounds ?? []).filter((s) => s.by)
 
   return (
     <div className="fx-tab">
@@ -288,6 +289,16 @@ export function SoundsTab() {
               </li>
             ))}
           </ul>
+          {perSound.length > 0 && (
+            <ul className="fx-credits__sounds" data-testid="sfx-credits-per-sound">
+              {perSound.map((s) => (
+                <li key={s.id}>
+                  {s.name}: {s.by}
+                  {s.url ? ` (${s.url.replace(/^https?:\/\//, '')})` : ''}
+                </li>
+              ))}
+            </ul>
+          )}
         </details>
       )}
       <PackManager

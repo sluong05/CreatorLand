@@ -1,6 +1,7 @@
-/** Installed font families for the font picker (loaded once from the main process). */
+/** Font families for the font picker: bundled fonts, then installed ones (loaded once from the main process). */
 import { useEffect, useState } from 'react'
 import { api } from '../../platform/api'
+import { BUNDLED_FONT_FAMILIES } from './bundledFonts'
 
 /** Shown when the scan is unavailable (browser dev mode) or finds nothing. */
 export const FALLBACK_FONTS = [
@@ -29,6 +30,8 @@ export function loadFonts(): Promise<string[]> {
     .listFonts()
     .then((list) => (list.length ? list : FALLBACK_FONTS))
     .catch(() => FALLBACK_FONTS)
+    // Bundled fonts first (they work on every Mac), then installed ones not already listed.
+    .then((installed) => [...BUNDLED_FONT_FAMILIES, ...installed.filter((f) => !BUNDLED_FONT_FAMILIES.includes(f))])
   return pending
 }
 

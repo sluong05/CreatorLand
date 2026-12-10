@@ -17,6 +17,10 @@ export interface SfxSound {
   src: string
   tags: string[]
   desc?: string
+  /** Original author, for sources credited per sound (e.g. Freesound CC0). */
+  by?: string
+  /** Page of the original sound. */
+  url?: string
 }
 
 export interface SfxSource {

@@ -28,19 +28,37 @@ function analyse(file: string): { dur: number; peak: number } {
 }
 
 describe('bundled sound-effects library', () => {
-  it('ships Steven’s 12 sounds in 4 categories', () => {
+  it('ships Steven’s 12 sounds plus 107 Freesound CC0 sounds in 7 categories', () => {
     const want: Record<string, string[]> = {
       tennis: ['Tennis ball bounce', 'Tennis ball hit'],
       crowd: ['Applause', 'Crowd murmur'],
       whoosh: ['Riser 1', 'Riser 2', 'Whoosh 1', 'Whoosh 2'],
       ui: ['Ding', 'Mouse click', 'Pop', 'Sparkle']
     }
-    expect(catalog.sounds).toHaveLength(12)
+    expect(catalog.sounds).toHaveLength(119)
+    const steven = catalog.sounds.filter((s) => s.src === 'steven')
+    expect(steven).toHaveLength(12)
     for (const [cat, names] of Object.entries(want)) {
-      expect(catalog.sounds.filter((s) => s.cat === cat).map((s) => s.name).sort(), cat).toEqual(names)
+      expect(steven.filter((s) => s.cat === cat).map((s) => s.name).sort(), cat).toEqual(names)
       expect(catalog.categories.some((c) => c.id === cat), cat).toBe(true)
     }
+    expect(catalog.categories.map((c) => c.id)).toEqual(['tennis', 'crowd', 'whoosh', 'impact', 'ui', 'comedy', 'tech'])
     expect(catalog.categories.find((c) => c.id === 'tennis')!.label).toBe('Tennis')
+    const count = (cat: string) => catalog.sounds.filter((s) => s.cat === cat).length
+    expect([count('tennis'), count('crowd'), count('whoosh'), count('impact'), count('ui'), count('comedy'), count('tech')]).toEqual([13, 14, 28, 10, 29, 13, 12])
+  })
+
+  it('every Freesound sound is CC0 and credited to its author with a link to the original', () => {
+    expect(catalog.sources['freesound-cc0'].license).toMatch(/^CC0 1\.0/)
+    const fs = catalog.sounds.filter((s) => s.src === 'freesound-cc0')
+    expect(fs).toHaveLength(107)
+    const lic = readFileSync(join(SFX, 'LICENSES.md'), 'utf8')
+    for (const s of fs) {
+      expect(s.by, s.id).toBeTruthy()
+      expect(s.url, s.id).toMatch(/^https:\/\/freesound\.org\/s\/\d+\/$/)
+      expect(lic.includes(s.url!), s.id).toBe(true)
+    }
+    expect(new Set(fs.map((s) => s.url)).size).toBe(107)
   })
 
   it('every sound has a decodable Opus file, a unique id and a known source', () => {
@@ -88,16 +106,19 @@ describe('bundled sound-effects library', () => {
 
   it('searches by name, tag and description, every word must match', () => {
     const hits = (q: string) => catalog.sounds.filter((s) => matchesQuery(sfxSearchText(s, s.cat), q)).map((s) => s.id)
-    expect(hits('tennis')).toEqual(['tennis-ball-bounce', 'tennis-ball-hit'])
-    expect(hits('racket')).toEqual(['tennis-ball-hit'])
-    expect(hits('applause')).toEqual(['crowd-applause'])
-    expect(hits('swoosh').sort()).toEqual(['whoosh-1', 'whoosh-2'])
+    expect(hits('tennis')).toHaveLength(13)
+    expect(hits('tennis')).toEqual(expect.arrayContaining(['tennis-ball-bounce', 'tennis-ball-hit', 'tennis-smash']))
+    expect(hits('racket')).toContain('tennis-ball-hit')
+    expect(hits('referee whistle')).toEqual(['tennis-referee-whistle'])
+    expect(hits('applause')).toEqual(expect.arrayContaining(['crowd-applause', 'crowd-applause-2', 'crowd-small-applause']))
+    expect(hits('swoosh')).toEqual(expect.arrayContaining(['whoosh-1', 'whoosh-2', 'whoosh-swoosh-long']))
+    expect(hits('record scratch')).toEqual(['comedy-record-scratch', 'comedy-record-scratch-short'])
     expect(hits('tennis applause')).toEqual([])
   })
 
   it('previews from the bundle and copies into the library for projects', async () => {
     const c = await loadSfxCatalog()
-    expect(c.sounds.length).toBe(12)
+    expect(c.sounds.length).toBe(119)
     const preview = await sfxPreviewPath('tennis-ball-hit')
     expect(preview).toBe(join(SFX, 'tennis', 'tennis-ball-hit.ogg'))
     expect(isAllowed(preview)).toBe(true)
