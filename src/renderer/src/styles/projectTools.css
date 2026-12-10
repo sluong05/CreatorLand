@@ -66,6 +66,14 @@
   border-radius: 3px;
   background: var(--bg-0);
 }
+.cover-tile__img:empty {
+  display: none;
+}
+.cover-tile__img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
 .cover-tile__thumb canvas {
   width: 100%;
   height: 100%;

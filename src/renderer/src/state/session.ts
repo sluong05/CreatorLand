@@ -179,6 +179,8 @@ export async function leaveCurrent(): Promise<boolean> {
   if (choice === 'cancel') return false
   if (choice === 'save') return saveProject({ quiet: true })
   await api.project.clearAutosave(st.project.id)
+  // Discarded: don't ask again (e.g. opening a project from the dashboard right after).
+  useSession.setState({ hasProject: false })
   return true
 }
 

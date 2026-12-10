@@ -34,8 +34,10 @@ export function CoverTile() {
       onMouseDown={(e) => e.stopPropagation()}
       onClick={() => window.dispatchEvent(new Event(COVER_DIALOG_EVENT))}
     >
-      <span className="cover-tile__thumb" ref={ref}>
+      <span className="cover-tile__thumb">
         {!cover && <ImageIcon size={12} />}
+        {/* Filled imperatively with the rendered canvas; no React children inside. */}
+        <span className="cover-tile__img" ref={ref} />
       </span>
       <span className="cover-tile__label">Cover</span>
     </button>
