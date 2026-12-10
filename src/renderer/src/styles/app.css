@@ -1166,7 +1166,8 @@
   top: 0;
   bottom: 0;
   pointer-events: none;
-  z-index: 0;
+  /* No z-index here: it would make a stacking context that traps the grip (z-index 3)
+     under clip trim handles (z-index 1), so a ramp ending near a handle couldn't be grabbed. */
 }
 .clip__anim--in {
   background: linear-gradient(90deg, var(--accent-soft), transparent);

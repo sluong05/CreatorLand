@@ -235,9 +235,9 @@ const launch = () =>
       const el = document.elementFromPoint(x, y)
       const ls = {}
       for (let i = 0; i < localStorage.length; i++) ls[localStorage.key(i)] = localStorage.getItem(i === -1 ? '' : localStorage.key(i)).slice(0, 80)
-      return { hit: el && `${el.tagName}.${el.className} ${el.getAttribute('data-testid') || ''}`, ls }
+      return { hit: el && `${el.tagName}.${el.className} ${el.getAttribute('data-testid') || ''} in ${el.closest('.clip')?.getAttribute('data-clip-id')}`, ls }
     }, [grip.x + grip.width / 2, grip.y + grip.height / 2])
-    console.log('GRIP DIAG', JSON.stringify({ grip, pps, past: (await st()).past, pastBefore, diag }))
+    console.log('GRIP DIAG', JSON.stringify({ pic: PIC.id, grip, pps, past: (await st()).past, pastBefore, diag }))
   }
   assert.ok(Math.abs(animD - S(2)) <= FRAME, `dragging the grip makes it ~2 s (${animD})`)
   assert.equal((await st()).past, pastBefore + 1, 'one undo step for the drag')
