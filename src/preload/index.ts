@@ -3,12 +3,13 @@
  * process. Exposes a narrow, typed API (`window.creatorland`) — no Node,
  * fs, shell or raw ipcRenderer access leaks to the page.
  */
-import { contextBridge, ipcRenderer, webUtils } from 'electron'
+import { contextBridge, ipcRenderer, webFrame, webUtils } from 'electron'
 import type { ExportJob } from '../shared/export'
 import { IPC, type CreatorLandApi, type MediaJob, type MenuCommand, type PackageProgress, type StabilizeEvent, type TrackingEvent } from '../shared/ipc'
 import { mediaUrl } from '../shared/mediaFormats'
 import { AI_IPC, type AiJob } from '../shared/ai'
 import { SMART_CUT_IPC, type SceneProgress } from '../shared/smartCut'
+import { PROJECT_TOOLS_IPC } from '../shared/projectTools'
 
 const api: CreatorLandApi = {
   app: {
@@ -199,6 +200,23 @@ const api: CreatorLandApi = {
       ipcRenderer.on(SMART_CUT_IPC.sceneProgress, listener)
       return () => ipcRenderer.removeListener(SMART_CUT_IPC.sceneProgress, listener)
     }
+  },
+  projectTools: {
+    writeCover: (id, jpeg) => ipcRenderer.invoke(PROJECT_TOOLS_IPC.writeCover, id, jpeg),
+    saveCoverImage: (bytes, name, ext) => ipcRenderer.invoke(PROJECT_TOOLS_IPC.saveCoverImage, bytes, name, ext),
+    versions: (id) => ipcRenderer.invoke(PROJECT_TOOLS_IPC.versions, id),
+    restoreVersion: (id, versionId) => ipcRenderer.invoke(PROJECT_TOOLS_IPC.restoreVersion, id, versionId),
+    setVersionPolicy: (p) => ipcRenderer.invoke(PROJECT_TOOLS_IPC.setVersionPolicy, p),
+    location: () => ipcRenderer.invoke(PROJECT_TOOLS_IPC.location),
+    chooseLocation: () => ipcRenderer.invoke(PROJECT_TOOLS_IPC.chooseLocation),
+    resetLocation: () => ipcRenderer.invoke(PROJECT_TOOLS_IPC.resetLocation),
+    openMediaFolder: () => ipcRenderer.invoke(PROJECT_TOOLS_IPC.openMediaFolder),
+    expandFolders: (paths) => ipcRenderer.invoke(PROJECT_TOOLS_IPC.expandFolders, paths),
+    copyIntoProject: (paths, id, name) => ipcRenderer.invoke(PROJECT_TOOLS_IPC.copyIntoProject, paths, id, name),
+    setZoom: (f) => {
+      if (Number.isFinite(f)) webFrame.setZoomFactor(Math.min(1.5, Math.max(0.8, f)))
+    },
+    getZoom: () => webFrame.getZoomFactor()
   }
 }
 

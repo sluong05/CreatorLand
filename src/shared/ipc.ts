@@ -11,6 +11,7 @@
  *  2. implement the handler in src/main/ipc/<module>.ts and register it,
  *  3. expose it in src/preload/index.ts.
  */
+import type { ProjectToolsApi } from './projectTools'
 import type { BeatAnalysis, MediaKind, Project, StabilizeAnalysis, TrackSample } from '../core/model/types'
 import type { GraphicTemplate } from '../core/text/templates'
 import type { EditTemplate } from '../core/templates/editTemplates'
@@ -195,6 +196,12 @@ export type MenuCommand =
   | 'import'
   | 'export'
   | 'settings'
+  | 'importFolder'
+  | 'projectVersions'
+  | 'editCover'
+  | 'uiZoomIn'
+  | 'uiZoomOut'
+  | 'uiZoomReset'
 
 export type NativeEditCommand = 'undo' | 'redo' | 'cut' | 'copy' | 'paste' | 'selectAll' | 'delete'
 
@@ -270,6 +277,10 @@ export interface ProjectListing {
   coverMediaPath?: string
   /** clmedia:// URL of a cover image, if one could be made. */
   coverUrl?: string
+  /** A cover was chosen in the editor (Cover button). */
+  hasCover?: boolean
+  /** Size of the project file in bytes. */
+  fileSize?: number
   /** False for recent projects stored elsewhere. */
   inProjectsFolder: boolean
 }
@@ -632,6 +643,8 @@ export interface CreatorLandApi {
   ai: AiApi
   /** Speech-driven cuts (silences, transcript) and scene detection (shared/smartCut.ts). */
   smartCut: SmartCutApi
+  /** Covers, version history, projects folder, folder import, copy media into project, UI zoom (shared/projectTools.ts). */
+  projectTools: ProjectToolsApi
   /** Saved colour presets (Adjust + grade + LUT + filter), stored in the app data folder. */
   colorPresets: {
     list(): Promise<ColorPreset[]>

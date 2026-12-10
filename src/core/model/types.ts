@@ -55,6 +55,35 @@ export interface Project {
    * Absent or null = no range. Always in < out when set.
    */
   range?: TimelineRange | null
+  /**
+   * Cover / thumbnail (core/cover/cover.ts): a frame of the timeline or an imported
+   * photo, with optional text. Shown on the dashboard card, embedded in MP4 exports.
+   * Absent or null = automatic (first visual clip).
+   */
+  cover?: ProjectCover | null
+}
+
+export interface ProjectCover {
+  source: 'frame' | 'image'
+  /** source 'frame': timeline time (µs) of the frame. */
+  time: Micros
+  /** source 'image': an imported photo. */
+  mediaId?: Id
+  text?: CoverText | null
+}
+
+export type CoverTextStyle = 'plain' | 'outline' | 'banner'
+
+export interface CoverText {
+  text: string
+  style: CoverTextStyle
+  /** #rrggbb */
+  color: string
+  /** Font size as a fraction of the canvas height (0.03 … 0.3). */
+  size: number
+  /** Vertical centre of the text block, fraction of the canvas height (0 … 1). */
+  y: number
+  bold: boolean
 }
 
 /** A span of the timeline, [in, out) in µs. */
