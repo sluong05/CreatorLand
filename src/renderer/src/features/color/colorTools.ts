@@ -258,3 +258,15 @@ export function setSolvedStrength(kind: 'auto' | 'match', strength: number): voi
   const s = Math.min(1, Math.max(0, strength))
   if (writeSolved(r.clipId, kind === 'auto' ? 'Auto adjust' : 'Colour match', r.solved, s, r.mergeKey)) useColorTools.setState({ [kind]: { ...r, strength: s } })
 }
+
+/** Test/diagnostic hooks (renderer-only, no privileged access): what the analysis sees. */
+;(window as unknown as { __clColor: unknown }).__clColor = {
+  async sampleMean(clipId: Id, local: Micros, mode: 'source' | 'look') {
+    const [px] = await sampleClip(clipId, [local], mode)
+    const m = [0, 0, 0]
+    for (let i = 0; i < px.length; i++) m[i % 3] += px[i]
+    return { n: px.length / 3, mean: m.map((v) => (v * 3) / px.length) }
+  },
+  analyzeAuto,
+  analyzeMatch
+}

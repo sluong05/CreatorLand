@@ -247,6 +247,47 @@ function rounded(a: Partial<AdjustValues>): Partial<AdjustValues> {
   return o
 }
 
+/**
+ * White-balance weights ("grey pixels" gray-world): pixels that are nearly
+ * neutral in the source (HSV saturation under 0.35, not black or clipped)
+ * carry the colour cast; strongly coloured objects are left out so they do not
+ * pull the balance. Falls back to every pixel when (weighted) fewer than 0.5 % qualify.
+ */
+export function neutralWeights(px: PixelSet): Float32Array {
+  const n = px.length / 3
+  const w = new Float32Array(n)
+  let total = 0
+  for (let i = 0; i < n; i++) {
+    const r = clamp01(px[i * 3])
+    const g = clamp01(px[i * 3 + 1])
+    const b = clamp01(px[i * 3 + 2])
+    const mx = Math.max(r, g, b)
+    if (mx < 0.03 || Math.min(r, g, b) > 0.98) continue
+    const sat = (mx - Math.min(r, g, b)) / mx
+    const v = sat < 0.35 ? 1 - sat / 0.35 : 0
+    w[i] = v
+    total += v
+  }
+  if (total < n * 0.005) w.fill(1)
+  return w
+}
+
+function weightedMeans(px: PixelSet, w: Float32Array): [number, number, number] {
+  let sr = 0
+  let sg = 0
+  let sb = 0
+  let sw = 0
+  for (let i = 0; i < w.length; i++) {
+    const k = w[i]
+    if (!k) continue
+    sr += px[i * 3] * k
+    sg += px[i * 3 + 1] * k
+    sb += px[i * 3 + 2] * k
+    sw += k
+  }
+  return sw > 0 ? [sr / sw, sg / sw, sb / sw] : [0, 0, 0]
+}
+
 /** Keys Auto adjust writes. */
 export const AUTO_ADJUST_KEYS = ['exposure', 'contrast', 'saturation', 'temperature', 'tint', 'highlights', 'shadows'] as const
 /** Keys Colour match writes. */
@@ -257,8 +298,8 @@ export const AUTO_TARGET = { meanLuma: 0.45, low: 0.03, high: 0.97, meanSat: 0.1
 
 /**
  * Auto adjust: from a clip's source pixels (no adjustments applied), solve
- * exposure, contrast, white balance (temperature / tint: gray-world, equal
- * channel means), highlights and shadows so mean luma lands near 0.45 and the
+ * exposure, contrast, white balance (temperature / tint: equal channel means
+ * of the near-neutral pixels, see `neutralWeights`), highlights and shadows so mean luma lands near 0.45 and the
  * 0.5 / 99.5 % luma percentiles spread toward 0.03 / 0.97; then a little
  * saturation for washed-out footage. Other adjustments (`base`) are kept and
  * modelled. Returns only the Auto keys.
@@ -268,10 +309,12 @@ export function solveAutoAdjust(src: PixelSet, base: Partial<ColorAdjustments> |
   for (const k of AUTO_ADJUST_KEYS) b0[k] = 0
   if (src.length < 3) return Object.fromEntries(AUTO_ADJUST_KEYS.map((k) => [k, 0]))
   const solveKeys: AdjKey[] = ['exposure', 'contrast', 'temperature', 'tint', 'highlights', 'shadows']
+  const wb = neutralWeights(src)
   const f = (x: number[]) => {
     const a = withParams(b0, solveKeys, x)
-    const s = toneStats(applyModel(src, a, post))
-    const [r, g, b] = s.meanRgb
+    const out = applyModel(src, a, post)
+    const s = toneStats(out)
+    const [r, g, b] = weightedMeans(out, wb)
     let e = 8 * (s.meanLuma - AUTO_TARGET.meanLuma) ** 2 + (s.low - AUTO_TARGET.low) ** 2 + (s.high - AUTO_TARGET.high) ** 2
     e += 6 * ((r - g) ** 2 + (b - g) ** 2)
     // Prefer small slider values (and out-of-range is never better).
