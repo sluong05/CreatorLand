@@ -223,3 +223,18 @@ describe('sound favourites and recents (AU-048, user library from batch 2B)', ()
     expect(filterByChip(sounds, (s) => s.key, 'favorites', reloaded, 'effect')).toEqual([])
   })
 })
+
+describe('findOffset with similar-length recordings (AU-060 fix)', () => {
+  it('does not pick an aliased lag of the circular correlation', async () => {
+    const { findOffset, SYNC_ENV_RATE } = await import('@core/audio/sync')
+    let seed = 5
+    const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff)
+    const scene = new Float32Array(20 * SYNC_ENV_RATE)
+    for (let k = 0; k < 60; k++) scene[Math.floor(rnd() * scene.length)] = 1 + rnd()
+    const cam = scene.slice(2500, 16500) // 14 s
+    const rec = scene.slice(0, 18000) // 18 s, started 2.5 s earlier
+    const r = findOffset(cam, rec, 900)
+    expect(r.offsetSec).toBeCloseTo(-2.5, 3)
+    expect(r.confidence).toBeGreaterThan(1.3)
+  })
+})

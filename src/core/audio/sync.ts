@@ -49,11 +49,18 @@ export function findOffset(a: Float32Array, b: Float32Array, maxOffsetSec = 600)
   const maxLag = Math.min(Math.round(maxOffsetSec * SYNC_ENV_RATE), a.length + b.length)
   // r[lag] = Σ a[i] b[i + lag]; a moment at A index i matches B index i + lag, so A time = B time − lag.
   const r = crossCorrelate(a, b, maxLag)
+  // Only lags where the recordings overlap are real: the FFT correlation is
+  // circular, so lags past -(a.length - 1) or b.length - 1 alias real ones
+  // (with similar lengths a wrong lag could tie the true peak and win).
+  for (let i = 0; i < r.length; i++) {
+    const lag = i - maxLag
+    if (lag < -(a.length - 1) || lag > b.length - 1) r[i] = -Infinity
+  }
   let best = 0
   for (let i = 1; i < r.length; i++) if (r[i] > r[best]) best = i
   // Second-best peak at least 50 ms away.
   let second = 0
-  for (let i = 0; i < r.length; i++) if (Math.abs(i - best) > 50 && r[i] > second) second = r[i]
+  for (let i = 0; i < r.length; i++) if (Math.abs(i - best) > 50 && Number.isFinite(r[i]) && r[i] > second) second = r[i]
   const lag = best - maxLag
   return { offsetSec: -lag / SYNC_ENV_RATE, confidence: second > 0 ? r[best] / second : r[best] > 0 ? 10 : 0 }
 }
