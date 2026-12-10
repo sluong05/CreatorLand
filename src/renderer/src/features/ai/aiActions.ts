@@ -5,7 +5,7 @@
  * voice, cutout media swap, reframe keyframes).
  */
 import { create } from 'zustand'
-import { cuesForClip, insertCaptionTrack, segmentsToCues, type CaptionCue } from '@core/ai/captions'
+import { cueOptionsFor, cuesForClip, insertCaptionTrack, segmentsToCues, type CaptionCue } from '@core/ai/captions'
 import { CAPTION_STYLE_PRESETS } from '@core/text/words'
 import { applyReframe, planReframe } from '@core/ai/reframe'
 import { BODY_EFFECTS, applyBodyEffect, type BodyEffectId, type BodyEffectOptions } from '@core/effects/bodyEffects'
@@ -152,7 +152,7 @@ export function captionScope(): { count: number; selected: boolean } {
 // Auto captions
 // ---------------------------------------------------------------------------
 
-export async function generateCaptions(opts: { modelId: AiModelId; language?: string; translate?: boolean; styleId?: string }): Promise<void> {
+export async function generateCaptions(opts: { modelId: AiModelId; language?: string; translate?: boolean; styleId?: string; length?: string; maxChars?: number | null }): Promise<void> {
   const targets = audibleTargets()
   if (!targets.length) {
     toast('Add a video or audio clip with sound first (or select the clips to caption)', 'error')
@@ -163,7 +163,7 @@ export async function generateCaptions(opts: { modelId: AiModelId; language?: st
     const r = await runJob({ kind: 'captions', modelId: opts.modelId, span: spanOf(clip, asset), language: opts.language || undefined, translate: opts.translate }, `Captions for ${asset.name}`)
     if (!r) return
     if (r.kind !== 'captions') continue
-    cues.push(...cuesForClip(segmentsToCues(r.segments, r.seconds), clip))
+    cues.push(...cuesForClip(segmentsToCues(r.segments, r.seconds, cueOptionsFor(opts.length ?? 'standard', opts.maxChars)), clip))
   }
   if (!cues.length) {
     toast('No speech was found', 'info')

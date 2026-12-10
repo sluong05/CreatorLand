@@ -55,6 +55,22 @@ export interface CueOptions {
   minSeconds?: number
   /** Keep non-speech annotations like "[Music]" or "(laughs)" (default false). */
   keepAnnotations?: boolean
+  /** Max words on one caption (default: no limit). "Short" captions use 1-3. */
+  maxWords?: number
+}
+
+/** Caption length presets offered when generating or re-splitting captions. */
+export const CAPTION_LENGTHS: { id: string; label: string; opts: CueOptions }[] = [
+  { id: 'short', label: 'Short (1-3 words)', opts: { maxWords: 3, maxChars: 20 } },
+  { id: 'medium', label: 'Medium (about 24 characters)', opts: { maxChars: 24 } },
+  { id: 'standard', label: 'Standard (about 42 characters)', opts: { maxChars: 42 } }
+]
+
+/** Cue options for a length preset id, with an optional custom max characters (8-120). */
+export function cueOptionsFor(lengthId: string, maxChars?: number | null): CueOptions {
+  const base = CAPTION_LENGTHS.find((l) => l.id === lengthId)?.opts ?? CAPTION_LENGTHS[2].opts
+  if (maxChars != null && Number.isFinite(maxChars)) return { ...base, maxChars: Math.round(Math.min(120, Math.max(8, maxChars))) }
+  return { ...base }
 }
 
 /** Whisper writes these for silence/noise. */
@@ -92,7 +108,9 @@ export function segmentsToCues(segments: readonly SpeechSegment[], totalSeconds:
     let end = s.end ?? nextStart ?? totalSeconds
     if (!(end > start)) end = Math.min(totalSeconds, start + Math.max(minSeconds, text.length / 15))
     end = Math.min(end, totalSeconds > start ? totalSeconds : end)
-    const pieces = splitText(text, maxChars, Math.max(1, Math.ceil((end - start) / maxSeconds)))
+    const nWords = text.split(' ').filter(Boolean).length
+    const minPieces = Math.max(1, Math.ceil((end - start) / maxSeconds), opts.maxWords ? Math.ceil(nWords / opts.maxWords) : 1)
+    const pieces = splitText(text, maxChars, minPieces, opts.maxWords)
     const totalChars = pieces.reduce((n, p) => n + p.length, 0)
     let t = start
     for (const piece of pieces) {
@@ -135,7 +153,7 @@ function cleanWords(words: readonly SpeechWord[], keepAnnotations?: boolean): Sp
  * `maxChars` / `maxSeconds`, breaking early after sentence punctuation or at a
  * pause; every word keeps its recognized time.
  */
-function wordsToCues(segments: readonly SpeechSegment[], totalSeconds: number, opts: CueOptions): SecondsCue[] {
+export function wordsToCues(segments: readonly SpeechSegment[], totalSeconds: number, opts: CueOptions): SecondsCue[] {
   const maxChars = opts.maxChars ?? 42
   const maxSeconds = opts.maxSeconds ?? 5
   const minSeconds = opts.minSeconds ?? 0.5
@@ -156,7 +174,8 @@ function wordsToCues(segments: readonly SpeechSegment[], totalSeconds: number, o
       const last = cur[cur.length - 1]
       const pause = w.start - last.end > 0.6
       const sentence = /[.!?…]$/.test(last.text) && len > maxChars * 0.4
-      if (len > maxChars || w.end - cur[0].start > maxSeconds || pause || sentence) flush()
+      const full = !!opts.maxWords && cur.length >= opts.maxWords
+      if (len > maxChars || w.end - cur[0].start > maxSeconds || pause || sentence || full) flush()
     }
     cur.push(w)
   }
@@ -176,7 +195,7 @@ function wordsToCues(segments: readonly SpeechSegment[], totalSeconds: number, o
  * Break `text` into pieces no longer than `maxChars` (unless a single word is
  * longer) and at least `minPieces` pieces when there are enough words.
  */
-export function splitText(text: string, maxChars: number, minPieces = 1): string[] {
+export function splitText(text: string, maxChars: number, minPieces = 1, maxWords?: number): string[] {
   const words = text.split(' ').filter(Boolean)
   if (!words.length) return []
   // Balanced pieces: as few as fit in maxChars (or minPieces), each about the same length.
@@ -188,7 +207,7 @@ export function splitText(text: string, maxChars: number, minPieces = 1): string
   for (let i = 0; i < words.length; i++) {
     const w = words[i]
     const add = (len ? 1 : 0) + w.length
-    if (len && len + add > target) {
+    if (len && (len + add > target || (maxWords && cur.length >= maxWords))) {
       pieces.push(cur.join(' '))
       cur = []
       len = 0

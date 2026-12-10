@@ -20,6 +20,7 @@ import { useExport } from '../features/export/exportStore'
 import { deleteSelectedKeyframes } from '../features/keyframes/keyframeState'
 import { copyAttributes, requestPasteAttributes } from '../features/attributes/attributesState'
 import { applySelectedTransitionToAll, removeSelectedTransition } from '../features/timeline/transitionActions'
+import { removeSilencesCommand, splitScenesCommand } from '../features/smartcut/smartCutActions'
 import { goHome, newProject, openProject, packageProject, saveAsTemplate, saveProject, saveProjectAs, useSession } from '../state/session'
 import { deleteSelectedGap, isTimelineCommand, runTimelineCommand, timelineCommandLabels } from './timelineCommands'
 
@@ -93,7 +94,9 @@ export const commandLabels: Record<CommandId, string> = {
   ...timelineCommandLabels,
   copyAttributes: 'Copy attributes',
   pasteAttributes: 'Paste attributes…',
-  applyTransitionToAll: 'Apply selected transition to all cuts on its track'
+  applyTransitionToAll: 'Apply selected transition to all cuts on its track',
+  removeSilences: 'Remove silences from selected clip',
+  splitScenes: 'Split selected clip by scene'
 }
 
 /** UI-level requests that a panel handles (it knows its own size/DOM). */
@@ -231,6 +234,10 @@ export function runCommand(cmd: CommandId): void {
       return requestPasteAttributes()
     case 'applyTransitionToAll':
       return applySelectedTransitionToAll()
+    case 'removeSilences':
+      return void removeSilencesCommand()
+    case 'splitScenes':
+      return void splitScenesCommand()
   }
 }
 

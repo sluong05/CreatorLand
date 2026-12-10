@@ -62,6 +62,8 @@ export function buildMenu(getWindow: () => BrowserWindow | null): void {
         { label: 'Duplicate', accelerator: 'CmdOrCtrl+D', click: send('duplicate') },
         { label: 'Split at Playhead', accelerator: 'CmdOrCtrl+B', click: send('split') },
         { label: 'Freeze Frame', accelerator: 'CmdOrCtrl+Shift+F', click: send('freezeFrame') },
+        { label: 'Remove Silences', click: send('removeSilences') },
+        { label: 'Split by Scene', click: send('splitScenes') },
         { label: 'Select All', accelerator: 'CmdOrCtrl+A', click: send('selectAll') }
       ]
     },

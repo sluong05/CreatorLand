@@ -8,6 +8,7 @@ import type { ExportJob } from '../shared/export'
 import { IPC, type CreatorLandApi, type MediaJob, type MenuCommand, type PackageProgress, type StabilizeEvent, type TrackingEvent } from '../shared/ipc'
 import { mediaUrl } from '../shared/mediaFormats'
 import { AI_IPC, type AiJob } from '../shared/ai'
+import { SMART_CUT_IPC, type SceneProgress } from '../shared/smartCut'
 
 const api: CreatorLandApi = {
   app: {
@@ -179,6 +180,16 @@ const api: CreatorLandApi = {
       return () => ipcRenderer.removeListener(AI_IPC.job, listener)
     },
     revealModels: () => ipcRenderer.invoke(AI_IPC.revealModels)
+  },
+  smartCut: {
+    levels: (path) => ipcRenderer.invoke(SMART_CUT_IPC.levels, path),
+    scenes: (req) => ipcRenderer.invoke(SMART_CUT_IPC.scenes, req),
+    cancelScenes: (id) => ipcRenderer.invoke(SMART_CUT_IPC.cancelScenes, id),
+    onSceneProgress: (cb) => {
+      const listener = (_e: unknown, p: SceneProgress) => cb(p)
+      ipcRenderer.on(SMART_CUT_IPC.sceneProgress, listener)
+      return () => ipcRenderer.removeListener(SMART_CUT_IPC.sceneProgress, listener)
+    }
   }
 }
 

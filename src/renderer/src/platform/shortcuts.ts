@@ -57,6 +57,8 @@ export type CommandId =
   | 'copyAttributes'
   | 'pasteAttributes'
   | 'applyTransitionToAll'
+  | 'removeSilences'
+  | 'splitScenes'
 
 export type ShortcutMap = Record<CommandId, string[]>
 
@@ -110,7 +112,9 @@ export const DEFAULT_SHORTCUTS: ShortcutMap = {
   separateAudio: ['Alt+Shift+S'],
   copyAttributes: ['Mod+Alt+C'],
   pasteAttributes: ['Mod+Alt+V'],
-  applyTransitionToAll: []
+  applyTransitionToAll: [],
+  removeSilences: ['Mod+Alt+S'],
+  splitScenes: ['Mod+Alt+D']
 }
 
 /** Native-menu items that are not editor commands (shown by name). */

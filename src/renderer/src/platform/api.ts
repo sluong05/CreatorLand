@@ -104,6 +104,12 @@ const browserStub: CreatorLandApi = {
     onJob: () => () => undefined,
     revealModels: async () => undefined
   },
+  smartCut: {
+    levels: async () => NEEDS_DESKTOP,
+    scenes: async () => NEEDS_DESKTOP,
+    cancelScenes: async () => false,
+    onSceneProgress: () => () => undefined
+  },
   library: {
     soundPath: async () => ({ ok: false, error: 'This feature needs the desktop app' }),
     sfxCatalog: async () => ({ version: 0, license: '', categories: [], sources: {}, sounds: [] }),
