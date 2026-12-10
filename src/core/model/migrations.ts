@@ -5,6 +5,7 @@
  */
 import { PROJECT_SCHEMA_VERSION, type Mask, type Project } from './types'
 import { maskWithDefaults } from '../mask/shapes'
+import { rootView } from '../timeline/compound'
 
 type Migration = (raw: Record<string, unknown>) => Record<string, unknown>
 
@@ -27,7 +28,8 @@ export function migrateProject(raw: unknown): Project {
     doc.schemaVersion = version
   }
   fillOptionalDefaults(doc)
-  return doc as unknown as Project
+  // A project is always opened at its root timeline (compound clips closed).
+  return rootView(doc as unknown as Project)
 }
 
 /**
@@ -43,7 +45,28 @@ function fillOptionalDefaults(doc: Record<string, unknown>): void {
   // A range must be two finite times with in < out; anything else means "no range".
   const range = doc.range as { in?: unknown; out?: unknown } | null | undefined
   if (range !== undefined && !(range && typeof range.in === 'number' && typeof range.out === 'number' && Number.isFinite(range.in) && Number.isFinite(range.out) && range.in >= 0 && range.in < range.out)) doc.range = null
-  const clips = doc.clips as Record<string, { visual?: { mask?: Record<string, unknown> } }> | undefined
+  fillClipDefaults(doc.clips)
+  // Compound clips (TL-019): nested sequences hold clips too.
+  const seqs = doc.sequences as Record<string, Record<string, unknown>> | undefined
+  if (seqs !== undefined && (!seqs || typeof seqs !== 'object')) delete doc.sequences
+  else if (seqs) {
+    for (const [id, sq] of Object.entries(seqs)) {
+      if (!sq || typeof sq !== 'object' || !Array.isArray(sq.tracks) || !sq.clips || typeof sq.clips !== 'object') {
+        delete seqs[id]
+        continue
+      }
+      if (!sq.transitions || typeof sq.transitions !== 'object') sq.transitions = {}
+      if (!Array.isArray(sq.markers)) sq.markers = []
+      if (typeof sq.name !== 'string') sq.name = 'Compound'
+      sq.id = id
+      fillClipDefaults(sq.clips)
+    }
+  }
+}
+
+/** Per-clip optional defaults (top-level clips and clips inside nested sequences). */
+function fillClipDefaults(raw: unknown): void {
+  const clips = raw as Record<string, { visual?: { mask?: Record<string, unknown> } }> | undefined
   if (!clips || typeof clips !== 'object') return
   fillColorDefaults(clips as Record<string, { visual?: Record<string, unknown> }>)
   for (const c of Object.values(clips)) {

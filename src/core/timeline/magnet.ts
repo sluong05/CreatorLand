@@ -25,7 +25,9 @@ import type { Clip, Id, Project } from '../model/types'
 import { TimelineError, findOrCreateTrackFor, pruneTransitions } from './operations'
 import { mainTrack } from './rippleInsert'
 
-export function magnetOn(p: Pick<Project, 'settings'>): boolean {
+export function magnetOn(p: Pick<Project, 'settings'> & Partial<Pick<Project, 'openSequences'>>): boolean {
+  // Inside a compound clip the sequence keeps its own layout (no main-track packing).
+  if (p.openSequences?.length) return false
   return p.settings.mainMagnet === true
 }
 

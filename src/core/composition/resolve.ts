@@ -20,7 +20,7 @@ import { findLoudness, normalizeGain } from '../audio/loudness'
 import { crossfadeGain, fadeGain, type CrossfadeSpan } from '../audio/envelope'
 import { curvedSourceOffset, instantSpeed } from '../speed/speedCurve'
 import { DEFAULT_SHUTTER, frameMix, motionBlurSamples, shutterDuration, type FrameMixEntry, type LayerMotionBlur } from './temporal'
-import { clipEnd, isVisualTrackKind } from '../model/queries'
+import { clipEnd, isVisualTrackKind, sequenceContent } from '../model/queries'
 import { clamp, usToSeconds, type Micros } from '../model/time'
 import { estimateMeasure, layoutText } from '../text/layout'
 import { comboMotion, effectMotion, inOutMotion, isComboPreset, loopMotion } from '../effects/animations'
@@ -30,6 +30,7 @@ import type {
   AnimationPreset,
   AudibleClip,
   BlendMode,
+  CompoundClip,
   Border,
   CanvasBackground,
   ChromaKey,
@@ -156,6 +157,14 @@ export interface VisualLayer {
   /** Clip-local time in seconds (drives animated effects). */
   time: number
   /**
+   * Compound clips: the nested sequence resolved at this frame (its layers'
+   * clip ids are prefixed `<compoundId>/` so they are unique per instance).
+   * The compositor draws it to a canvas-sized picture used as this layer's source.
+   */
+  nested?: ResolvedFrame
+  /** Layers from inside a compound clip: the clip they come from (its id is not a key of `project.clips`). */
+  srcClip?: VisualClip
+  /**
    * How fast clip-local time advances per timeline second (1 normally). Below 1
    * while a transition eases the clip in or out (see `transitionClock`); the
    * live preview multiplies the decoder's playback rate by it.
@@ -178,6 +187,64 @@ export interface ResolveOptions {
    * Defaults to a rough estimate, adequate for tests.
    */
   measureText?: (text: TextProps, canvasHeight: number, canvasWidth: number) => { width: number; height: number }
+  /** Internal: sequences being resolved around this one (compound clips; cycle / depth guard). */
+  sequenceChain?: readonly Id[]
+}
+
+/** Hard stop for nesting while resolving (corrupt files); editing allows less (core/timeline/compound.ts). */
+const MAX_RESOLVE_DEPTH = 16
+
+/**
+ * The project as a timeline view of nested sequence `id` (compound clips): its
+ * own tracks / clips / transitions / markers, same media and settings.
+ * `unityMaster` sets master volume to 1 (the parent applies it once).
+ */
+export function nestedView(p: Project, id: Id, unityMaster = false): Project | null {
+  const s = sequenceContent(p, id)
+  if (!s) return null
+  if (s === p) return p
+  const settings = unityMaster ? { ...p.settings, masterVolume: 1 } : p.settings
+  return { ...p, settings, tracks: s.tracks, clips: s.clips, transitions: s.transitions, markers: s.markers ?? [], range: null, openSequences: undefined }
+}
+
+/** Sequence time (µs) a compound clip shows at clip-local time `local`. */
+export function compoundTimeAt(clip: Pick<CompoundClip, 'sourceIn' | 'speed'>, local: Micros): Micros {
+  return Math.max(0, Math.round(clip.sourceIn + local * clip.speed))
+}
+
+/** Every layer of a frame, including the layers inside compound clips (depth first). */
+export function flattenLayers(frame: ResolvedFrame, out: VisualLayer[] = []): VisualLayer[] {
+  for (const l of frame.layers) {
+    out.push(l)
+    if (l.nested) flattenLayers(l.nested, out)
+  }
+  return out
+}
+
+/** The clip a layer comes from (layers inside compound clips carry it themselves). */
+export function layerClip(p: Project, layer: Pick<VisualLayer, 'clipId' | 'srcClip'>): Clip | undefined {
+  return layer.srcClip ?? p.clips[layer.clipId]
+}
+
+function prefixLayer(l: VisualLayer, view: Project, prefix: Id, rate: number): VisualLayer {
+  return {
+    ...l,
+    clipId: `${prefix}/${l.clipId}`,
+    srcClip: l.srcClip ?? (view.clips[l.clipId] as VisualClip | undefined),
+    timeRate: l.timeRate * rate,
+    nested: l.nested ? { ...l.nested, layers: l.nested.layers.map((x) => prefixLayer(x, view, prefix, rate)) } : undefined
+  }
+}
+
+/** The nested frame of a compound clip at clip-local time `local`, or null (missing / cycle / too deep). */
+function resolveCompound(p: Project, clip: CompoundClip, local: Micros, rate: number, opts: ResolveOptions): ResolvedFrame | null {
+  const chain = opts.sequenceChain ?? (p.openSequences ?? []).map((f) => f.sequenceId)
+  if (chain.length >= MAX_RESOLVE_DEPTH || chain.includes(clip.sequenceId)) return null
+  const view = nestedView(p, clip.sequenceId)
+  if (!view || view === p) return null
+  const f = resolveFrame(view, compoundTimeAt(clip, local), { ...opts, sequenceChain: [...chain, clip.sequenceId] })
+  const k = clip.speed * rate
+  return { ...f, layers: f.layers.map((l) => prefixLayer(l, view, clip.id, k)) }
 }
 
 // ---------------------------------------------------------------------------
@@ -632,6 +699,9 @@ function buildLayer(p: Project, clip: VisualClip, t: Micros, z: number, opts: Re
     layer.textCanvasWidth = W
   } else if (clip.type === 'shape') {
     layer.shape = clip.shape
+  } else if (clip.type === 'compound') {
+    const nested = resolveCompound(p, clip, local, layer.timeRate, opts)
+    if (nested) layer.nested = nested
   }
   if (shutter > 0) {
     const blur = motionBlurSamples(box, (f) => {
@@ -741,6 +811,24 @@ export interface AudioSegment {
   /** Equal-power ramps under video transitions (core/audio/envelope.ts `crossfadeGain`). */
   xfadeIn?: CrossfadeSpan | null
   xfadeOut?: CrossfadeSpan | null
+  /**
+   * Audio from inside a compound clip, flattened into this timeline: `clip` is
+   * the inner clip and start / duration / sourceIn / speed are already mapped
+   * to this timeline. Its gain is the inner segment's own gain (in sequence
+   * time) × the inner track's volume × the compound clip's envelope.
+   */
+  nest?: AudioNest
+}
+
+export interface AudioNest {
+  /** The segment as resolved inside the sequence (sequence time). */
+  inner: AudioSegment
+  /** Timeline → sequence time: seqT = sourceIn + (t - start) × speed. */
+  start: Micros
+  sourceIn: Micros
+  speed: number
+  /** The compound clip's own envelope (volume, keyframes, fades, ducking) in this timeline. */
+  outer: AudioSegment
 }
 
 /**
@@ -750,7 +838,7 @@ export interface AudioSegment {
 /** Clips faster than this are silent (preview and export). */
 export const MAX_AUDIBLE_SPEED = 10
 
-export function resolveAudio(p: Project): AudioSegment[] {
+export function resolveAudio(p: Project, opts: { sequenceChain?: readonly Id[] } = {}): AudioSegment[] {
   const anySolo = p.tracks.some((t) => t.solo)
   const audible = (c: Clip): c is AudibleClip => {
     if (!c.enabled || (c.type !== 'audio' && c.type !== 'video')) return false
@@ -806,6 +894,69 @@ export function resolveAudio(p: Project): AudioSegment[] {
     }
   }
   applyTransitionCrossfades(p, out)
+  // Compound clips: their sequence's audio, mapped into this timeline under the clip's envelope.
+  const chain = opts.sequenceChain ?? (p.openSequences ?? []).map((f) => f.sequenceId)
+  for (const track of p.tracks) {
+    if (track.muted || (anySolo && !track.solo)) continue
+    for (const c of Object.values(p.clips)) {
+      if (c.trackId !== track.id || c.type !== 'compound' || !c.enabled || c.audio.muted || !(c.speed > 0) || c.speed > MAX_AUDIBLE_SPEED) continue
+      if (chain.length >= MAX_RESOLVE_DEPTH || chain.includes(c.sequenceId)) continue
+      const view = nestedView(p, c.sequenceId, true)
+      if (!view || view === p) continue
+      const outer: AudioSegment = {
+        clipId: c.id,
+        trackId: track.id,
+        mediaId: '',
+        start: c.start,
+        duration: c.duration,
+        sourceIn: c.sourceIn,
+        speed: c.speed,
+        reverse: false,
+        pitchSemitones: 0,
+        preservePitch: true,
+        staticGain: 1,
+        trackGain: 1,
+        masterGain: 1,
+        normalizeGain: 1,
+        fadeIn: c.audio.fadeIn,
+        fadeOut: c.audio.fadeOut,
+        duck: c.audio.duckUnderVoice && !track.voiceover ? duckEnv : null,
+        eq: [],
+        denoise: null,
+        enhance: null,
+        clip: c as unknown as AudibleClip
+      }
+      const a = c.sourceIn
+      const b = c.sourceIn + c.duration * c.speed
+      for (const s of resolveAudio(view, { sequenceChain: [...chain, c.sequenceId] })) {
+        const s0 = Math.max(s.start, a)
+        const s1 = Math.min(s.start + s.duration, b)
+        if (s1 <= s0) continue
+        const head = s0 - s.start
+        const tail = s.start + s.duration - s1
+        const sourceIn = s.reverse ? s.sourceIn + tail * s.speed : s.sourceIn + head * s.speed
+        const start = c.start + (s0 - a) / c.speed
+        out.push({
+          ...s,
+          clipId: `${c.id}/${s.clipId}`,
+          trackId: track.id,
+          start,
+          duration: (s1 - s0) / c.speed,
+          sourceIn,
+          speed: s.speed * c.speed,
+          staticGain: track.volume * p.settings.masterVolume * s.staticGain,
+          trackGain: track.volume,
+          masterGain: p.settings.masterVolume,
+          duck: null,
+          xfadeIn: null,
+          xfadeOut: null,
+          clipStart: c.start + ((s.clipStart ?? s.start) - a) / c.speed,
+          clipDuration: (s.clipDuration ?? s.duration) / c.speed,
+          nest: { inner: s, start: c.start, sourceIn: a, speed: c.speed, outer }
+        })
+      }
+    }
+  }
   return out.sort((a, b) => a.start - b.start)
 }
 
@@ -877,6 +1028,12 @@ function applyTransitionCrossfades(p: Project, segs: AudioSegment[]): void {
 export function clipGainAt(seg: AudioSegment, t: Micros): number {
   const local = t - seg.start
   if (local < 0 || local >= seg.duration) return 0
+  if (seg.nest) {
+    const n = seg.nest
+    const inner = n.inner
+    const tau = clamp(n.sourceIn + (t - n.start) * n.speed, inner.start, inner.start + inner.duration - 1)
+    return clipGainAt(inner, tau) * inner.trackGain * clipGainAt(n.outer, t)
+  }
   const clipDur = seg.clipDuration ?? seg.duration
   const clipLocal = clamp(t - (seg.clipStart ?? seg.start), 0, Math.max(0, clipDur - 1))
   let g = (evaluateProperty(seg.clip, 'audio.volume', clipLocal) ?? 1) * seg.normalizeGain

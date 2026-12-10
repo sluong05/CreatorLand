@@ -256,7 +256,8 @@ export function planDirect(
     if (blurKey && !blurKeys.has(blurKey) && blurKeys.size >= MAX_BLUR_STATES) problem = 'moving or animated blur region'
     for (const L of above) {
       if (problem) break
-      if (L.type === 'video') problem = 'video above another layer (picture-in-picture)'
+      if (L.type === 'compound') problem = 'compound clip'
+      else if (L.type === 'video') problem = 'video above another layer (picture-in-picture)'
       else if (L.type === 'adjustment') problem = 'adjustment layer'
       else if (L.blendMode !== 'normal') problem = 'blend mode on a title or image'
       else if (L.motionBlur) problem = 'motion blur on a title or image'

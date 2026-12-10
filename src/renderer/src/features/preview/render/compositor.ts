@@ -56,7 +56,7 @@ export function layerLook(L: VisualLayer, withBlur = false, H = 0): Look | null 
 
 /** Media layers blur in the pixel pass; text and shapes (and no-processor renders) use a canvas filter. */
 function blursInPixelPass(L: VisualLayer, o: RenderOptions): boolean {
-  return (L.type === 'video' || L.type === 'image') && !!o.processor
+  return (L.type === 'video' || L.type === 'image' || L.type === 'compound') && !!o.processor
 }
 
 export const BLEND_OPS: Record<BlendMode, GlobalCompositeOperation> = {
@@ -620,11 +620,55 @@ function drawBlurBackground(c: CanvasRenderingContext2D, frame: ResolvedFrame, a
   c.restore()
 }
 
+/** Canvases compound clips are drawn into, by nesting depth and layer index (reused frame to frame). */
+const nestedCanvases = new Map<string, HTMLCanvasElement | OffscreenCanvas>()
+let nestDepth = 0
+
+/**
+ * Compound clips: draw each one's nested frame (transparent, canvas-sized at
+ * the output scale) BEFORE any layer of this frame is drawn, so the shared
+ * scratch buffers used while drawing layers are never in use by a nested
+ * render. The pictures then act as the compound layers' sources (by clip id).
+ */
+function renderNestedSources(frame: ResolvedFrame, opts: RenderOptions): Map<string, LayerSource> | null {
+  let out: Map<string, LayerSource> | null = null
+  frame.layers.forEach((L, i) => {
+    if (L.type !== 'compound' || !L.nested || L.opacity <= 0) return
+    const w = Math.max(1, Math.round(frame.width * opts.scale))
+    const h = Math.max(1, Math.round(frame.height * opts.scale))
+    const key = `${nestDepth}:${i}`
+    let cv = nestedCanvases.get(key)
+    if (!cv) {
+      cv = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(w, h) : Object.assign(document.createElement('canvas'), { width: w, height: h })
+      nestedCanvases.set(key, cv)
+    }
+    if (cv.width !== w || cv.height !== h) {
+      cv.width = w
+      cv.height = h
+    }
+    const g = cv.getContext('2d') as CanvasRenderingContext2D | null
+    if (!g) return
+    nestDepth++
+    try {
+      renderFrame(g, L.nested, { ...opts, transparent: true })
+    } finally {
+      nestDepth--
+    }
+    ;(out ??= new Map()).set(L.clipId, { image: cv as unknown as LayerSource['image'], width: w, height: h, isStatic: false })
+  })
+  return out
+}
+
 /**
  * Draw `frame` into `c`, whose backing store is (frame.width × frame.height) × opts.scale.
  * Synchronous: all sources must already hold the right pixels.
  */
 export function renderFrame(c: CanvasRenderingContext2D, frame: ResolvedFrame, opts: RenderOptions): void {
+  const nested = renderNestedSources(frame, opts)
+  if (nested) {
+    const base = opts.sources
+    opts = { ...opts, sources: { get: (L) => (L.type === 'compound' ? nested.get(L.clipId) ?? null : base.get(L)) } }
+  }
   c.setTransform(1, 0, 0, 1, 0, 0)
   c.globalAlpha = 1
   c.globalCompositeOperation = 'source-over'

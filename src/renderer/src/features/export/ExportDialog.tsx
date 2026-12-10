@@ -6,6 +6,7 @@
 import { AlertTriangle, CheckCircle2, FolderOpen, Play, Save, Trash2, X, XCircle } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { clipEnd, projectDuration } from '@core/model/queries'
+import { rootView } from '@core/timeline/compound'
 import { formatTimecode } from '@core/model/time'
 import { timelineRange } from '@core/timeline/range'
 import type { MediaAsset, Project } from '@core/model/types'
@@ -98,7 +99,9 @@ export function ExportDialog() {
 
 function ExportDialogBody() {
   const { tab, setTab, hide, jobs, history, caps } = useExport()
-  const project = useEditor((s) => s.project)
+  // Exports always render the whole project (root timeline), also while a compound clip is open.
+  const liveProject = useEditor((s) => s.project)
+  const project = useMemo(() => rootView(liveProject), [liveProject])
   const selection = useEditor((s) => s.selection.clipIds)
   const playhead = useEditor((s) => s.playhead)
   const duration = projectDuration(project)
@@ -211,7 +214,7 @@ function ExportDialogBody() {
       setOffline(null)
       const out = await api.export.chooseOutput(fileName, settings.format)
       if (!out) return
-      const snapshot = editorStore.getState().project
+      const snapshot = rootView(editorStore.getState().project)
       const r = await api.export.start(snapshot, { ...final, outputPath: out })
       if (!r.ok) return toast(r.error, 'error')
       savePrefs(final, fpsChoice)

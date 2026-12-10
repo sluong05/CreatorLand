@@ -13,7 +13,7 @@
  *    stalls or a jump of the playhead).
  */
 import type { ResolvedFrame } from '../composition/resolve'
-import { sourceTimeAt, visibleStart } from '../composition/resolve'
+import { flattenLayers, layerClip, sourceTimeAt, visibleStart } from '../composition/resolve'
 import { isVisualTrackKind } from '../model/queries'
 import { instantSpeed } from '../speed/speedCurve'
 import type { Micros } from '../model/time'
@@ -113,16 +113,17 @@ export interface VideoRequest {
 export function videoRequests(project: Project, frame: ResolvedFrame, t: Micros, lookahead: Micros = 0): VideoRequest[] {
   const out: VideoRequest[] = []
   const seen = new Set<string>()
-  for (const l of frame.layers) {
+  // Layers inside compound clips too (their ids are unique per compound instance).
+  for (const l of flattenLayers(frame)) {
     if (l.type !== 'video' || !l.mediaId || l.sourceTime == null) continue
-    const c = project.clips[l.clipId]
+    const c = layerClip(project, l)
     if (!c || c.type !== 'video') continue
-    seen.add(c.id)
+    seen.add(l.clipId)
     // Ramped clips and clips easing through a transition: the decoder follows the
     // instantaneous rate; drift correction absorbs the rest.
     const local = Math.round(l.time * 1e6)
     const speed = instantSpeed(c, local) * l.timeRate
-    out.push({ clipId: c.id, mediaId: c.mediaId, sourceTime: l.sourceTime, speed, canPlay: !c.reverse && !c.freezeFrame && speed <= MAX_PLAY_RATE, upcoming: false })
+    out.push({ clipId: l.clipId, mediaId: c.mediaId, sourceTime: l.sourceTime, speed, canPlay: !c.reverse && !c.freezeFrame && speed <= MAX_PLAY_RATE, upcoming: false })
   }
   if (lookahead > 0) {
     const visible = new Set(project.tracks.filter((tr) => isVisualTrackKind(tr.kind) && !tr.hidden).map((tr) => tr.id))
