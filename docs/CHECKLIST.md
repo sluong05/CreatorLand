@@ -548,3 +548,21 @@ export read the same thing. E2E: `tests/e2e/motion.e2e.cjs` drives each feature 
 | Loop playback: In/Out range or whole timeline; ⌘⇧L, transport button, Playback menu; persists (UI-019) | ✅ | unit loopPlayback; e2e timeline4a |
 | Crop submenu in the clip right-click menu (KB-043) | ✅ | e2e timeline4a |
 | ⌥-drop library media onto a main-track clip = Replace, with hint (TL-047) | ✅ | unit replaceDrop; e2e timeline4a |
+
+## iPhone app (`mobile/`, Capacitor)
+
+Tested in a phone-sized Chromium by `npm run test:mobile` (web backend, same UI/core/render/export
+code). The native side (Swift plugin, Photos, AVFoundation, VideoToolbox through WebKit) is
+compiled by the "iOS build" workflow but needs a real iPhone to verify, so those rows are 🟡.
+
+| Feature | Status | Notes |
+| --- | --- | --- |
+| Shared core + renderer behind `CreatorLandApi` (`window.creatorland` from `mobile/src/platform/install.ts`) | ✅ | e2e mobile |
+| New project, import videos/photos; canvas + fps follow the first clip | ✅ | e2e mobile (file input); Photos picker 🟡 needs an iPhone |
+| Preview with sound, play/pause, swipe to scrub, pinch to zoom | 🟡 | e2e mobile covers draw, play and scrub; pinch and iPhone audio untested |
+| Trim handles, split, undo; main track stays packed | ✅ | e2e mobile |
+| Delete, duplicate, speed presets | 🟡 | shared core ops (unit tested on desktop); phone buttons not in the e2e |
+| Export MP4 720p/1080p/4K, 24–60 fps | ✅ | e2e mobile (720p, ffprobe checks size, audio, duration, a frame) |
+| Export saved to Photos; AAC audio; HEVC/HLG iPhone footage | 🟡 | needs an iPhone (Chromium has no AAC encoder, so the e2e gets Opus) |
+| Projects autosaved, listed on home, reopened after app updates (paths re-rooted) | 🟡 | e2e mobile covers save + list; re-rooting needs an app update on a device |
+| Text, effects, transitions, audio tools, AI on the phone | ⬜ | in the shared core, no phone UI yet |

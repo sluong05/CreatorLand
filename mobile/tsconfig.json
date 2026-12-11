@@ -1,0 +1,15 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx",
+    "types": ["vite/client"],
+    "paths": {
+      "@core/*": ["../src/core/*"],
+      "@shared/*": ["../src/shared/*"],
+      "@renderer/*": ["../src/renderer/src/*"],
+      "@mobile/*": ["./src/*"]
+    }
+  },
+  "include": ["src/**/*", "vite.config.mts", "../src/renderer/src/**/*", "../src/preload/*.d.ts", "../src/shared/**/*", "../src/core/**/*"]
+}
