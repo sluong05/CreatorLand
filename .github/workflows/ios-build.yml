@@ -1,0 +1,43 @@
+name: iOS build
+# Compiles the iPhone app (mobile/ios, Capacitor + the Swift plugin) for the simulator, unsigned,
+# so Swift mistakes show up before Steven builds it on his Mac. macOS runners are limited, so
+# this runs only when the native iOS files change, or by hand (Run workflow).
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - mobile/ios/**
+      - capacitor.config.ts
+      - .github/workflows/ios-build.yml
+permissions:
+  contents: read
+concurrency:
+  group: ios-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  simulator:
+    runs-on: macos-26
+    timeout-minutes: 40
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - name: Pick the newest Xcode
+        run: |
+          ls -d /Applications/Xcode*.app
+          XC=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+          sudo xcode-select -s "$XC"
+          xcodebuild -version
+      - run: npm ci --ignore-scripts
+      - run: npm run build:mobile
+      - run: node scripts/ios.cjs sync ios
+      - name: Build for the simulator (unsigned)
+        run: |
+          xcodebuild -project mobile/ios/App/App.xcodeproj -scheme App \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build/ios CODE_SIGNING_ALLOWED=NO build | tail -80
+          test ${PIPESTATUS[0]} -eq 0

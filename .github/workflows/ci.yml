@@ -33,6 +33,10 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      # iPhone app (mobile/): its web layer in a phone-sized Chromium, import → trim → split → export.
+      - run: npm run build:mobile
+      - run: npx playwright-core install --with-deps chromium
+      - run: npm run test:mobile
   e2e:
     # The Electron e2e suite is split across parallel jobs (one job ran past 30 minutes).
     runs-on: ubuntu-latest

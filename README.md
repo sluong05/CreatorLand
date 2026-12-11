@@ -68,6 +68,11 @@ A build you made yourself with `npm run dist:mac` is not quarantined and opens d
 
 Uninstall: drag the app to the Trash; delete the two folders above to remove all data.
 
+## iPhone app
+
+There is also an iPhone version that shares the editor core: see [mobile/README.md](mobile/README.md)
+(`npm run ios` builds it and opens Xcode).
+
 ## Develop
 
 ```bash

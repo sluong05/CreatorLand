@@ -1333,3 +1333,25 @@ Planned additions per work stream (names are suggestions; keep them in this file
   512 MB (`mediaSource.ts`), animated GIF/WebP frames 384 MB (`animatedImage.ts`), both LRU, never
   dropping anything used in the last 5 s.
 
+
+## 10. iPhone app (`mobile/`, `capacitor.config.ts`, `mobile/ios`)
+
+- Capacitor 9 wraps a separate Vite build (`mobile/vite.config.mts` → `mobile/dist`) in WKWebView.
+  It reuses `@core`, `@shared` and renderer modules (`FrameRenderer`, `createExportRenderer`,
+  `mixAudioOffline`, `playback`, `editorStore`) unchanged; only the UI is phone-specific.
+- `mobile/src/platform/install.ts` sets `window.creatorland` **before** any renderer module loads,
+  spreading `platform/browserStub.ts` and implementing `media.{register,probe,urlFor,checkFiles}`
+  and `audio.{pcmInfo,pcmRead}` from `platform/backend.ts` (native = `CLNativePlugin.swift`,
+  web = file input + Web Audio for development and CI). Add a renderer→platform call? Give it a
+  phone implementation there or the phone gets the stub's "needs the desktop app" answer.
+- PCM matches the Mac's cache: 48 kHz stereo s16le interleaved, sample N = source time N/48000
+  (leading gaps padded). Read with Range requests on Capacitor file URLs.
+- Export (`mobile/src/exportVideo.ts`): `renderGpu` frames → mediabunny `VideoSampleSource`
+  (WebCodecs, H.264 first) + `mixAudioOffline` windows → `AudioBufferSource` (AAC, else Opus) → MP4.
+  On iOS a `StreamTarget` writes 4 MB chunks at byte positions through the plugin, then the file is
+  saved to Photos. No FFmpeg on the phone.
+- Projects are JSON in localStorage (`clm.project.<id>`, index `clm.projects`); media live in
+  Documents/Media and are re-rooted on load because iOS moves the container on app updates.
+- Capacitor's CLI needs Node 24: `scripts/ios.cjs` borrows it via npx on older Node.
+- Deployment target stays 17.0: `cap sync` writes it into CapApp-SPM/Package.swift as `.iOS(.v17)`, and
+  swift-tools 5.9 has no `.v26`. The export needs iOS 26 WebCodecs and says so at run time.
