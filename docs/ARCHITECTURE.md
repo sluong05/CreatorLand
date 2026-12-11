@@ -1353,3 +1353,5 @@ Planned additions per work stream (names are suggestions; keep them in this file
 - Projects are JSON in localStorage (`clm.project.<id>`, index `clm.projects`); media live in
   Documents/Media and are re-rooted on load because iOS moves the container on app updates.
 - Capacitor's CLI needs Node 24: `scripts/ios.cjs` borrows it via npx on older Node.
+- Deployment target stays 17.0: `cap sync` writes it into CapApp-SPM/Package.swift as `.iOS(.v17)`, and
+  swift-tools 5.9 has no `.v26`. The export needs iOS 26 WebCodecs and says so at run time.
