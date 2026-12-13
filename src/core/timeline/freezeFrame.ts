@@ -90,6 +90,7 @@ export function insertFreezeFrame(p: Project, clipId: Id, t: Micros, duration: M
   freeze.reverse = false
   freeze.speedCurve = null
   freeze.tracking = null
+  freeze.ballTrack = null
   freeze.trackingLink = null
   freeze.groupId = null
   freeze.duration = hold

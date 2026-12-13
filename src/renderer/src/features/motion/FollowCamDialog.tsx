@@ -1,8 +1,11 @@
 /**
- * One-click follow-cam: shows the clip's frame at the playhead, the user
+ * One-click follow-cam (player or tennis ball): shows the clip's frame at the playhead, the user
  * clicks a player, and the app tracks that player through the clip (person
  * tracker in main) and turns the track into a smooth camera path for a
  * vertical (or any) canvas, in one undoable step.
+ *
+ * Ball mode: the app finds the tennis ball through the whole clip by itself;
+ * clicking a player as well keeps them in the shot when ball and player fit.
  *
  * "Fix from here" mode: the user clicks the player again part-way through
  * (e.g. after the camera latched onto someone else); only the track from
@@ -16,7 +19,7 @@ import { ASPECT_PRESETS } from '@core/model/factories'
 import { clamp } from '@core/model/time'
 import { sourceTimeAt } from '@core/composition/resolve'
 import { setClipTracking } from '@core/tracking/attach'
-import { DEFAULT_FOLLOW_CAM, FOLLOW_ZOOM_MAX, FOLLOW_ZOOM_MIN, mergeTrackFrom, refreshFollowCam } from '@core/ai/followCam'
+import { ballSeenShare, DEFAULT_FOLLOW_CAM, FOLLOW_ZOOM_MAX, FOLLOW_ZOOM_MIN, mergeTrackFrom, refreshFollowCam } from '@core/ai/followCam'
 import type { AspectPreset, Clip, FollowCam, Id, Project, TrackSample, VideoClip } from '@core/model/types'
 import { editorStore, useEditor } from '../../state/editor'
 import { toast } from '../../state/ui'
@@ -24,7 +27,9 @@ import { api } from '../../platform/api'
 
 type Format = Exclude<AspectPreset, 'custom'> | 'keep'
 
-const useFollowDialog = create<{ clipId: Id | null; fix: boolean }>()(() => ({ clipId: null, fix: false }))
+type Subject = 'player' | 'ball'
+
+const useFollowDialog = create<{ clipId: Id | null; fix: boolean; subject: Subject }>()(() => ({ clipId: null, fix: false, subject: 'player' }))
 
 const PREFS_KEY = 'creatorland.followCam.v1'
 
@@ -56,13 +61,21 @@ export function followCamTarget(p: Project = editorStore.getState().project): Vi
 }
 
 /** Open the follow-cam picker for a clip (or the clip the follow-cam would act on). */
-export function openFollowCam(clipId?: Id, fix = false): void {
+export function openFollowCam(clipId?: Id, fix = false, subject: Subject = 'player'): void {
   const id = clipId ?? followCamTarget()?.id
   if (!id) {
-    toast('Add a video clip (or select one) to follow a player', 'info')
+    toast(`Add a video clip (or select one) to follow ${subject === 'ball' ? 'the ball' : 'a player'}`, 'info')
     return
   }
-  useFollowDialog.setState({ clipId: id, fix })
+  useFollowDialog.setState({ clipId: id, fix, subject })
+}
+
+type JobKind = 'ball' | 'player'
+interface Jobs {
+  ids: Partial<Record<JobKind, string>>
+  progress: Partial<Record<JobKind, number>>
+  ball?: TrackSample[]
+  player?: { samples: TrackSample[]; region: Pick | null }
 }
 
 interface Pick {
@@ -73,7 +86,8 @@ interface Pick {
 }
 
 export function FollowCamDialog() {
-  const { clipId, fix } = useFollowDialog()
+  const { clipId, fix, subject: openedAs } = useFollowDialog()
+  const [subject, setSubject] = useState<Subject>(openedAs)
   const clip = useEditor((s) => (clipId ? s.project.clips[clipId] : undefined)) as VideoClip | undefined
   const media = useEditor((s) => (clip ? s.project.media[clip.mediaId] : undefined))
   const canvas = useEditor((s) => s.project.settings)
@@ -81,13 +95,14 @@ export function FollowCamDialog() {
   const [pickSec, setPickSec] = useState(0)
   const [drag, setDrag] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null)
   const [box, setBox] = useState<Pick | null>(null)
-  const [job, setJob] = useState<{ id: string; progress: number } | null>(null)
+  const [job, setJob] = useState<{ progress: number } | null>(null)
   const [path, setPath] = useState<TrackSample[]>([])
   const [prefs, setPrefs] = useState<FollowCam>(loadPrefs)
   const [format, setFormat] = useState<Format>('9:16')
   const stage = useRef<HTMLDivElement>(null)
-  const live = useRef({ jobId: null as string | null, pickSec: 0, clipId: null as Id | null, fix: false, prefs, format })
-  live.current = { ...live.current, pickSec, clipId, fix, prefs, format }
+  const live = useRef({ jobs: null as Jobs | null, pickSec: 0, clipId: null as Id | null, fix: false, prefs, format, subject })
+  live.current = { ...live.current, pickSec, clipId, fix, prefs, format, subject }
+  useEffect(() => setSubject(openedAs), [openedAs, clipId])
 
   const reset = () => {
     setImg(null)
@@ -96,10 +111,14 @@ export function FollowCamDialog() {
     setJob(null)
     setPath([])
   }
+  const cancelJobs = () => {
+    const ids = live.current.jobs?.ids ?? {}
+    for (const id of Object.values(ids)) if (id) void api.tracking.cancel(id)
+  }
   const close = () => {
-    if (live.current.jobId) void api.tracking.cancel(live.current.jobId)
-    live.current.jobId = null
-    useFollowDialog.setState({ clipId: null, fix: false })
+    cancelJobs()
+    live.current.jobs = null
+    useFollowDialog.setState({ clipId: null, fix: false, subject: 'player' })
     reset()
   }
 
@@ -127,18 +146,36 @@ export function FollowCamDialog() {
   useEffect(() => {
     if (!clipId) return
     return api.tracking.onEvent((e) => {
-      const L = live.current
-      if (!L.jobId || e.id !== L.jobId) return
-      if (e.region) setBox(e.region)
+      const J = live.current.jobs
+      if (!J) return
+      const kind = (Object.keys(J.ids) as JobKind[]).find((k) => J.ids[k] === e.id)
+      if (!kind) return
+      if (kind === 'player' && e.region) setBox(e.region)
+      const overall = () => {
+        const ks = Object.keys(J.ids) as JobKind[]
+        return ks.reduce((a, k) => a + (J.progress[k] ?? 0), 0) / ks.length
+      }
       if (e.state === 'running') {
-        setJob({ id: e.id, progress: e.progress })
-        setPath((s) => [...s, ...e.samples])
+        J.progress[kind] = e.progress
+        setJob({ progress: overall() })
+        if (kind === 'player') setPath((s) => [...s, ...e.samples])
         return
       }
-      live.current.jobId = null
+      if (e.state !== 'done') {
+        cancelJobs()
+        live.current.jobs = null
+        setJob(null)
+        if (e.state === 'error') toast(e.error ?? (kind === 'ball' ? 'Could not find the ball' : 'Could not follow the player'), 'error')
+        return
+      }
+      J.progress[kind] = 1
+      if (kind === 'ball') J.ball = e.samples
+      else J.player = { samples: e.samples, region: e.region ?? null }
+      setJob({ progress: overall() })
+      if ((J.ids.ball && !J.ball) || (J.ids.player && !J.player)) return
+      live.current.jobs = null
       setJob(null)
-      if (e.state === 'done') finish(e.samples, e.region ?? null)
-      else if (e.state === 'error') toast(e.error ?? 'Could not follow the player', 'error')
+      finish(J)
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clipId])
@@ -154,34 +191,57 @@ export function FollowCamDialog() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clipId])
 
-  const finish = (samples: TrackSample[], region: Pick | null) => {
+  const finish = (J: Jobs) => {
     const L = live.current
-    if (!L.clipId || !samples.length) return
+    if (!L.clipId) return
+    const samples = J.player?.samples ?? []
+    const ball = J.ball ?? null
+    if (!samples.length && !ball?.length) return
     const pickUs = Math.round(L.pickSec * 1e6)
     const fmt = L.format
-    const res = editorStore.getState().apply(L.fix ? 'Fix follow-cam' : 'Follow player', (p) => {
+    let subj = 'player' as FollowCam['subject']
+    const label = L.fix ? 'Fix follow-cam' : ball ? 'Follow ball' : 'Follow player'
+    const res = editorStore.getState().apply(label, (p) => {
       const c = p.clips[L.clipId!]
-      if (!c || c.type !== 'video') throw new Error('The clip was removed while the player was being tracked')
+      if (!c || c.type !== 'video') throw new Error('The clip was removed while it was being tracked')
       if (fmt !== 'keep' && p.settings.aspectPreset !== fmt) {
         p.settings.aspectPreset = fmt
         p.settings.width = ASPECT_PRESETS[fmt].width
         p.settings.height = ASPECT_PRESETS[fmt].height
       }
-      const merged = L.fix && c.tracking ? mergeTrackFrom(c.tracking.samples, samples, pickUs) : samples
-      setClipTracking(p, c.id, { region: region ?? { x: 0.5, y: 0.5, w: 0.05, h: 0.1 }, startTime: pickUs, samples: merged })
-      refreshFollowCam(p, c.id, L.fix ? {} : L.prefs)
+      if (samples.length) {
+        const merged = L.fix && c.tracking ? mergeTrackFrom(c.tracking.samples, samples, pickUs) : samples
+        setClipTracking(p, c.id, { region: J.player?.region ?? { x: 0.5, y: 0.5, w: 0.05, h: 0.1 }, startTime: pickUs, samples: merged })
+      }
+      if (ball?.length) c.ballTrack = { region: { x: 0.5, y: 0.5, w: 0, h: 0 }, startTime: ball[0].t, samples: ball }
+      const prev = c.followCam?.subject ?? 'player'
+      // Fixing the player of a ball camera: the picked player joins the shot.
+      subj = L.fix ? (prev === 'player' ? 'player' : 'ball-player') : ball ? (samples.length ? 'ball-player' : 'ball') : 'player'
+      refreshFollowCam(p, c.id, L.fix ? { subject: subj } : { ...L.prefs, subject: subj })
     })
     if (!res.ok) {
       toast(res.error, 'error')
       return
     }
-    const hidden = samples.filter((s) => s.confidence < 0.35).length
-    toast(
-      hidden > samples.length * 0.15
-        ? 'Following the player. They were hidden or unclear for part of the clip; if the camera picks the wrong person, go to that moment and use “Fix from here”.'
-        : 'Following the player. Fine-tune smoothness and zoom in the clip’s Follow-cam settings.',
-      'success'
-    )
+    if (ball) {
+      const seen = ballSeenShare(ball)
+      toast(
+        seen < 0.15
+          ? 'The ball was hard to find in this clip (it works best on a fixed courtside camera). The camera holds still where it wasn’t seen.'
+          : subj === 'ball-player'
+            ? 'Following the ball and keeping your player in the shot when both fit. Fine-tune smoothness and zoom in the clip’s Follow-cam settings.'
+            : 'Following the ball. Where it isn’t visible (before the serve, between points) the camera holds still. Click a player too to frame them in those moments.',
+        seen < 0.15 ? 'info' : 'success'
+      )
+    } else {
+      const hidden = samples.filter((s) => s.confidence < 0.35).length
+      toast(
+        hidden > samples.length * 0.15
+          ? 'Following the player. They were hidden or unclear for part of the clip; if the camera picks the wrong person, go to that moment and use “Fix from here”.'
+          : 'Following the player. Fine-tune smoothness and zoom in the clip’s Follow-cam settings.',
+        'success'
+      )
+    }
     close()
   }
 
@@ -194,40 +254,47 @@ export function FollowCamDialog() {
     const r = stage.current!.getBoundingClientRect()
     return { x: clamp((e.clientX - r.left) / r.width, 0, 1), y: clamp((e.clientY - r.top) / r.height, 0, 1) }
   }
-  const start = async (pick: Pick) => {
+  /** Start tracking: the player (a pick), the ball, or both. */
+  const start = async (pick: Pick | null, withBall: boolean) => {
     const span = clip.duration * clip.speed
     const from = clip.sourceIn / 1e6
     const to = (clip.sourceIn + span) / 1e6
     const at = clamp(pickSec, from, to)
-    const res = await api.tracking.start(exportSourcePath(media), {
-      fromSec: from,
-      toSec: to,
-      pickSec: at,
-      region: pick,
-      width: dispW,
-      height: dispH,
-      fps: media.fps || editorStore.getState().project.settings.fps,
-      mode: 'player',
-      ...(fix && at > from + 0.05 ? { forwardOnly: true } : {})
-    })
-    if (!res.ok) {
-      toast(res.error, 'error')
-      return
+    const base = { fromSec: from, toSec: to, pickSec: at, width: dispW, height: dispH, fps: media.fps || editorStore.getState().project.settings.fps }
+    const J: Jobs = { ids: {}, progress: {} }
+    live.current.jobs = J
+    setPath([])
+    setJob({ progress: 0 })
+    const fail = (error: string) => {
+      cancelJobs()
+      live.current.jobs = null
+      setJob(null)
+      toast(error, 'error')
+    }
+    if (withBall) {
+      const r = await api.tracking.start(exportSourcePath(media), { ...base, region: { x: 0.5, y: 0.5, w: 0, h: 0 }, mode: 'ball' })
+      if (!r.ok) return fail(r.error)
+      if (live.current.jobs !== J) return void api.tracking.cancel(r.value.id)
+      J.ids.ball = r.value.id
+    }
+    if (pick) {
+      const r = await api.tracking.start(exportSourcePath(media), { ...base, region: pick, mode: 'player', ...(fix && at > from + 0.05 ? { forwardOnly: true } : {}) })
+      if (!r.ok) return fail(r.error)
+      if (live.current.jobs !== J) return void api.tracking.cancel(r.value.id)
+      J.ids.player = r.value.id
     }
     localStorage.setItem(PREFS_KEY, JSON.stringify(prefs))
-    setPath([])
-    live.current.jobId = res.value.id
-    setJob({ id: res.value.id, progress: 0 })
   }
+  const ballMode = subject === 'ball' && !fix
   const nd = drag && { x: Math.min(drag.x0, drag.x1), y: Math.min(drag.y0, drag.y1), w: Math.abs(drag.x1 - drag.x0), h: Math.abs(drag.y1 - drag.y0) }
   const cur = canvas.width >= canvas.height ? 'landscape' : 'portrait'
 
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()}>
-      <div className="modal tracking-dialog followcam-dialog" role="dialog" aria-label="Follow a player" data-testid="followcam-dialog">
+      <div className="modal tracking-dialog followcam-dialog" role="dialog" aria-label={ballMode ? 'Follow the ball' : 'Follow a player'} data-testid="followcam-dialog">
         <div className="modal__header">
           <h2>
-            <Crosshair size={15} /> {fix ? 'Fix follow-cam from here' : 'Follow a player'}: {clip.name}
+            <Crosshair size={15} /> {fix ? 'Fix follow-cam from here' : ballMode ? 'Follow the ball' : 'Follow a player'}: {clip.name}
           </h2>
           <button type="button" className="icon-btn" aria-label="Close" onClick={close}>
             <X size={14} />
@@ -235,6 +302,13 @@ export function FollowCamDialog() {
         </div>
         {!fix && (
           <div className="followcam-dialog__options">
+            <label>
+              <span>Follow</span>
+              <select value={subject} onChange={(e) => setSubject(e.target.value as Subject)} disabled={!!job} data-testid="followcam-subject">
+                <option value="player">A player</option>
+                <option value="ball">The ball (tennis)</option>
+              </select>
+            </label>
             <label>
               <span>Format</span>
               <select value={format} onChange={(e) => setFormat(e.target.value as Format)} disabled={!!job} data-testid="followcam-format">
@@ -276,8 +350,12 @@ export function FollowCamDialog() {
         )}
         <p className="library-note tracking-dialog__hint">
           {job
-            ? 'Following the player through the clip…'
-            : fix
+            ? ballMode
+              ? 'Finding the ball in every frame…'
+              : 'Following the player through the clip…'
+            : ballMode
+              ? 'The app finds the ball by itself. Click a player too to keep them in the shot when ball and player fit, or choose “Ball only”. Works best on a fixed courtside camera.'
+              : fix
               ? 'Click the player you want at this moment. The camera is redone from here to the end of the clip.'
               : 'Click the player to follow (or drag a box around them). Works best on a fixed courtside camera.'}
         </p>
@@ -309,7 +387,7 @@ export function FollowCamDialog() {
                 ? { x: (drag.x0 + drag.x1) / 2, y: (drag.y0 + drag.y1) / 2, w, h }
                 : { x: drag.x0, y: drag.y0, w: 0, h: 0 }
             if (pick.w) setBox(pick)
-            void start(pick)
+            void start(pick, ballMode)
           }}
         >
           {img ? <img src={img} alt="" draggable={false} /> : <div className="tracking-dialog__loading">Loading frame…</div>}
@@ -328,13 +406,28 @@ export function FollowCamDialog() {
         )}
         <div className="modal__footer">
           {job ? (
-            <button type="button" className="btn" onClick={() => void api.tracking.cancel(job.id)}>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => {
+                cancelJobs()
+                live.current.jobs = null
+                setJob(null)
+              }}
+            >
               Stop
             </button>
           ) : (
-            <button type="button" className="btn" onClick={close}>
-              Cancel
-            </button>
+            <>
+              {ballMode && (
+                <button type="button" className="btn btn--primary" disabled={!img} onClick={() => void start(null, true)} data-testid="followcam-ball-only">
+                  Ball only
+                </button>
+              )}
+              <button type="button" className="btn" onClick={close}>
+                Cancel
+              </button>
+            </>
           )}
         </div>
       </div>

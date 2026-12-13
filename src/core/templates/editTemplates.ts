@@ -159,6 +159,7 @@ export function createEditTemplate(p: Project, ids: readonly Id[], opts: SaveTem
         // Sample footage plays its own sound; tracking/stabilizing belongs to the old file.
         copy.audioDetached = !p.media[copy.mediaId]?.hasAudio
         copy.tracking = null
+        copy.ballTrack = null
         copy.followCam = null
         copy.stabilization = null
       }

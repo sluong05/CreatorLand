@@ -525,8 +525,12 @@ export interface TrackingRequest {
   width: number
   height: number
   fps: number
-  /** 'region' (default) = template tracker for any object; 'player' = person tracker for the follow-cam. */
-  mode?: 'region' | 'player'
+  /**
+   * 'region' (default) = template tracker for any object; 'player' = person
+   * tracker for the follow-cam; 'ball' = tennis ball over the whole range
+   * (no pick needed: region and pickSec are ignored).
+   */
+  mode?: 'region' | 'player' | 'ball'
   /** Only track from the pick time onward (re-picking the player part-way through). */
   forwardOnly?: boolean
 }

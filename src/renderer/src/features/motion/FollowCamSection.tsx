@@ -12,12 +12,19 @@ function run(label: string, fn: (p: Project) => void, mergeKey?: string) {
 
 export function FollowCamSection({ clip }: { clip: VideoClip }) {
   const fc = clip.followCam
+  const subject = fc?.subject ?? 'player'
   return (
     <div className="prop-section" data-testid="followcam-section">
       <div className="prop-section__title">Follow-cam</div>
       {fc ? (
         <>
-          <p className="library-note">The camera follows the player you picked. Its path is the clip’s position keyframes.</p>
+          <p className="library-note" data-testid="followcam-subject-note">
+            {subject === 'ball'
+              ? 'The camera follows the ball. Its path is the clip’s position keyframes.'
+              : subject === 'ball-player'
+                ? 'The camera follows the ball and keeps your player in the shot when both fit. Its path is the clip’s position keyframes.'
+                : 'The camera follows the player you picked. Its path is the clip’s position keyframes.'}
+          </p>
           <label className="prop-inline">
             <span>Smoothness</span>
             <input
@@ -47,12 +54,30 @@ export function FollowCamSection({ clip }: { clip: VideoClip }) {
             <span className="mono">{Math.round(fc.zoom * 100)}%</span>
           </label>
           <div className="prop-row">
-            <button type="button" className="btn btn--small" onClick={() => openFollowCam(clip.id, true)} data-tooltip="Camera on the wrong person? Go to that moment and click the right player">
-              Fix from here…
-            </button>
-            <button type="button" className="btn btn--small" onClick={() => openFollowCam(clip.id)}>
-              Another player…
-            </button>
+            {subject !== 'ball' && (
+              <button type="button" className="btn btn--small" onClick={() => openFollowCam(clip.id, true)} data-tooltip="Camera on the wrong person? Go to that moment and click the right player">
+                Fix from here…
+              </button>
+            )}
+            {subject === 'player' ? (
+              <>
+                <button type="button" className="btn btn--small" onClick={() => openFollowCam(clip.id)}>
+                  Another player…
+                </button>
+                <button type="button" className="btn btn--small" onClick={() => openFollowCam(clip.id, false, 'ball')} data-testid="followcam-ball-open">
+                  Follow ball…
+                </button>
+              </>
+            ) : (
+              <>
+                <button type="button" className="btn btn--small" onClick={() => openFollowCam(clip.id, false, 'ball')} data-tooltip="Track the ball again, optionally with a player">
+                  Redo ball…
+                </button>
+                <button type="button" className="btn btn--small" onClick={() => openFollowCam(clip.id)}>
+                  Follow a player…
+                </button>
+              </>
+            )}
             <button type="button" className="btn btn--small" onClick={() => run('Remove follow-cam', (p) => removeFollowCam(p, clip.id))}>
               Remove
             </button>
@@ -60,10 +85,15 @@ export function FollowCamSection({ clip }: { clip: VideoClip }) {
         </>
       ) : (
         <>
-          <p className="library-note">Click a player and the camera follows them, e.g. to turn courtside footage into a 9:16 Reel.</p>
-          <button type="button" className="btn btn--small" data-testid="followcam-open" onClick={() => openFollowCam(clip.id)}>
-            Follow a player…
-          </button>
+          <p className="library-note">Click a player and the camera follows them, or let it follow the tennis ball, e.g. to turn courtside footage into a 9:16 Reel.</p>
+          <div className="prop-row">
+            <button type="button" className="btn btn--small" data-testid="followcam-open" onClick={() => openFollowCam(clip.id)}>
+              Follow a player…
+            </button>
+            <button type="button" className="btn btn--small" data-testid="followcam-ball-open" onClick={() => openFollowCam(clip.id, false, 'ball')}>
+              Follow ball…
+            </button>
+          </div>
         </>
       )}
     </div>

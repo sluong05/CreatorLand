@@ -17,10 +17,12 @@ export default defineConfig({
         external: ['onnxruntime-node'],
         // ai-worker runs local AI models in an Electron utility process (src/main/ai/worker.ts).
         // stabilize-worker measures camera motion in a worker thread (src/main/analysis/stabilizeWorker.ts).
+        // ball-worker tracks a tennis ball for the Follow ball camera (src/main/analysis/ballWorker.ts).
         input: {
           index: resolve(__dirname, 'src/main/index.ts'),
           'ai-worker': resolve(__dirname, 'src/main/ai/worker.ts'),
-          'stabilize-worker': resolve(__dirname, 'src/main/analysis/stabilizeWorker.ts')
+          'stabilize-worker': resolve(__dirname, 'src/main/analysis/stabilizeWorker.ts'),
+          'ball-worker': resolve(__dirname, 'src/main/analysis/ballWorker.ts')
         }
       }
     }

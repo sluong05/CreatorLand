@@ -414,6 +414,15 @@ export function PreviewPanel() {
           >
             <Crosshair size={13} /> Follow player
           </button>
+          <button
+            type="button"
+            className="btn btn--small preview__follow"
+            data-testid="preview-follow-ball"
+            data-tooltip="Follow the ball: the app finds the tennis ball and the camera follows it (click a player too to keep them in the shot)"
+            onClick={() => openFollowCam(undefined, false, 'ball')}
+          >
+            <Crosshair size={13} /> Follow ball
+          </button>
           <select value={aspectPreset} onChange={(e) => setAspect(e.target.value as AspectPreset | 'original')} aria-label="Aspect ratio" data-tooltip="Project aspect ratio" data-testid="aspect-select">
             <option value="original">Original (first clip)</option>
             {ASPECT_MENU.map((a) => (

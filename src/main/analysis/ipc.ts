@@ -11,6 +11,7 @@ import { isAllowed } from '../media/pathPolicy'
 import { analyzeBeats, syncByAudio } from './audioAnalysis'
 import { frameImage, TrackingJob } from './tracking'
 import { PlayerTrackingJob } from './playerTracking'
+import { analyzeBall, type BallControl } from './ballTracking'
 
 const err = (e: unknown) => ({ ok: false as const, error: e instanceof Error ? e.message : String(e) })
 const jobs = new Map<string, { cancel(): void }>()
@@ -29,14 +30,14 @@ export function validateTrackingRequest(v: unknown): TrackingRequest | null {
   const height = num(r.height, 2, 20000)
   const fps = num(r.fps, 1, 240)
   if (fromSec == null || toSec == null || pickSec == null || width == null || height == null || fps == null || !reg) return null
-  const mode = r.mode === 'player' ? 'player' : 'region'
+  const mode = r.mode === 'player' || r.mode === 'ball' ? r.mode : 'region'
   const x = num(reg.x, 0, 1)
   const y = num(reg.y, 0, 1)
   // Player mode may pass a bare click (size 0) and lets the tracker find the player.
-  const w = num(reg.w, mode === 'player' ? 0 : 0.002, 1)
-  const h = num(reg.h, mode === 'player' ? 0 : 0.002, 1)
+  const w = num(reg.w, mode !== 'region' ? 0 : 0.002, 1)
+  const h = num(reg.h, mode !== 'region' ? 0 : 0.002, 1)
   if (x == null || y == null || w == null || h == null || toSec <= fromSec || pickSec < fromSec || pickSec > toSec) return null
-  return { fromSec, toSec, pickSec, width, height, fps, region: { x, y, w, h }, ...(mode === 'player' ? { mode } : {}), ...(r.forwardOnly === true ? { forwardOnly: true } : {}) }
+  return { fromSec, toSec, pickSec, width, height, fps, region: { x, y, w, h }, ...(mode !== 'region' ? { mode } : {}), ...(r.forwardOnly === true ? { forwardOnly: true } : {}) }
 }
 
 export function validateStabilizeRequest(v: unknown): StabilizeRequest | null {
@@ -49,6 +50,38 @@ export function validateStabilizeRequest(v: unknown): StabilizeRequest | null {
   const fps = num(r.fps, 1, 480)
   if (fromSec == null || toSec == null || width == null || height == null || fps == null || toSec <= fromSec) return null
   return { fromSec, toSec, width, height, fps }
+}
+
+/** Ball tracking in a worker thread (the built app), or inline (unit tests / dev without the worker file). */
+function startBall(src: string, req: TrackingRequest, send: (ev: Omit<TrackingEvent, 'id'>) => void): () => void {
+  const workerFile = join(__dirname, 'ball-worker.js')
+  if (existsSync(workerFile)) {
+    const w = new Worker(workerFile, { workerData: { src, req } })
+    let finished = false
+    w.on('message', (m: { type: string; progress?: number; samples?: TrackingEvent['samples']; error?: string }) => {
+      if (m.type === 'progress') send({ state: 'running', progress: m.progress ?? 0, samples: [] })
+      else {
+        finished = true
+        if (m.type === 'done') send({ state: 'done', progress: 1, samples: m.samples ?? [] })
+        else send({ state: m.type === 'cancelled' ? 'cancelled' : 'error', progress: 0, samples: [], error: m.error })
+        void w.terminate()
+      }
+    })
+    w.on('error', (e) => {
+      if (!finished) send({ state: 'error', progress: 0, samples: [], error: e.message })
+      finished = true
+    })
+    return () => w.postMessage('cancel')
+  }
+  const ctl: BallControl = { cancelled: false, proc: null }
+  analyzeBall(src, req, (progress) => send({ state: 'running', progress, samples: [] }), ctl).then(
+    (samples) => send({ state: 'done', progress: 1, samples }),
+    (e) => send({ state: ctl.cancelled ? 'cancelled' : 'error', progress: 0, samples: [], error: e instanceof Error ? e.message : String(e) })
+  )
+  return () => {
+    ctl.cancelled = true
+    ctl.proc?.kill('SIGKILL')
+  }
 }
 
 const stabJobs = new Map<string, () => void>()
@@ -142,6 +175,14 @@ export function registerAnalysisIpc(): void {
     const wc = e.sender
     const send = (ev: TrackingEvent) => {
       if (!wc.isDestroyed()) wc.send(IPC.trackingProgress, ev)
+    }
+    if (r.mode === 'ball') {
+      const cancel = startBall(path, r, (ev) => {
+        if (ev.state !== 'running') jobs.delete(id)
+        send({ id, ...ev })
+      })
+      jobs.set(id, { cancel })
+      return { ok: true, value: { id } }
     }
     if (r.mode === 'player') {
       const pj = new PlayerTrackingJob(path, r)

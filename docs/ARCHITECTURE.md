@@ -862,6 +862,17 @@ All run on the Mac; no cloud APIs.
   zero-phase smoothing with point-reflection padding (no lag at the clip ends), then a hard clamp so the
   player's box never leaves the visible window. One undo step also switches the canvas (9:16 default
   for landscape projects; 4:5 preset added). e2e: `tests/e2e/followcam.e2e.cjs`.
+- **Follow ball** (`core/tracking/ballTracker.ts`, `followBallPath`/`planFollowBall` in `core/ai/followCam.ts`;
+  main `analysis/ballTracking.ts` in the `ball-worker` thread): `TrackingRequest.mode = 'ball'` analyses the
+  whole range (no pick) on RGB frames ≤960 px at the source rate ≤60 fps. Detection = three-frame
+  differencing (a pixel differs from BOTH neighbours in the same direction), blobs too big or inside a
+  "big mover" (8 px block map of changed pixels, person-sized groups grown by a block) dropped. Linking =
+  steady-velocity triplet seeds grown with a constant-velocity prediction (≤0.1 s misses), then DP over
+  tracklets (overlaps cut, jumps cost (dist/5% width)^1.5) and ≤0.35 s gaps interpolated; elsewhere
+  confidence 0. Stored as `clip.ballTrack` (TrackingData); `followCam.subject` `'ball'` or `'ball-player'`
+  (also uses `clip.tracking`): the camera must keep the ball inside the window (hard clamp), aims 65/35
+  between ball and player when both fit, frames the player (or holds) while the ball isn't seen, and uses
+  0.6× the smoothing time constant of the player camera. e2e: `tests/e2e/followball.e2e.cjs`.
 - **Beats** (`core/audio/beats.ts`, `core/beats/beatOps.ts`; main `analysis/audioAnalysis.ts`): spectral-flux
   onsets → autocorrelation tempo → DP beat tracking; stored on `MediaAsset.beats` (source µs,
   via `patchMedia`, no undo). `clipBeats` maps them through trim/speed/ramps/reverse; beats are snap
