@@ -513,6 +513,10 @@ export function AiPanel() {
         <button type="button" className="ai-btn ai-btn--primary" data-testid="ai-followcam-run" onClick={() => openFollowCam()}>
           Follow a player…
         </button>
+        <p className="ai-hint">Tennis: the app can also find the ball by itself and keep it in the shot (with your player when both fit).</p>
+        <button type="button" className="ai-btn" data-testid="ai-followball-run" onClick={() => openFollowCam(undefined, false, 'ball')}>
+          Follow the ball…
+        </button>
       </Section>
 
       <Section icon={<Crop size={16} />} title="Auto reframe" testId="ai-reframe">

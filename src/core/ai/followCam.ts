@@ -125,6 +125,117 @@ export function followPath(
   }))
 }
 
+/** Below this confidence a ball sample means "ball not seen". */
+const BALL_MIN_CONFIDENCE = 0.2
+
+/**
+ * Where the camera looks when following the BALL (source seconds, source
+ * fractions). The ball must stay in the visible window whenever it is seen;
+ * within that, the camera leans towards the player (when a player track is
+ * given and both fit), and while the ball isn't seen (before the serve,
+ * between points, hidden behind someone) it frames the player instead, or
+ * holds.
+ *
+ * `ball` and `player` are sorted-or-not track samples in source µs.
+ */
+export function followBallPath(
+  ball: readonly TrackSample[],
+  player: readonly TrackSample[] | null,
+  smoothing: number,
+  visW: number,
+  visH: number
+): { t: number; x: number; y: number }[] {
+  const sorted = [...ball].sort((a, b) => a.t - b.t)
+  if (!sorted.length) return []
+  const pl = player?.length ? [...player].sort((a, b) => a.t - b.t) : null
+  const playerAt = (t: number): { x: number; y: number; w: number; h: number } | null => {
+    if (!pl) return null
+    // Nearest sample (tracks share the clip's time base; spacing is a frame or two).
+    let lo = 0
+    let hi = pl.length - 1
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1
+      if (pl[mid].t < t) lo = mid + 1
+      else hi = mid
+    }
+    const s = lo > 0 && Math.abs(pl[lo - 1].t - t) < Math.abs(pl[lo].t - t) ? pl[lo - 1] : pl[lo]
+    return s.confidence >= MIN_CONFIDENCE ? s : null
+  }
+  // Keep the ball this far inside the window edge (fraction of the source).
+  const ballMx = Math.max(0, visW * 0.5 - Math.min(visW * 0.18, 0.03))
+  const ballMy = Math.max(0, visH * 0.5 - Math.min(visH * 0.18, 0.03))
+  let lastPlayer: { x: number; y: number; w: number; h: number } | null = null
+  // Per frame: the wanted centre and the range the camera centre must stay in.
+  const rows = sorted.map((s) => {
+    const seen = s.confidence >= BALL_MIN_CONFIDENCE
+    const p = playerAt(s.t) ?? lastPlayer
+    if (p) lastPlayer = p
+    const axis = (bv: number, pv: number | null, psz: number, vis: number, bm: number) => {
+      if (!seen) {
+        // No ball: frame the player if we have one, else hold (filled below).
+        return pv == null ? { want: NaN, lo: -Infinity, hi: Infinity } : { want: pv, lo: -Infinity, hi: Infinity }
+      }
+      const lo = bv - bm
+      const hi = bv + bm
+      if (pv == null) return { want: bv, lo, hi }
+      // Player range: their body inside the window.
+      const pm = Math.max(0, vis * 0.5 - Math.min(vis * 0.25, psz * 0.6))
+      const plo = Math.max(lo, pv - pm)
+      const phi = Math.min(hi, pv + pm)
+      // Both fit: aim between them (ball weighted), inside the shared range.
+      if (plo <= phi) return { want: Math.min(phi, Math.max(plo, 0.65 * bv + 0.35 * pv)), lo, hi }
+      return { want: bv, lo, hi }
+    }
+    const ax = axis(s.x, p ? p.x : null, p?.w ?? 0.03, visW, ballMx)
+    const ay = axis(s.y, p ? p.y : null, p?.h ?? 0.1, visH, ballMy)
+    return { t: s.t / 1e6, ax, ay }
+  })
+  // Hold through stretches with nothing to aim at (and before the first).
+  const firstX = rows.find((r) => !Number.isNaN(r.ax.want))
+  const firstY = rows.find((r) => !Number.isNaN(r.ay.want))
+  let hx = firstX ? firstX.ax.want : 0.5
+  let hy = firstY ? firstY.ay.want : 0.5
+  const target = rows.map((r) => {
+    if (!Number.isNaN(r.ax.want)) hx = r.ax.want
+    if (!Number.isNaN(r.ay.want)) hy = r.ay.want
+    return { t: r.t, x: hx, y: hy }
+  })
+  const sm = Math.min(1, Math.max(0, smoothing))
+  // A ball moves much faster than a player: the same "smoothness" setting
+  // means a quicker camera here, or it would spend its time pinned to the
+  // edge of the frame chasing the ball.
+  let path = smoothNoEndLag(target, sm * 0.6)
+  const clampTo = (pts: { t: number; x: number; y: number }[]) =>
+    pts.map((p, i) => ({
+      t: p.t,
+      x: Math.min(rows[i].ax.hi, Math.max(rows[i].ax.lo, p.x)),
+      y: Math.min(rows[i].ay.hi, Math.max(rows[i].ay.lo, p.y))
+    }))
+  // The ball stays in view: clamp, round the corners off, clamp again.
+  path = clampTo(path)
+  path = clampTo(smoothNoEndLag(path, 0))
+  return path
+}
+
+/** Camera keyframes for a clip that follows the ball (and leans towards the player when there is a player track). */
+export function planFollowBall(
+  clip: Pick<VideoClip, 'start' | 'duration' | 'sourceIn' | 'speed' | 'reverse'>,
+  ball: readonly TrackSample[],
+  player: readonly TrackSample[] | null,
+  srcW: number,
+  srcH: number,
+  canvasW: number,
+  canvasH: number,
+  settings: FollowCam
+): ReframePlan {
+  const zoom = clampZoom(settings.zoom)
+  const { lw, lh } = fillLayerSize(srcW, srcH, canvasW, canvasH, zoom)
+  const visW = Math.min(1, 1 / lw)
+  const visH = Math.min(1, 1 / lh)
+  const path = followBallPath(ball, player, settings.smoothing, visW, visH)
+  return pathToPlan(clip, path, lw, lh, 0.0025)
+}
+
 /** Camera keyframes for a clip from its player track. */
 export function planFollowCam(
   clip: Pick<VideoClip, 'start' | 'duration' | 'sourceIn' | 'speed' | 'reverse'>,
@@ -170,7 +281,7 @@ export function applyFollowCam(p: Project, clipId: string, plan: ReframePlan, se
       clip.visual.transform[axis] = 0.5
     }
   }
-  clip.followCam = { smoothing: Math.min(1, Math.max(0, settings.smoothing)), zoom }
+  clip.followCam = { smoothing: Math.min(1, Math.max(0, settings.smoothing)), zoom, ...(settings.subject && settings.subject !== 'player' ? { subject: settings.subject } : {}) }
 }
 
 /** Displayed (rotation-applied) size of a clip's media, or null when unknown. */
@@ -185,12 +296,26 @@ export function displayedSize(p: Project, clip: VideoClip): { w: number; h: numb
 export function refreshFollowCam(p: Project, clipId: string, settings?: Partial<FollowCam>): void {
   const clip = p.clips[clipId]
   if (!clip || clip.type !== 'video') throw new Error('Select a video clip to follow a player')
-  if (!clip.tracking?.samples.length) throw new Error('This clip has no tracked player yet')
-  const size = displayedSize(p, clip)
-  if (!size) throw new Error('The clip’s video size is unknown')
   const next: FollowCam = { ...DEFAULT_FOLLOW_CAM, ...(clip.followCam ?? {}), ...settings }
+  const size = displayedSize(p, clip)
+  if (next.subject === 'ball' || next.subject === 'ball-player') {
+    if (!clip.ballTrack?.samples.length) throw new Error('This clip has no tracked ball yet')
+    if (!size) throw new Error('The clip’s video size is unknown')
+    const player = next.subject === 'ball-player' && clip.tracking?.samples.length ? clip.tracking.samples : null
+    const plan = planFollowBall(clip, clip.ballTrack.samples, player, size.w, size.h, p.settings.width, p.settings.height, next)
+    applyFollowCam(p, clipId, plan, next)
+    return
+  }
+  if (!clip.tracking?.samples.length) throw new Error('This clip has no tracked player yet')
+  if (!size) throw new Error('The clip’s video size is unknown')
   const plan = planFollowCam(clip, clip.tracking.samples, size.w, size.h, p.settings.width, p.settings.height, next)
   applyFollowCam(p, clipId, plan, next)
+}
+
+/** Share of a ball track where the ball was seen (0..1). */
+export function ballSeenShare(track: readonly TrackSample[]): number {
+  if (!track.length) return 0
+  return track.filter((s) => s.confidence >= BALL_MIN_CONFIDENCE).length / track.length
 }
 
 /** Remove the follow-cam: back to a centred, fitted clip (the track is kept). */

@@ -522,6 +522,11 @@ export interface VideoClip extends ClipBase, MediaClipFields {
    * Changing these settings regenerates the keyframes from the track.
    */
   followCam?: FollowCam | null
+  /**
+   * Tennis ball track for the "Follow ball" camera (core/tracking/ballTracker.ts),
+   * in the same form as `tracking`; confidence 0 = ball not seen at that time.
+   */
+  ballTrack?: TrackingData | null
   /** Video stabilization (core/stabilize): strength and the analysed camera motion. */
   stabilization?: Stabilization | null
   /** Set on program clips of a multi-camera edit: which multicam group and angle this clip shows. */
@@ -1574,6 +1579,12 @@ export interface FollowCam {
   smoothing: number
   /** Extra zoom on top of filling the canvas (1 = fill, 2 = twice as close). */
   zoom: number
+  /**
+   * What the camera follows: the tracked player (default), the ball
+   * (`ballTrack`), or the ball while keeping the tracked player (`tracking`)
+   * in the shot when both fit.
+   */
+  subject?: 'player' | 'ball' | 'ball-player'
 }
 
 export interface TrackingData {
