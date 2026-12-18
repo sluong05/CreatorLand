@@ -24,6 +24,19 @@ import { VideoPool, type VideoItem } from './videoPool'
 import { SequentialVideoSource } from './sequentialVideo'
 import { ensureLuts } from '../../effects/lutStore'
 import { blendFrames, Scratch, type MixImage } from './temporalDraw'
+import { ScrubFrameCache } from './scrubFrames'
+import { preferScrubFrame } from '@core/playback/scrubFrames'
+
+/** localStorage switch that turns the instant-scrub keyframe copies off (diagnostics). */
+export const SCRUB_FRAMES_OFF_KEY = 'creatorland.preview.scrubFramesOff'
+
+function scrubFramesOff(): boolean {
+  try {
+    return localStorage.getItem(SCRUB_FRAMES_OFF_KEY) === '1'
+  } catch {
+    return false
+  }
+}
 
 export interface FrameRendererOptions {
   /** 'preview' may use proxies and draws placeholders for frames not yet decoded; 'export' never does. */
@@ -78,6 +91,10 @@ function revKey(clipId: string): string {
 /** Sequential decoders not used for this many rendered frames are closed. */
 const SEQ_IDLE_FRAMES = 30
 
+/** While paused frames wait for their exact seek, re-check this often (ms), for at most this long. */
+const SCRUB_POLL_MS = 50
+const SCRUB_POLL_FOR_MS = 5000
+
 /** Pre-roll window for clips about to start during playback. */
 const PREROLL: Micros = 1_500_000
 
@@ -102,10 +119,30 @@ export class FrameRenderer {
   private scratch = new Scratch()
   /** Reversed clips drawn from their reversed copy in the current live frame. */
   private revLive = new Set<string>()
+  /** Preview: keyframe copies shown while exact seeks are on their way (instant scrubbing). */
+  private scrub: ScrubFrameCache | null = null
+  /** Clips drawn from a held / keyframe copy in the current live frame (exact seek still on its way). */
+  private scrubLive = new Map<string, { image: ImageBitmap | HTMLCanvasElement; width: number; height: number }>()
+  /** The last live frame had a clip still waiting for its exact frame (new copies are worth a redraw). */
+  private scrubWaiting = false
+  /** Since when (performance.now) the live frame has been waiting for exact frames, and a pending re-check. */
+  private scrubWaitSince = 0
+  private scrubWaitKey = ''
+  private scrubPoll: ReturnType<typeof setTimeout> | null = null
 
   constructor(opts: FrameRendererOptions) {
     this.opts = opts
     this.pool = new VideoPool(() => this.opts.onInvalidate?.())
+    if (opts.purpose === 'preview' && !scrubFramesOff()) {
+      this.scrub = new ScrubFrameCache(() => {
+        if (this.scrubWaiting) this.opts.onInvalidate?.()
+      })
+    }
+  }
+
+  /** Instant-scrub cache counters (tests / diagnostics), or null when off. */
+  scrubStats(): (ScrubFrameCache['stats'] & ReturnType<ScrubFrameCache['info']>) | null {
+    return this.scrub ? { ...this.scrub.stats, ...this.scrub.info() } : null
   }
 
   setUseProxies(v: boolean): void {
@@ -148,6 +185,8 @@ export class FrameRenderer {
           }
           const live = this.liveFrames.get(layer.clipId)
           if (live) return { image: live, width: live.displayWidth, height: live.displayHeight, isStatic: false }
+          const sb = this.scrubLive.get(layer.clipId)
+          if (sb) return { ...sb, isStatic: false }
           const se = this.seq.get(layer.clipId)
           if (se?.keptFrame) return { image: se.keptFrame, width: se.keptFrame.width, height: se.keptFrame.height, isStatic: false }
           const sf = se?.frame
@@ -267,6 +306,7 @@ export class FrameRenderer {
       })],
       playing
     )
+    this.pickScrubFrames(project, reqs, mixes, playing)
     // While playing, the element can be a frame (or more, on a busy machine) off the resolved source
     // time: grab the frame it holds and steady THAT frame, or the correction would add shake.
     let drawn = frame
@@ -290,9 +330,63 @@ export class FrameRenderer {
       renderFrame(c, drawn, { scale, sources: this.sources(project), processor: getSharedProcessor(), placeholders: this.opts.purpose === 'preview' })
     } finally {
       this.liveFrames.clear()
+      this.scrubLive.clear()
       for (const vf of grabbed) vf.close()
     }
     return frame
+  }
+
+  /**
+   * Paused / scrubbing: a clip whose exact seek hasn't landed yet shows the
+   * closest picture to the wanted time among what its element still shows, the
+   * copy of its last landed seek, and the cached keyframe (instant scrubbing,
+   * core/playback/scrubFrames.ts). Also points the keyframe cache at the playhead.
+   */
+  private pickScrubFrames(project: Project, reqs: ReturnType<typeof videoRequests>, mixes: Map<string, unknown>, playing: boolean): void {
+    this.scrubWaiting = false
+    const sc = this.scrub
+    sc?.setActive(!playing)
+    if (playing || this.opts.purpose !== 'preview') return
+    for (const r of reqs) {
+      if (r.upcoming || mixes.has(r.clipId)) continue
+      const url = this.urlFor(project, r.mediaId, r.variant)
+      if (!url) continue
+      sc?.focus(url, r.sourceTime)
+      const frameDur = r.variant?.fps ? 1 / r.variant.fps : this.frameDur(project, r.mediaId)
+      if (this.pool.settledAt(r.clipId, usToSeconds(r.sourceTime), frameDur)) continue
+      this.scrubWaiting = true
+      // Time (µs) of the picture that would be drawn; null = none (or unknown).
+      const shownS = this.pool.frame(r.clipId) ? this.pool.shownTime(r.clipId) : null
+      let at: number | null = shownS == null ? null : shownS * 1e6
+      let best: { image: ImageBitmap | HTMLCanvasElement; width: number; height: number } | null = null
+      const held = this.pool.heldFrame(r.clipId)
+      if (held && preferScrubFrame(r.sourceTime, at, held.mediaTime * 1e6)) {
+        best = { image: held.image, width: held.image.width, height: held.image.height }
+        at = held.mediaTime * 1e6
+      }
+      const c = sc?.nearest(url, r.sourceTime)
+      if (c && preferScrubFrame(r.sourceTime, at, c.pts)) {
+        best = { image: c.image, width: c.image.width, height: c.image.height }
+        sc!.noteHit()
+      }
+      if (best) this.scrubLive.set(r.clipId, { image: best.image, width: best.width, height: best.height })
+    }
+    // Still waiting: check again shortly, so the next seek is issued and the exact frame drawn even
+    // if no element event arrives (a redraw only happens when something changes). Bounded, in case
+    // a frame never settles.
+    const now = performance.now()
+    const key = reqs.map((r) => `${r.clipId}@${r.sourceTime}`).join(',')
+    if (!this.scrubWaiting) this.scrubWaitSince = 0
+    else {
+      if (!this.scrubWaitSince || key !== this.scrubWaitKey) this.scrubWaitSince = now
+      this.scrubWaitKey = key
+      if (now - this.scrubWaitSince < SCRUB_POLL_FOR_MS && !this.scrubPoll) {
+        this.scrubPoll = setTimeout(() => {
+          this.scrubPoll = null
+          this.opts.onInvalidate?.()
+        }, SCRUB_POLL_MS)
+      }
+    }
   }
 
   /**
@@ -540,6 +634,9 @@ export class FrameRenderer {
   }
 
   dispose(): void {
+    this.scrub?.dispose()
+    this.scrub = null
+    if (this.scrubPoll) clearTimeout(this.scrubPoll)
     for (const e of this.seq.values()) this.closeSeq(e)
     this.seq.clear()
     this.scratch.clear()

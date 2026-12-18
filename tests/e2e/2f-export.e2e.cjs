@@ -223,7 +223,7 @@ const errors = []
   const pic = mp4Probe.streams.find((s) => s.disposition && s.disposition.attached_pic === 1)
   assert.ok(pic && pic.codec_name === 'mjpeg', 'MP4 has the cover as attached picture')
   assert.ok(mp4Probe.streams.some((s) => s.codec_type === 'video' && s.codec_name === 'h264'))
-  await win.click('[data-testid="export-dialog"] .export-close')
+  // Starting an export goes back to the editor (it runs in the background).
   await win.waitForSelector('[data-testid="export-dialog"]', { state: 'detached' })
   log('cover ok')
 

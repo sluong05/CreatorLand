@@ -41,7 +41,8 @@ import {
 import { IPC } from '../../shared/ipc'
 import { allowPath, isAllowed } from '../media/pathPolicy'
 import { cacheSubdir } from '../services/appPaths'
-import { runTool, spawnFfmpeg } from '../services/ffmpeg'
+import { runTool, spawnFfmpeg as spawnFfmpegNormal } from '../services/ffmpeg'
+import { lowerPriority } from './priority'
 import { buildEncodeArgs, queuedEncodeInputs, type EncodedVideo } from './ffmpegArgs'
 import { buildDirectGraph, overlayConcatList, probeSource, refineSegments, renderPartArgs, type DirectSpec, type SourceProbe, type HlgLut, hlgLutCube, hlgProbeArgs } from './direct'
 import { lutProbePicture } from '../../core/export/hlgProbe'
@@ -62,6 +63,14 @@ interface ProjectLike {
 
 const HW_FAILED_NOTE = 'The hardware encoder failed, so this export was finished with the software encoder (slower).'
 const MAX_OVERLAY_FILES = 2000
+
+/** Export FFmpeg runs below normal priority, so editing during an export stays smooth (see ./priority.ts). */
+function spawnFfmpeg(args: string[]): ChildProcess {
+  const proc = spawnFfmpegNormal(args)
+  lowerPriority(proc.pid)
+  return proc
+}
+
 /** Each cut is its own FFmpeg input (demuxer + decoder). */
 const MAX_DIRECT_INPUTS = 250
 const PNG_SIG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
@@ -393,6 +402,7 @@ export class ExportManager {
       win.on('closed', () => {
         if (this.running === rt && !rt.cancelled && rt.job.state !== 'done') this.fail(rt, 'Export window closed')
       })
+      win.webContents.once('did-finish-load', () => lowerPriority(win.webContents.getOSProcessId()))
       await this.rendererEntry.load(win, `export-worker=${rt.job.id}`)
     } catch (err) {
       this.fail(rt, err instanceof Error ? err.message : String(err))

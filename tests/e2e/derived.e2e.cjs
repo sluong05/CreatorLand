@@ -301,7 +301,8 @@ const haveReal = fs.existsSync(path.join(REAL, 'u2netp.onnx'))
     dialog.showSaveDialog = async () => ({ canceled: false, filePath: p })
   }, dlgOut)
   await win.click('[data-testid="export-start"]')
-  await win.waitForSelector('[data-testid="export-queue-tab"][aria-selected="true"]', { timeout: 120000 })
+  // Back to the editor once the export is queued (it waited for the High render first).
+  await win.waitForSelector('[data-testid="export-dialog"]', { state: 'detached', timeout: 120000 })
   for (let i = 0; ; i++) {
     const job = await P(() => window.creatorland.export.list().then((r) => r.history.find((j) => j.name === 'dialog-high.mp4') ?? null))
     if (job) {
@@ -315,8 +316,6 @@ const haveReal = fs.existsSync(path.join(REAL, 'u2netp.onnx'))
   const hiStd = flatStd(hi.subarray(25 * W * H, 26 * W * H))
   log(`dialog export (High, render finished before export): grain std ${hiStd.toFixed(2)}`)
   assert.ok(hiStd < before * 0.4, 'dialog export waited for the High render')
-  await win.click('[data-testid="export-dialog"] button.export-close')
-  await win.waitForSelector('[data-testid="export-dialog"]', { state: 'detached' })
 
   // ---------------------------------------------------------------- 3. any-object cutout
   log(haveReal ? 'object cutout with the real U2-Net small model' : 'object cutout with the stand-in engine (real model file not found)')

@@ -320,21 +320,29 @@ function ExportDialogBody() {
         const rb = await api.export.startBatch(snapshot, { ...final, outputPath: out, coverImagePath, coverSidecar: wantCover && coverSidecar }, batchItems)
         if (!rb.ok) return toast(rb.error, 'error')
         savePrefs(final, fpsChoice)
-        toast(`${rb.value.length} exports queued`, 'success')
-        setTab('queue')
         void useExport.getState().refresh()
+        backToEditing(`${rb.value.length} exports queued`)
         return
       }
       const r = await api.export.start(snapshot, { ...final, outputPath: out, coverImagePath, coverSidecar: wantCover && coverSidecar, ...(softSubtitles ? { softSubtitles } : {}) })
       if (!r.ok) return toast(r.error, 'error')
       if (captionsOut && kind === 'video') void writeCaptionSidecar(snapshot, out, captionsOut, range)
       savePrefs(final, fpsChoice)
-      toast(`Export queued: ${r.value.name}`, 'success')
-      setTab('queue')
       void useExport.getState().refresh()
+      backToEditing(`Exporting ${r.value.name}`)
     } finally {
       setBusy(false)
     }
+  }
+
+  /**
+   * The export runs in its own hidden window from a snapshot taken just now, so
+   * the dialog gets out of the way: back to the editor, progress on the toolbar
+   * chip (which opens the queue), a notification when it ends.
+   */
+  const backToEditing = (what: string) => {
+    toast(`${what} in the background. Keep editing: progress is on the Exporting chip, and you'll be told when it's done.`, 'success')
+    hide()
   }
 
   const activeCount = jobs.length

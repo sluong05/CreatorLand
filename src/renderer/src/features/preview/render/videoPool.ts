@@ -45,6 +45,9 @@ interface HistoryFrame {
 /** Longest wait for a seeked frame to be presented before drawing it anyway (ms). */
 const PRESENT_WAIT_MS = 120
 
+/** Held copies (paused, shown during the next seek) are at most this wide. */
+const HELD_MAX_WIDTH = 1280
+
 /** Frames kept per element for live blending. */
 const HISTORY_FRAMES = 10
 /** Copies are at most this wide (preview only). */
@@ -54,6 +57,15 @@ interface Entry {
   el: HTMLVideoElement
   url: string
   seekTarget: number | null
+  /** performance.now() when the current seek started. */
+  seekAt: number
+  /**
+   * performance.now() when the last seek landed, until its frame is presented
+   * (requestVideoFrameCallback); null otherwise. A new seek before that throws
+   * the landed frame away unseen (the player froze while dragging).
+   */
+  landedAt: number | null
+  wakeTimer: ReturnType<typeof setTimeout> | null
   lastUsed: number
   error: string | null
   waiters: (() => void)[]
@@ -61,6 +73,12 @@ interface Entry {
   presented: { mediaTime: number; at: number } | null
   keepHistory: boolean
   history: HistoryFrame[]
+  /**
+   * Copy of the last frame presented while paused. During a seek the element
+   * has no drawable frame (readyState drops to HAVE_METADATA), so without it a
+   * scrub over slow-to-seek footage drew placeholders instead of pictures.
+   */
+  held: HistoryFrame | null
 }
 
 const MAX_IDLE_MS = 15_000
@@ -69,6 +87,8 @@ const MAX_ELEMENTS = 24
 export class VideoPool {
   private entries = new Map<string, Entry>()
   private host: HTMLElement
+  /** Seeks started / finished (diagnostics and scrub benchmarks). */
+  readonly stats = { seeks: 0, landed: 0 }
 
   /** `onFrame` is called when an element has a new frame worth redrawing (seek done, data loaded). */
   constructor(private onFrame: () => void) {
@@ -104,14 +124,16 @@ export class VideoPool {
       el.disableRemotePlayback = true
       el.width = 2
       el.height = 2
-      const entry: Entry = { el, url, seekTarget: null, lastUsed: performance.now(), error: null, waiters: [], presented: null, keepHistory: false, history: [] }
+      const entry: Entry = { el, url, seekTarget: null, seekAt: 0, landedAt: null, wakeTimer: null, lastUsed: performance.now(), error: null, waiters: [], presented: null, keepHistory: false, history: [], held: null }
       const settle = () => {
         const ws = entry.waiters
         entry.waiters = []
         ws.forEach((w) => w())
       }
       el.addEventListener('seeked', () => {
+        this.stats.landed++
         entry.seekTarget = null
+        entry.landedAt = performance.now()
         settle()
         this.onFrame()
       })
@@ -128,7 +150,12 @@ export class VideoPool {
       // by the decode/compositor pipeline, which would otherwise show up as a constant lag.
       const onVideoFrame = (now: number, meta: VideoFrameCallbackMetadata) => {
         entry.presented = { mediaTime: meta.mediaTime, at: now }
+        const waited = entry.landedAt != null
+        entry.landedAt = null
         if (entry.keepHistory) this.capture(entry, meta.mediaTime)
+        else if (el.paused) this.hold(entry, meta.mediaTime)
+        // A paused element was holding its next seek for this frame (see `sync`).
+        if (waited) this.onFrame()
         if (this.entries.get(key) === entry) el.requestVideoFrameCallback(onVideoFrame)
       }
       if ('requestVideoFrameCallback' in el) el.requestVideoFrameCallback(onVideoFrame)
@@ -160,6 +187,28 @@ export class VideoPool {
     e.history.push({ mediaTime, canvas })
   }
 
+  /** Keep a copy of the frame a paused element just presented (see `Entry.held`). */
+  private hold(e: Entry, mediaTime: number): void {
+    const vw = e.el.videoWidth
+    const vh = e.el.videoHeight
+    if (!vw || !vh || e.el.readyState < 2) return
+    const k = Math.min(1, HELD_MAX_WIDTH / vw)
+    const w = Math.round(vw * k)
+    const h = Math.round(vh * k)
+    const canvas = e.held?.canvas ?? document.createElement('canvas')
+    if (canvas.width !== w || canvas.height !== h) Object.assign(canvas, { width: w, height: h })
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+    ctx.drawImage(e.el, 0, 0, w, h)
+    e.held = { mediaTime, canvas }
+  }
+
+  /** The copy of the last frame a paused element presented (media time in s), or null. */
+  heldFrame(key: string): { mediaTime: number; image: HTMLCanvasElement } | null {
+    const h = this.entries.get(key)?.held
+    return h ? { mediaTime: h.mediaTime, image: h.canvas } : null
+  }
+
   /**
    * The newest kept frame at or before source time `time` (s), or null. Live
    * playback only (elements driven with `history: true`).
@@ -174,7 +223,9 @@ export class VideoPool {
 
   private seek(e: Entry, to: number) {
     e.history = []
+    this.stats.seeks++
     e.seekTarget = to
+    e.seekAt = performance.now()
     // fastSeek snaps to keyframes; we need exact frames, so always set currentTime.
     e.el.currentTime = to
   }
@@ -186,6 +237,21 @@ export class VideoPool {
       e.keepHistory = !!it.history && playing
       if (!e.keepHistory && e.history.length) e.history = []
       if (e.error || e.el.readyState < 1) continue // wait for metadata
+      // Paused and a seek just landed: let its frame reach the screen before seeking on.
+      if (!playing && e.el.paused && e.landedAt != null && !document.hidden) {
+        const left = PRESENT_WAIT_MS - (performance.now() - e.landedAt)
+        if (left > 0) {
+          // Redraw (and seek on) when presented, or after the wait if it never is.
+          if (!e.wakeTimer) {
+            e.wakeTimer = setTimeout(() => {
+              e.wakeTimer = null
+              this.onFrame()
+            }, left + 1)
+          }
+          continue
+        }
+        e.landedAt = null
+      }
       const dur = Number.isFinite(e.el.duration) ? e.el.duration : Infinity
       // Reversed copy: the source frame starting at p shows during reversed [dur − p − frameDur, dur − p).
       const want = it.reversed && Number.isFinite(dur) ? dur - it.desired - it.frameDur / 2 : it.desired
@@ -203,6 +269,7 @@ export class VideoPool {
         paused: e.el.paused,
         seeking: e.seekTarget != null || e.el.seeking,
         seekTarget: e.seekTarget,
+        seekAgeMs: e.seekTarget != null ? performance.now() - e.seekAt : undefined,
         speed: it.speed,
         canPlay: it.canPlay,
         frameDur: it.frameDur
@@ -288,6 +355,13 @@ export class VideoPool {
     }
   }
 
+  /** Media time (s) of the frame the element last put on screen, or null before its first. */
+  shownTime(key: string): number | null {
+    const e = this.entries.get(key)
+    if (!e || e.error || e.el.readyState < 2) return null
+    return e.presented?.mediaTime ?? null
+  }
+
   /** The element has a drawable frame and isn't seeking (PF-006 cached playback). */
   hasFrame(key: string): boolean {
     const e = this.entries.get(key)
@@ -325,6 +399,7 @@ export class VideoPool {
   private remove(key: string): void {
     const e = this.entries.get(key)
     if (!e) return
+    if (e.wakeTimer) clearTimeout(e.wakeTimer)
     e.el.pause()
     e.el.removeAttribute('src')
     e.el.load() // release the decoder

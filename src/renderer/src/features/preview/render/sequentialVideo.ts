@@ -19,7 +19,7 @@ import { SEEK_EPSILON } from '@core/playback/videoSync'
 import { decoderAcceleration } from './decodePref'
 
 /** Read [offset, offset+length) of a clmedia:// URL with an HTTP Range request. */
-async function readRange(url: string, offset: number, length: number): Promise<Uint8Array> {
+export async function readRange(url: string, offset: number, length: number): Promise<Uint8Array> {
   const res = await fetch(url, { headers: { Range: `bytes=${offset}-${offset + length - 1}` } })
   if (res.status !== 206 && res.status !== 200) throw new Error(`read failed (${res.status})`)
   const buf = new Uint8Array(await res.arrayBuffer())
@@ -27,13 +27,26 @@ async function readRange(url: string, offset: number, length: number): Promise<U
   return buf
 }
 
-async function fileSize(url: string): Promise<number> {
+export async function fileSize(url: string): Promise<number> {
   const res = await fetch(url, { headers: { Range: 'bytes=0-0' } })
   const cr = res.headers.get('Content-Range')
   await res.arrayBuffer().catch(() => undefined)
   const m = cr && /\/(\d+)$/.exec(cr)
   if (!m) throw new Error('no Content-Range')
   return Number(m[1])
+}
+
+/** WebCodecs config for an indexed MP4/MOV video track (same colour handling everywhere). */
+export function decoderConfigFor(index: Mp4VideoIndex, optimizeForLatency: boolean): VideoDecoderConfig {
+  return {
+    codec: index.codec,
+    description: index.description,
+    codedWidth: index.codedWidth,
+    codedHeight: index.codedHeight,
+    optimizeForLatency,
+    hardwareAcceleration: decoderAcceleration(),
+    ...(index.colorSpace ? { colorSpace: index.colorSpace as VideoColorSpaceInit } : {})
+  }
 }
 
 /** Bytes fetched per read when streaming samples. */
@@ -81,15 +94,7 @@ export class SequentialVideoSource {
         onOff?.(`${name}: ${r.reason}`)
         return null
       }
-      const config: VideoDecoderConfig = {
-        codec: r.index.codec,
-        description: r.index.description,
-        codedWidth: r.index.codedWidth,
-        codedHeight: r.index.codedHeight,
-        optimizeForLatency: false,
-        hardwareAcceleration: decoderAcceleration(),
-        ...(r.index.colorSpace ? { colorSpace: r.index.colorSpace as VideoColorSpaceInit } : {})
-      }
+      const config = decoderConfigFor(r.index, false)
       const sup = await VideoDecoder.isConfigSupported(config)
       if (!sup.supported) {
         console.info(`[export] sequential decode off: ${r.index.codec} not supported by WebCodecs`)

@@ -39,6 +39,12 @@ export interface VideoSyncInput {
   canPlay: boolean
   /** Duration of one source frame (s); 1/30 if unknown. */
   frameDur: number
+  /**
+   * How long the in-flight seek has been running (ms). When given, exact-frame
+   * mode lets a running seek land instead of replacing it (see
+   * `MAX_SEEK_WAIT_MS`); without it every new target re-seeks at once.
+   */
+  seekAgeMs?: number
 }
 
 export type VideoSyncAction =
@@ -58,6 +64,16 @@ export const MAX_RATE_NUDGE = 0.2
  * that *contains* t, even when container timestamps are rounded (e.g. WebM ms).
  */
 export const SEEK_EPSILON = 0.001
+
+/**
+ * Scrubbing: a new seek aborts the one in flight, and on long-GOP footage (4K /
+ * HDR phone video, a keyframe about every second) a seek takes longer than a
+ * display frame, so re-seeking on every playhead move meant no seek ever landed
+ * and the player froze until the drag stopped. Instead a running seek is left to
+ * land (the newest target follows right after), unless it has been running
+ * longer than this (a stuck decoder shouldn't hold the player).
+ */
+export const MAX_SEEK_WAIT_MS = 1000
 
 export function seekTargetFor(desired: number): number {
   return Math.max(0, desired + SEEK_EPSILON)
@@ -79,6 +95,8 @@ export function decideVideoSync(i: VideoSyncInput): VideoSyncAction {
     const ref = i.seeking && i.seekTarget != null ? i.seekTarget : i.current
     const sameFrame = Math.abs(ref - target) < i.frameDur / 2
     if (sameFrame && i.paused) return { kind: 'none' }
+    // Let the running seek land first; the newest target is sought right after it.
+    if (i.seeking && i.paused && i.seekAgeMs != null && i.seekAgeMs < MAX_SEEK_WAIT_MS) return { kind: 'none' }
     return { kind: 'seek', to: target, pause: true }
   }
   if (i.seeking) return { kind: 'none' }
