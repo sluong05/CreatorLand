@@ -194,8 +194,10 @@ const FROM = Number(process.env.E2E_FROM || 0)
       // empty state must still explain itself; anywhere else it is a failure.
       if (process.platform !== 'linux' || !/No screen can be recorded/.test(note)) throw new Error('screen capture did not start: ' + note)
       log('screen take SKIPPED: the Xvfb screen capturer found no screen (known Linux test-display issue)')
-      await win.keyboard.press('Escape')
-      await win.waitForSelector('[data-testid="record-video-dialog"]', { state: 'detached', timeout: 5000 }).catch(() => undefined)
+      // Close with the dialog's own button: Escape only reaches the dialog when focus is inside it,
+      // which it sometimes isn't on CI, and the open modal then blocked every later click.
+      await win.click('[data-testid="record-video-dialog"] button[aria-label="Close"]')
+      await win.waitForSelector('[data-testid="record-video-dialog"]', { state: 'detached', timeout: 5000 })
     }
     await reset()
   }
