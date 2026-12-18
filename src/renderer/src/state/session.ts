@@ -274,14 +274,43 @@ export async function recoverProject(projectId: string): Promise<void> {
 
 let started = false
 let lastFileSave = Date.now()
+/** Editor revision + project id of the last recovery snapshot written (nothing new → no rewrite). */
+let lastSnapshot = ''
+let snapshotInFlight = false
+let snapshotFailing = false
+
+/**
+ * Write a crash-recovery snapshot if the project changed since the last one.
+ * Skipped while a previous snapshot or a file save is still being written
+ * (big projects), so they never pile up. A failure (disk full, permissions) is
+ * shown once, and again only after snapshots worked in between.
+ */
+export async function writeRecoverySnapshot(): Promise<void> {
+  const st = editorStore.getState()
+  if (!useSession.getState().hasProject || !needsSave() || snapshotInFlight || useSession.getState().saving) return
+  const stamp = `${st.project.id}@${st.revision}@${st.projectPath ?? ''}`
+  if (stamp === lastSnapshot) return
+  snapshotInFlight = true
+  try {
+    const r = await api.project.autosave(rootView(st.project), st.projectPath)
+    if (r.ok) {
+      lastSnapshot = stamp
+      snapshotFailing = false
+    } else if (!snapshotFailing) {
+      snapshotFailing = true
+      toast(`Crash recovery can't save a backup of your changes: ${r.error}. Save the project to keep your work.`, 'error')
+    }
+  } finally {
+    snapshotInFlight = false
+  }
+}
 
 export function startSessionServices(): void {
   if (started || !isDesktop) return
   started = true
   setInterval(() => {
-    const st = editorStore.getState()
     if (!useSession.getState().hasProject || !needsSave()) return
-    void api.project.autosave(rootView(st.project), st.projectPath)
+    void writeRecoverySnapshot()
     if (useSession.getState().autosaveEnabled && Date.now() - lastFileSave > autosaveFileMs() && !useSession.getState().saving) {
       lastFileSave = Date.now()
       void saveProject({ quiet: true })

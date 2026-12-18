@@ -7,7 +7,7 @@
  *
  * Pure Node (no Electron import) so it is unit-testable.
  */
-import { copyFile, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, readFile, readdir, rm, stat } from 'node:fs/promises'
 import { basename, dirname, extname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path'
 import { createId } from '../../core/model/ids'
 import { migrateProject, NewerProjectError, ProjectFormatError } from '../../core/model/migrations'
@@ -17,6 +17,7 @@ import type { Project } from '../../core/model/types'
 import { conversionReason } from '../../shared/mediaSupport'
 import { isHeic } from '../media/derived'
 import { migrateLutRefs } from '../library/library'
+import { KeyedQueue, writeFileAtomic } from './durableFs'
 
 export const PROJECT_EXT = 'cland'
 
@@ -83,19 +84,39 @@ export function prepareForSave(project: Project, filePath: string): Project {
   return out
 }
 
-/** Atomically write a project file, keeping the previous version as .bak. */
-export async function writeProjectFile(filePath: string, project: Project): Promise<void> {
-  if (!isProjectPath(filePath)) throw new Error('Project files must end with .cland')
+const saveQueue = new KeyedQueue()
+
+/**
+ * Crash-safely write a project file (temp file + fsync + rename), keeping the
+ * previous version as .bak. Saves to one path run one at a time. The .bak is
+ * only replaced by a file that still parses, so a damaged project file never
+ * overwrites the good backup.
+ */
+export function writeProjectFile(filePath: string, project: Project): Promise<void> {
+  if (!isProjectPath(filePath)) return Promise.reject(new Error('Project files must end with .cland'))
   const errors = validateProject(project)
-  if (errors.length) throw new Error(`Refusing to save an invalid project: ${errors[0]}`)
-  await mkdir(dirname(filePath), { recursive: true })
+  if (errors.length) return Promise.reject(new Error(`Refusing to save an invalid project: ${errors[0]}`))
   const data = JSON.stringify(prepareForSave(project, filePath), null, 1)
-  const tmp = `${filePath}.tmp-${process.pid}-${Date.now()}`
-  await writeFile(tmp, data, 'utf8')
-  // Verify what hit the disk before replacing the real file.
-  JSON.parse(await readFile(tmp, 'utf8'))
-  if (await exists(filePath)) await copyFile(filePath, `${filePath}.bak`).catch(() => undefined)
-  await rename(tmp, filePath)
+  return saveQueue.run(normalize(filePath), async () => {
+    await mkdir(dirname(filePath), { recursive: true })
+    await writeFileAtomic(filePath, data, async (tmp) => {
+      // Verify what hit the disk before replacing the real file.
+      if ((await readFile(tmp, 'utf8')) !== data) throw new Error('The project could not be written correctly (disk full?)')
+      await backUp(filePath)
+    })
+  })
+}
+
+/** Copy the current project file to .bak (atomically), if it is a readable project. */
+async function backUp(filePath: string): Promise<void> {
+  const current = await readFile(filePath, 'utf8').catch(() => null)
+  if (current === null) return
+  try {
+    JSON.parse(current)
+  } catch {
+    return
+  }
+  await writeFileAtomic(`${filePath}.bak`, current).catch((e) => console.warn('[save] backup not written:', e))
 }
 
 async function parseFile(filePath: string): Promise<Project> {

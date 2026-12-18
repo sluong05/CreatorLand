@@ -428,6 +428,8 @@ export interface RecoverySnapshot {
   savedAt: string
   projectPath: string | null
   newerThanFile: boolean
+  /** The newest snapshot was damaged; this one is a few seconds older. */
+  fromPrevious?: boolean
 }
 
 export interface PackageResult {
