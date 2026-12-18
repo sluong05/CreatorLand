@@ -23,11 +23,112 @@ export interface ExportPreset {
   /** Frame rate, or the project's. */
   fps: number | 'project'
   settings: PresetSettings
+  /**
+   * Upload target (Instagram Reels / TikTok). Frame rate and bitrate follow the
+   * project (`socialFps` / `socialBitrateKbps`) and the dialog adds the
+   * platform's checks, burned-in captions and safe-area fix.
+   */
+  platform?: SocialPlatform
+}
+
+export type SocialPlatform = 'reels' | 'tiktok'
+
+export interface SocialTarget {
+  id: SocialPlatform
+  name: string
+  presetId: string
+  /** Safe-area guide (core/text/captionTools SAFE_AREAS id) used for the caption check. */
+  safeAreaId: string
+  /** Longest upload the platform takes (seconds). */
+  maxSeconds: number
+  /** Past this the platform still takes it, with a caveat (`longNote`). */
+  longSeconds: number
+  longNote: string
+  /** Largest file the platform takes. */
+  maxBytes: number
+}
+
+/**
+ * Upload limits as published Dec 2026: Reels 1080×1920, 23–60 fps, H.264/AAC,
+ * up to 20 min and 4 GB (over 3 min not recommended to new viewers); TikTok
+ * (Content Posting API media requirements) 23–60 fps, H.264, up to 10 min and
+ * 4 GB, every account can post 3 min.
+ */
+export const SOCIAL_TARGETS: SocialTarget[] = [
+  {
+    id: 'reels',
+    name: 'Instagram Reels',
+    presetId: 'builtin:instagram-reels',
+    safeAreaId: 'vertical-reels',
+    maxSeconds: 20 * 60,
+    longSeconds: 3 * 60,
+    longNote: 'Reels longer than 3 minutes are not recommended to people who do not follow you',
+    maxBytes: 4 * 1024 ** 3
+  },
+  {
+    id: 'tiktok',
+    name: 'TikTok',
+    presetId: 'builtin:tiktok',
+    safeAreaId: 'vertical-short',
+    maxSeconds: 10 * 60,
+    longSeconds: 3 * 60,
+    longNote: 'Every TikTok account can post 3 minutes; longer videos need an account that allows 5 or 10 minutes',
+    maxBytes: 4 * 1024 ** 3
+  }
+]
+
+export function socialTarget(id: SocialPlatform | undefined): SocialTarget | undefined {
+  return SOCIAL_TARGETS.find((t) => t.id === id)
+}
+
+/**
+ * Upload frame rate for a project frame rate: both platforms take 23–60 fps.
+ * Faster projects are halved when that lands in range (119.88 → 59.94),
+ * otherwise capped at 60; slower ones go to 30.
+ */
+export function socialFps(projectFps: number): number {
+  if (!(projectFps > 0)) return 30
+  if (projectFps > 60.01) return projectFps / 2 <= 60.01 ? Math.round((projectFps / 2) * 1000) / 1000 : 60
+  return projectFps < 23 ? 30 : projectFps
+}
+
+/** H.264 bitrate for uploads: high enough that the platform's re-encode starts clean, under Reels' 25 Mbit/s. */
+export function socialBitrateKbps(fps: number): number {
+  return fps > 31 ? 20_000 : 14_000
 }
 
 const AUDIO_AAC: PresetSettings = { includeAudio: true, audioCodec: 'aac', audioBitrateKbps: 256, sampleRate: 48_000, channels: 2 }
 
+const SOCIAL_SETTINGS: PresetSettings = {
+  format: 'mp4',
+  videoCodec: 'h264',
+  rateControl: 'bitrate',
+  videoBitrateKbps: 20_000,
+  ...AUDIO_AAC,
+  loudnessTarget: -14
+}
+
 export const BUILT_IN_EXPORT_PRESETS: ExportPreset[] = [
+  {
+    id: 'builtin:instagram-reels',
+    name: 'Instagram Reels (1080×1920)',
+    description: 'Ready to upload: H.264 MP4, 1080×1920, up to 60 fps at 20 Mbit/s, AAC at -14 LUFS, captions burned in',
+    builtIn: true,
+    platform: 'reels',
+    size: { width: 1080, height: 1920 },
+    fps: 'project',
+    settings: SOCIAL_SETTINGS
+  },
+  {
+    id: 'builtin:tiktok',
+    name: 'TikTok (1080×1920)',
+    description: 'Ready to upload: H.264 MP4, 1080×1920, up to 60 fps at 20 Mbit/s, AAC at -14 LUFS, captions burned in',
+    builtIn: true,
+    platform: 'tiktok',
+    size: { width: 1080, height: 1920 },
+    fps: 'project',
+    settings: SOCIAL_SETTINGS
+  },
   {
     id: 'builtin:vertical-1080p30',
     name: 'Vertical short video (1080×1920, 30 fps)',
@@ -83,7 +184,11 @@ export function applyExportPreset(current: ExportSettings, preset: ExportPreset,
     if ('short' in preset.size) ({ width, height } = sizeForPreset(project.width, project.height, preset.size.short))
     else ({ width, height } = preset.size)
   }
-  const fps = preset.fps === 'project' ? project.fps : preset.fps
+  let fps = preset.fps === 'project' ? project.fps : preset.fps
+  if (preset.platform) {
+    fps = socialFps(fps)
+    return normalizeSettings({ ...current, ...preset.settings, width, height, fps, videoBitrateKbps: socialBitrateKbps(fps), alpha: false })
+  }
   return normalizeSettings({ ...current, ...preset.settings, width, height, fps })
 }
 
@@ -113,7 +218,8 @@ const PRESET_KEYS: (keyof PresetSettings)[] = [
   'channels',
   'bitDepth',
   'frameMode',
-  'jpgQuality'
+  'jpgQuality',
+  'loudnessTarget'
 ]
 
 /** A user preset from the dialog's current settings (exact size and frame rate). */
