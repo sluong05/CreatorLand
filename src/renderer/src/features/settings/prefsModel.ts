@@ -18,6 +18,8 @@ export interface AppPrefs {
   transitionDurationUs: Micros
   /** Timeline snapping when the app starts. */
   snappingDefault: boolean
+  /** Find the beats of music automatically when it's added to the timeline. */
+  autoBeats: boolean
   /** Ripple editing when the app starts. */
   rippleDefault: boolean
   /** Create edit proxies automatically on import for heavy media. */
@@ -95,6 +97,7 @@ export const DEFAULT_PREFS: AppPrefs = {
   textDurationUs: 5_000_000,
   transitionDurationUs: 800_000,
   snappingDefault: true,
+  autoBeats: true,
   rippleDefault: false,
   autoProxy: false,
   autoProxyMinSize: 1440,
@@ -139,6 +142,7 @@ export function sanitizePrefs(raw: unknown): AppPrefs {
     textDurationUs: Math.round(clampNum(r.textDurationUs, 100_000, 600_000_000, d.textDurationUs)),
     transitionDurationUs: Math.round(clampNum(r.transitionDurationUs, 200_000, 3_000_000, d.transitionDurationUs)),
     snappingDefault: bool(r.snappingDefault, d.snappingDefault),
+    autoBeats: bool(r.autoBeats, d.autoBeats),
     rippleDefault: bool(r.rippleDefault, d.rippleDefault),
     autoProxy: bool(r.autoProxy, d.autoProxy),
     autoProxyMinSize: ([720, 1080, 1440, 2160] as const).find((s) => s === r.autoProxyMinSize) ?? d.autoProxyMinSize,
