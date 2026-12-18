@@ -65,8 +65,7 @@ const variants = [
   { name: 'h264-1080p60-gop2s.mp4', w: 1920, h: 1080, fps: 60, dur: 8, codec: 'libx264', extra: ['-g', '120', '-bf', '2'] },
   {
     name: 'iphone-4k60-hevc-hlg.mov', w: 3840, h: 2160, fps: 60, dur: 8, codec: 'libx265', hlg: true, iphone: true,
-    extra: ['-tag:v', 'hvc1', '-profile:v', 'main10', '-x265-params', 'keyint=56:min-keyint=56:open-gop=1:bframes=3:log-level=error'],
-    webcodecs: 'hvc1.2.4.L153.B0'
+    extra: ['-tag:v', 'hvc1', '-profile:v', 'main10', '-x265-params', 'keyint=56:min-keyint=56:open-gop=1:bframes=3:log-level=error']
   }
 ]
 
@@ -167,20 +166,20 @@ function drag(win, fps, from, to, ms) {
     try {
       for (const v of variants) {
         if (!v.path) continue
-        const decodable = await win.evaluate(async (codec) => {
-          if (!codec) return true
-          try {
-            return (await VideoDecoder.isConfigSupported({ codec })).supported
-          } catch {
-            return false
-          }
-        }, v.webcodecs ?? null)
-        if (!decodable) {
+        await placeOnly(app, win, v)
+        // Decodable here? (HEVC needs a platform decoder: VideoToolbox on macOS, none on Linux CI.)
+        const decodable = await win.waitForFunction((BARS) => {
+          // The clip's first frame (number 0, with its white/black marker bars) is on screen.
+          const cv = document.querySelector('[data-testid="preview-canvas"]')
+          const row = cv.getContext('2d').getImageData(0, Math.max(1, Math.round(cv.height * 0.025)), cv.width, 1).data
+          const bit = (b) => { const i = Math.round(((b + 0.5) / BARS) * cv.width) * 4; return row[i] + row[i + 1] + row[i + 2] > 3 * 128 }
+          return bit(10) && !bit(11) ? 'yes' : null
+        }, BARS, { timeout: 30000 }).then((h) => h.jsonValue()).catch(() => 'no')
+        if (decodable !== 'yes') {
           if (process.platform === 'darwin') throw new Error(`${v.name}: HEVC should decode on macOS`)
-          log(`${v.name}: no HEVC decoder here, skipped`)
+          log(`${v.name}: no decoder for it here, skipped`)
           continue
         }
-        await placeOnly(app, win, v)
         // Paused at 0 for a moment: the keyframe cache starts filling (as when a user stops to look).
         await sleep(2500)
         const r = await drag(win, v.fps, 0, (v.dur - 1.5) * 1e6, 3000)
