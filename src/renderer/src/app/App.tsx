@@ -20,6 +20,7 @@ import { RecordVideoDialog } from '../features/library/RecordVideoDialog'
 import { VersionsDialog } from '../features/versions/VersionsDialog'
 import { SlideshowDialog } from '../features/slideshow/SlideshowDialog'
 import { applyPrefsAtStartup } from '../features/settings/appPrefs'
+import { startAutoBeats } from '../features/motion/autoBeats'
 import { loadUserLibrary } from '../state/userLibrary'
 import '../styles/userLibrary.css'
 import { ExportDialog } from '../features/export/ExportDialog'
@@ -61,6 +62,7 @@ export function App() {
   }, [])
   useEffect(startSessionServices, [])
   useEffect(applyPrefsAtStartup, [])
+  useEffect(startAutoBeats, [])
   useEffect(loadUserLibrary, [])
   useEffect(() => void registerUserFonts(), [])
   // Project files opened from Finder / the Dock (queued by main until we are ready).

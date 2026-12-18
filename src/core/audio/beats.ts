@@ -11,7 +11,7 @@
  */
 import { fft } from './fft'
 
-export const BEAT_ANALYSIS_VERSION = 2
+export const BEAT_ANALYSIS_VERSION = 3
 
 export interface BeatResult {
   bpm: number
@@ -21,7 +21,16 @@ export interface BeatResult {
   downbeats: number[]
   /** Onset strength of each beat, 0..1 (relative to the loud beats of the track; AU-038). */
   strengths?: number[]
+  /**
+   * How clearly the beats stand out: mean onset strength on the beats ÷ mean
+   * onset strength overall. Steady tones and noise score ~4–5 (the tracker
+   * still finds "beats" in them), music and hits ~10–30. See MIN_BEAT_CLARITY.
+   */
+  clarity?: number
 }
+
+/** Below this clarity the audio has no real pulse (automatic detection keeps no beats). */
+export const MIN_BEAT_CLARITY = 6
 
 export interface OnsetEnvelope {
   /** Envelope frames per second. */
@@ -185,7 +194,12 @@ export function detectBeats(mono: Float32Array, sampleRate: number): BeatResult 
   }
   const downbeats: number[] = []
   for (let i = phase; i < beats.length; i += 4) downbeats.push(i)
-  return { bpm: Math.round(bpm * 10) / 10, beats, downbeats, strengths: beatStrengths(peaks) }
+  let total = 0
+  for (const x of env.values) total += x
+  const meanAll = total / env.values.length
+  const meanBeats = peaks.reduce((a, x) => a + x, 0) / Math.max(1, peaks.length)
+  const clarity = meanAll > 0 ? Math.round((meanBeats / meanAll) * 100) / 100 : 0
+  return { bpm: Math.round(bpm * 10) / 10, beats, downbeats, strengths: beatStrengths(peaks), clarity }
 }
 
 /** Onset peaks → 0..1 strengths, relative to the 90th percentile (loud beats ≈ 1). */

@@ -135,7 +135,7 @@ const streamInfo = (file) => spawnSync(ff, ['-hide_banner', '-i', file]).stderr.
   if (ONLY < 5) {
   // ---- 1. Beat marks on the music clip (AU-036 / TL-045), aligned after trimming the start.
   const musicId = await add('music.wav')
-  await win.click('[data-testid="beat-section"] button:has-text("Detect beats")')
+  // Beats are found automatically once music is on the timeline (Settings › Find beats in music).
   await win.waitForFunction((id) => { const p = window.__clPreview.editor.getState().project; return !!p.media[p.clips[id].mediaId].beats }, musicId, { timeout: 60000 })
   s = await state()
   const media = s.project.media[s.project.clips[musicId].mediaId]

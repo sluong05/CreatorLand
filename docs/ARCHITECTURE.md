@@ -876,7 +876,11 @@ All run on the Mac; no cloud APIs.
 - **Beats** (`core/audio/beats.ts`, `core/beats/beatOps.ts`; main `analysis/audioAnalysis.ts`): spectral-flux
   onsets → autocorrelation tempo → DP beat tracking; stored on `MediaAsset.beats` (source µs,
   via `patchMedia`, no undo). `clipBeats` maps them through trim/speed/ramps/reverse; beats are snap
-  points; `addBeatMarkers`, `cutToBeats`.
+  points; `addBeatMarkers`, `cutToBeats`. Detection runs automatically for audio clips on the
+  timeline (renderer `features/motion/autoBeats.ts`, pref `autoBeats`, once per file per session,
+  files ≤ 20 min). `core/beats/snapCuts.ts` `snapCutsToBeats` moves each cut between touching clips
+  of a track to the nearest reachable beat with rolling edits (trimClipStart/End), puts back the
+  transitions the trims pruned, and rolls separated (`linkedClipId`) audio cut at the same place.
 - **Multi-camera** (`core/multicam/multicam.ts`, `core/audio/sync.ts`): angles synced by cross-correlating
   1 kHz onset envelopes. `project.multicams[id] = {angles[{mediaId, offset}], audioAngle}`; the edit is
   ordinary muted video clips on a program track tagged `multicam {groupId, angle}`, plus one audio

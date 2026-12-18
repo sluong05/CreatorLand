@@ -378,6 +378,9 @@ function EditingPage() {
       <Row label="Snapping on at start" hint="Timeline snapping when CreatorLand opens (toggle any time with the magnet or its shortcut).">
         <input type="checkbox" checked={p.snappingDefault} onChange={(e) => p.set({ snappingDefault: e.target.checked })} data-testid="pref-snapping" aria-label="Snapping on at start" />
       </Row>
+      <Row label="Find beats in music" hint="Detect the beats of music as soon as it's on the timeline, so clips snap to them and cuts can be synced to the beat.">
+        <input type="checkbox" checked={p.autoBeats} onChange={(e) => p.set({ autoBeats: e.target.checked })} data-testid="pref-auto-beats" aria-label="Find beats in music automatically" />
+      </Row>
       <Row label="Ripple editing on at start" hint="Deleting or trimming closes the gap on that track.">
         <input type="checkbox" checked={p.rippleDefault} onChange={(e) => p.set({ rippleDefault: e.target.checked })} data-testid="pref-ripple" aria-label="Ripple editing on at start" />
       </Row>

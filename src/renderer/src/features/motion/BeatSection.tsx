@@ -5,26 +5,15 @@ import { fitMusicToLength, videoEnd } from '@core/beats/fitMusic'
 import { formatTimecode } from '@core/model/time'
 import { addBeatAtPlayhead } from '../../app/audioCommands'
 import { shortcutLabel } from '../timeline/menus'
-import { exportSourcePath } from '@core/model/mediaPaths'
 import { isVisualTrackKind } from '@core/model/queries'
 import type { AudibleClip, Project } from '@core/model/types'
 import { editorStore } from '../../state/editor'
 import { toast } from '../../state/ui'
-import { api } from '../../platform/api'
+import { detectBeatsFor, useBeatJobs } from './autoBeats'
+import { snapCutsNow } from './beatSync'
 import { AUTO_CUT_DIALOG_EVENT } from '../../app/commands'
 
-export async function detectBeatsFor(mediaId: string): Promise<boolean> {
-  const asset = editorStore.getState().project.media[mediaId]
-  if (!asset) return false
-  const r = await api.analysis.beats(exportSourcePath(asset))
-  if (!r.ok) {
-    toast(r.error, 'error')
-    return false
-  }
-  // Analysis results are derived data: stored without an undo step.
-  editorStore.getState().patchMedia(mediaId, { beats: r.value })
-  return true
-}
+export { detectBeatsFor }
 
 function run(label: string, fn: (p: Project) => unknown): void {
   const r = editorStore.getState().apply(label, fn)
@@ -34,7 +23,9 @@ function run(label: string, fn: (p: Project) => unknown): void {
 
 export function BeatSection({ clip, project }: { clip: AudibleClip; project: Project }) {
   const media = project.media[clip.mediaId]
-  const [busy, setBusy] = useState(false)
+  const [clicked, setClicked] = useState(false)
+  const autoRunning = useBeatJobs((s) => !!s.running[clip.mediaId])
+  const busy = clicked || autoRunning
   const [per, setPer] = useState(2)
   // AU-038 beat modes: density and sensitivity for marks and cut-to-beat.
   const [density, setDensity] = useState<BeatDensity>('normal')
@@ -79,7 +70,9 @@ export function BeatSection({ clip, project }: { clip: AudibleClip; project: Pro
           {beats.bpm} BPM · {inClip} beats in this clip{edits ? ` · ${edits} edited by hand` : ''}
         </p>
       ) : (
-        <p className="library-note">Find the beats of this music to cut and place clips in time with it.</p>
+        <p className="library-note" data-testid={busy ? 'beat-detecting' : undefined}>
+          {busy ? 'Finding the beats of this music…' : 'Find the beats of this music to cut and place clips in time with it.'}
+        </p>
       )}
       <div className="prop-row">
         <button
@@ -87,9 +80,9 @@ export function BeatSection({ clip, project }: { clip: AudibleClip; project: Pro
           className="btn btn--small"
           disabled={busy}
           onClick={async () => {
-            setBusy(true)
+            setClicked(true)
             await detectBeatsFor(clip.mediaId)
-            setBusy(false)
+            setClicked(false)
           }}
         >
           {busy ? 'Detecting…' : beats ? 'Detect again' : 'Detect beats'}
@@ -177,6 +170,15 @@ export function BeatSection({ clip, project }: { clip: AudibleClip; project: Pro
               </select>
               <button type="button" className="btn btn--small" onClick={cut}>
                 Cut to beat
+              </button>
+              <button
+                type="button"
+                className="btn btn--small"
+                data-testid="beat-snap-cuts"
+                data-tooltip="Move each cut on this track to the nearest beat, keeping your clips and their order (rolling edits; transitions stay on their cuts)"
+                onClick={() => void snapCutsNow({ trackId: trackId || tracks[0].id, musicId: clip.id, ...mode })}
+              >
+                Snap cuts
               </button>
               <button
                 type="button"
