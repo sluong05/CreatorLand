@@ -7,6 +7,7 @@
  * Every item reuses an existing command or core operation (one undo step each).
  */
 import { restoreAudio, separateAudio } from '@core/audio/operations'
+import { snapCutsNow } from '../motion/beatSync'
 import { isAudibleClip, isMediaClip } from '@core/model/queries'
 import type { Micros } from '@core/model/time'
 import type { Clip, Id, Project } from '@core/model/types'
@@ -158,6 +159,16 @@ clipMenu.register(
     return items
   },
   30
+)
+
+// Beat sync: snap the cuts of this clip's track to the music's beat.
+clipMenu.register(
+  'beat-sync',
+  ({ clip, project }) =>
+    clip.type === 'audio' || !Object.values(project.clips).some((c) => c.type === 'audio')
+      ? []
+      : [{ label: 'Snap cuts to the beat', testId: 'clip-menu-snap-beats', shortcut: shortcutLabel('snapCutsToBeats'), onSelect: () => void snapCutsNow({ trackId: clip.trackId }) }],
+  35
 )
 
 // Compound clips (TL-019 / KB-047): combine the selection, break apart, edit contents.

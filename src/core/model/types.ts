@@ -327,6 +327,8 @@ export interface BeatAnalysis {
   downbeats: number[]
   /** Onset strength of each beat 0..1 (analysis v2+; absent on older results). AU-038 sensitivity. */
   strengths?: number[]
+  /** Beat mean ÷ overall mean onset strength (analysis v3+); low = no real pulse (core/audio/beats MIN_BEAT_CLARITY). */
+  clarity?: number
   /** Analysis algorithm version, so old results can be recomputed. */
   version: number
 }

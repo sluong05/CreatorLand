@@ -87,6 +87,7 @@ export type CommandId =
   | 'nextKeyframe'
   | 'fullscreenPreview'
   | 'addBeat'
+  | 'snapCutsToBeats'
   | 'toggleAudioScrub'
   | 'recordVoiceover'
   | 'toggleScopes'
@@ -223,6 +224,7 @@ export const DEFAULT_SHORTCUTS: ShortcutMap = {
   // ⌘⇧F is Freeze frame (app menu) and ⌃⌘F is the window's own full screen, so the preview gets ⌘⌥F.
   fullscreenPreview: ['Mod+Alt+F'],
   addBeat: ['Shift+B'],
+  snapCutsToBeats: [],
   toggleAudioScrub: ['Shift+S'],
   recordVoiceover: ['R'],
   toggleScopes: ['Alt+Shift+W'],
