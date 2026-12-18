@@ -151,7 +151,8 @@ const px = (buf, w, x, y) => Array.from(buf.subarray((y * w + x) * 4, (y * w + x
   await win.click('[data-testid="export-start"]')
   // The export runs in the background: the dialog closes, the queue is one click away.
   await win.waitForSelector('[data-testid="export-dialog"]', { state: 'detached' })
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('menu:command', 'export'))
+  // (the export's hidden worker window is open now too, so send the command to every window)
+  await app.evaluate(({ BrowserWindow }) => { for (const w of BrowserWindow.getAllWindows()) w.webContents.send('menu:command', 'export') })
   await win.click('[data-testid="export-queue-tab"]')
   const sawProgress = await win.waitForSelector('[data-testid="export-job"]', { timeout: 10000 }).then(() => true)
   const mp4 = await waitJob('movie.mp4')
