@@ -5,11 +5,13 @@
  *
  * Automatic detection looks at audio clips (music, sound effects, voice-overs)
  * whose file has sound and no beats yet, one file at a time, once per file per
- * session. Results are derived data: stored on the media without an undo step.
+ * session; audio without a clear pulse (a steady tone, noise) keeps no beats
+ * ("Detect beats" still stores them). Results are derived data: stored on the media without an undo step.
  */
 import { create } from 'zustand'
 import type { Id, Project } from '@core/model/types'
 import { exportSourcePath } from '@core/model/mediaPaths'
+import { MIN_BEAT_CLARITY } from '@core/audio/beats'
 import { editorStore } from '../../state/editor'
 import { toast } from '../../state/ui'
 import { api } from '../../platform/api'
@@ -34,9 +36,10 @@ function setRunning(mediaId: Id, on: boolean): void {
 const inFlight = new Map<Id, Promise<boolean>>()
 
 /** Detect the beats of a media file (shared by the button and auto detection). */
-export function detectBeatsFor(mediaId: Id, opts: { quiet?: boolean } = {}): Promise<boolean> {
+export function detectBeatsFor(mediaId: Id, opts: { quiet?: boolean; needPulse?: boolean } = {}): Promise<boolean> {
   const running = inFlight.get(mediaId)
-  if (running) return running
+  // A button press during an automatic run still stores what that run found without a pulse.
+  if (running) return opts.needPulse ? running : running.then((ok) => ok || detectBeatsFor(mediaId, opts))
   const job = (async () => {
     const asset = editorStore.getState().project.media[mediaId]
     if (!asset) return false
@@ -47,6 +50,9 @@ export function detectBeatsFor(mediaId: Id, opts: { quiet?: boolean } = {}): Pro
         if (!opts.quiet) toast(r.error, 'error')
         return false
       }
+      // Automatic runs keep beats only for audio with a real pulse (a steady tone or noise
+      // still yields evenly spaced "beats" that would become stray snap points).
+      if (opts.needPulse && r.value.clarity !== undefined && r.value.clarity < MIN_BEAT_CLARITY) return false
       // The file may have been removed from the project while it was analysed.
       if (!editorStore.getState().project.media[mediaId]) return false
       editorStore.getState().patchMedia(mediaId, { beats: r.value })
@@ -93,7 +99,7 @@ async function pump(): Promise<void> {
       const next = autoBeatCandidates(editorStore.getState().project, tried)[0]
       if (!next) return
       tried.add(next)
-      await detectBeatsFor(next, { quiet: true })
+      await detectBeatsFor(next, { quiet: true, needPulse: true })
     }
   } finally {
     pumping = false
