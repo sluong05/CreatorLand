@@ -3,7 +3,7 @@
  * Settings are remembered between exports (localStorage). The export renders a
  * snapshot of the project taken when you press Export, so you can keep editing.
  */
-import { AlertTriangle, CheckCircle2, FolderOpen, Play, Save, Trash2, X, XCircle } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, FolderOpen, Info, Play, Save, Trash2, X, XCircle } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { clipEnd, projectDuration } from '@core/model/queries'
 import { rootView } from '@core/timeline/compound'
@@ -11,7 +11,8 @@ import { formatTimecode } from '@core/model/time'
 import { timelineRange } from '@core/timeline/range'
 import type { MediaAsset, Project } from '@core/model/types'
 import { mediaUsedInRange } from '@core/media/library'
-import { applyExportPreset, BUILT_IN_EXPORT_PRESETS, resolutionChoiceFor, type ExportPreset } from '@shared/exportPresets'
+import { applyExportPreset, BUILT_IN_EXPORT_PRESETS, resolutionChoiceFor, SOCIAL_TARGETS, socialFps, socialTarget, type ExportPreset, type SocialPlatform } from '@shared/exportPresets'
+import { fitCaptionsForPlatform, socialChecks } from './socialChecks'
 import {
   AUDIO_CODECS_FOR,
   CODEC_LABELS,
@@ -145,25 +146,32 @@ function ExportDialogBody() {
   const sourceFps = footageFps(project)
   // The preset Settings > Export says to start with ('last' = remembered settings).
   const [initialPreset] = useState<ExportPreset | null>(() => {
+    // "Export for Reels / TikTok" (File menu) asks for its preset.
+    const requested = useExport.getState().presetRequest
+    if (requested && findPreset(requested)) return findPreset(requested)!
     const id = usePrefs.getState().exportDefaultPreset
     return id === 'last' ? null : (findPreset(id) ?? null)
   })
   const [presetId, setPresetId] = useState<string>(initialPreset?.id ?? '')
   /** Progress text while derived renders (noise reduction, optical flow) finish before an export. */
   const [preparing, setPreparing] = useState<string | null>(null)
-  const [fpsChoice, setFpsChoice] = useState<FpsChoice>(() => (initialPreset ? (initialPreset.fps === 'project' ? 'project' : 'fixed') : loadFpsChoice() === 'source' && sourceFps ? 'source' : 'project'))
+  const [fpsChoice, setFpsChoice] = useState<FpsChoice>(() =>
+    initialPreset?.platform ? (sourceFps && sourceFps > project.settings.fps ? (socialFps(sourceFps) === sourceFps ? 'source' : 'fixed') : 'project') : initialPreset ? (initialPreset.fps === 'project' ? 'project' : 'fixed') : loadFpsChoice() === 'source' && sourceFps ? 'source' : 'project'
+  )
   const [settings, setSettings] = useState<ExportSettings>(() => {
     const base = defaultExportSettings(project, { start: 0, end: Math.max(duration, 1) })
     const { fps: _ignored, ...prefs } = loadPrefs()
     const fps = fpsChoice === 'source' && sourceFps ? sourceFps : base.fps
     const remembered = normalizeSettings({ ...base, ...prefs, range: base.range, outputPath: '', width: base.width, height: base.height, fps, alpha: project.settings.background.type === 'transparent', hardware: usePrefs.getState().hardwareEncoding })
-    return initialPreset ? applyExportPreset(remembered, initialPreset, project.settings) : remembered
+    return initialPreset ? applyExportPreset(remembered, initialPreset, presetBasis(initialPreset)) : remembered
   })
+  /** Upload target picked with the Reels / TikTok presets: adds its checks until another preset is chosen. */
+  const [platform, setPlatform] = useState<SocialPlatform | null>(initialPreset?.platform ?? null)
   const userPresets = useExportPresets((s) => s.user)
   const [savingPreset, setSavingPreset] = useState<string | null>(null)
   /** Offline media found when Export was pressed (asks before exporting anyway). */
   const [offline, setOffline] = useState<MediaAsset[] | null>(null)
-  const [rangeMode, setRangeMode] = useState<RangeMode>(defaultMode)
+  const [rangeMode, setRangeMode] = useState<RangeMode>(initialPreset?.platform ? (marks ? 'marks' : 'all') : defaultMode)
   const [custom, setCustom] = useState({ start: 0, end: secs(duration) })
   const [resPreset, setResPreset] = useState<string>(() => (initialPreset ? resolutionChoiceFor(initialPreset) : 'project'))
   const [fileName, setFileName] = useState(project.name || 'Untitled')
@@ -178,6 +186,10 @@ function ExportDialogBody() {
   const [chaptersOn, setChaptersOn] = useState(true)
   const [batch, setBatch] = useState<'none' | 'clips' | 'markers'>('none')
 
+  /** Platform presets keep the footage's frame rate when it is faster than the project (59.94 fps phone clips stay smooth; capped at 60). */
+  function presetBasis(preset: ExportPreset) {
+    return preset.platform && sourceFps && sourceFps > project.settings.fps ? { ...project.settings, fps: sourceFps } : project.settings
+  }
   const kind = formatKind(settings.format)
   const patch = (p: Partial<ExportSettings>) => {
     setPresetId('')
@@ -186,11 +198,29 @@ function ExportDialogBody() {
   const choosePreset = (id: string) => {
     const preset = findPreset(id)
     setPresetId(preset ? id : '')
+    setPlatform(preset?.platform ?? null)
     if (!preset) return
-    setSettings((s) => applyExportPreset(s, preset, project.settings))
+    const next = applyExportPreset(settings, preset, presetBasis(preset))
+    setSettings(next)
     setResPreset(resolutionChoiceFor(preset))
-    setFpsChoice(preset.fps === 'project' ? 'project' : 'fixed')
+    if (preset.platform) {
+      // Platforms ignore subtitle tracks: captions go into the picture. Cover goes in as the thumbnail.
+      setCaptionMode('burned')
+      setEmbedCover(true)
+      setBatch('none')
+      // The whole video (or In/Out), not just the selected clip.
+      setRangeMode(marks ? 'marks' : 'all')
+      setFpsChoice(next.fps === project.settings.fps ? 'project' : next.fps === sourceFps ? 'source' : 'fixed')
+    } else setFpsChoice(preset.fps === 'project' ? 'project' : 'fixed')
   }
+  // The File menu can ask for a preset while the dialog is already open.
+  const presetRequest = useExport((s) => s.presetRequest)
+  useEffect(() => {
+    if (!presetRequest) return
+    const id = useExport.getState().takePresetRequest()
+    if (id && id !== presetId) choosePreset(id)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [presetRequest])
 
   // Keep image exports on the playhead by default, video/audio on the whole project.
   useEffect(() => {
@@ -242,6 +272,8 @@ function ExportDialogBody() {
     kind === 'video' && settings.rateControl === 'bitrate'
       ? (((settings.videoBitrateKbps + (settings.includeAudio ? settings.audioBitrateKbps : 0)) * 1000) / 8 / 1e6) * ((range.end - range.start) / 1e6)
       : null
+  const target = platform && kind === 'video' ? socialTarget(platform) : undefined
+  const checks = target ? socialChecks(project, final, target.id, { captionMode, estimatedBytes: estBytes }) : []
   const hwName = settings.videoCodec === 'hevc' ? 'hevc_videotoolbox' : settings.videoCodec === 'prores' ? 'prores_videotoolbox' : 'h264_videotoolbox'
   const hwAvailable = !!caps?.hardware.includes(hwName)
 
@@ -326,6 +358,21 @@ function ExportDialogBody() {
         {tab === 'settings' ? (
           <div className="export-dialog__body">
             <section className="export-section">
+              <div className="export-row export-platforms" role="group" aria-label="Export for">
+                <span>Export for</span>
+                {SOCIAL_TARGETS.map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    className={`btn btn--small${platform === t.id ? ' is-active' : ''}`}
+                    aria-pressed={platform === t.id}
+                    data-testid={`export-platform-${t.id}`}
+                    onClick={() => choosePreset(platform === t.id ? '' : t.presetId)}
+                  >
+                    {t.name}
+                  </button>
+                ))}
+              </div>
               <div className="export-row">
                 <span>Preset</span>
                 <select value={presetId} onChange={(e) => choosePreset(e.target.value)} data-testid="export-preset" aria-label="Export preset">
@@ -368,6 +415,34 @@ function ExportDialogBody() {
                 )}
               </div>
               {presetId && findPreset(presetId)?.description && <p className="export-summary">{findPreset(presetId)?.description}</p>}
+              {target && (
+                <div className="export-checks" data-testid="export-social-checks" data-platform={target.id}>
+                  <h4>Ready for {target.name}?</h4>
+                  <ul>
+                    {checks.map((c) => (
+                      <li key={c.id} className={`is-${c.level}`} data-check={c.id} data-level={c.level}>
+                        {c.level === 'ok' ? <CheckCircle2 size={13} /> : c.level === 'info' ? <Info size={13} /> : c.level === 'warn' ? <AlertTriangle size={13} /> : <XCircle size={13} />}
+                        <span>{c.text}</span>
+                        {c.fix === 'fit-captions' && (
+                          <button
+                            type="button"
+                            className="btn btn--small"
+                            data-testid="export-fit-captions"
+                            onClick={() => {
+                              const r = editorStore.getState().apply('Move captions into safe area', (p) => {
+                                fitCaptionsForPlatform(p, final, target.id)
+                              })
+                              if (!r.ok) toast(r.error, 'error')
+                            }}
+                          >
+                            Move captions up
+                          </button>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
               {savingPreset !== null && (
                 <form
                   className="export-row"
@@ -887,7 +962,7 @@ function ExportDialogBody() {
                 Close
               </button>
               <button className="btn btn--primary" onClick={() => void start()} disabled={busy || problems.length > 0} data-testid="export-start">
-                <Play size={13} /> {jobs.length ? 'Add to queue…' : 'Export…'}
+                <Play size={13} /> {jobs.length ? 'Add to queue…' : target ? `Export for ${target.name}…` : 'Export…'}
               </button>
             </footer>
           </div>

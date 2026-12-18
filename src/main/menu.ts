@@ -133,6 +133,8 @@ export function buildMenu(getWindow: () => BrowserWindow | null): void {
         { label: 'Versions…', click: send('projectVersions') },
         { label: 'Cover…', click: send('editCover') },
         { label: 'Export…', accelerator: 'CmdOrCtrl+E', click: send('export') },
+        { label: 'Export for Instagram Reels…', click: send('exportReels') },
+        { label: 'Export for TikTok…', click: send('exportTiktok') },
         ...(isMac ? [] : ([{ type: 'separator' }, { role: 'quit' }] as MenuItemConstructorOptions[]))
       ]
     },
