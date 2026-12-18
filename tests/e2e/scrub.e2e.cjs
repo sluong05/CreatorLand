@@ -14,9 +14,10 @@
  *  - after the drag stops, the exact frame under the playhead comes up.
  * Logs the numbers (also with the keyframe cache turned off) as a benchmark.
  *
- * Files: 1080p60 H.264 with a 2 s GOP (everywhere), and an iPhone-like 4K
- * HEVC Main10 HLG file (open GOP, negative composition offsets) that only
- * decodes where the platform has an HEVC decoder (the macOS runner).
+ * Files: 1080p60 H.264 with a 2 s GOP (everywhere); iPhone-like HEVC (open GOP,
+ * negative composition offsets) as 1080p Main10 HLG and as 4K, which only decode
+ * where the platform has an HEVC decoder (the macOS runner must decode the HLG one;
+ * it refused 4K Main10, so the 4K file is 8-bit).
  *
  * Usage: npm run build && xvfb-run -a node tests/e2e/scrub.e2e.cjs
  */
@@ -63,9 +64,15 @@ function makeSource({ name, w, h, fps, dur, codec, extra = [], hlg = false, ipho
 
 const variants = [
   { name: 'h264-1080p60-gop2s.mp4', w: 1920, h: 1080, fps: 60, dur: 8, codec: 'libx264', extra: ['-g', '120', '-bf', '2'] },
+  // Steven's iPhone format: HEVC Main10 HLG, open GOP (a keyframe every 56 frames), negative ctts.
   {
-    name: 'iphone-4k60-hevc-hlg.mov', w: 3840, h: 2160, fps: 60, dur: 8, codec: 'libx265', hlg: true, iphone: true,
+    name: 'iphone-1080p60-hevc-hlg.mov', w: 1920, h: 1080, fps: 60, dur: 8, codec: 'libx265', hlg: true, iphone: true, hevc: true,
     extra: ['-tag:v', 'hvc1', '-profile:v', 'main10', '-x265-params', 'keyint=56:min-keyint=56:open-gop=1:bframes=3:log-level=error']
+  },
+  // 4K HEVC (8-bit: the macOS runner refused 4K Main10 with 'no supported streams').
+  {
+    name: 'hevc-4k60.mov', w: 3840, h: 2160, fps: 60, dur: 8, codec: 'libx265', iphone: true, hevc: true,
+    extra: ['-tag:v', 'hvc1', '-x265-params', 'keyint=56:min-keyint=56:open-gop=1:bframes=3:log-level=error']
   }
 ]
 
@@ -159,6 +166,7 @@ function drag(win, fps, from, to, ms) {
     }
   }
   const results = {}
+  const notDecodable = new Set()
   for (const scrubOff of [false, true]) {
     const { app, win } = await launch(scrubOff)
     const errors = []
@@ -176,7 +184,7 @@ function drag(win, fps, from, to, ms) {
           return bit(10) && !bit(11) ? 'yes' : null
         }, BARS, { timeout: 30000 }).then((h) => h.jsonValue()).catch(() => 'no')
         if (decodable !== 'yes') {
-          if (process.platform === 'darwin') {
+          if (process.platform === 'darwin' && v.name === 'iphone-1080p60-hevc-hlg.mov') {
             const why = await win.evaluate((BARS) => {
               const cv = document.querySelector('[data-testid="preview-canvas"]')
               const row = cv.getContext('2d').getImageData(0, Math.max(1, Math.round(cv.height * 0.025)), cv.width, 1).data
@@ -187,6 +195,7 @@ function drag(win, fps, from, to, ms) {
             await win.screenshot({ path: F('hevc-fail.png') })
             throw new Error(`${v.name}: HEVC should decode on macOS: ${JSON.stringify(why)}`)
           }
+          notDecodable.add(v.name)
           log(`${v.name}: no decoder for it here, skipped`)
           continue
         }
