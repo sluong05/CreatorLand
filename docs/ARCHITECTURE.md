@@ -301,6 +301,16 @@ resolveFrame (core) ──► FrameRenderer (features/preview/render/frameRender
   new optional mask fields filled on load (`migrations.ts` fillOptionalDefaults, no schema bump).
 - `FrameRenderer.drawLive(ctx, project, t, scale, playing)`: preview. Syncs decoders to `t`
   (`core/playback/videoSync.ts`: rate nudges while playing, exact seeks while paused) and draws.
+- Scrubbing (paused, playhead moving): `VideoPool.sync` lets a running seek land instead of
+  replacing it (`decideVideoSync` + `seekAgeMs`, `MAX_SEEK_WAIT_MS`) and waits for its frame to be
+  presented before seeking on; while a seek is on its way the element has no drawable frame
+  (readyState drops to HAVE_METADATA), so `FrameRenderer.pickScrubFrames` draws whichever is closest to
+  the wanted time: the element, the pool's copy of its last paused frame (`VideoPool.heldFrame`, ≤1280 px)
+  or a cached keyframe (`ScrubFrameCache`, `features/preview/render/scrubFrames.ts`: WebCodecs decodes
+  the keyframes of MP4/MOV files around the playhead while paused, ≤960 px copies, 384 MB cap; pure
+  choices in `core/playback/scrubFrames.ts`). Once the exact frame is there (`settledAt`) nothing
+  changes from before. localStorage `creatorland.preview.scrubFramesOff=1` turns the keyframe cache off.
+  e2e `scrub.e2e.cjs` (iPhone-style 4K HEVC HLG on the macOS runner).
 - `FrameRenderer.renderExact(ctx, project, t, scale)`: **export / frame grabs.** Awaits exact
   seeks of every video layer and image decodes, then draws. Output equals the paused preview.
   `createExportRenderer(project, scale, { sequentialVideo })` wraps it: `await r.renderAt(project, t)`
@@ -456,6 +466,10 @@ worker window (#export-worker=<id>, same renderer bundle) ◄──┘
        → finish ────────────────────────────────────────────► close stdin, wait, record history
 ```
 
+- Background export (EX-018): `start` takes a snapshot of the project; the dialog closes back to
+  the editor (toolbar `ExportChip` shows progress and opens the queue; `notify.ts` reports the end).
+  The worker window's renderer process and every export FFmpeg run below normal priority
+  (`main/export/priority.ts`), so editing during an export goes first. e2e `bgexport.e2e.cjs`.
 - Fast path ("direct render", `core/export/directPlan.ts` + `main/export/direct.ts`): after the
   audio mix the worker resolves every output frame and asks `planDirect` whether the timeline is
   "plain full-frame footage cuts (speed 1, or a held/frozen frame) or background gaps, with only

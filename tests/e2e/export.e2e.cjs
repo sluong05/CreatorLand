@@ -149,7 +149,10 @@ const px = (buf, w, x, y) => Array.from(buf.subarray((y * w + x) * 4, (y * w + x
   outName = path.join(OUT, 'movie.mp4')
   await setSaveTarget(outName)
   await win.click('[data-testid="export-start"]')
-  await win.waitForSelector('[data-testid="export-queue-tab"][aria-selected="true"]')
+  // The export runs in the background: the dialog closes, the queue is one click away.
+  await win.waitForSelector('[data-testid="export-dialog"]', { state: 'detached' })
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('menu:command', 'export'))
+  await win.click('[data-testid="export-queue-tab"]')
   const sawProgress = await win.waitForSelector('[data-testid="export-job"]', { timeout: 10000 }).then(() => true)
   const mp4 = await waitJob('movie.mp4')
   assert.equal(mp4.state, 'done', `mp4 export: ${mp4.error}`)

@@ -208,7 +208,7 @@ const S = (s) => Math.round(s * 1_000_000)
   assert.equal(job.state, 'done', job.error)
   const frames = Number(execFileSync(fp, ['-v', 'error', '-select_streams', 'v:0', '-count_frames', '-show_entries', 'stream=nb_read_frames', '-of', 'csv=p=0', out]).toString().trim())
   assert.equal(frames, 90, 'exactly 3 s at 30 fps')
-  await win.click('[data-testid="export-dialog"] button.export-close')
+  // Starting an export goes back to the editor (it runs in the background).
   await win.waitForSelector('[data-testid="export-dialog"]', { state: 'detached' })
   log('range export ok', frames, 'frames')
 
