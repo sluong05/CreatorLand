@@ -533,6 +533,10 @@ export function runMenuCommand(cmd: MenuCommand): void {
     case 'uiZoomOut':
     case 'uiZoomReset':
       return stepUiScale(cmd)
+    case 'exportReels':
+    case 'exportTiktok':
+      if (useSession.getState().view === 'editor') useExport.getState().show('settings', cmd === 'exportReels' ? 'builtin:instagram-reels' : 'builtin:tiktok')
+      return
     default:
       // The menu accelerator and the keyboard handler saw the same press: run it once (KB-039).
       if (isEchoOfKey(cmd)) return

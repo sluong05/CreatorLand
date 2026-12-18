@@ -239,6 +239,8 @@ export type MenuCommand =
   | 'openProject'
   | 'import'
   | 'export'
+  | 'exportReels'
+  | 'exportTiktok'
   | 'settings'
   | 'importFolder'
   | 'projectVersions'
