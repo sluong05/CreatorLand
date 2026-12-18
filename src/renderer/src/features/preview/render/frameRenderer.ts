@@ -91,6 +91,10 @@ function revKey(clipId: string): string {
 /** Sequential decoders not used for this many rendered frames are closed. */
 const SEQ_IDLE_FRAMES = 30
 
+/** While paused frames wait for their exact seek, re-check this often (ms), for at most this long. */
+const SCRUB_POLL_MS = 50
+const SCRUB_POLL_FOR_MS = 5000
+
 /** Pre-roll window for clips about to start during playback. */
 const PREROLL: Micros = 1_500_000
 
@@ -121,6 +125,10 @@ export class FrameRenderer {
   private scrubLive = new Map<string, { image: ImageBitmap | HTMLCanvasElement; width: number; height: number }>()
   /** The last live frame had a clip still waiting for its exact frame (new copies are worth a redraw). */
   private scrubWaiting = false
+  /** Since when (performance.now) the live frame has been waiting for exact frames, and a pending re-check. */
+  private scrubWaitSince = 0
+  private scrubWaitKey = ''
+  private scrubPoll: ReturnType<typeof setTimeout> | null = null
 
   constructor(opts: FrameRendererOptions) {
     this.opts = opts
@@ -362,6 +370,22 @@ export class FrameRenderer {
         sc!.noteHit()
       }
       if (best) this.scrubLive.set(r.clipId, { image: best.image, width: best.width, height: best.height })
+    }
+    // Still waiting: check again shortly, so the next seek is issued and the exact frame drawn even
+    // if no element event arrives (a redraw only happens when something changes). Bounded, in case
+    // a frame never settles.
+    const now = performance.now()
+    const key = reqs.map((r) => `${r.clipId}@${r.sourceTime}`).join(',')
+    if (!this.scrubWaiting) this.scrubWaitSince = 0
+    else {
+      if (!this.scrubWaitSince || key !== this.scrubWaitKey) this.scrubWaitSince = now
+      this.scrubWaitKey = key
+      if (now - this.scrubWaitSince < SCRUB_POLL_FOR_MS && !this.scrubPoll) {
+        this.scrubPoll = setTimeout(() => {
+          this.scrubPoll = null
+          this.opts.onInvalidate?.()
+        }, SCRUB_POLL_MS)
+      }
     }
   }
 
@@ -612,6 +636,7 @@ export class FrameRenderer {
   dispose(): void {
     this.scrub?.dispose()
     this.scrub = null
+    if (this.scrubPoll) clearTimeout(this.scrubPoll)
     for (const e of this.seq.values()) this.closeSeq(e)
     this.seq.clear()
     this.scratch.clear()
