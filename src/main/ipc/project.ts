@@ -265,8 +265,8 @@ export function registerProjectIpc(): void {
     IPC.projectAutosave,
     wrap(async (project: unknown, path: unknown) => {
       const pr = requireProject(project)
-      await autosave.write(pr, typeof path === 'string' && isProjectPath(path) ? normalize(path) : null)
-      await versionStore().record(pr, 'autosave').catch((err) => console.warn('[versions]', err))
+      const wrote = await autosave.write(pr, typeof path === 'string' && isProjectPath(path) ? normalize(path) : null)
+      if (wrote) await versionStore().record(pr, 'autosave').catch((err) => console.warn('[versions]', err))
     })
   )
   ipcMain.handle(

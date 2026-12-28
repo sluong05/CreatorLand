@@ -350,6 +350,7 @@ export function HomeScreen() {
                 <div key={s.projectId} className="home__recovery-item">
                   <span>
                     “{s.name}” · {timeAgo(s.savedAt)}
+                    {s.fromPrevious ? ' (the last few seconds could not be read)' : ''}
                   </span>
                   <button type="button" className="btn btn--primary btn--small" onClick={() => void recoverProject(s.projectId)}>
                     Recover

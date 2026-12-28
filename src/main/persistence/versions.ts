@@ -9,13 +9,14 @@
  * unsaved copy (new id, "(version …)" name).
  */
 import { createHash } from 'node:crypto'
-import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, readdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { gunzipSync, gzipSync } from 'node:zlib'
 import { migrateProject } from '../../core/model/migrations'
 import { projectDuration } from '../../core/model/queries'
 import type { Project } from '../../core/model/types'
 import { validateProject } from '../../core/model/validate'
+import { KeyedQueue, writeFileAtomic } from './durableFs'
 
 export interface ProjectVersion {
   /** Snapshot id = its time in ms since the epoch (as a string). */
@@ -57,6 +58,7 @@ export function sanitizePolicy(p: Partial<VersionPolicy> | null | undefined, bas
 
 export class VersionStore {
   private last = new Map<string, { at: number; hash: string }>()
+  private queue = new KeyedQueue()
   policy: VersionPolicy
 
   constructor(
@@ -83,7 +85,12 @@ export class VersionStore {
    * Maybe write a snapshot. Skipped when nothing changed since the last snapshot,
    * or one was written less than `intervalMs` ago in this session. Returns the new id or null.
    */
-  async record(project: Project, reason: ProjectVersion['reason']): Promise<string | null> {
+  record(project: Project, reason: ProjectVersion['reason']): Promise<string | null> {
+    // One at a time per project: a save and an autosave arriving together can't both pass the interval check.
+    return this.queue.run(project.id, () => this.recordNow(project, reason))
+  }
+
+  private async recordNow(project: Project, reason: ProjectVersion['reason']): Promise<string | null> {
     const hash = contentHash(project)
     const prev = this.last.get(project.id)
     const t = this.now()
@@ -115,8 +122,7 @@ export class VersionStore {
       reason
     }
     const file = join(dir, `${id}.json.gz`)
-    await writeFile(`${file}.tmp`, gzipSync(Buffer.from(JSON.stringify({ meta: { ...meta, hash }, project }), 'utf8')))
-    await rename(`${file}.tmp`, file)
+    await writeFileAtomic(file, gzipSync(Buffer.from(JSON.stringify({ meta: { ...meta, hash }, project }), 'utf8')))
     this.last.set(project.id, { at: t, hash })
     await this.prune(project.id)
     return id

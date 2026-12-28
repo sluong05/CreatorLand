@@ -63,10 +63,32 @@ function createWindow(): void {
   })
   trackWindowState(mainWindow)
   mainWindow.on('closed', () => (mainWindow = null))
+  watchForRendererCrash(mainWindow)
 
   const devUrl = process.env['ELECTRON_RENDERER_URL']
   if (!app.isPackaged && devUrl) void mainWindow.loadURL(devUrl)
   else void mainWindow.loadFile(join(__dirname, '../renderer/index.html'))
+}
+
+/**
+ * If the editor's renderer crashes (out of memory on a huge project, a GPU
+ * driver fault), the window would stay blank. Reload it instead: the dashboard
+ * then offers the crash-recovery snapshot, written at most a few seconds before.
+ * Gives up after 3 crashes in a minute, so a crash on startup can't loop.
+ */
+function watchForRendererCrash(win: BrowserWindow): void {
+  const crashes: number[] = []
+  win.webContents.on('render-process-gone', (_e, details) => {
+    if (details.reason === 'clean-exit' || win.isDestroyed()) return
+    const now = Date.now()
+    crashes.push(now)
+    while (crashes.length && now - crashes[0] > 60_000) crashes.shift()
+    console.error(`[main] editor renderer stopped (${details.reason}, exit code ${details.exitCode})`)
+    if (crashes.length > 3) return
+    setTimeout(() => {
+      if (!win.isDestroyed()) win.webContents.reload()
+    }, 250)
+  })
 }
 
 const gotLock = app.requestSingleInstanceLock()
