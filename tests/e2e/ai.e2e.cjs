@@ -104,6 +104,24 @@ const log = (...a) => console.log('STEP', ...a)
   await win.screenshot({ path: path.join(SP, '02-captions.png') })
   log('auto captions ok')
 
+  // ---- One press: select the clip, Ctrl/Cmd+P -> short captions in the Classic look, replacing the old ones; one undo step.
+  await selectVideo()
+  await win.evaluate(() => document.activeElement?.blur())
+  await win.keyboard.press(process.platform === 'darwin' ? 'Meta+P' : 'Control+P')
+  await win.waitForFunction(() => Object.values(window.__clPreview.editor.getState().project.clips).some((c) => c.type === 'text' && c.text.fontFamily === 'Montserrat'), null, { timeout: 30000 })
+  s = await state()
+  const quick = s.clips.filter((c) => c.type === 'text').sort((a, b) => a.start - b.start)
+  assert.deepEqual(quick.map((c) => c.text.content), ['Test caption 1.', 'Test caption 2.'], 'quick captions replaced the old ones')
+  for (const c of quick) {
+    assert.ok(c.text.stroke.enabled && !c.text.background.enabled && c.text.wordStyle.animation === 'none', 'white text, black outline, no box')
+    assert.equal(c.visual.transform.y, 0.84, 'wide video: lower position')
+  }
+  await win.screenshot({ path: path.join(SP, '02b-quick-captions.png') })
+  await P(() => window.__clPreview.editor.getState().undo())
+  s = await state()
+  assert.notEqual(s.clips.find((c) => c.type === 'text').text.fontFamily, 'Montserrat', 'one undo brings the earlier captions back')
+  log('quick captions shortcut ok')
+
   // ---- Text to speech at the playhead, and for a selected caption.
   await win.fill('[data-testid="ai-tts-text"]', 'Game, set and match!')
   await win.selectOption('[data-testid="ai-voice"]', 'Daniel')

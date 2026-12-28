@@ -58,11 +58,16 @@ export interface CueOptions {
   keepAnnotations?: boolean
   /** Max words on one caption (default: no limit). "Short" captions use 1-3. */
   maxWords?: number
+  /**
+   * With `maxWords` and word timing: avoid captions of fewer words than this by
+   * borrowing from (or joining) the caption before, inside the same phrase.
+   */
+  minWords?: number
 }
 
 /** Caption length presets offered when generating or re-splitting captions. */
 export const CAPTION_LENGTHS: { id: string; label: string; opts: CueOptions }[] = [
-  { id: 'short', label: 'Short (1-3 words)', opts: { maxWords: 3, maxChars: 20 } },
+  { id: 'short', label: 'Short (2-3 words)', opts: { maxWords: 3, minWords: 2, maxChars: 20 } },
   { id: 'medium', label: 'Medium (about 24 characters)', opts: { maxChars: 24 } },
   { id: 'standard', label: 'Standard (about 42 characters)', opts: { maxChars: 42 } }
 ]
@@ -72,6 +77,15 @@ export function cueOptionsFor(lengthId: string, maxChars?: number | null): CueOp
   const base = CAPTION_LENGTHS.find((l) => l.id === lengthId)?.opts ?? CAPTION_LENGTHS[2].opts
   if (maxChars != null && Number.isFinite(maxChars)) return { ...base, maxChars: Math.round(Math.min(120, Math.max(8, maxChars))) }
   return { ...base }
+}
+
+/**
+ * Where one-press captions sit and how big they are: around the bottom third
+ * of a vertical video (above the caption block of short-video apps), lower on
+ * wide and square ones. `y` is the caption's centre, both are canvas fractions.
+ */
+export function quickCaptionLayout(size: { width: number; height: number }): { y: number; fontSize: number } {
+  return size.height > size.width ? { y: 0.7, fontSize: 0.036 } : { y: 0.84, fontSize: 0.06 }
 }
 
 /** Whisper writes these for silence/noise. */
@@ -164,9 +178,22 @@ export function wordsToCues(segments: readonly SpeechSegment[], totalSeconds: nu
   ).sort((a, b) => a.start - b.start)
   const out: SecondsCue[] = []
   let cur: SpeechWord[] = []
+  /** The caption being built continues the phrase of the one before (no pause or sentence end between them). */
+  let continues = false
+  const cueOf = (words: SpeechWord[]): SecondsCue => ({ start: words[0].start, end: words[words.length - 1].end, text: words.map((w) => w.text).join(' '), words })
   const flush = () => {
     if (!cur.length) return
-    out.push({ start: cur[0].start, end: cur[cur.length - 1].end, text: cur.map((w) => w.text).join(' '), words: cur })
+    const prev = out[out.length - 1]?.words
+    const need = (opts.minWords ?? 1) - cur.length
+    // "how to serve / better" -> "how to / serve better": no lone word on screen when its phrase can spare one.
+    if (continues && prev && need > 0 && prev.length - need >= (opts.minWords ?? 1)) {
+      const moved = [...prev.slice(-need), ...cur]
+      if (moved.map((w) => w.text).join(' ').length <= maxChars) {
+        out[out.length - 1] = cueOf(prev.slice(0, -need))
+        cur = moved
+      }
+    }
+    out.push(cueOf(cur))
     cur = []
   }
   for (const w of all) {
@@ -176,7 +203,10 @@ export function wordsToCues(segments: readonly SpeechSegment[], totalSeconds: nu
       const pause = w.start - last.end > 0.6
       const sentence = /[.!?…]$/.test(last.text) && len > maxChars * 0.4
       const full = !!opts.maxWords && cur.length >= opts.maxWords
-      if (len > maxChars || w.end - cur[0].start > maxSeconds || pause || sentence || full) flush()
+      if (len > maxChars || w.end - cur[0].start > maxSeconds || pause || sentence || full) {
+        flush()
+        continues = !pause && !/[.!?…]$/.test(last.text)
+      }
     }
     cur.push(w)
   }
@@ -292,7 +322,7 @@ export const CAPTION_LANGUAGES: { code: string; label: string }[] = [
  * timeline: one editable text clip per cue in the subtitle style, so they can
  * be restyled together, edited in the subtitle tools and exported as SRT.
  */
-export function insertCaptionTrack(p: Project, cues: readonly CaptionCue[], name = 'Captions', style?: CaptionStylePreset | null): { trackId: Id; clipIds: Id[] } {
+export function insertCaptionTrack(p: Project, cues: readonly CaptionCue[], name = 'Captions', style?: CaptionStylePreset | null, layout?: { y: number; fontSize: number }): { trackId: Id; clipIds: Id[] } {
   const usable = cues.filter((c) => c.text.trim())
   if (!usable.length) throw new TimelineError('No speech was found')
   const r = importSubtitleCues(p, usable, { name })
@@ -307,6 +337,10 @@ export function insertCaptionTrack(p: Project, cues: readonly CaptionCue[], name
       : []
     clip.text.words = words.length === contentWords(clip.text.content).length ? words : estimateWords(clip.text.content, 0, clip.duration)
     if (style) applyCaptionStyle(clip.text, style)
+    if (layout) {
+      clip.visual.transform.y = layout.y
+      clip.text.fontSize = layout.fontSize
+    }
   }
   return { trackId: r.trackId, clipIds: r.clipIds }
 }

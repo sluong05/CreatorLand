@@ -7,8 +7,8 @@
 import { replaceSpeech, speechHash, staleSpeech } from '@core/text/speechLink'
 import { setVoiceEffect } from '../audio/AudioEffectsSections'
 import { create } from 'zustand'
-import { cueOptionsFor, cuesForClip, insertCaptionTrack, segmentsToCues, type CaptionCue } from '@core/ai/captions'
-import { CAPTION_STYLE_PRESETS, defaultWordStyle, type CaptionStylePreset } from '@core/text/words'
+import { cueOptionsFor, cuesForClip, insertCaptionTrack, quickCaptionLayout, segmentsToCues, type CaptionCue } from '@core/ai/captions'
+import { CAPTION_STYLE_PRESETS, QUICK_CAPTION_STYLE, defaultWordStyle, type CaptionStylePreset } from '@core/text/words'
 import { clearCaptionsInRange } from '@core/text/captionTools'
 import { useTextStyles } from '../text/textStyles'
 import { applyReframe, planReframe } from '@core/ai/reframe'
@@ -22,7 +22,7 @@ import { cutoutSpanFor } from '@core/ai/cutout'
 import { replaceClipMedia } from '@core/timeline/replaceMedia'
 import type { AiJob, AiJobResult, AiJobSpec, AiModelId, AiStatus, CutoutSubject, InpaintStroke, ModelVerifyResult, Photo3dMotion, SourceSpan, TtsVoice, UpscaleFactor, VoicePresetId } from '@shared/ai'
 import { editorStore } from '../../state/editor'
-import { toast } from '../../state/ui'
+import { toast, useUi } from '../../state/ui'
 import { api } from '../../platform/api'
 import { importPaths } from '../library/importMedia'
 import { pcmStore } from '../audio/pcmStore'
@@ -204,7 +204,7 @@ export function captionScope(): { count: number; selected: boolean } {
 // Auto captions
 // ---------------------------------------------------------------------------
 
-export async function generateCaptions(opts: { modelId: AiModelId; language?: string; translate?: boolean; styleId?: string; length?: string; maxChars?: number | null; replace?: boolean; verbatim?: boolean }): Promise<void> {
+export async function generateCaptions(opts: { modelId: AiModelId; language?: string; translate?: boolean; styleId?: string; length?: string; maxChars?: number | null; replace?: boolean; verbatim?: boolean; quick?: boolean }): Promise<void> {
   const targets = audibleTargets()
   if (!targets.length) {
     toast('Add a video or audio clip with sound first (or select the clips to caption)', 'error')
@@ -227,7 +227,7 @@ export async function generateCaptions(opts: { modelId: AiModelId; language?: st
   const res = st.apply('Auto captions', (p) => {
     // TX-035: regenerating replaces the old captions in the same span (same undo step).
     if (opts.replace) clearCaptionsInRange(p, span)
-    return insertCaptionTrack(p, cues, 'Captions', style)
+    return insertCaptionTrack(p, cues, 'Captions', style, opts.quick ? quickCaptionLayout(p.settings) : undefined)
   })
   if (res.ok) {
     st.select(res.value.clipIds.slice(0, 1))
@@ -266,6 +266,30 @@ export async function translateCaptions(opts: { trackId: Id; modelId: AiModelId;
   }
   toast(`Added ${res.value.clipIds.length} translated captions on a new track.`, 'success')
   return true
+}
+
+let quickRunning = false
+
+/**
+ * One-press captions (⌘P): transcribe the selected clips (or everything with
+ * sound) into 2-3 word captions in the Classic look near the bottom third.
+ * Shows the AI tab, where the job's progress and the speech models live.
+ */
+export async function quickCaptions(): Promise<void> {
+  if (quickRunning) return toast('Captions are already being made')
+  if (!audibleTargets().length) return toast('Add a video or audio clip with sound first', 'error')
+  quickRunning = true
+  try {
+    useUi.getState().setLibraryTab('ai')
+    if (!useAi.getState().status) await refreshStatus()
+    const speech = (useAi.getState().status?.models ?? []).filter((m) => m.purpose === 'speech' && m.installed)
+    const model = speech.find((m) => m.id === 'whisper-base') ?? speech[0]
+    if (!model) return toast('Download a speech model in the AI tab first (Whisper Base is a good start), then press the shortcut again', 'error')
+    toast('Making captions…')
+    await generateCaptions({ modelId: model.id, styleId: QUICK_CAPTION_STYLE, length: 'short', replace: true, quick: true })
+  } finally {
+    quickRunning = false
+  }
 }
 
 /** A built-in caption style, or one the user saved (`user:<id>`, TP-013). */

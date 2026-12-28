@@ -29,7 +29,7 @@ import { deleteSelectedKeyframes } from '../features/keyframes/keyframeState'
 import { copyAttributes, requestPasteAttributes } from '../features/attributes/attributesState'
 import { applySelectedTransitionToAll, removeSelectedTransition } from '../features/timeline/transitionActions'
 import { removeSilencesCommand, splitScenesCommand } from '../features/smartcut/smartCutActions'
-import { photo3dSelection, upscaleSelection } from '../features/ai/aiActions'
+import { photo3dSelection, quickCaptions, upscaleSelection } from '../features/ai/aiActions'
 import { openRemoveObject } from '../features/ai/RemoveObjectDialog'
 import { isColorClip, runAutoAdjust } from '../features/color/colorActions'
 import { goHome, newProject, openProject, packageProject, saveAsTemplate, saveProject, saveProjectAs, useSession } from '../state/session'
@@ -223,7 +223,8 @@ export const commandLabels: Record<CommandId, string> = {
   ...timeline4aCommandLabels,
   upscaleClip: 'Upscale selected clip 2× (AI)',
   removeObject: 'Remove object from selected clip (AI)…',
-  photo3d: 'Make 3D photo from selected photo (AI)'
+  photo3d: 'Make 3D photo from selected photo (AI)',
+  quickCaptions: 'Generate captions (2-3 words, Classic style)'
 }
 
 /** Opens the cover designer (features/cover/CoverDialog.tsx). */
@@ -475,6 +476,8 @@ export function runCommand(cmd: CommandId): void {
       return openRemoveObject()
     case 'photo3d':
       return void photo3dSelection('push-in')
+    case 'quickCaptions':
+      return void quickCaptions()
   }
 }
 
