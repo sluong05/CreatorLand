@@ -155,7 +155,7 @@ function drag(win, fps, from, to, ms) {
     const pics = after.filter(([n]) => n != null)
     const distinct = new Set(pics.map(([n]) => n)).size
     const meanErr = pics.length ? pics.reduce((s, [n, w]) => s + Math.abs(n - w), 0) / pics.length : Infinity
-    return { rafs: shown.length, firstPic, blanks, distinct, meanErrFrames: +meanErr.toFixed(1), settleMs, dbg: window.__clPreview.debug() }
+    return { rafs: shown.length, firstPic, blanks, distinct, meanErrFrames: +meanErr.toFixed(1), settleMs, want, finalShown: read(), dbg: window.__clPreview.debug() }
   }, [fps, from, to, ms, BARS])
 }
 
@@ -208,13 +208,13 @@ function drag(win, fps, from, to, ms) {
         const { dbg } = r
         delete r.dbg
         const label = `${v.name} (keyframe cache ${scrubOff ? 'off' : 'on'})`
-        log(label, JSON.stringify({ ...r, seeks: dbg.seeks, scrub: dbg.scrub }))
+        log(label, JSON.stringify({ ...r, want: undefined, finalShown: undefined, seeks: dbg.seeks, scrub: dbg.scrub }))
         results[label] = r
         assert.ok(r.firstPic >= 0 && r.firstPic <= 3, `${label}: a picture from the start of the drag (first at ${r.firstPic})`)
         // The old player was blank on nearly every redraw of such a drag; allow a stray black frame
         // (a seek reported done before its picture arrived) on slow 2-core CI runners.
         assert.ok(r.blanks <= Math.max(1, Math.floor(r.rafs / 10)), `${label}: the player doesn't go blank while dragging (${r.blanks} of ${r.rafs} redraws)`)
-        assert.ok(r.settleMs >= 0, `${label}: the exact frame shows after the drag`)
+        assert.ok(r.settleMs >= 0, `${label}: the exact frame shows after the drag (wanted ${r.want}, showing ${r.finalShown}; decoders ${JSON.stringify(dbg.pool)})`)
         if (!scrubOff) {
           assert.ok(dbg.scrub && dbg.scrub.decoded > 0 && dbg.scrub.hits > 0, `${label}: keyframe copies decoded and shown (${JSON.stringify(dbg.scrub)})`)
           assert.ok(r.distinct >= 4, `${label}: several different frames during the drag (${r.distinct})`)

@@ -228,12 +228,21 @@ const GIF_LEVEL = (i) => 20 + 22 * i
   assert.ok(thumbsBefore > 0, 'posters/thumbnails were cached')
   await win.click('[data-testid="cache-clear-thumbnails"]')
   await win.waitForFunction(() => Number(document.querySelector('[data-testid="cache-size-thumbnails"]')?.getAttribute('data-bytes')) === 0, null, { timeout: 10000 }).catch(() => undefined)
+  const oldProxy = (await media()).find((m) => m.name === 'big.mp4').proxyPath
   await win.click('[data-testid="cache-clear-proxies"]')
+  // The clear is async: wait until the old proxy is gone (file deleted) before looking for the new one,
+  // or the project's not-yet-cleared proxyPath reads as "regenerated" while its file is already deleted.
+  for (let i = 0; i < 100 && fs.existsSync(oldProxy); i++) await new Promise((r) => setTimeout(r, 100))
+  assert.ok(!fs.existsSync(oldProxy), 'proxy file cleared')
   await win.keyboard.press('Escape')
   // In-use items come back: the proxy is queued again and the library poster / clip thumbnails regenerate.
-  await win.waitForFunction(() => Object.values(window.__clPreview.editor.getState().project.media).some((m) => m.name === 'big.mp4' && m.proxyPath), null, { timeout: 60000 })
-  const proxyFile = (await media()).find((m) => m.name === 'big.mp4').proxyPath
-  assert.ok(fs.existsSync(proxyFile), 'proxy regenerated on disk')
+  let proxyFile = null
+  for (let i = 0; i < 240 && !proxyFile; i++) {
+    const p = (await media()).find((m) => m.name === 'big.mp4').proxyPath
+    if (p && fs.existsSync(p)) proxyFile = p
+    else await new Promise((r) => setTimeout(r, 250))
+  }
+  assert.ok(proxyFile, 'proxy regenerated on disk')
   await win.waitForFunction(() => document.querySelector('.media-card__poster') !== null, null, { timeout: 20000 })
   const thumbsDir = path.join(F('cache'), 'thumbs')
   const postersDir = path.join(F('cache'), 'posters')
