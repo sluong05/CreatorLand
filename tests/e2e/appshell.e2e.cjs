@@ -170,6 +170,8 @@ const GIF_LEVEL = (i) => 20 + 22 * i
   assert.equal((await media()).find((m) => m.name === 'gone2.png').missing, true, 'marked missing')
   await win.click('[data-testid="export-offline-anyway"]')
   await win.waitForSelector('[data-testid="export-offline"]', { state: 'detached' })
+  // The save dialog was cancelled, so no export started and the dialog stays open.
+  await win.waitForSelector('[data-testid="export-dialog"]')
   log('offline media check ok')
 
   // ---------------------------------------------------------------- Export presets (EX-019)

@@ -39,6 +39,8 @@ jobs:
           GPU_BENCH: '1'
       # Every exported frame of a 9:16 follow-cam edit, incl. iPhone-style HEVC (open GOP) on VideoToolbox.
       - run: node tests/e2e/followcamexport.e2e.cjs
+      # Scrubbing iPhone-style 4K HEVC HDR footage (VideoToolbox): no blank frames while dragging, timings logged.
+      - run: node tests/e2e/scrub.e2e.cjs
       # Blur/glow passes on the Mac GPU (Metal via ANGLE) must match the CPU fallback.
       - run: node tests/e2e/blur.e2e.cjs
         env:

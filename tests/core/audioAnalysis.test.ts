@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { detectBeats } from '@core/audio/beats'
+import { MIN_BEAT_CLARITY, detectBeats } from '@core/audio/beats'
 import { findOffset, syncEnvelope } from '@core/audio/sync'
 import { stretchConstant, stretchVariable } from '@core/audio/timeStretch'
 
@@ -73,6 +73,17 @@ describe('beat detection', () => {
     const dbTimes = res.downbeats.map((i) => res.beats[i])
     const onAccent = dbTimes.filter((t) => Math.abs(((t - 0.25 + 0.05) % 2) - 0.05) < 0.05).length
     expect(onAccent / dbTimes.length).toBeGreaterThan(0.8)
+    expect(res.clarity).toBeGreaterThan(MIN_BEAT_CLARITY)
+  })
+  it('a steady tone or plain noise has no clear pulse', () => {
+    const sr = 22050
+    const tone = new Float32Array(sr * 8)
+    for (let i = 0; i < tone.length; i++) tone[i] = 0.5 * Math.sin((2 * Math.PI * 220 * i) / sr)
+    expect(detectBeats(tone, sr).clarity).toBeLessThan(MIN_BEAT_CLARITY)
+    const noise = new Float32Array(sr * 8)
+    const r = rng(7)
+    for (let i = 0; i < noise.length; i++) noise[i] = 0.1 * r()
+    expect(detectBeats(noise, sr).clarity).toBeLessThan(MIN_BEAT_CLARITY)
   })
   it('silence yields no beats', () => {
     expect(detectBeats(new Float32Array(22050), 22050).beats).toEqual([])

@@ -523,7 +523,7 @@ function makeTestFont() {
   const shots = [...(await addMedia('green.mp4', 3)), ...(await addMedia('blue.mp4', 3))]
   await lineUp(shots.map((c) => c.id))
   await selectClip(music.id)
-  await tap('[data-testid="beat-section"] button:has-text("Detect beats")')
+  // Beats are found automatically once the music is on the timeline.
   const summary = await win.waitForSelector('[data-testid="beat-summary"]', { timeout: 30000 })
   const bpm = Number((await summary.textContent()).match(/([\d.]+) BPM/)[1])
   assert.ok(Math.abs(bpm - 120) < 2, `detected tempo ${bpm}`)

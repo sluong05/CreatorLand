@@ -142,7 +142,8 @@ const FROM = Number(process.env.E2E_FROM || 0)
   fs.mkdirSync(OUT, { recursive: true })
   const mockSave = (p) => app.evaluate(({ dialog }, p) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: p }) }, p)
   const closeExport = async () => {
-    await win.click('[data-testid="export-dialog"] .export-close')
+    // Starting an export already goes back to the editor; close the dialog if it is still open.
+    if (await win.locator('[data-testid="export-dialog"]').count()) await win.click('[data-testid="export-dialog"] .export-close')
     await win.waitForSelector('[data-testid="export-dialog"]', { state: 'detached' })
   }
   let s

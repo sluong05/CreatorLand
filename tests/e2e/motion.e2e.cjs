@@ -178,7 +178,7 @@ run(['-f', 'lavfi', '-i', "aevalsrc='0.8*sin(2*PI*1000*t)*exp(-mod(t-0.3+0.6,0.6
   await win.dblclick('.media-card:has-text("clicks.wav")')
   const [music] = await waitFor(() => clipsOf('clicks'), 'music clip')
   await selectClip(music.id)
-  await win.click('[data-testid="beat-section"] button:has-text("Detect beats")')
+  // Found automatically when music lands on the timeline; the button stays for re-detection.
   const summary = await win.waitForSelector('[data-testid="beat-summary"]', { timeout: 30000 })
   const text = await summary.textContent()
   const bpm = Number(text.match(/([\d.]+) BPM/)[1])

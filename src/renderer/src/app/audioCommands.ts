@@ -11,14 +11,16 @@ import type { CommandId } from '../platform/shortcuts'
 import { useAudioPrefs } from '../features/audio/audioPrefs'
 import { requestRecorderToggle } from '../features/audio/recorderBus'
 import '../features/audio/audioTestHooks'
+import { snapCutsNow } from '../features/motion/beatSync'
 import { crossfadeSelectedAudio, syncSelectedAudioToVideo } from '../features/audio/audioClipActions'
 
-export const AUDIO_COMMANDS = ['addBeat', 'toggleAudioScrub', 'recordVoiceover', 'crossfadeAudio', 'syncAudioToVideo'] as const satisfies readonly CommandId[]
+export const AUDIO_COMMANDS = ['addBeat', 'snapCutsToBeats', 'toggleAudioScrub', 'recordVoiceover', 'crossfadeAudio', 'syncAudioToVideo'] as const satisfies readonly CommandId[]
 
 export type AudioCommandId = (typeof AUDIO_COMMANDS)[number]
 
 export const audioCommandLabels: Record<AudioCommandId, string> = {
   addBeat: 'Add beat at playhead (tap while playing)',
+  snapCutsToBeats: 'Snap cuts to the beat of the music',
   toggleAudioScrub: 'Toggle audio while scrubbing',
   recordVoiceover: 'Record voice-over / stop recording',
   crossfadeAudio: 'Crossfade the selected touching audio clips',
@@ -52,6 +54,8 @@ export function runAudioCommand(cmd: AudioCommandId): void {
   switch (cmd) {
     case 'addBeat':
       return void addBeatAtPlayhead()
+    case 'snapCutsToBeats':
+      return void snapCutsNow()
     case 'toggleAudioScrub': {
       const on = !useAudioPrefs.getState().scrub
       useAudioPrefs.getState().set({ scrub: on })

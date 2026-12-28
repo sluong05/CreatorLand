@@ -217,7 +217,7 @@ export function PreviewPanel() {
         }
         return autoLevelRef.current
       },
-      debug: () => ({ ...playback.debug(), videoElements: renderer.pool.size, blendedLive: renderer.stats.blendedLive, cacheFrames: renderer.stats.cacheFrames, lastCached: renderer.lastCached, imageCache: imageCacheStats(), processor: getSharedProcessor().kind, gpuError: LayerProcessor.lastError, ...effectDiagnostics() }),
+      debug: () => ({ ...playback.debug(), videoElements: renderer.pool.size, seeks: { ...renderer.pool.stats }, scrub: renderer.scrubStats(), blendedLive: renderer.stats.blendedLive, cacheFrames: renderer.stats.cacheFrames, lastCached: renderer.lastCached, imageCache: imageCacheStats(), processor: getSharedProcessor().kind, gpuError: LayerProcessor.lastError, ...effectDiagnostics() }),
       /** Frame-accurate render of time t (µs) at project resolution; returns RGBA of pixel (x, y). */
       async pixelAt(t: number, x: number, y: number, processor: 'auto' | 'cpu' = 'auto') {
         const p = editorStore.getState().project

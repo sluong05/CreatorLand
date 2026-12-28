@@ -63,7 +63,7 @@ function requireUnlocked(p: Project, trackId: Id): void {
 }
 
 /** Max timeline duration a media clip can have given its sourceIn and speed. */
-function maxDurationFor(p: Project, clip: Clip): Micros {
+export function maxDurationFor(p: Project, clip: Clip): Micros {
   if (clip.type === 'compound') {
     // The rest of the nested sequence from the in-point.
     const seq = sequenceContent(p, clip.sequenceId)
