@@ -24,6 +24,7 @@ import {
   deleteModel,
   downloadModel,
   generateCaptions,
+  quickCaptions,
   redownloadModel,
   refreshStatus,
   removeBackground,
@@ -38,6 +39,7 @@ import {
 import { openRemoveObject } from './RemoveObjectDialog'
 import './ai.css'
 import { useTextStyles } from '../text/textStyles'
+import { shortcutLabel } from '../timeline/menus'
 import { openFollowCam } from '../motion/FollowCamDialog'
 
 const mb = (bytes?: number, approx?: number) => (bytes ? `${Math.round(bytes / 1048576)} MB` : `about ${approx} MB`)
@@ -280,6 +282,10 @@ export function AiPanel() {
       <Section icon={<Captions size={16} />} title="Auto captions" testId="ai-captions">
         {speechModels.length ? (
           <>
+            <button type="button" className="ai-btn ai-btn--primary" data-testid="ai-quick-captions" disabled={!scope.count} data-tooltip="2-3 words at a time in white with a black outline, near the bottom third" onClick={() => void quickCaptions()}>
+              Quick captions{shortcutLabel('quickCaptions') ? ` (${shortcutLabel('quickCaptions')})` : ''}
+            </button>
+            <p className="ai-hint">One press: 2-3 words at a time in the Classic look. Or set your own options below.</p>
             <label className="ai-field">
               <span>Speech model</span>
               <select value={chosenSpeech} onChange={(e) => setSpeechModel(e.target.value as AiModelId)}>
@@ -305,7 +311,7 @@ export function AiPanel() {
               <select value={captionStyle} onChange={(e) => setCaptionStyle(e.target.value)} data-testid="ai-caption-style">
                 {CAPTION_STYLE_PRESETS.map((p) => (
                   <option key={p.id} value={p.id}>
-                    {p.label} (animated)
+                    {p.label}{p.wordStyle.animation === 'none' ? '' : ' (animated)'}
                   </option>
                 ))}
                 {savedStyles.map((s) => (

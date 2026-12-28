@@ -171,6 +171,13 @@ clipMenu.register(
   35
 )
 
+// One-press captions for the selected clips (features/ai/aiActions.ts quickCaptions).
+clipMenu.register(
+  'quick-captions',
+  ({ clip }) => (clip.type === 'video' || clip.type === 'audio' ? [cmdItem('Generate captions', 'quickCaptions', { testId: 'clip-menu-quick-captions' })] : []),
+  35
+)
+
 // Compound clips (TL-019 / KB-047): combine the selection, break apart, edit contents.
 clipMenu.register(
   'compound',

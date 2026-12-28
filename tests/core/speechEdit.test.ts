@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { addClip, createClipForMedia, setClipSpeed, setTransition, sourceTimeAt, validateProject, type AudioClip, type Project, type TextClip, type VideoClip } from '@core/index'
+import { addClip, createClipForMedia, createProject, setClipSpeed, setTransition, sourceTimeAt, validateProject, type AudioClip, type Project, type TextClip, type VideoClip } from '@core/index'
 import { separateAudio } from '@core/audio/operations'
-import { cuesForClip, insertCaptionTrack, segmentsToCues, cueOptionsFor } from '@core/ai/captions'
+import { cuesForClip, insertCaptionTrack, quickCaptionLayout, segmentsToCues, cueOptionsFor } from '@core/ai/captions'
 import { cutTracksFor, normalizeSpans, removeContentWords, rippleRemoveSpans } from '@core/timeline/rippleCut'
 import { autoSilenceThreshold, quietSourceSpans, sanitizeSilenceOptions, silenceCuts, spansLength } from '@core/audio/silence'
 import { clipTimeForSource } from '@core/audio/speech'
 import { findFillers, spansForWords, transcriptWords } from '@core/ai/transcript'
 import { sceneCutTimes, sceneSplitTimes, splitClipAtTimes } from '@core/ai/scenes'
 import { findInText, mergeCaptions, replaceInText, resplitCaptionTrack, splitCaptionAtWord, wordIndexAtCaret } from '@core/text/captionEdit'
-import { contentWords } from '@core/text/words'
+import { CAPTION_STYLE_PRESETS, QUICK_CAPTION_STYLE, contentWords } from '@core/text/words'
 import { S, audioTrack, baseProject, videoTrack } from './fixtures'
 
 const FRAME = 20_000
@@ -336,5 +336,30 @@ describe('caption tools', () => {
     const cues = segmentsToCues([{ text: 'one two three four five six seven', start: 0, end: 3 }], 3, cueOptionsFor('short'))
     expect(cues.every((c) => contentWords(c.text).length <= 3)).toBe(true)
     expect(cues.map((c) => c.text).join(' ')).toBe('one two three four five six seven')
+  })
+
+  it('short captions show 2-3 words, never a stranded one inside a phrase', () => {
+    const say = (text: string, at = 0) => text.split(' ').map((t, i) => ({ text: t, start: at + i * 0.4, end: at + (i + 1) * 0.4 }))
+    const cut = (words: ReturnType<typeof say>) => segmentsToCues([{ text: words.map((w) => w.text).join(' '), start: 0, end: 20, words }], 20, cueOptionsFor('short'))
+    const cues = cut(say('this is how you serve a ball'))
+    expect(cues.map((c) => c.text)).toEqual(['this is how', 'you serve', 'a ball'])
+    expect(cues[1].end).toBeCloseTo(cues[2].start) // the moved word took its time along
+    expect(cues[2].start).toBeCloseTo(2)
+    // A word alone after a pause or a sentence end stays alone.
+    expect(cut([...say('hit it hard'), ...say('wow', 5)]).map((c) => c.text)).toEqual(['hit it hard', 'wow'])
+    expect(cut(say('hit it hard. Wow')).map((c) => c.text)).toEqual(['hit it hard.', 'Wow'])
+  })
+
+  it('one-press captions use the Classic look around the bottom third of a vertical video', () => {
+    const p = createProject('t')
+    p.settings.width = 1080
+    p.settings.height = 1920
+    const style = CAPTION_STYLE_PRESETS.find((x) => x.id === QUICK_CAPTION_STYLE)!
+    const { clipIds } = insertCaptionTrack(p, [{ start: 0, end: 1e6, text: 'hit it hard' }], 'Captions', style, quickCaptionLayout(p.settings))
+    const c = p.clips[clipIds[0]] as TextClip
+    expect(c.visual.transform.y).toBe(0.7)
+    expect(c.text).toMatchObject({ fontFamily: 'Montserrat', color: '#FFFFFF', uppercase: false, stroke: { enabled: true, color: '#000000' }, background: { enabled: false }, wordStyle: { animation: 'none' } })
+    expect(quickCaptionLayout({ width: 1920, height: 1080 }).y).toBeGreaterThan(0.8)
+    expect(validateProject(p)).toEqual([])
   })
 })

@@ -327,7 +327,7 @@ function CaptionStyleSelect() {
     <select value={value} onChange={(e) => usePrefs.getState().set({ defaultCaptionStyle: e.target.value })} data-testid="pref-caption-style" aria-label="Default caption style">
       {CAPTION_STYLE_PRESETS.map((c) => (
         <option key={c.id} value={c.id}>
-          {c.label} (animated)
+          {c.label}{c.wordStyle.animation === 'none' ? '' : ' (animated)'}
         </option>
       ))}
       {saved.map((x) => (

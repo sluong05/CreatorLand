@@ -34,6 +34,7 @@ const GROUPS: { title: string; cmds: CommandId[] }[] = [
     title: 'Tools, selection & keyframes',
     cmds: ['toolSelect', 'toolBlade', 'toggleSkimming', 'selectLeft', 'selectRight', 'splitAll', 'nudgeLeft', 'nudgeRight', 'nudgeLeftMore', 'nudgeRightMore', 'group', 'ungroup', 'toggleEnabled', 'toggleLink', 'toggleDropMode', 'toggleKeyframe', 'prevKeyframe', 'nextKeyframe', 'fullscreenPreview']
   },
+  { title: 'Captions', cmds: ['quickCaptions'] },
   { title: 'Audio', cmds: ['addBeat', 'snapCutsToBeats', 'toggleAudioScrub', 'recordVoiceover'] },
   { title: 'Player', cmds: ['toggleScopes', 'toggleCompare', 'previewZoomIn', 'previewZoomOut', 'previewZoomFit', 'toggleRulers', 'toggleGuides', 'toggleFpsMeter', 'snapshotFrame'] },
   {

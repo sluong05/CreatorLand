@@ -347,6 +347,9 @@ const outline = (color: string, width: number) => ({ enabled: true, color, width
 const noBox = { enabled: false, color: '#000000', opacity: 0.6, padding: 0.25, radius: 0.15 }
 const softShadow = { enabled: true, color: '#000000', opacity: 0.6, blur: 0.012, offsetX: 0, offsetY: 0.004 }
 
+/** The look one-press captions (the `quickCaptions` command) use. */
+export const QUICK_CAPTION_STYLE = 'classic'
+
 export const CAPTION_STYLE_PRESETS: CaptionStylePreset[] = [
   {
     id: 'bold-yellow',
@@ -389,10 +392,17 @@ export const CAPTION_STYLE_PRESETS: CaptionStylePreset[] = [
     label: 'One word',
     text: { fontWeight: 900, color: '#FFFFFF', uppercase: true, fontSize: 0.08, stroke: outline('#000000', 0.12), background: noBox, shadow: softShadow },
     wordStyle: { animation: 'single', color: '#FFFFFF', boxColor: '#7C3AED', scale: 1.2 }
+  },
+  {
+    // Creator ("UGC") captions: plain white, black outline, no box and no word animation.
+    id: 'classic',
+    label: 'Classic',
+    text: { fontFamily: 'Montserrat', fontWeight: 700, color: '#FFFFFF', uppercase: false, stroke: outline('#000000', 0.12), background: noBox, shadow: { ...softShadow, enabled: false } },
+    wordStyle: { animation: 'none', color: '#FFFFFF', boxColor: '#7C3AED', scale: 1 }
   }
 ]
 
-/** Apply a preset's look and word animation to a caption (content, font family and timing stay). */
+/** Apply a preset's look and word animation to a caption (content and timing stay; the font too unless the preset names one). */
 export function applyCaptionStyle(t: TextProps, preset: CaptionStylePreset): void {
   Object.assign(t, structuredClone(preset.text))
   t.wordStyle = { ...preset.wordStyle }

@@ -139,6 +139,7 @@ export type CommandId =
   | 'upscaleClip'
   | 'removeObject'
   | 'photo3d'
+  | 'quickCaptions'
 
 export type ShortcutMap = Record<CommandId, string[]>
 
@@ -275,7 +276,8 @@ export const DEFAULT_SHORTCUTS: ShortcutMap = {
   toggleLoop: ['Mod+Shift+L'],
   upscaleClip: [],
   removeObject: [],
-  photo3d: []
+  photo3d: [],
+  quickCaptions: ['Mod+P']
 }
 
 /** Native-menu items that are not editor commands (shown by name). */
