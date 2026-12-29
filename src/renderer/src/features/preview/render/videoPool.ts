@@ -45,6 +45,9 @@ interface HistoryFrame {
 /** Longest wait for a seeked frame to be presented before drawing it anyway (ms). */
 const PRESENT_WAIT_MS = 120
 
+/** A landed seek whose frame wasn't reported presented counts as settled after this long (ms). */
+const PRESENTED_GRACE_MS = 250
+
 /** Held copies (paused, shown during the next seek) are at most this wide. */
 const HELD_MAX_WIDTH = 1280
 
@@ -65,6 +68,8 @@ interface Entry {
    * the landed frame away unseen (the player froze while dragging).
    */
   landedAt: number | null
+  /** performance.now() when the last seek landed (kept after presentation; see `settledAt`). */
+  lastLandedAt: number
   wakeTimer: ReturnType<typeof setTimeout> | null
   lastUsed: number
   error: string | null
@@ -124,7 +129,7 @@ export class VideoPool {
       el.disableRemotePlayback = true
       el.width = 2
       el.height = 2
-      const entry: Entry = { el, url, seekTarget: null, seekAt: 0, landedAt: null, wakeTimer: null, lastUsed: performance.now(), error: null, waiters: [], presented: null, keepHistory: false, history: [], held: null }
+      const entry: Entry = { el, url, seekTarget: null, seekAt: 0, landedAt: null, lastLandedAt: 0, wakeTimer: null, lastUsed: performance.now(), error: null, waiters: [], presented: null, keepHistory: false, history: [], held: null }
       const settle = () => {
         const ws = entry.waiters
         entry.waiters = []
@@ -133,7 +138,7 @@ export class VideoPool {
       el.addEventListener('seeked', () => {
         this.stats.landed++
         entry.seekTarget = null
-        entry.landedAt = performance.now()
+        entry.landedAt = entry.lastLandedAt = performance.now()
         settle()
         this.onFrame()
       })
@@ -154,8 +159,11 @@ export class VideoPool {
         entry.landedAt = null
         if (entry.keepHistory) this.capture(entry, meta.mediaTime)
         else if (el.paused) this.hold(entry, meta.mediaTime)
-        // A paused element was holding its next seek for this frame (see `sync`).
-        if (waited) this.onFrame()
+        // A paused element was holding its next seek for this frame (see `sync`). Paused, also
+        // redraw for any newly presented frame: on macOS the frame of a seek can be presented
+        // after 'seeked' and after a late presentation of the previous seek used up `landedAt`,
+        // and the player then kept showing the previous frame until something else changed.
+        if (waited || el.paused) this.onFrame()
         if (this.entries.get(key) === entry) el.requestVideoFrameCallback(onVideoFrame)
       }
       if ('requestVideoFrameCallback' in el) el.requestVideoFrameCallback(onVideoFrame)
@@ -372,7 +380,19 @@ export class VideoPool {
   settledAt(key: string, time: number, frameDur: number): boolean {
     const e = this.entries.get(key)
     if (!e || !this.hasFrame(key) || !e.el.paused) return false
-    return Math.floor(e.el.currentTime / frameDur + 1e-3) === Math.floor(time / frameDur + 1e-3)
+    const frameOf = (s: number) => Math.floor(s / frameDur + 1e-3)
+    if (frameOf(e.el.currentTime) !== frameOf(time)) return false
+    // 'seeked' can fire before the new frame is on screen (drawing the element then gives the
+    // previous frame, or black). Settled = that frame was presented, or the seek landed a while
+    // ago (hidden windows, or an element that never reports presentation).
+    if (document.hidden || !('requestVideoFrameCallback' in e.el)) return true
+    if (e.presented) {
+      // The presented frame starts at or just before the seek position (within a frame; VFR and
+      // rounded timestamps fall back to the grace period).
+      const d = e.el.currentTime - e.presented.mediaTime
+      if (d > -frameDur / 2 && d < frameDur) return true
+    }
+    return performance.now() - e.lastLandedAt > PRESENTED_GRACE_MS
   }
 
   /** Drawable frame for a clip, or null (not loaded / error). */
@@ -405,6 +425,15 @@ export class VideoPool {
     e.el.load() // release the decoder
     e.el.remove()
     this.entries.delete(key)
+  }
+
+  /** Per-element state (diagnostics: e2e failure reports). */
+  describe(): Record<string, { currentTime: number; paused: boolean; seeking: boolean; readyState: number; seekTarget: number | null; presented: number | null; msSinceLanded: number | null }> {
+    const out: ReturnType<VideoPool['describe']> = {}
+    const now = performance.now()
+    for (const [k, e] of this.entries)
+      out[k] = { currentTime: e.el.currentTime, paused: e.el.paused, seeking: e.el.seeking, readyState: e.el.readyState, seekTarget: e.seekTarget, presented: e.presented?.mediaTime ?? null, msSinceLanded: e.lastLandedAt ? Math.round(now - e.lastLandedAt) : null }
+    return out
   }
 
   get size(): number {
