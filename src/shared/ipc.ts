@@ -170,7 +170,11 @@ export const IPC = {
   recordBegin: 'record:begin',
   recordChunk: 'record:chunk',
   recordFinish: 'record:finish',
-  recordCancel: 'record:cancel'
+  recordCancel: 'record:cancel',
+  recordSessionStart: 'record:sessionStart',
+  recordSessionEnd: 'record:sessionEnd',
+  recordStopRequested: 'record:stopRequested',
+  recordProgress: 'record:progress'
 } as const
 
 /** App cache categories (generated files the app can make again). */
@@ -227,6 +231,7 @@ export type MenuCommand =
   | 'resetLayout'
   | 'createCompound'
   | 'breakApartCompound'
+  | 'record'
   | 'recordScreen'
   | 'recordCamera'
   | 'delete'
@@ -500,7 +505,15 @@ export interface LoudnessResult {
 export type MicAccess = 'granted' | 'denied' | 'restricted' | 'not-determined' | 'unknown'
 
 /** Screen / camera recording (MI-023 / MI-024, main/media/capture.ts). */
-export type CaptureKind = 'screen' | 'camera'
+export type CaptureKind = 'screen' | 'camera' | 'audio'
+/** Stops a running recording from any app. */
+export const RECORD_STOP_ACCELERATOR = 'CommandOrControl+Alt+R'
+export interface RecordSessionInfo {
+  /** The CreatorLand window was hidden for the recording. */
+  hidden: boolean
+  /** RECORD_STOP_ACCELERATOR works (another app may own it). */
+  shortcut: boolean
+}
 export interface CaptureSource {
   id: string
   name: string
@@ -757,13 +770,23 @@ export interface CreatorLandApi {
     /** The source the next getDisplayMedia call records. */
     selectSource(id: string): Promise<boolean>
     /** macOS privacy status (asks for camera / microphone the first time). */
-    access(kind: CaptureKind | 'microphone'): Promise<MicAccess>
+    access(kind: 'screen' | 'camera' | 'microphone'): Promise<MicAccess>
     /** Start streaming a take to disk; returns its id. */
     begin(kind: CaptureKind): Promise<Result<string>>
     chunk(id: string, bytes: Uint8Array): Promise<Result<true>>
-    /** Convert the take to MP4 in <projects root>/Recordings; returns the registered path. */
-    finish(id: string): Promise<Result<string>>
+    /**
+     * Convert the take to MP4 (audio takes: WAV) in <projects root>/Recordings; returns the registered path.
+     * `durationMs` = how long it recorded: a still picture sends no frames, so its last one is held to the end.
+     */
+    finish(id: string, durationMs: number): Promise<Result<string>>
     cancel(id: string): Promise<void>
+    /** Recording begins: keep the display awake, add the menu bar item and (with `hide`) hide the window. */
+    startSession(hide: boolean): Promise<RecordSessionInfo>
+    endSession(): Promise<void>
+    /** Stop was chosen outside the window (menu bar item, global shortcut). */
+    onStopRequested(cb: () => void): () => void
+    /** Conversion progress (0..1) of a take being finished. */
+    onProgress(cb: (id: string, ratio: number) => void): () => void
   }
   analysis: {
     /** Detect tempo and beats of a file's audio (cached). Beat times are source µs. */

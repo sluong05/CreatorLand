@@ -2,7 +2,7 @@
  * Home dashboard: create a project (aspect presets), recover unsaved work,
  * browse projects and templates, and rename/duplicate/delete/package them.
  */
-import { ArrowLeft, Clapperboard, Copy, FolderOpen, LayoutGrid, LayoutTemplate, List, MonitorPlay, Plus, RotateCcw, Search, Smartphone, Sparkles, Square, Trash2, Tv, X } from 'lucide-react'
+import { ArrowLeft, Clapperboard, Copy, FolderOpen, LayoutGrid, LayoutTemplate, List, MonitorPlay, Plus, RotateCcw, Search, Smartphone, Sparkles, Square, Trash2, Tv, Video, X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { formatDuration } from '@core/model/time'
 import type { AspectPreset } from '@core/model/types'
@@ -13,6 +13,7 @@ import { toast } from '../../state/ui'
 import { openContextMenu } from '../../ui/ContextMenu'
 import { backToEditor, newFromTemplate, newProject, openProject, packageProject, recoverProject, refreshHome, setAutosaveEnabled, useSession } from '../../state/session'
 import { usePrefs } from '../settings/appPrefs'
+import { recordIntoNewProject } from '../library/recordState'
 import { sortProjects, type ProjectSort } from './homeSort'
 import '../../styles/home.css'
 
@@ -318,6 +319,15 @@ export function HomeScreen() {
               <small>
                 {defaultAspect === 'auto' ? 'Matches your first clip' : `${defaultAspect}`} · {defaultFps === 'match' ? 'frame rate of first video' : `${defaultFps} fps`} (Settings › General)
               </small>
+            </span>
+          </button>
+          <button type="button" className="home__new home__new--record" data-testid="home-record" onClick={() => void recordIntoNewProject()}>
+            <span className="home__new-icon">
+              <Video size={24} />
+            </span>
+            <span>
+              <strong>Record</strong>
+              <small>Screen, camera and voice, then edit</small>
             </span>
           </button>
           <div className="home__presets">

@@ -60,8 +60,9 @@ mac:
   gatekeeperAssess: false
   darkModeSupport: true
   extendInfo:
-    NSMicrophoneUsageDescription: CreatorLand uses the microphone to record voice-overs.
+    NSMicrophoneUsageDescription: CreatorLand uses the microphone to record voice-overs and recordings.
     NSCameraUsageDescription: CreatorLand uses the camera to record video into your project.
+    NSAudioCaptureUsageDescription: CreatorLand records your computer's sound when you turn on Computer sound in a screen recording.
     # Exported type so Finder shows .cland files as CreatorLand projects.
     UTExportedTypeDeclarations:
       - UTTypeIdentifier: com.creatorland.project

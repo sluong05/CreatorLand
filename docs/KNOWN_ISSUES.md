@@ -175,7 +175,7 @@ None found. Docs (CHECKLIST/ARCHITECTURE) not updated by this stream.
 
 ## Batch 3, stream 3E: Audio, recording, export options
 
-- Screen recording records the mic only (no system audio; macOS has no loopback).
+- Computer sound in a screen recording needs macOS 14.2 or later and has not been heard on a real Mac yet.
 - The badge context menu "Apply to all cuts on this track" on an audio crossfade gives the error toast "no cuts" (visual cuts only).
 - A long take is streamed to disk, but the transcode runs after Stop (it can take a while).
 
@@ -220,7 +220,7 @@ None found. Docs (CHECKLIST/ARCHITECTURE) not updated by this stream.
 
 ## Integration (batch 4) and the second audit
 
-- Linux test display: Chromium's X11 screen capturer under Xvfb often finds no screen; the recorder now re-asks every 1.5 s, and the e2e tolerates it on Linux only. Screen and camera recording have never run on a Mac (docs/MAC-TEST.md).
+- Linux test display: Chromium's X11 screen capturer under Xvfb often finds no screen, so `record.e2e` uses a stand-in screen there; the macOS workflow records the runner's real screen.
 - No Mac GPU check yet: every GPU = CPU pixel test ran on SwiftShader.
 - The rubberband pitch filter used by voice changer presets is unverified in the Mac FFmpeg build.
 - Features found by the second audit that the audit table does not list yet: free layer mode, Match cut shortcut, caption speaker labels and punctuation refinement, hand/body camera-tracking subjects, AI image layer splitting and region editing, prompt-driven editing (EditPilot), recording teleprompter. These are not counted in the parity figure.

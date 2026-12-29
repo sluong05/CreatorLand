@@ -130,8 +130,20 @@ const api: CreatorLandApi = {
     access: (kind) => ipcRenderer.invoke(IPC.recordAccess, kind),
     begin: (kind) => ipcRenderer.invoke(IPC.recordBegin, kind),
     chunk: (id, bytes) => ipcRenderer.invoke(IPC.recordChunk, id, bytes),
-    finish: (id) => ipcRenderer.invoke(IPC.recordFinish, id),
-    cancel: (id) => ipcRenderer.invoke(IPC.recordCancel, id)
+    finish: (id, durationMs) => ipcRenderer.invoke(IPC.recordFinish, id, durationMs),
+    cancel: (id) => ipcRenderer.invoke(IPC.recordCancel, id),
+    startSession: (hide) => ipcRenderer.invoke(IPC.recordSessionStart, hide),
+    endSession: () => ipcRenderer.invoke(IPC.recordSessionEnd),
+    onStopRequested: (cb) => {
+      const listener = () => cb()
+      ipcRenderer.on(IPC.recordStopRequested, listener)
+      return () => ipcRenderer.removeListener(IPC.recordStopRequested, listener)
+    },
+    onProgress: (cb) => {
+      const listener = (_e: unknown, id: string, ratio: number) => cb(id, ratio)
+      ipcRenderer.on(IPC.recordProgress, listener)
+      return () => ipcRenderer.removeListener(IPC.recordProgress, listener)
+    }
   },
   analysis: {
     beats: (path) => ipcRenderer.invoke(IPC.analysisBeats, path),

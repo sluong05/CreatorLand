@@ -130,6 +130,7 @@ export type CommandId =
   | 'autoCut'
   | 'crossfadeAudio'
   | 'syncAudioToVideo'
+  | 'record'
   | 'recordScreen'
   | 'recordCamera'
   | 'addColorMatte'
@@ -268,6 +269,7 @@ export const DEFAULT_SHORTCUTS: ShortcutMap = {
   autoCut: [],
   crossfadeAudio: ['Alt+Shift+X'],
   syncAudioToVideo: [],
+  record: [],
   recordScreen: [],
   recordCamera: [],
   addColorMatte: [],

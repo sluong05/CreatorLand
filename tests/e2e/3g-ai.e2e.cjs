@@ -24,8 +24,9 @@ const path = require('path')
 const SP = fs.mkdtempSync(path.join(os.tmpdir(), 'creatorland-3g-e2e-'))
 const ff = require('ffmpeg-static')
 const run = (args) => execFileSync(ff, ['-v', 'error', '-y', ...args])
-// Steady noise with a loud tone 1..2 s.
-run(['-f', 'lavfi', '-i', 'anoisesrc=color=white:amplitude=0.05:sample_rate=48000:duration=4', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=1',
+// Steady noise with a loud tone 1..2 s. Seeded: with random noise the two filters' levels compared below
+// now and then landed within 1e-5 of each other by chance.
+run(['-f', 'lavfi', '-i', 'anoisesrc=color=white:amplitude=0.05:sample_rate=48000:duration=4:seed=3', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=1',
   '-filter_complex', '[1]volume=4,adelay=1000,apad[t];[0][t]amix=inputs=2:duration=first:normalize=0', path.join(SP, 'noisy.wav')])
 // 4 s: a red "person" moving left -> right over blue; sound at 0-1 s and 2-3.5 s.
 run(['-f', 'lavfi', '-i', 'color=c=blue:s=640x360:r=25:d=4', '-f', 'lavfi', '-i', 'color=c=red:s=80x160:r=25:d=4',

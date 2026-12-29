@@ -31,8 +31,11 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+      - run: npm run build
+      # Recorder: hardware H.264 capture and conversion, fake camera/mic, the runner's real screen.
+      - run: node tests/e2e/record.e2e.cjs
       # Fast export of a blur region (and HLG footage) with the Mac's bundled FFmpeg.
-      - run: npm run build && node tests/e2e/blurfast.e2e.cjs
+      - run: node tests/e2e/blurfast.e2e.cjs
       # GPU export path (WebCodecs hardware encoder) against the CPU frame export, on real macOS.
       - run: node tests/e2e/gpuexport.e2e.cjs
         env:
@@ -60,7 +63,7 @@ jobs:
           "$NM/ffmpeg-static/ffmpeg" -hide_banner -encoders | grep -i videotoolbox
           "$NM/@ffprobe-installer/darwin-arm64/ffprobe" -hide_banner -version | head -1
           codesign --verify --deep --strict --verbose=2 "$APP"
-          plutil -p "$APP/Contents/Info.plist" | grep -E "NSMicrophoneUsageDescription|cland|LSMinimumSystemVersion"
+          plutil -p "$APP/Contents/Info.plist" | grep -E "NSMicrophoneUsageDescription|NSAudioCaptureUsageDescription|cland|LSMinimumSystemVersion"
           test -f "$APP/Contents/Resources/sfx/catalog.json" && ls "$APP/Contents/Resources/sfx" && find "$APP/Contents/Resources/sfx" -name "*.ogg" | wc -l
           du -sh "$APP" release/*.dmg
       - name: Launch the packaged app

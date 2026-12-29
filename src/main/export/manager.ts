@@ -1140,7 +1140,8 @@ export class ExportManager {
     const dec = spawnFfmpeg(storedFramesReadArgs(file))
     let got = 0
     let over = false
-    dec.stderr?.resume()
+    let err = ''
+    dec.stderr?.on('data', (d: Buffer) => (err = (err + d).slice(-1000)))
     const out = dec.stdout!
     out.on('data', (d: Buffer) => {
       if (over) return
@@ -1163,7 +1164,7 @@ export class ExportManager {
     if (rt.restart) return 'restart'
     if (rt.cancelled) return false
     if (code === 0 && !over && got === bytes) return 'ok'
-    console.warn(`[export] stored segment unusable (exit ${code}, ${got} of ${bytes} bytes): ${file}`)
+    console.warn(`[export] stored segment unusable (exit ${code}, ${got} of ${bytes} bytes): ${file} ${err.trim()}`)
     if (got === 0) return 'bad'
     safeUnlink(file)
     throw new Error('A stored render of this timeline was damaged and has been removed. Export again.')
