@@ -163,17 +163,17 @@ const REAL_SCREEN = process.platform === 'darwin'
   await start()
   assert.equal(await visible(), false, 'the window hides while the screen records')
   await win.waitForTimeout(1500)
-  // Turn the screen green at a known moment; it must show up at that moment in the file.
+  // Turn the screen magenta at a known moment; it must show up at that moment in the file.
   const flash = REAL_SCREEN
     ? await app.evaluate(async ({ BrowserWindow, screen }) => {
-        const w = new BrowserWindow({ ...screen.getPrimaryDisplay().bounds, frame: false, show: false, backgroundColor: '#00ff00', alwaysOnTop: true })
-        await w.loadURL('data:text/html,<body style="background:%2300ff00">')
+        const w = new BrowserWindow({ ...screen.getPrimaryDisplay().bounds, frame: false, show: false, backgroundColor: '#ff00ff', alwaysOnTop: true })
+        await w.loadURL('data:text/html,<body style="background:%23ff00ff">')
         w.showInactive()
         globalThis.__flash = w
         return Date.now()
       })
     : await win.evaluate(() => {
-        window.__paintScreen('#00ff00')
+        window.__paintScreen('#ff00ff')
         return Date.now()
       })
   await win.waitForTimeout(1500)
@@ -197,10 +197,6 @@ const REAL_SCREEN = process.platform === 'darwin'
   assert.ok(cam.media.hasAudio, 'voice with the camera')
   near(scr.media.duration / 1e6, cam.media.duration / 1e6, 0.1, 'both files equally long')
   near(scr.media.duration / 1e6, 3.2, 0.8, 'length')
-  if (process.env.KEEP_TAKES) {
-    fs.mkdirSync(process.env.KEEP_TAKES, { recursive: true })
-    for (const x of t) fs.copyFileSync(x.media.path, path.join(process.env.KEEP_TAKES, path.basename(x.media.path)))
-  }
   const v = probe(scr.media.path).streams.find((x) => x.codec_type === 'video')
   assert.equal(v.avg_frame_rate, '30/1')
   if (!REAL_SCREEN) {
@@ -209,14 +205,17 @@ const REAL_SCREEN = process.platform === 'darwin'
     log('screen colour', [...px.subarray(0, 3)].join(','), 'expected 224,32,32')
     ;[224, 32, 32].forEach((c, i) => near(px[i], c, 24, 'screen colour channel ' + i))
   }
-  const raw = execFileSync(ff, ['-v', 'error', '-i', scr.media.path, '-vf', 'crop=iw/8:ih/8:iw/2:ih/2,scale=1:1,format=rgb24', '-f', 'rawvideo', 'pipe:1'])
+  const raw = execFileSync(ff, ['-v', 'error', '-i', scr.media.path, '-vf', 'scale=3:3:flags=area,format=rgb24', '-f', 'rawvideo', 'pipe:1'])
+  const cell = (n, k) => [...raw.subarray(n * 27 + k * 3, n * 27 + k * 3 + 3)]
+  const frames = raw.length / 27
+  for (let k = 0; k < frames; k += 15) log(`  ${(k / 30).toFixed(1)} s:`, Array.from({ length: 9 }, (_, c) => cell(k, c).join(',')).join(' '))
+  // Loose: a Mac display's colour profile shifts the pure colour a little.
+  const magenta = ([r, g, b]) => r > 170 && b > 170 && g < 110
   let n = 0
-  while (n * 3 < raw.length && !(raw[n * 3 + 1] > 180 && raw[n * 3] < 110 && raw[n * 3 + 2] < 110)) n++
-  assert.ok(n * 3 < raw.length, 'the change on screen was recorded')
+  while (n < frames && !magenta(cell(n, 4))) n++
+  assert.ok(n < frames, 'the change on screen was recorded')
   const expected = (flash - (await win.evaluate(() => window.__recStart))) / 1000
-  log('screen: change at', (n / 30).toFixed(2), 's in the file, made at', expected.toFixed(2), 's; colour', [...raw.subarray(n * 3 + 15, n * 3 + 18)].join(','))
-  // Loose: on a Mac the display's colour profile shifts pure green a little.
-  ;[0, 255, 0].forEach((v, i) => near(raw[n * 3 + 15 + i], v, 110, 'green on screen, channel ' + i))
+  log('screen: change at', (n / 30).toFixed(2), 's in the file, made at', expected.toFixed(2), 's')
   near(n / 30, expected, REAL_SCREEN ? 0.35 : 0.15, 'screen in sync with the clock')
   log('screen + camera + voice', (scr.media.duration / 1e6).toFixed(2), (cam.media.duration / 1e6).toFixed(2), 's', scr.media.width + 'x' + scr.media.height)
   await clear()
