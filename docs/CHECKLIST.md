@@ -537,7 +537,8 @@ export read the same thing. E2E: `tests/e2e/motion.e2e.cjs` drives each feature 
 | Voice-over auto-stop at project end, punch-in over In–Out with 2 s pre-roll | ✅ | unit; e2e (take kept exactly In..Out) |
 | Beat modes: half / normal / double density, onset-strength sensitivity | ✅ | unit |
 | Sound favourites / recents (from 2B) | ✅ | unit round trip |
-| Record screen / record camera into the project (MP4 at the playhead on a new track) | ✅ | e2e with fake capture devices |
+| Record screen, camera, microphone and computer sound in any mix, from the dashboard or the media panel, onto the timeline (separate files, synced, grouped) | ✅ | unit (`planTakes`, `placeTakes`, conversion) + e2e `record` (fake camera/mic; still test screen on Linux, the runner's real screen on macOS) |
+| Computer sound on a real Mac (permission prompt and level) | 🟡 | e2e with a test tone only; docs/MAC-TEST.md 11e |
 | Colour mattes (full-canvas solid clips, below the footage) | ✅ | unit (any aspect); e2e |
 | AV1 export when FFmpeg has libsvtav1 / libaom-av1 | ✅ | unit args; e2e (probes av1, 30 fps) |
 | Chapters + title from markers (MP4 / MOV), copy chapter list | ✅ | unit; e2e (ffprobe chapters, clipboard) |

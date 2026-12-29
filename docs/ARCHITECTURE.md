@@ -1136,10 +1136,16 @@ Everything is bundled or generated locally; nothing is downloaded.
   offsets, then the audio clip is moved (head trimmed if before 0, other audio track if busy). `findOffset` masks
   correlation lags outside the overlap (the FFT correlation is circular; similar lengths aliased).
 - **Ducking**: `settings.ducking.attack/release` in the Mixer, `audio.duckDb` per clip (`clipDuckEnvelope`).
-- **Recording** (`main/media/capture.ts`, `features/library/RecordVideoDialog.tsx`): getDisplayMedia (source picked
-  from `record:sources`, answered by `setDisplayMediaRequestHandler`) or getUserMedia camera + mic → MediaRecorder
-  chunks streamed to main (`record:begin/chunk/finish`) → FFmpeg MP4 (H.264 BT.709, CFR 30, AAC with
-  `aresample=async`) in Recordings → import → `placeTake` (new top track). Voice-over: `recordPlan`/`takePlacement`
+- **Recording** (`main/media/capture.ts`, `features/library/RecordVideoDialog.tsx`, `recordState.ts`): any mix of
+  screen (getDisplayMedia, source picked from `record:sources`), camera, microphone and computer sound
+  (`audio: 'loopback'`, macOS 14.2+ needs `NSAudioCaptureUsageDescription`). `planTakes` decides the files: one
+  MediaRecorder each, started and stopped together; the mic goes with the camera, else the screen, else its own WAV.
+  Chunks stream to main (`record:begin/chunk/finish`) → FFmpeg MP4 (VideoToolbox when available, CFR 30, last frame
+  held to the recorded duration because still screens send no frames; the raw file is kept if this fails) in
+  Recordings → import → `placeTakes` (camera in the corner above the screen, grouped, one undo step).
+  `main/media/recordSession.ts` hides the window and offers Stop from the menu bar and ⌥⌘R: macOS 15.4+ ignores
+  `setContentProtection`, so there is no floating control bar.
+  Voice-over: `recordPlan`/`takePlacement`
   (auto-stop at project end, punch-in over In–Out with pre-roll).
 - **Export**: `av1` codec (`AV1_ENCODERS`, offered via `videoCodecsFor` only if the build has one); chapters
   (`ExportSettings.chapters`, main writes an ffmetadata file into the export cache, `-map_chapters`) and `title`;

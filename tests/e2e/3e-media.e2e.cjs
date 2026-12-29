@@ -1,6 +1,5 @@
 /**
  * End-to-end test of batch 3E (media, audio and export):
- *  - camera and screen recording into the project (fake capture devices)
  *  - colour matte, audio crossfade between touching audio clips (export RMS
  *    has no step), sync audio to video by waveform, ducking release
  *  - export: chapters from markers, separate audio file, per-clip batch
@@ -147,61 +146,6 @@ const FROM = Number(process.env.E2E_FROM || 0)
     await win.waitForSelector('[data-testid="export-dialog"]', { state: 'detached' })
   }
   let s
-
-  if (FROM <= 1) {
-    // ---- 1. Camera recording (MI-024): fake camera + fake mic → MP4 with audio, placed at the playhead on a new top track.
-    await setPlayhead(S(2))
-    await win.click('[data-testid="record-camera"]')
-    await win.waitForSelector('[data-testid="record-video-dialog"]')
-    await win.waitForSelector('[data-testid="record-video-start"]:not([disabled])', { timeout: 20000 })
-    await win.click('[data-testid="record-video-start"]')
-    await win.waitForSelector('[data-testid="record-video-stop"]')
-    await win.waitForTimeout(3000)
-    await win.click('[data-testid="record-video-stop"]')
-    await win.waitForSelector('[data-testid="record-video-dialog"]', { state: 'detached', timeout: 60000 })
-    s = await state()
-    const cam = Object.values(s.project.clips).find((c) => /^Camera /.test(s.project.media[c.mediaId]?.name ?? ''))
-    assert.ok(cam, 'camera take on the timeline')
-    assert.equal(cam.start, S(2))
-    assert.equal(s.project.tracks[0].id, cam.trackId)
-    const m = s.project.media[cam.mediaId]
-    assert.ok(m.hasAudio && m.hasVideo, 'camera take has picture and sound')
-    near(m.duration / 1e6, 3, 1.2, 'camera take length')
-    assert.match(m.path, /Recordings/)
-    log('camera take', (m.duration / 1e6).toFixed(2), 's', m.width + 'x' + m.height, 'fps', m.fps)
-
-    // ---- 2. Screen recording (MI-023): pick a source, record ~2 s.
-    await reset()
-    await setPlayhead(0)
-    await win.click('[data-testid="record-screen"]')
-    await win.waitForSelector('[data-testid="record-video-dialog"]')
-    const ok = await win.waitForSelector('[data-testid="record-video-start"]:not([disabled])', { timeout: 20000 }).then(() => true, () => false)
-    if (ok) {
-      await win.click('[data-testid="record-video-start"]')
-      await win.waitForSelector('[data-testid="record-video-stop"]')
-      await win.waitForTimeout(2500)
-      await win.click('[data-testid="record-video-stop"]')
-      await win.waitForSelector('[data-testid="record-video-dialog"]', { state: 'detached', timeout: 60000 })
-      s = await state()
-      const scr = Object.values(s.project.clips).find((c) => /^Screen recording/.test(s.project.media[c.mediaId]?.name ?? ''))
-      assert.ok(scr, 'screen take on the timeline')
-      const m2 = s.project.media[scr.mediaId]
-      assert.ok(m2.hasVideo && m2.hasAudio, 'screen take has picture and mic sound')
-      log('screen take', (m2.duration / 1e6).toFixed(2), 's', m2.width + 'x' + m2.height)
-    } else {
-      const note = await win.textContent('[data-testid="record-video-dialog"]')
-      // Chromium's X11 screen capturer under Xvfb often reports no screen ("Failed to initialize pixel
-      // buffer"); macOS uses ScreenCaptureKit instead (checked by hand, docs/MAC-TEST.md). On Linux the
-      // empty state must still explain itself; anywhere else it is a failure.
-      if (process.platform !== 'linux' || !/No screen can be recorded/.test(note)) throw new Error('screen capture did not start: ' + note)
-      log('screen take SKIPPED: the Xvfb screen capturer found no screen (known Linux test-display issue)')
-      // Close with the dialog's own button: Escape only reaches the dialog when focus is inside it,
-      // which it sometimes isn't on CI, and the open modal then blocked every later click.
-      await win.click('[data-testid="record-video-dialog"] button[aria-label="Close"]')
-      await win.waitForSelector('[data-testid="record-video-dialog"]', { state: 'detached', timeout: 5000 })
-    }
-    await reset()
-  }
 
   if (FROM <= 3) {
     // ---- 3. Audio crossfade between two touching audio clips (AU-006), from the clip menu; exported RMS has no step.

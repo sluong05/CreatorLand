@@ -43,7 +43,7 @@ import { GETTING_STARTED_EVENT } from './events3a'
 import { isEchoOfKey } from './menuSync'
 import { addMarkerAtPlayhead, isTimeline3aCommand, runTimeline3aCommand, timeline3aCommandLabels } from './timeline3aCommands'
 import { isTimeline4aCommand, runTimeline4aCommand, timeline4aCommandLabels } from './timeline4aCommands'
-import { openVideoRecorder } from '../features/library/RecordVideoDialog'
+import { openVideoRecorder, recordIntoNewProject } from '../features/library/recordState'
 import { addColorMatteAtPlayhead } from '../features/text/TextLibrary'
 
 const s = () => editorStore.getState()
@@ -215,6 +215,7 @@ export const commandLabels: Record<CommandId, string> = {
   ...timeline3aCommandLabels,
   slideshow: 'Photo slideshow…',
   autoCut: 'AutoCut clips to the music beat…',
+  record: 'Record screen, camera or audio…',
   recordScreen: 'Record screen…',
   recordCamera: 'Record camera…',
   addColorMatte: 'Add colour matte at playhead',
@@ -460,6 +461,8 @@ export function runCommand(cmd: CommandId): void {
       return closeCompoundLevels(1)
     case 'slideshow':
       return openSlideshowDialog()
+    case 'record':
+      return openVideoRecorder()
     case 'recordScreen':
       return openVideoRecorder('screen')
     case 'recordCamera':
@@ -521,6 +524,10 @@ export function runMenuCommand(cmd: MenuCommand): void {
       return
     case 'packageProject':
       if (useSession.getState().view === 'editor') void packageProject()
+      return
+    case 'record':
+      if (useSession.getState().view === 'editor') openVideoRecorder()
+      else void recordIntoNewProject()
       return
     case 'settings':
       window.dispatchEvent(new Event(SETTINGS_DIALOG_EVENT))

@@ -218,8 +218,9 @@ export function loadOpened(o: OpenedProject, opts: { dirty?: boolean } = {}): vo
  * omitted = the default from Settings > General (PR-008). The frame rate comes
  * from Settings too ('match' = the first video's rate).
  */
-export async function newProject(preset?: Exclude<AspectPreset, 'custom'> | 'auto'): Promise<void> {
-  if (!(await leaveCurrent())) return
+/** Returns false when the user chose to stay in the current project. */
+export async function newProject(preset?: Exclude<AspectPreset, 'custom'> | 'auto'): Promise<boolean> {
+  if (!(await leaveCurrent())) return false
   const pr = prefs()
   const choice = preset ?? pr.newProjectAspect
   const aspect: Exclude<AspectPreset, 'custom'> = choice === 'auto' ? '16:9' : choice
@@ -230,6 +231,7 @@ export async function newProject(preset?: Exclude<AspectPreset, 'custom'> | 'aut
   project.name = await uniqueUntitledName()
   editorStore.getState().loadProject(project, null)
   useSession.setState({ view: 'editor', hasProject: true })
+  return true
 }
 
 async function uniqueUntitledName(): Promise<string> {
