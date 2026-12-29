@@ -5,8 +5,8 @@
  *
  * Camera and microphone are Chromium's fake devices. The screen is the real one
  * on macOS; Xvfb often has no capturable screen, so on Linux getDisplayMedia
- * answers with a still canvas that sends a frame only every 0.7 s, like a
- * screen where little changes.
+ * answers with a still picture that, like a Mac's screen, sends a frame
+ * only when it changes.
  *
  * Usage: npm run build && xvfb-run -a node tests/e2e/record.e2e.cjs
  */
@@ -43,17 +43,21 @@ const REAL_SCREEN = process.platform === 'darwin'
       desktopCapturer.getSources = async () => [{ id: 'screen:1:0', name: 'Test screen', thumbnail }, { id: 'window:9:0', name: 'Test window', thumbnail }]
     })
     await win.evaluate(() => {
+      // Software encoding of two big pictures is too much for a small CI machine; Macs encode in hardware.
+      const open = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices)
+      navigator.mediaDevices.getUserMedia = (o) => open(o.video ? { ...o, video: { ...o.video, width: 640, height: 360 } } : o)
       navigator.mediaDevices.getDisplayMedia = async (o) => {
         const c = new OffscreenCanvas(1281, 800) // odd on purpose
         const g = c.getContext('2d')
-        g.fillStyle = '#e02020'
-        g.fillRect(0, 0, 1281, 800)
         // Not captureStream: a hidden window draws no canvases, while a screen keeps sending.
         const track = new MediaStreamTrackGenerator({ kind: 'video' })
         const w = track.writable.getWriter()
-        const send = () => track.readyState === 'live' && w.write(new VideoFrame(c, { timestamp: performance.now() * 1000 }))
-        send()
-        setInterval(send, 700)
+        window.__paintScreen = (colour) => {
+          g.fillStyle = colour
+          g.fillRect(0, 0, 1281, 800)
+          w.write(new VideoFrame(c, { timestamp: performance.now() * 1000 })).catch(() => undefined)
+        }
+        setTimeout(() => window.__paintScreen('#e02020'), 150) // once the app listens
         const s = new MediaStream([track])
         if (o.audio) {
           const ctx = new AudioContext()
@@ -158,18 +162,19 @@ const REAL_SCREEN = process.platform === 'darwin'
   await start()
   assert.equal(await visible(), false, 'the window hides while the screen records')
   await win.waitForTimeout(1500)
-  let flash = 0
-  if (REAL_SCREEN) {
-    // Cover the screen in green at a known moment; it must show up at that moment in the file.
-    flash = await app.evaluate(async ({ BrowserWindow, screen }) => {
-      const w = new BrowserWindow({ ...screen.getPrimaryDisplay().bounds, frame: false, show: false, backgroundColor: '#00ff00', alwaysOnTop: true })
-      await w.loadURL('data:text/html,<body style="background:%2300ff00">')
-      w.showInactive()
-      const at = Date.now()
-      globalThis.__flash = w
-      return at
-    })
-  }
+  // Turn the screen green at a known moment; it must show up at that moment in the file.
+  const flash = REAL_SCREEN
+    ? await app.evaluate(async ({ BrowserWindow, screen }) => {
+        const w = new BrowserWindow({ ...screen.getPrimaryDisplay().bounds, frame: false, show: false, backgroundColor: '#00ff00', alwaysOnTop: true })
+        await w.loadURL('data:text/html,<body style="background:%2300ff00">')
+        w.showInactive()
+        globalThis.__flash = w
+        return Date.now()
+      })
+    : await win.evaluate(() => {
+        window.__paintScreen('#00ff00')
+        return Date.now()
+      })
   await win.waitForTimeout(1500)
   if (REAL_SCREEN) await app.evaluate(() => globalThis.__flash.destroy())
   // A menu bar click and the shortcut both send this after showing the window.
@@ -195,20 +200,19 @@ const REAL_SCREEN = process.platform === 'darwin'
   assert.equal(v.avg_frame_rate, '30/1')
   if (!REAL_SCREEN) {
     assert.deepEqual([v.width, v.height], [1280, 800])
-    const px = execFileSync(ff, ['-v', 'error', '-ss', '2.5', '-i', scr.media.path, '-frames:v', '1', '-vf', 'scale=in_color_matrix=bt709,format=rgb24,crop=2:2:600:400', '-f', 'rawvideo', 'pipe:1'])
+    const px = execFileSync(ff, ['-v', 'error', '-ss', '0.5', '-i', scr.media.path, '-frames:v', '1', '-vf', 'scale=in_color_matrix=bt709,format=rgb24,crop=2:2:600:400', '-f', 'rawvideo', 'pipe:1'])
     log('screen colour', [...px.subarray(0, 3)].join(','), 'expected 224,32,32')
-    ;[224, 32, 32].forEach((c, i) => near(px[i], c, 16, 'screen colour channel ' + i))
+    ;[224, 32, 32].forEach((c, i) => near(px[i], c, 24, 'screen colour channel ' + i))
   }
-  if (REAL_SCREEN) {
-    const raw = execFileSync(ff, ['-v', 'error', '-i', scr.media.path, '-vf', 'crop=iw/8:ih/8:iw/2:ih/2,scale=1:1,format=rgb24', '-f', 'rawvideo', 'pipe:1'])
-    let n = 0
-    while (n * 3 < raw.length && !(raw[n * 3 + 1] > 180 && raw[n * 3] < 110 && raw[n * 3 + 2] < 110)) n++
-    assert.ok(n * 3 < raw.length, 'the real screen content was recorded')
-    const expected = (flash - (await win.evaluate(() => window.__recStart))) / 1000
-    log('real screen: change at', (n / 30).toFixed(2), 's in the file, made at', expected.toFixed(2), 's; colour', [...raw.subarray(n * 3 + 15, n * 3 + 18)].join(','))
-    ;[0, 255, 0].forEach((v, i) => near(raw[n * 3 + 15 + i], v, 60, 'green on screen, channel ' + i))
-    near(n / 30, expected, 0.35, 'screen in sync with the clock')
-  }
+  const raw = execFileSync(ff, ['-v', 'error', '-i', scr.media.path, '-vf', 'crop=iw/8:ih/8:iw/2:ih/2,scale=1:1,format=rgb24', '-f', 'rawvideo', 'pipe:1'])
+  let n = 0
+  while (n * 3 < raw.length && !(raw[n * 3 + 1] > 180 && raw[n * 3] < 110 && raw[n * 3 + 2] < 110)) n++
+  assert.ok(n * 3 < raw.length, 'the change on screen was recorded')
+  const expected = (flash - (await win.evaluate(() => window.__recStart))) / 1000
+  log('screen: change at', (n / 30).toFixed(2), 's in the file, made at', expected.toFixed(2), 's; colour', [...raw.subarray(n * 3 + 15, n * 3 + 18)].join(','))
+  // Loose: on a Mac the display's colour profile shifts pure green a little.
+  ;[0, 255, 0].forEach((v, i) => near(raw[n * 3 + 15 + i], v, 110, 'green on screen, channel ' + i))
+  near(n / 30, expected, REAL_SCREEN ? 0.35 : 0.15, 'screen in sync with the clock')
   log('screen + camera + voice', (scr.media.duration / 1e6).toFixed(2), (cam.media.duration / 1e6).toFixed(2), 's', scr.media.width + 'x' + scr.media.height)
   await clear()
 

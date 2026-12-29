@@ -1140,7 +1140,8 @@ Everything is bundled or generated locally; nothing is downloaded.
   screen (getDisplayMedia, source picked from `record:sources`), camera, microphone and computer sound
   (`audio: 'loopback'`, macOS 14.2+ needs `NSAudioCaptureUsageDescription`). `planTakes` decides the files: one
   MediaRecorder each, started and stopped together; the mic goes with the camera, else the screen, else its own WAV.
-  Chunks stream to main (`record:begin/chunk/finish`) → FFmpeg MP4 (VideoToolbox when available, CFR 30, last frame
+  macOS sends screen frames only when something changes, so `steadyTrack` repeats the last one (else the file would
+  start at the first change). Chunks stream to main (`record:begin/chunk/finish`) → FFmpeg MP4 (VideoToolbox when available, CFR 30, last frame
   held to the recorded duration because still screens send no frames; the raw file is kept if this fails) in
   Recordings → import → `placeTakes` (camera in the corner above the screen, grouped, one undo step).
   `main/media/recordSession.ts` hides the window and offers Stop from the menu bar and ⌥⌘R: macOS 15.4+ ignores

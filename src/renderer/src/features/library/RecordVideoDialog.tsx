@@ -19,6 +19,7 @@ import { api } from '../../platform/api'
 import { formatCombo } from '../../platform/shortcuts'
 import { importPaths } from './importMedia'
 import { setRecordChoices, useRecordState } from './recordState'
+import { resendFrame, sourceTrack, steadyTrack } from './steadyTrack'
 
 const VP8 = ['video/webm;codecs=vp8,opus', 'video/webm;codecs=vp9,opus', 'video/webm']
 /** Encoded by the Mac's video hardware, so a Retina screen and the camera together stay smooth. */
@@ -46,7 +47,10 @@ interface Session {
 }
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e))
-const stopStream = (s: MediaStream | null) => s?.getTracks().forEach((t) => t.stop())
+const stopStream = (s: MediaStream | null) => s?.getTracks().forEach((t) => {
+    sourceTrack(t).stop()
+    t.stop()
+  })
 const denied = (a: string) => a === 'denied' || a === 'restricted'
 
 /** An input stream that is open while `key` is set, and reopened when it changes. */
@@ -115,7 +119,7 @@ function LevelMeter({ stream }: { stream: MediaStream }) {
 
 function pickMime(kind: TakeKind, video: MediaStreamTrack | undefined, isWindow: boolean): string {
   if (kind === 'audio') return AUDIO.find((m) => MediaRecorder.isTypeSupported(m)) ?? ''
-  const { width = 0, height = 0 } = video?.getSettings() ?? {}
+  const { width = 0, height = 0 } = (video && sourceTrack(video).getSettings()) ?? {}
   // A window can be resized mid-take, which only VP8/VP9 can follow; the hardware encoder tops out around 4K.
   if (isMac && !isWindow && width <= 4096 && height <= 2304 && MediaRecorder.isTypeSupported(H264)) return H264
   return VP8.find((m) => MediaRecorder.isTypeSupported(m)) ?? ''
@@ -147,7 +151,8 @@ function Recorder() {
 
   const screen = useLiveStream(c.screen && sourceId ? `${sourceId}|${c.systemAudio}` : null, async () => {
     await api.record.selectSource(sourceId)
-    return navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 30 }, audio: c.systemAudio })
+    const s = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 30 }, audio: c.systemAudio })
+    return new MediaStream([...s.getVideoTracks().map(steadyTrack), ...s.getAudioTracks()])
   })
   const camera = useLiveStream(c.camera ? `cam:${c.cameraId}` : null, async () => {
     if (denied(await api.record.access('camera'))) throw new Error('Allow CreatorLand in System Settings › Privacy & Security › Camera.')
@@ -280,6 +285,7 @@ function Recorder() {
       if (phaseNow() !== 'countdown') throw null
       session.current = s
       for (const r of s.recorders) r.rec.start(1000)
+      if (c.screen && screenVideo) resendFrame(screenVideo)
       s.t0 = performance.now()
       s.timer = window.setInterval(() => setElapsed(performance.now() - s.t0), 200)
       setPhase('recording')
