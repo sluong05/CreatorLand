@@ -50,6 +50,8 @@ const frameT = (i) => Math.round((i * 1e6) / FPS)
     env: { ...process.env, CREATORLAND_CACHE: path.join(SP, 'cache'), CREATORLAND_HOME: HOME, XDG_CONFIG_HOME: path.join(SP, 'xdg') }
   })
   const win = await app.firstWindow()
+  // Why a stored render was refused (the export error itself doesn't say).
+  app.process().stderr.on('data', (d) => String(d).split('\n').filter((l) => l.includes('[export]')).forEach((l) => console.log('[main]', os.cpus()[0].model, l)))
   const errors = []
   win.on('pageerror', (e) => errors.push('pageerror: ' + e.message))
   win.on('console', (m) => {
