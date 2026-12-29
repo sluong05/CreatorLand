@@ -3,10 +3,12 @@
  * sound in any combination, from the dashboard or inside a project, straight
  * onto the timeline.
  *
- * Camera and microphone are Chromium's fake devices. The screen is the real one
- * on macOS; Xvfb often has no capturable screen, so on Linux getDisplayMedia
- * answers with a still picture that, like a Mac's screen, sends a frame
- * only when it changes.
+ * Camera and microphone are Chromium's fake devices. Their switch also replaces
+ * the screen with the fake camera's picture, so on macOS the app restarts
+ * without it for the screen steps: the real screen, with a drawn camera and a
+ * tone. Xvfb often has no capturable screen, so on Linux getDisplayMedia answers
+ * with a still picture that, like a Mac's screen, sends a frame only when it
+ * changes. E2E_RESTART=1 takes the macOS restart on Linux too.
  *
  * Usage: npm run build && xvfb-run -a node tests/e2e/record.e2e.cjs
  */
@@ -23,15 +25,16 @@ const log = (...a) => console.log('STEP', ...a)
 const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg}: got ${a}, expected ${b} ±${tol}`)
 const probe = (f) => JSON.parse(execFileSync(fp, ['-v', 'error', '-of', 'json', '-show_streams', '-show_format', f]).toString())
 const REAL_SCREEN = process.platform === 'darwin'
+const RESTART = REAL_SCREEN || process.env.E2E_RESTART === '1'
+const errors = []
 
-;(async () => {
+async function launch(home, fakeDevices) {
   const app = await _electron.launch({
     executablePath: require('electron'),
-    args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '.'],
-    env: { ...process.env, XDG_CONFIG_HOME: path.join(SP, 'config'), CREATORLAND_CACHE: path.join(SP, 'cache'), CREATORLAND_HOME: path.join(SP, 'home') }
+    args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required', ...(fakeDevices ? ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] : []), '.'],
+    env: { ...process.env, XDG_CONFIG_HOME: path.join(home, 'config'), CREATORLAND_CACHE: path.join(home, 'cache'), CREATORLAND_HOME: home }
   })
   const win = await app.firstWindow()
-  const errors = []
   win.on('pageerror', (e) => errors.push('pageerror: ' + e.message))
   win.on('console', (m) => m.type() === 'error' && errors.push('console: ' + m.text()))
   if (process.env.E2E_DEBUG) app.process().stderr.on('data', (d) => process.stdout.write('[main] ' + d))
@@ -74,6 +77,39 @@ const REAL_SCREEN = process.platform === 'darwin'
     })
   }
 
+  if (!fakeDevices) {
+    await win.evaluate(() => {
+      navigator.mediaDevices.getUserMedia = async (o) => {
+        const s = new MediaStream()
+        if (o.video) {
+          const c = new OffscreenCanvas(640, 360)
+          const g = c.getContext('2d')
+          const track = new MediaStreamTrackGenerator({ kind: 'video' })
+          const w = track.writable.getWriter()
+          let n = 0
+          const timer = setInterval(() => {
+            if (track.readyState === 'ended') return clearInterval(timer)
+            g.fillStyle = '#2040c0'
+            g.fillRect(0, 0, 640, 360)
+            g.fillStyle = '#fff'
+            g.fillRect((n++ * 8) % 640, 150, 60, 60)
+            if (w.desiredSize > 0) w.write(new VideoFrame(c, { timestamp: performance.now() * 1000 })).catch(() => undefined)
+          }, 33)
+          s.addTrack(track)
+        }
+        if (o.audio) {
+          const ctx = new AudioContext()
+          const osc = ctx.createOscillator()
+          const out = ctx.createMediaStreamDestination()
+          osc.connect(out)
+          osc.start()
+          s.addTrack(out.stream.getAudioTracks()[0])
+        }
+        return s
+      }
+    })
+  }
+
   // When the recorders really started, to check how well the files line up.
   await win.evaluate(() => {
     const start = MediaRecorder.prototype.start
@@ -82,6 +118,12 @@ const REAL_SCREEN = process.platform === 'darwin'
       return start.apply(this, a)
     }
   })
+  return { app, win }
+}
+
+;(async () => {
+  let home = path.join(SP, 'home')
+  let { app, win } = await launch(home, true)
 
   const state = () => win.evaluate(() => { const s = window.__clPreview.editor.getState(); return JSON.parse(JSON.stringify({ project: s.project, playhead: s.playhead, selection: s.selection })) })
   const visible = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible())
@@ -107,7 +149,7 @@ const REAL_SCREEN = process.platform === 'darwin'
     return Object.values(s.project.clips).map((clip) => ({ clip, media: s.project.media[clip.mediaId], track: s.project.tracks.findIndex((t) => t.id === clip.trackId), s }))
   }
   const clear = () => win.evaluate(() => void window.__clPreview.editor.getState().apply('clear', (p) => { for (const id of Object.keys(p.clips)) delete p.clips[id] }))
-  const recordings = () => fs.readdirSync(path.join(SP, 'home', 'Recordings'))
+  const recordings = () => fs.readdirSync(path.join(home, 'Recordings'))
 
   // ---- 1. Dashboard › Record: a new project with the recorder open; camera + microphone.
   await win.click('[data-testid="home-record"]')
@@ -154,6 +196,14 @@ const REAL_SCREEN = process.platform === 'darwin'
   await clear()
 
   // ---- 3. Screen + camera + voice + computer sound at the playhead, window hidden, stopped from outside.
+  if (RESTART) {
+    await app.close()
+    home = path.join(SP, 'home2')
+    ;({ app, win } = await launch(home, false))
+    if (REAL_SCREEN) log('screen recording permission', await app.evaluate(({ systemPreferences }) => systemPreferences.getMediaAccessStatus('screen')))
+    await win.click('[data-testid="home-new-project"]')
+    await win.waitForSelector('[data-testid="record-open"]')
+  }
   await win.evaluate(() => window.__clPreview.editor.getState().setPlayhead(1000000))
   await openRecorder()
   await choose({ screen: true, camera: true, mic: true, systemAudio: !REAL_SCREEN })
