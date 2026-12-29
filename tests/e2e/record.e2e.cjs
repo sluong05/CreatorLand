@@ -200,7 +200,14 @@ async function launch(home, fakeDevices) {
     await app.close()
     home = path.join(SP, 'home2')
     ;({ app, win } = await launch(home, false))
-    if (REAL_SCREEN) log('screen recording permission', await app.evaluate(({ systemPreferences }) => systemPreferences.getMediaAccessStatus('screen')))
+    if (REAL_SCREEN) {
+      // Nobody can answer macOS's camera and microphone prompts on CI; both are drawn by the test here anyway.
+      log('macOS permissions', await app.evaluate(({ systemPreferences: sp }) => {
+        const real = sp.getMediaAccessStatus.bind(sp)
+        sp.getMediaAccessStatus = (kind) => (kind === 'screen' ? real(kind) : 'granted')
+        return ['screen', 'camera', 'microphone'].map((k) => `${k}: ${real(k)}`).join(', ')
+      }))
+    }
     await win.click('[data-testid="home-new-project"]')
     await win.waitForSelector('[data-testid="record-open"]')
   }
@@ -208,7 +215,10 @@ async function launch(home, fakeDevices) {
   await openRecorder()
   await choose({ screen: true, camera: true, mic: true, systemAudio: !REAL_SCREEN })
   await win.waitForSelector('[data-testid="record-screen-preview"]', { timeout: 30000 })
-  await win.waitForSelector('[data-testid="record-camera-preview"]')
+  await win.waitForSelector('[data-testid="record-camera-preview"]').catch(async (e) => {
+    log('the recorder shows:', await win.locator(dialog).innerText())
+    throw e
+  })
   if (process.env.SHOT) await win.waitForTimeout(1200).then(() => win.screenshot({ path: process.env.SHOT }))
   await start()
   assert.equal(await visible(), false, 'the window hides while the screen records')
