@@ -31,8 +31,20 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+      - run: npm run build
+      # Recorder: hardware H.264 capture and conversion, fake camera/mic, the runner's real screen.
+      - run: node tests/e2e/record.e2e.cjs
+        env:
+          KEEP_TAKES: recorder-takes
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: recorder-takes
+          path: recorder-takes
+          retention-days: 3
+          if-no-files-found: ignore
       # Fast export of a blur region (and HLG footage) with the Mac's bundled FFmpeg.
-      - run: npm run build && node tests/e2e/blurfast.e2e.cjs
+      - run: node tests/e2e/blurfast.e2e.cjs
       # GPU export path (WebCodecs hardware encoder) against the CPU frame export, on real macOS.
       - run: node tests/e2e/gpuexport.e2e.cjs
         env:
@@ -41,8 +53,6 @@ jobs:
       - run: node tests/e2e/followcamexport.e2e.cjs
       # Scrubbing iPhone-style 4K HEVC HDR footage (VideoToolbox): no blank frames while dragging, timings logged.
       - run: node tests/e2e/scrub.e2e.cjs
-      # Recorder: hardware H.264 capture and conversion, fake camera/mic, the runner's real screen.
-      - run: node tests/e2e/record.e2e.cjs
       # Blur/glow passes on the Mac GPU (Metal via ANGLE) must match the CPU fallback.
       - run: node tests/e2e/blur.e2e.cjs
         env:

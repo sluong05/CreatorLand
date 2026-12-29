@@ -14,6 +14,7 @@ declare const MediaStreamTrackGenerator: { new (o: { kind: 'video' }): Generator
 declare const MediaStreamTrackProcessor: { new (o: { track: MediaStreamTrack }): { readable: ReadableStream<VideoFrame> } }
 
 const senders = new WeakMap<MediaStreamTrack, () => void>()
+const arrivals = new WeakMap<MediaStreamTrack, Promise<void>>()
 const sources = new WeakMap<MediaStreamTrack, MediaStreamTrack>()
 
 /** Processors in use: a pending read alone does not keep one from being garbage collected. */
@@ -32,6 +33,8 @@ export function steadyTrack(source: MediaStreamTrack): MediaStreamTrack {
   const reader = processor.readable.getReader()
   active.add(processor)
   let last: VideoFrame | null = null
+  let arrived = () => {}
+  arrivals.set(out, new Promise<void>((res) => (arrived = res)))
   let sentAt = 0
   const send = () => {
     // Skip rather than queue when the consumer is behind.
@@ -48,11 +51,13 @@ export function steadyTrack(source: MediaStreamTrack): MediaStreamTrack {
         if (done) break
         last?.close()
         last = value
+        arrived()
         send()
       }
     } catch {
       /* the source went away */
     } finally {
+      arrived()
       window.clearInterval(timer)
       active.delete(processor)
       last?.close()
@@ -70,4 +75,9 @@ export function resendFrame(t: MediaStreamTrack): void {
   const send = senders.get(t)
   // The recorder attaches to the track asynchronously; repeat in case the first one came too early.
   if (send) for (const ms of [0, 30, 60]) window.setTimeout(send, ms)
+}
+
+/** Resolves when the track has a picture (capture can take seconds to start), or after `timeoutMs`. */
+export function firstFrame(t: MediaStreamTrack, timeoutMs = 6000): Promise<void> {
+  return Promise.race([arrivals.get(t) ?? Promise.resolve(), new Promise<void>((r) => window.setTimeout(r, timeoutMs))])
 }

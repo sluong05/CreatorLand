@@ -19,7 +19,7 @@ import { api } from '../../platform/api'
 import { formatCombo } from '../../platform/shortcuts'
 import { importPaths } from './importMedia'
 import { setRecordChoices, useRecordState } from './recordState'
-import { resendFrame, sourceTrack, steadyTrack } from './steadyTrack'
+import { firstFrame, resendFrame, sourceTrack, steadyTrack } from './steadyTrack'
 
 const VP8 = ['video/webm;codecs=vp8,opus', 'video/webm;codecs=vp9,opus', 'video/webm']
 /** Encoded by the Mac's video hardware, so a Retina screen and the camera together stay smooth. */
@@ -152,7 +152,10 @@ function Recorder() {
   const screen = useLiveStream(c.screen && sourceId ? `${sourceId}|${c.systemAudio}` : null, async () => {
     await api.record.selectSource(sourceId)
     const s = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 30 }, audio: c.systemAudio })
-    return new MediaStream([...s.getVideoTracks().map(steadyTrack), ...s.getAudioTracks()])
+    const video = s.getVideoTracks().map(steadyTrack)
+    // Record is only offered once there is a picture; without one the file would start late.
+    await Promise.all(video.map((t) => firstFrame(t)))
+    return new MediaStream([...video, ...s.getAudioTracks()])
   })
   const camera = useLiveStream(c.camera ? `cam:${c.cameraId}` : null, async () => {
     if (denied(await api.record.access('camera'))) throw new Error('Allow CreatorLand in System Settings › Privacy & Security › Camera.')

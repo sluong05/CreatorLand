@@ -52,12 +52,13 @@ const REAL_SCREEN = process.platform === 'darwin'
         // Not captureStream: a hidden window draws no canvases, while a screen keeps sending.
         const track = new MediaStreamTrackGenerator({ kind: 'video' })
         const w = track.writable.getWriter()
-        window.__paintScreen = (colour) => {
+        const paint = (colour) => {
           g.fillStyle = colour
           g.fillRect(0, 0, 1281, 800)
           w.write(new VideoFrame(c, { timestamp: performance.now() * 1000 })).catch(() => undefined)
         }
-        setTimeout(() => window.__paintScreen('#e02020'), 150) // once the app listens
+        window.__paintScreen = paint
+        setTimeout(() => paint('#e02020'), 150) // once the app listens
         const s = new MediaStream([track])
         if (o.audio) {
           const ctx = new AudioContext()
@@ -196,6 +197,10 @@ const REAL_SCREEN = process.platform === 'darwin'
   assert.ok(cam.media.hasAudio, 'voice with the camera')
   near(scr.media.duration / 1e6, cam.media.duration / 1e6, 0.1, 'both files equally long')
   near(scr.media.duration / 1e6, 3.2, 0.8, 'length')
+  if (process.env.KEEP_TAKES) {
+    fs.mkdirSync(process.env.KEEP_TAKES, { recursive: true })
+    for (const x of t) fs.copyFileSync(x.media.path, path.join(process.env.KEEP_TAKES, path.basename(x.media.path)))
+  }
   const v = probe(scr.media.path).streams.find((x) => x.codec_type === 'video')
   assert.equal(v.avg_frame_rate, '30/1')
   if (!REAL_SCREEN) {
@@ -227,7 +232,7 @@ const REAL_SCREEN = process.platform === 'darwin'
     await win.click('[data-testid="record-video-stop"]')
     await saved()
     t = await takes()
-    assert.deepEqual(t.map((x) => x.clip.type).sort(), ['audio', 'video'])
+    assert.deepEqual(t.map((x) => x.clip.type).sort(), ['audio', 'video'], JSON.stringify([t.map((x) => x.media.path), await win.locator('.toast').allTextContents(), errors]))
     log('screen + computer sound, voice separate')
     await clear()
   }
